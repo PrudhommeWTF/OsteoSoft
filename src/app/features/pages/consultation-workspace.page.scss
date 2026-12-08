@@ -114,7 +114,7 @@
 
   i { color: var(--ok); }
 
-  .cw-autosave-icon--saving { color: #3b82f6; animation: spin 1s linear infinite; }
+  .cw-autosave-icon--saving { color: var(--accent); animation: spin 1s linear infinite; }
   .cw-autosave-icon--error { color: var(--danger); }
 }
 
@@ -171,7 +171,10 @@
   flex: 1;
   overflow-y: auto;
   overflow-x: hidden;
-  background-color: white;
+  background-color: var(--surface);
+  // Le défilement reste dans la zone de saisie ; le champ actif garde de l'air sous les bandeaux.
+  overscroll-behavior: contain;
+  scroll-padding-block: 16px;
 }
 
 /* ── 2-column consultation grid ────────────────────────────────────────────── */
@@ -249,9 +252,9 @@
   color: var(--text);
   font-family: inherit;
   padding: 8px 0;
-  outline: none;
   transition: border-color 0.15s;
 
+  // L'anneau de focus global reste visible ; le soulignement le renforce.
   &::placeholder { color: var(--text-soft); font-weight: 400; }
   &:focus { border-bottom-color: var(--accent); }
 }
@@ -271,7 +274,16 @@
   text-transform: uppercase;
   letter-spacing: 0.6px;
   color: var(--text-soft);
-  margin-bottom: 12px;
+  // Vrai titre (<h2>/<h3>) : seules les marges d'origine sont conservées.
+  margin: 0 0 12px;
+  line-height: 1.5;
+}
+
+.cw-card-title-row .cw-card-title { margin-bottom: 0; }
+
+.cw-label-optional {
+  font-weight: 400;
+  color: var(--text-soft);
 }
 
 .cw-card-title-row {
@@ -345,10 +357,16 @@
   font-size: 14px;
   line-height: 1.6;
   color: var(--text);
-  outline: none;
   background: var(--surface);
+  overflow-wrap: anywhere;
 
   &--short { min-height: 70px; }
+
+  // Zone de texte riche : focus net, dessiné à l'intérieur de la carte (qui rogne ce qui dépasse).
+  &:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
 
   &:empty::before {
     content: attr(placeholder);
@@ -430,7 +448,6 @@
   font-size: 13.5px;
   color: var(--text);
   font-family: inherit;
-  outline: none;
   appearance: none;
   transition: border-color 0.15s, box-shadow 0.15s;
 
@@ -447,7 +464,6 @@
   font-size: 13.5px;
   color: var(--text);
   font-family: inherit;
-  outline: none;
   cursor: pointer;
   appearance: none;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 24 24'%3E%3Cpath fill='%23677584' d='M7 10l5 5 5-5z'/%3E%3C/svg%3E");
@@ -468,7 +484,6 @@
   font-size: 13.5px;
   color: var(--text);
   font-family: inherit;
-  outline: none;
   resize: vertical;
   transition: border-color 0.15s;
 
@@ -493,7 +508,7 @@
 }
 
 .cw-important-star {
-  color: #f59e0b;
+  color: var(--warn);
   font-size: 12px;
 }
 
@@ -536,19 +551,26 @@
   appearance: none;
   height: 6px;
   border-radius: 99px;
-  outline: none;
   cursor: pointer;
+
+  // Curseur de douleur : focus clavier bien visible autour de la réglette.
+  &:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 6px;
+  }
 
   &::-webkit-slider-thumb {
     -webkit-appearance: none;
     width: 18px;
     height: 18px;
     border-radius: 50%;
-    background: white;
+    background: var(--surface);
     border: 2px solid currentColor;
     box-shadow: 0 1px 4px rgba(0,0,0,.2);
     cursor: pointer;
   }
+
+  &:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px var(--accent-soft); }
 
   &--before::-webkit-slider-thumb { border-color: var(--accent); }
   &--after::-webkit-slider-thumb { border-color: var(--ok); }
@@ -642,7 +664,7 @@
   flex-shrink: 0;
   transition: background 0.12s, color 0.12s;
 
-  &--active { background: var(--warn); color: #fff; border-color: var(--warn); }
+  &--active { background: var(--warn); color: var(--accent-contrast); border-color: var(--warn); }
   &:not(.cw-reason-important--active):hover { background: var(--warn-soft); color: var(--warn); }
 }
 
@@ -1240,6 +1262,64 @@
   &:disabled { opacity: 0.55; cursor: default; }
 }
 
+.cw-btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  padding: 9px 12px;
+  background: none;
+  border: none;
+  color: var(--text-soft);
+  font-size: 13.5px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+
+  &:hover { color: var(--text); }
+  &:disabled { opacity: 0.55; cursor: default; }
+}
+
+/* Bandeau affiché quand la consultation suit immédiatement la création de la fiche */
+.cw-first-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  background: var(--ok-soft);
+  border: 1px solid var(--ok);
+  border-radius: var(--radius-sm);
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--text);
+
+  i { color: var(--ok); font-size: 16px; margin-top: 2px; }
+}
+
+.cw-draft-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-sm);
+  font-size: 13.5px;
+  line-height: 1.45;
+  color: var(--text);
+
+  > i { color: var(--accent); font-size: 16px; }
+  > span { flex: 1; }
+  .cw-btn-ghost { color: var(--accent); white-space: nowrap; }
+}
+
+.cw-card-title-hint {
+  display: block;
+  margin-top: 2px;
+  font-size: 11.5px;
+  font-weight: 500;
+  text-transform: none;
+  letter-spacing: 0;
+}
+
 .cw-btn-sm {
   padding: 6px 12px;
   font-size: 12.5px;
@@ -1251,7 +1331,7 @@
   gap: 7px;
   padding: 10px 20px;
   background: var(--ok);
-  color: #fff;
+  color: var(--accent-contrast);
   border: none;
   border-radius: var(--radius-sm);
   font-size: 13.5px;
@@ -1334,10 +1414,18 @@
   inset: 0;
   background: rgba(0, 0, 0, .45);
   z-index: 1000;
+}
+
+// La fenêtre est posée au-dessus du voile (cliquer sur le voile ferme, Échap aussi).
+.cw-modal-wrap {
+  position: fixed;
+  inset: 0;
+  z-index: 1001;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 24px;
+  pointer-events: none;
 }
 
 .cw-modal {
@@ -1349,6 +1437,42 @@
   display: flex;
   flex-direction: column;
   max-height: 85vh;
+  margin: 0;
+  pointer-events: auto;
+}
+
+.cw-modal-body {
+  overscroll-behavior: contain;
+  scroll-padding-block: 12px;
+}
+
+// Selects natifs : couleurs issues des jetons (mode sombre).
+.cw-select {
+  background-color: var(--surface);
+  color: var(--text);
+}
+
+// Titres devenus de vrais <h2>/<h3> : pas de marge de titre.
+.cw-patient-name,
+.cw-doc-list-title,
+.cw-billing-section-label,
+.cw-modal-title {
+  margin-top: 0;
+  line-height: 1.5;
+}
+
+.cw-patient-name { margin-bottom: 0; overflow-wrap: anywhere; flex-wrap: wrap; }
+.cw-billing-section-label { margin-bottom: 0; }
+.cw-patient-info,
+.cw-payment-info { min-width: 0; }
+
+// Lien de retour (<a routerLink>) : même rendu que l'ancien bouton.
+.cw-back-btn { text-decoration: none; }
+
+// « Choisir un fichier » : le champ fichier est masqué mais atteignable au clavier.
+.cw-dropzone-file-btn:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
 }
 
 .cw-modal-header {
@@ -1484,4 +1608,40 @@
   .cw-billing-split-row { grid-template-columns: 1fr 100px 32px; }
   .cw-billing-form-footer { flex-direction: column; align-items: stretch; }
   .cw-billing-footer-actions { justify-content: flex-end; }
+}
+
+/* Téléphone : boutons d'enregistrement sur toute la largeur, le principal en premier */
+@media (max-width: 640px) {
+  .cw-footer { padding: 10px 14px; }
+  .cw-footer-left:empty { display: none; }
+  .cw-footer-right {
+    display: flex;
+    flex-direction: column-reverse;
+    width: 100%;
+    gap: 6px;
+
+    .cw-btn-primary,
+    .cw-btn-outline,
+    .cw-btn-ghost { width: 100%; justify-content: center; }
+  }
+  .cw-draft-banner { flex-wrap: wrap; }
+}
+
+/* Téléphone : la barre du haut passe sur deux lignes plutôt que de sortir de l'écran */
+@media (max-width: 640px) {
+  .cw-topbar {
+    height: auto;
+    min-height: 56px;
+    flex-wrap: wrap;
+    row-gap: 6px;
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+  .cw-topbar-right {
+    flex-shrink: 1;
+    flex-wrap: wrap;
+    min-width: 0;
+    margin-left: auto;
+  }
+  .cw-autosave-badge { font-size: 11.5px; }
 }

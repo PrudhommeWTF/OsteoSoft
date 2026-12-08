@@ -4,15 +4,15 @@
     <!-- Nav buttons -->
     <div class="wc-nav-group" role="group" aria-label="Navigation calendrier">
       <button type="button" class="wc-nav-btn" title="Aller à la période précédente" bsTooltip (click)="goToPrev()" aria-label="Période précédente">
-        <i class="fa-solid fa-chevron-left"></i>
+        <i class="fa-solid fa-chevron-left" aria-hidden="true"></i>
       </button>
       <button type="button" class="wc-today-btn" title="Revenir à aujourd'hui" bsTooltip (click)="goToToday()">Aujourd'hui</button>
       <button type="button" class="wc-nav-btn" title="Aller à la période suivante" bsTooltip (click)="goToNext()" aria-label="Période suivante">
-        <i class="fa-solid fa-chevron-right"></i>
+        <i class="fa-solid fa-chevron-right" aria-hidden="true"></i>
       </button>
     </div>
 
-    <span class="wc-title">{{ calendarTitle() }}</span>
+    <span class="wc-title tabular-nums" role="status" aria-live="polite">{{ calendarTitle() }}</span>
 
     <!-- View mode segmented control -->
     <div class="wc-view-toggle" role="group" aria-label="Mode d'affichage">
@@ -20,6 +20,7 @@
         type="button"
         class="wc-view-btn"
         [class.active]="viewMode() === 'day'"
+        [attr.aria-pressed]="viewMode() === 'day'"
         title="Afficher la vue journalière"
         bsTooltip
         (click)="viewMode.set('day')"
@@ -28,6 +29,7 @@
         type="button"
         class="wc-view-btn"
         [class.active]="viewMode() === 'three-days'"
+        [attr.aria-pressed]="viewMode() === 'three-days'"
         title="Afficher les 3 prochains jours"
         bsTooltip
         (click)="viewMode.set('three-days')"
@@ -36,6 +38,7 @@
         type="button"
         class="wc-view-btn"
         [class.active]="viewMode() === 'week'"
+        [attr.aria-pressed]="viewMode() === 'week'"
         title="Afficher la vue hebdomadaire"
         bsTooltip
         (click)="viewMode.set('week')"
@@ -44,6 +47,7 @@
         type="button"
         class="wc-view-btn"
         [class.active]="viewMode() === 'month'"
+        [attr.aria-pressed]="viewMode() === 'month'"
         title="Afficher la vue mensuelle"
         bsTooltip
         (click)="viewMode.set('month')"
@@ -68,31 +72,37 @@
                 role="gridcell"
                 [class.wc-month-cell--outside]="!day.inCurrentMonth"
                 [class.wc-month-cell--today]="day.isToday"
-                [attr.aria-label]="'Créer un rendez-vous le ' + day.longLabel + ' ' + day.dayNum"
-                (click)="emitFreeSlotClick(day.dateStr, null)"
               >
-                <div class="wc-month-daynum" [class.wc-month-daynum--today]="day.isToday">{{ day.dayNum }}</div>
+                <!-- Bouton étiré sur toute la case (::after) : un clic n'importe où crée un rendez-vous ce jour-là. -->
+                <button
+                  type="button"
+                  class="wc-month-daynum tabular-nums"
+                  [class.wc-month-daynum--today]="day.isToday"
+                  [attr.aria-label]="'Créer un rendez-vous le ' + day.fullLabel"
+                  [attr.aria-current]="day.isToday ? 'date' : null"
+                  (click)="emitFreeSlotClick(day.dateStr, null)"
+                >{{ day.dayNum }}</button>
 
                 <div class="wc-month-events">
                   @for (ev of day.events.slice(0, 3); track ev.event.id) {
-                    <div
+                    <button
+                      type="button"
                       class="wc-month-event"
                       [style.border-left-color]="ev.borderColor"
                       [style.background-color]="ev.bgColor"
                       [attr.title]="ev.title"
-                      role="button"
-                      tabindex="0"
-                      (click)="openAppointmentModal(ev.event); $event.stopPropagation()"
+                      [attr.aria-label]="ev.ariaLabel"
+                      (click)="openAppointmentModal(ev.event)"
                     >
-                      <span class="wc-month-event-time">{{ ev.timeLabel }}</span>
+                      <span class="wc-month-event-time tabular-nums">{{ ev.timeLabel }}</span>
                       @if (ev.sexIconClass) {
-                        <i class="wc-month-event-sex" [class]="ev.sexIconClass + ' ' + (ev.sexColorClass || '')" [class.fw-bold]="ev.event.isNewPatient"></i>
+                        <i class="wc-month-event-sex" [class]="ev.sexIconClass + ' ' + (ev.sexColorClass || '')" [class.fw-bold]="ev.event.isNewPatient" aria-hidden="true"></i>
                       }
                       <span class="wc-month-event-label" [class]="ev.patientColorClass || ''" [class.fw-bold]="ev.event.isNewPatient">{{ ev.patientLabel }}</span>
                       @if (ev.event.isNewPatient) {
                         <i class="fa-solid fa-asterisk wc-new-patient-asterisk fw-bold" aria-hidden="true"></i>
                       }
-                    </div>
+                    </button>
                   }
 
                   @if (day.events.length > 3) {
@@ -101,8 +111,8 @@
                       class="wc-month-more"
                       title="Voir tous les rendez-vous de cette journée"
                       bsTooltip
-                      (click)="openMonthDayModal(day); $event.stopPropagation()"
-                      [attr.aria-label]="'Afficher les ' + (day.events.length - 3) + ' rendez-vous supplémentaires du ' + day.longLabel + ' ' + day.dayNum"
+                      (click)="openMonthDayModal(day)"
+                      [attr.aria-label]="'Afficher les ' + (day.events.length - 3) + ' rendez-vous supplémentaires du ' + day.fullLabel"
                     >
                       +{{ day.events.length - 3 }} autres
                     </button>
@@ -116,20 +126,21 @@
     </div>
   } @else if (viewMode() === 'day') {
   <!-- ── Day view: pill strip + list + sidebar ── -->
-  <div class="wc-day-pills" role="tablist" aria-label="Sélection du jour">
+  <div class="wc-day-pills" role="group" aria-label="Sélection du jour">
     @for (pill of dayViewWeekPills(); track pill.dateStr) {
       <button
         type="button"
         class="wc-day-pill"
         [class.wc-day-pill--selected]="pill.isSelected"
         [class.wc-day-pill--today]="pill.isToday"
-        role="tab"
-        [attr.aria-selected]="pill.isSelected"
+        [attr.aria-pressed]="pill.isSelected"
+        [attr.aria-current]="pill.isToday ? 'date' : null"
+        [attr.aria-label]="pill.ariaLabel"
         (click)="selectDayViewDate(pill.date)"
       >
-        <div class="wc-day-pill-dow">{{ pill.dow }}</div>
-        <div class="wc-day-pill-num">{{ pill.dayNum }}</div>
-        <div class="wc-day-pill-count">{{ pill.count > 0 ? pill.count : '—' }}</div>
+        <span class="wc-day-pill-dow">{{ pill.dow }}</span>
+        <span class="wc-day-pill-num tabular-nums">{{ pill.dayNum }}</span>
+        <span class="wc-day-pill-count tabular-nums">{{ pill.count > 0 ? pill.count : '—' }}</span>
       </button>
     }
   </div>
@@ -144,14 +155,14 @@
       }
       @for (slot of dayViewSlots(); track $index) {
         <div class="wc-day-slot-row">
-          <div class="wc-day-slot-time" aria-hidden="true">{{ slot.time }}</div>
+          <div class="wc-day-slot-time tabular-nums" aria-hidden="true">{{ slot.time }}</div>
           <div class="wc-day-slot-body">
             @if (slot.isFree) {
               <button
                 type="button"
                 class="wc-day-slot-free"
                 (click)="emitFreeSlotClick(referenceDate(), slot.time)"
-                aria-label="Créer un rendez-vous à {{ slot.time }}"
+                [attr.aria-label]="slot.ariaLabel"
               >Créneau libre</button>
             } @else {
               <button
@@ -159,12 +170,12 @@
                 class="wc-day-slot-booked"
                 [style.border-left-color]="slot.borderColor"
                 [style.background-color]="slot.bgColor"
-                [attr.aria-label]="'Rendez-vous ' + slot.patientName"
+                [attr.aria-label]="slot.ariaLabel"
                 (click)="openAppointmentModal(slot.event!)"
               >
                 <span class="wc-day-slot-booked-info">
-                  <span class="wc-day-slot-booked-name">{{ slot.patientName }}</span>
-                  <span class="wc-day-slot-booked-meta">{{ slot.motif }} · {{ slot.duration }}</span>
+                  <span class="wc-day-slot-booked-name" [attr.title]="slot.patientName">{{ slot.patientName }}</span>
+                  <span class="wc-day-slot-booked-meta" [attr.title]="slot.motif">{{ slot.motif }} · {{ slot.duration }}</span>
                 </span>
                 <span [class]="slot.statusClass">{{ slot.statusLabel }}</span>
               </button>
@@ -188,19 +199,19 @@
         <div class="wc-day-summary-rows">
           <div class="wc-day-summary-row">
             <span class="wc-day-summary-label">Consultations</span>
-            <span class="wc-day-summary-val">{{ summary.consultations }}</span>
+            <span class="wc-day-summary-val tabular-nums">{{ summary.consultations }}</span>
           </div>
           <div class="wc-day-summary-row">
             <span class="wc-day-summary-label">Créneaux libres</span>
-            <span class="wc-day-summary-val">{{ summary.freeSlots }}</span>
+            <span class="wc-day-summary-val tabular-nums">{{ summary.freeSlots }}</span>
           </div>
         </div>
         <div class="wc-day-summary-divider"></div>
         <div class="wc-day-summary-row">
           <span class="wc-day-summary-label">Taux de remplissage</span>
-          <span class="wc-day-summary-val">{{ summary.fillRate }}%</span>
+          <span class="wc-day-summary-val tabular-nums">{{ summary.fillRate }}&nbsp;%</span>
         </div>
-        <div class="wc-day-fill-bar">
+        <div class="wc-day-fill-bar" aria-hidden="true">
           <div class="wc-day-fill-bar-inner" [style.width]="summary.fillWidth"></div>
         </div>
       </section>
@@ -209,30 +220,29 @@
 
   } @else {
   <!-- ── Week / 3-day grid ── -->
-  <div class="wc-scroll" role="grid" [attr.aria-label]="calendarTitle()">
-    <!-- En-têtes des jours (sticky) -->
-    <div class="wc-header-row" role="row">
-      <div class="wc-gutter" role="columnheader" aria-label="Horaires"></div>
+  <div class="wc-scroll" role="group" [attr.aria-label]="calendarTitle()">
+    <!-- En-têtes des jours (sticky) : décoratifs pour les lecteurs d'écran, chaque colonne porte déjà son jour. -->
+    <div class="wc-header-row" aria-hidden="true">
+      <div class="wc-gutter"></div>
       @for (day of calendarData(); track day.dateStr) {
         <div
           class="wc-day-head"
-          role="columnheader"
           [class.wc-day-head--today]="day.isToday"
-          [attr.aria-label]="day.shortLabel + ' ' + day.dayNum + (day.isToday ? ' - Aujourd\'hui' : '')"
         >
           <span class="wc-weekday">{{ day.shortLabel }}</span>
-          <span class="wc-daynum" [class.wc-daynum--today]="day.isToday">{{ day.dayNum }}</span>
+          <span class="wc-daynum tabular-nums" [class.wc-daynum--today]="day.isToday">{{ day.dayNum }}</span>
         </div>
       }
     </div>
 
     <!-- Corps : colonne horaires + colonnes jours -->
-    <div class="wc-body">
+    <!-- Flèches du clavier : se déplacer de créneau en créneau (un seul arrêt de tabulation pour toute la grille). -->
+    <div class="wc-body" (keydown)="onSlotGridKeydown($event)">
       <!-- Horaires -->
-      <div class="wc-time-col" role="presentation">
+      <div class="wc-time-col" aria-hidden="true">
         @for (slotInfo of timeSlotsWithLunch(); track slotInfo.time) {
           <div
-            class="wc-slot-label"
+            class="wc-slot-label tabular-nums"
             [style.height.px]="settings().displayHeight"
             [class.wc-slot-label--lunch]="slotInfo.isLunch"
             [class.wc-slot-label--full-hour]="slotInfo.isFullHour"
@@ -246,22 +256,26 @@
       @for (day of calendarData(); track day.dateStr) {
         <div
           class="wc-day-col"
-          role="gridcell"
+          role="group"
           [class.wc-day-col--today]="day.isToday"
           [style.height.px]="totalHeight()"
-          [attr.aria-label]="day.shortLabel + ' ' + day.dayNum"
+          [attr.aria-label]="day.fullLabel + (day.isToday ? ' (aujourd\'hui)' : '')"
         >
           <!-- Lignes de créneaux -->
           @for (slotInfo of timeSlotsWithLunch(); track slotInfo.time) {
-            <div
+            <button
+              type="button"
               class="wc-slot"
               [style.height.px]="settings().displayHeight"
               [class.wc-slot--lunch]="slotInfo.isLunch"
               [class.wc-slot--full-hour]="slotInfo.isFullHour"
-              role="button"
-              [attr.aria-label]="'Créer un rendez-vous le ' + day.longLabel + ' à ' + slotInfo.time"
+              [attr.data-slot-day]="day.dateStr"
+              [attr.data-slot-time]="slotInfo.time"
+              [attr.tabindex]="rovingSlotKey() === day.dateStr + '|' + slotInfo.time ? 0 : -1"
+              [attr.aria-label]="'Créer un rendez-vous le ' + day.fullLabel + ' à ' + slotInfo.time"
+              (focus)="rovingSlot.set(day.dateStr + '|' + slotInfo.time)"
               (click)="emitFreeSlotClick(day.dateStr, slotInfo.time)"
-            ></div>
+            ></button>
           }
 
           @for (interval of day.closedIntervals; track $index) {
@@ -279,10 +293,9 @@
 
           <!-- Rendez-vous -->
           @for (ev of day.positionedEvents; track ev.event.id) {
-            <div
+            <button
+              type="button"
               class="wc-event"
-              role="button"
-              tabindex="0"
               [style.top.px]="ev.top"
               [style.height.px]="ev.height"
               [style.left]="ev.leftStyle"
@@ -290,20 +303,20 @@
               [style.border-left-color]="ev.borderColor"
               [style.background-color]="ev.bgColor"
               [attr.title]="ev.title"
-              [attr.aria-label]="ev.timeLabel + ' – ' + ev.title"
+              [attr.aria-label]="ev.ariaLabel"
               (click)="openAppointmentModal(ev.event)"
             >
-              <span class="wc-event-time">{{ ev.timeLabel }}</span>
+              <span class="wc-event-time tabular-nums">{{ ev.timeLabel }}</span>
               <span class="wc-event-label wc-event-label--patient">
                 @if (ev.sexIconClass) {
-                  <i class="wc-event-sex" [class]="ev.sexIconClass + ' ' + (ev.sexColorClass || '')" [class.fw-bold]="ev.event.isNewPatient"></i>
+                  <i class="wc-event-sex" [class]="ev.sexIconClass + ' ' + (ev.sexColorClass || '')" [class.fw-bold]="ev.event.isNewPatient" aria-hidden="true"></i>
                 }
                 <span [class]="ev.patientColorClass || ''" [class.fw-bold]="ev.event.isNewPatient">{{ ev.patientLabel }}</span>
                 @if (ev.event.isNewPatient) {
                   <i class="fa-solid fa-asterisk wc-new-patient-asterisk fw-bold" aria-hidden="true"></i>
                 }
               </span>
-            </div>
+            </button>
           }
         </div>
       }
@@ -312,7 +325,7 @@
   }
 
   @if (selectedMonthDay(); as day) {
-    <div class="modal fade show d-block" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="month-day-modal-title">
+    <div class="modal fade show d-block wc-bs-modal" role="dialog" aria-modal="true" aria-labelledby="month-day-modal-title" appDialogFocus (dialogEscape)="closeMonthDayModal()">
       <div class="modal-dialog modal-lg modal-dialog-scrollable modal-dialog-centered">
         <div class="modal-content">
           <div class="modal-header">
@@ -337,10 +350,10 @@
                   >
                     <div class="d-flex align-items-center justify-content-between gap-3">
                       <div class="d-flex align-items-center gap-2 min-w-0">
-                        <span class="wc-day-modal-dot" [style.background-color]="ev.borderColor"></span>
-                        <span class="fw-semibold">{{ ev.timeLabel }}</span>
+                        <span class="wc-day-modal-dot" [style.background-color]="ev.borderColor" aria-hidden="true"></span>
+                        <span class="fw-semibold tabular-nums">{{ ev.timeLabel }}</span>
                         @if (ev.sexIconClass) {
-                          <i [class]="ev.sexIconClass + ' ' + (ev.sexColorClass || '')" [class.fw-bold]="ev.event.isNewPatient"></i>
+                          <i [class]="ev.sexIconClass + ' ' + (ev.sexColorClass || '')" [class.fw-bold]="ev.event.isNewPatient" aria-hidden="true"></i>
                         }
                         <span class="text-truncate" [class]="ev.patientColorClass || ''" [class.fw-bold]="ev.event.isNewPatient">{{ ev.patientLabel }}</span>
                         @if (ev.event.isNewPatient) {
@@ -362,18 +375,18 @@
       </div>
     </div>
 
-    <div class="modal-backdrop fade show" (click)="closeMonthDayModal()"></div>
+    <div class="modal-backdrop fade show" (click)="closeMonthDayModal()" aria-hidden="true"></div>
   }
 
   @if (selectedEvent(); as event) {
     @if (!isRescheduleModalOpen() && !isCancelModalOpen()) {
       <div class="wc-rdv-backdrop" (click)="closeAppointmentModal()" aria-hidden="true"></div>
-      <div class="wc-rdv-wrap" role="dialog" aria-modal="true" aria-labelledby="rdv-detail-title">
+      <div class="wc-rdv-wrap" role="dialog" aria-modal="true" aria-labelledby="rdv-detail-title" appDialogFocus (dialogEscape)="closeAppointmentModal()">
         <div class="wc-rdv-modal">
           <div class="wc-rdv-header">
-            <div class="wc-rdv-avatar">{{ getEventInitials(event.isPrivate ? (event.privateReason || 'Privé') : event.patient) }}</div>
+            <div class="wc-rdv-avatar" aria-hidden="true">{{ getEventInitials(event.isPrivate ? (event.privateReason || 'Privé') : event.patient) }}</div>
             <div class="wc-rdv-header-info">
-              <div class="wc-rdv-patient-name" id="rdv-detail-title">{{ event.isPrivate ? (event.privateReason || 'Rendez-vous privé') : event.patient }}</div>
+              <h3 class="wc-rdv-patient-name" id="rdv-detail-title">{{ event.isPrivate ? (event.privateReason || 'Rendez-vous privé') : event.patient }}</h3>
               <div class="wc-rdv-patient-meta">{{ event.isPrivate ? 'Créneau privé' : (event.consultationType || event.reason) }}</div>
             </div>
             <button type="button" class="wc-rdv-close" aria-label="Fermer" (click)="closeAppointmentModal()">
@@ -384,7 +397,7 @@
           <div class="wc-rdv-body">
             <div class="wc-rdv-row">
               <i class="fa-solid fa-clock" aria-hidden="true"></i>
-              <span>{{ formatEventDateTime(event.start) }}</span>
+              <span class="tabular-nums">{{ formatEventDateTime(event.start) }}</span>
             </div>
             @if (!event.isPrivate && event.reason) {
               <div class="wc-rdv-row">
@@ -395,7 +408,7 @@
             @if (!event.isPrivate && (event.patientMobilePhone || event.patientLandlinePhone)) {
               <div class="wc-rdv-row">
                 <i class="fa-solid fa-phone" aria-hidden="true"></i>
-                <span>{{ event.patientMobilePhone || event.patientLandlinePhone }}</span>
+                <span class="tabular-nums">{{ event.patientMobilePhone || event.patientLandlinePhone }}</span>
               </div>
             }
             <div class="wc-rdv-row">
@@ -412,13 +425,31 @@
               <i class="fa-solid fa-calendar-day" aria-hidden="true"></i>Reprogrammer
             </button>
             @if (!event.isPrivate) {
-              <button type="button" class="wc-rdv-btn-outline" (click)="openPatientRecord()">
-                <i class="fa-solid fa-user" aria-hidden="true"></i>Voir la fiche
-              </button>
-              <button type="button" class="wc-rdv-btn-primary" (click)="convertToConsultation()">
-                <i class="fa-solid fa-notes-medical" aria-hidden="true"></i>
-                {{ event.consultationId ? 'Voir la consultation' : 'Convertir en consultation' }}
-              </button>
+              <!-- Vrais liens quand le patient est connu (Ctrl/Cmd-clic = nouvel onglet) ; sinon bouton qui va le chercher. -->
+              @if (eventPatientId(event); as patientId) {
+                <a class="wc-rdv-btn-outline" [routerLink]="['/patients', patientId]" (click)="closeAppointmentModal()">
+                  <i class="fa-solid fa-user" aria-hidden="true"></i>Voir la fiche
+                </a>
+                @if (eventConsultationId(event); as consultationId) {
+                  <a class="wc-rdv-btn-primary" [routerLink]="['/patients', patientId]" [queryParams]="{ consultationId: consultationId }" (click)="closeAppointmentModal()">
+                    <i class="fa-solid fa-notes-medical" aria-hidden="true"></i>
+                    Voir la consultation
+                  </a>
+                } @else {
+                  <a class="wc-rdv-btn-primary" [routerLink]="['/patients', patientId, 'consultations', 'nouvelle']" (click)="closeAppointmentModal()">
+                    <i class="fa-solid fa-notes-medical" aria-hidden="true"></i>
+                    Convertir en consultation
+                  </a>
+                }
+              } @else {
+                <button type="button" class="wc-rdv-btn-outline" (click)="openPatientRecord()">
+                  <i class="fa-solid fa-user" aria-hidden="true"></i>Voir la fiche
+                </button>
+                <button type="button" class="wc-rdv-btn-primary" (click)="convertToConsultation()">
+                  <i class="fa-solid fa-notes-medical" aria-hidden="true"></i>
+                  {{ event.consultationId ? 'Voir la consultation' : 'Convertir en consultation' }}
+                </button>
+              }
             }
             <button type="button" class="wc-rdv-btn-danger-link" (click)="openCancelModal()">
               Annuler le rendez-vous
@@ -430,8 +461,8 @@
 
     @if (isRescheduleModalOpen()) {
       <div class="wc-rdv-backdrop" (click)="closeRescheduleModal()" aria-hidden="true"></div>
-      <div class="wc-rdv-wrap" role="dialog" aria-modal="true" aria-labelledby="rdv-reschedule-title">
-        <div class="wc-rdv-modal">
+      <div class="wc-rdv-wrap" role="dialog" aria-modal="true" aria-labelledby="rdv-reschedule-title" appDialogFocus (dialogEscape)="isReschedulingAppointment() || closeRescheduleModal()">
+        <form class="wc-rdv-modal" (submit)="$event.preventDefault(); confirmReschedule()" novalidate>
           <div class="wc-rdv-modal-header">
             <h3 id="rdv-reschedule-title" class="wc-rdv-modal-title">
               <i class="fa-solid fa-calendar-day" aria-hidden="true"></i>Reprogrammer le rendez-vous
@@ -443,18 +474,21 @@
 
           <div class="wc-rdv-body">
             <div class="wc-reschedule-patient">
-              <div class="wc-rdv-avatar wc-rdv-avatar--sm">{{ getEventInitials(event.isPrivate ? (event.privateReason || 'Privé') : event.patient) }}</div>
+              <div class="wc-rdv-avatar wc-rdv-avatar--sm" aria-hidden="true">{{ getEventInitials(event.isPrivate ? (event.privateReason || 'Privé') : event.patient) }}</div>
               <span>{{ event.isPrivate ? (event.privateReason || 'Rendez-vous privé') : event.patient }}</span>
             </div>
 
             <div class="wc-reschedule-current">
               <i class="fa-solid fa-clock" aria-hidden="true"></i>
-              <span>{{ formatEventDateTime(event.start) }}</span>
+              <span class="tabular-nums">{{ formatEventDateTime(event.start) }}</span>
             </div>
 
             <div class="wc-form-field">
               <label class="wc-form-label" for="reschedule-datetime">Nouvelle date &amp; heure</label>
               <app-date-picker id="reschedule-datetime" mode="datetime" [formControl]="rescheduleDateTimeControl" />
+              @if (rescheduleError()) {
+                <div id="reschedule-error" class="wc-modal-alert" role="alert">{{ rescheduleError() }}</div>
+              }
             </div>
 
             <div class="wc-reschedule-duration">
@@ -468,44 +502,41 @@
                 id="reschedule-note"
                 class="wc-form-input"
                 rows="3"
-                placeholder="Motif du report, informations complémentaires…"
+                name="reschedule-note"
+                autocomplete="off"
+                placeholder="Ex. : patient en déplacement, à rappeler…"
                 [value]="rescheduleNote()"
                 [disabled]="isReschedulingAppointment()"
                 (input)="rescheduleNote.set($any($event.target).value || '')"
               ></textarea>
             </div>
-
-            @if (rescheduleError()) {
-              <div class="wc-modal-alert" role="alert">{{ rescheduleError() }}</div>
-            }
           </div>
 
           <div class="wc-rdv-modal-footer">
             <button type="button" class="wc-rdv-btn-ghost" (click)="closeRescheduleModal()" [disabled]="isReschedulingAppointment()">
               Annuler
             </button>
-            <button type="button" class="wc-rdv-btn-primary" (click)="confirmReschedule()" [disabled]="isReschedulingAppointment()">
+            <button type="submit" class="wc-rdv-btn-primary" [disabled]="isReschedulingAppointment()" [attr.aria-busy]="isReschedulingAppointment()">
               @if (isReschedulingAppointment()) {
-                <i class="fa-solid fa-circle-notch fa-spin" aria-hidden="true"></i>Enregistrement…
-              } @else {
-                Confirmer le report
+                <i class="fa-solid fa-circle-notch fa-spin" aria-hidden="true"></i>
               }
+              Confirmer le report
             </button>
           </div>
-        </div>
+        </form>
       </div>
     }
 
     @if (isCancelModalOpen()) {
       <div class="wc-rdv-backdrop" (click)="closeCancelModal()" aria-hidden="true"></div>
-      <div class="wc-rdv-wrap" role="dialog" aria-modal="true" aria-labelledby="rdv-cancel-title">
+      <div class="wc-rdv-wrap" role="alertdialog" aria-modal="true" aria-labelledby="rdv-cancel-title" aria-describedby="rdv-cancel-desc" appDialogFocus (dialogEscape)="isCancellingAppointment() || closeCancelModal()">
         <div class="wc-rdv-modal">
           <div class="wc-cancel-header">
             <div class="wc-cancel-alert-icon" aria-hidden="true">
-              <i class="fa-solid fa-calendar-xmark"></i>
+              <i class="fa-solid fa-calendar-xmark" aria-hidden="true"></i>
             </div>
             <div class="wc-cancel-header-text">
-              <div id="rdv-cancel-title" class="wc-cancel-title">Annuler le rendez-vous ?</div>
+              <h3 id="rdv-cancel-title" class="wc-cancel-title">Annuler le rendez-vous&nbsp;?</h3>
             </div>
             <button type="button" class="wc-rdv-close" aria-label="Fermer" (click)="closeCancelModal()" [disabled]="isCancellingAppointment()">
               <i class="fa-solid fa-xmark" aria-hidden="true"></i>
@@ -513,16 +544,17 @@
           </div>
 
           <div class="wc-rdv-body">
-            <p class="wc-cancel-desc">Cette action annulera définitivement le rendez-vous de <strong>{{ event.isPrivate ? (event.privateReason || 'ce créneau') : event.patient }}</strong> prévu le {{ formatEventDateTime(event.start) }}.</p>
+            <p id="rdv-cancel-desc" class="wc-cancel-desc">Cette action annulera définitivement le rendez-vous de <strong>{{ event.isPrivate ? (event.privateReason || 'ce créneau') : event.patient }}</strong> prévu le {{ formatEventDateTime(event.start) }}.</p>
 
             <div class="wc-form-field">
-              <label class="wc-form-label">Motif</label>
-              <div class="wc-cancel-reasons">
+              <span id="rdv-cancel-reason-label" class="wc-form-label">Motif</span>
+              <div class="wc-cancel-reasons" role="group" aria-labelledby="rdv-cancel-reason-label">
                 @for (option of cancelReasonOptions; track option.value) {
                   <button
                     type="button"
                     class="wc-cancel-reason"
                     [class.wc-cancel-reason--active]="cancelReason() === option.value"
+                    [attr.aria-pressed]="cancelReason() === option.value"
                     [disabled]="isCancellingAppointment()"
                     (click)="cancelReason.set(option.value)"
                   >{{ option.label }}</button>
@@ -537,14 +569,13 @@
 
           <div class="wc-rdv-modal-footer">
             <button type="button" class="wc-rdv-btn-ghost" (click)="closeCancelModal()" [disabled]="isCancellingAppointment()">
-              Garder le RDV
+              Garder le rendez-vous
             </button>
-            <button type="button" class="wc-rdv-btn-danger-solid" (click)="confirmCancel()" [disabled]="isCancellingAppointment()">
+            <button type="button" class="wc-rdv-btn-danger-solid" (click)="confirmCancel()" [disabled]="isCancellingAppointment()" [attr.aria-busy]="isCancellingAppointment()">
               @if (isCancellingAppointment()) {
-                <i class="fa-solid fa-circle-notch fa-spin" aria-hidden="true"></i>Annulation…
-              } @else {
-                Confirmer l'annulation
+                <i class="fa-solid fa-circle-notch fa-spin" aria-hidden="true"></i>
               }
+              Confirmer l'annulation
             </button>
           </div>
         </div>
@@ -553,7 +584,7 @@
   }
 
   @if (isConsultationConflictModalOpen() && consultationConflictCandidate(); as conflict) {
-    <div class="modal fade show d-block" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="consultation-conflict-modal-title">
+    <div class="modal fade show d-block wc-bs-modal" role="dialog" aria-modal="true" aria-labelledby="consultation-conflict-modal-title" appDialogFocus (dialogEscape)="isSavingConsultationMeta() || closeConsultationConflictModal()">
       <div class="modal-dialog modal-dialog-centered">
         <div class="modal-content">
           <div class="modal-header">
@@ -564,9 +595,9 @@
           <div class="modal-body">
             <p class="mb-2">Une consultation existe déjà pour ce patient autour de ce créneau.</p>
             <div class="alert alert-secondary py-2 mb-0">
-              <div><strong>Titre:</strong> {{ conflict.title || 'Sans titre' }}</div>
-              <div><strong>Praticien:</strong> {{ conflict.practitioner || 'Non renseigné' }}</div>
-              <div><strong>Date:</strong> {{ formatConflictConsultationDate(conflict.startedAt) }}</div>
+              <div><strong>Titre&nbsp;:</strong> {{ conflict.title || 'Sans titre' }}</div>
+              <div><strong>Praticien&nbsp;:</strong> {{ conflict.practitioner || 'Non renseigné' }}</div>
+              <div class="tabular-nums"><strong>Date&nbsp;:</strong> {{ formatConflictConsultationDate(conflict.startedAt) }}</div>
             </div>
           </div>
 
@@ -585,6 +616,6 @@
       </div>
     </div>
 
-    <div class="modal-backdrop fade show"></div>
+    <div class="modal-backdrop fade show" aria-hidden="true"></div>
   }
 </div>

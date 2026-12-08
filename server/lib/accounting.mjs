@@ -78,9 +78,9 @@ export function createAccountingService(db, { decryptSensitiveField, getBillingO
       return {
         operations: [],
         summary: [
-          { label: 'Credits periode', value: '0.00 EUR', trend: '0 operations' },
-          { label: 'Debits periode', value: '0.00 EUR', trend: 'Aucune depense' },
-          { label: 'Resultat', value: '0.00 EUR', trend: 'Neutre' }
+          { label: 'Recettes de la période', value: '0.00 EUR', trend: '0 opération' },
+          { label: 'Dépenses de la période', value: '0.00 EUR', trend: 'Aucune dépense' },
+          { label: 'Résultat (recettes moins dépenses)', value: '0.00 EUR', trend: 'Neutre' }
         ],
         stats: {
           debitCents: 0,
@@ -296,19 +296,19 @@ export function createAccountingService(db, { decryptSensitiveField, getBillingO
 
     const summary = [
       {
-        label: 'Credits periode',
+        label: 'Recettes de la période',
         value: `${(creditCents / 100).toFixed(2)} EUR`,
-        trend: `${operations.length} operations`
+        trend: `${operations.length} opération${operations.length > 1 ? 's' : ''}`
       },
       {
-        label: 'Debits periode',
+        label: 'Dépenses de la période',
         value: `${(debitCents / 100).toFixed(2)} EUR`,
-        trend: debitCents > 0 ? 'Depenses enregistrees' : 'Aucune depense'
+        trend: debitCents > 0 ? 'Dépenses enregistrées' : 'Aucune dépense'
       },
       {
-        label: 'Resultat',
+        label: 'Résultat (recettes moins dépenses)',
         value: `${(netCents / 100).toFixed(2)} EUR`,
-        trend: netCents >= 0 ? 'Positif' : 'Negatif'
+        trend: netCents >= 0 ? 'Positif' : 'Négatif'
       }
     ];
 

@@ -52,7 +52,7 @@ export const routes: Routes = [
       },
       {
         path: 'aide/:slug',
-        title: 'Aide detaillee',
+        title: 'Aide détaillée',
         loadComponent: () => import('./features/pages/help-detail.page').then((m) => m.HelpDetailPage)
       },
       {
@@ -65,12 +65,14 @@ export const routes: Routes = [
         path: 'patients/:patientId/consultations/nouvelle',
         title: 'Nouvelle consultation',
         canActivate: [permissionGuard('create-consultation')],
+        canDeactivate: [(component: { confirmLeave?: () => boolean }) => component.confirmLeave?.() ?? true],
         loadComponent: () => import('./features/pages/consultation-workspace.page').then((m) => m.ConsultationWorkspacePage)
       },
       {
         path: 'patients/:patientId/consultations/:consultationId',
         title: 'Modifier la consultation',
         canActivate: [permissionGuard('create-consultation')],
+        canDeactivate: [(component: { confirmLeave?: () => boolean }) => component.confirmLeave?.() ?? true],
         loadComponent: () => import('./features/pages/consultation-workspace.page').then((m) => m.ConsultationWorkspacePage)
       },
       {

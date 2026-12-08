@@ -4,6 +4,7 @@
       class="form-check-input"
       type="checkbox"
       [id]="checkboxId"
+      name="schema-enabled"
       [checked]="enabled()"
       (change)="toggleEnabled($event)"
     />
@@ -12,55 +13,62 @@
 
   @if (enabled()) {
     <div class="canvas-container border rounded">
-      <div class="canvas-toolbar">
+      <div class="canvas-toolbar" role="toolbar" aria-label="Outils de dessin">
         <div class="toolbar-group">
           <button
             type="button"
             class="toolbar-btn"
             title="Effacer tout"
+            aria-label="Effacer tout le dessin"
             (click)="clearCanvas()"
           >
-            <i class="fa-regular fa-file"></i>
+            <i class="fa-regular fa-file" aria-hidden="true"></i>
           </button>
           <button
             type="button"
             class="toolbar-btn"
             [class.active]="!erasing()"
+            [attr.aria-pressed]="!erasing()"
             title="Stylo"
+            aria-label="Stylo"
             (click)="erasing.set(false)"
           >
-            <i class="fa-solid fa-pen"></i>
+            <i class="fa-solid fa-pen" aria-hidden="true"></i>
           </button>
           <button
             type="button"
             class="toolbar-btn"
             [class.active]="erasing()"
+            [attr.aria-pressed]="erasing()"
             title="Gomme"
+            aria-label="Gomme"
             (click)="erasing.set(true)"
           >
-            <i class="fa-solid fa-eraser"></i>
+            <i class="fa-solid fa-eraser" aria-hidden="true"></i>
           </button>
           <button
             type="button"
             class="toolbar-btn"
             [disabled]="!canUndo()"
             title="Annuler"
+            aria-label="Défaire le dernier trait"
             (click)="undo()"
           >
-            <i class="fa-solid fa-rotate-left"></i>
+            <i class="fa-solid fa-rotate-left" aria-hidden="true"></i>
           </button>
           <button
             type="button"
             class="toolbar-btn"
             [disabled]="!canRedo()"
             title="Rétablir"
+            aria-label="Rétablir le trait"
             (click)="redo()"
           >
-            <i class="fa-solid fa-rotate-right"></i>
+            <i class="fa-solid fa-rotate-right" aria-hidden="true"></i>
           </button>
         </div>
 
-        <div class="toolbar-group toolbar-colors">
+        <div class="toolbar-group toolbar-colors" role="group" aria-label="Couleur du trait">
           @for (c of colors; track c.value) {
             <button
               type="button"
@@ -68,22 +76,27 @@
               [class.selected]="selectedColor() === c.value && !erasing()"
               [style.background-color]="c.value"
               [title]="c.label"
+              [attr.aria-label]="c.label"
+              [attr.aria-pressed]="selectedColor() === c.value && !erasing()"
               (click)="setColor(c.value)"
             ></button>
           }
         </div>
 
-        <div class="toolbar-group toolbar-brushes">
+        <div class="toolbar-group toolbar-brushes" role="group" aria-label="Épaisseur du trait">
           @for (s of brushSizes; track s.value) {
             <button
               type="button"
               class="brush-btn"
               [class.selected]="brushSize() === s.value"
               [title]="'Épaisseur ' + s.value"
+              [attr.aria-label]="'Épaisseur ' + s.value"
+              [attr.aria-pressed]="brushSize() === s.value"
               (click)="setBrushSize(s.value)"
             >
               <span
                 class="brush-dot"
+                aria-hidden="true"
                 [style.width.px]="s.dotSize"
                 [style.height.px]="s.dotSize"
               ></span>
@@ -96,12 +109,18 @@
         <img
           [src]="bgSrc()"
           class="canvas-bg"
-          alt="Schéma anatomique"
+          alt=""
+          width="845"
+          height="450"
           draggable="false"
         />
+        <!-- Dessin à main levée : par nature au pointeur (souris, doigt, stylet). Facultatif,
+             le texte de la consultation porte l'information ; le dessin a un nom pour les lecteurs d'écran. -->
         <canvas
           #drawingCanvas
           class="drawing-canvas"
+          role="img"
+          [attr.aria-label]="'Schéma corporel ' + (bg() === 'bb' ? 'du nourrisson' : 'de l\'adulte') + ' : zone de dessin à la souris, au doigt ou au stylet'"
           (mousedown)="onMouseDown($event)"
           (mousemove)="onMouseMove($event)"
           (mouseup)="onMouseUp()"
@@ -112,10 +131,11 @@
         ></canvas>
       </div>
 
-      <div class="bg-switcher mt-2">
+      <div class="bg-switcher mt-2" role="group" aria-label="Modèle de schéma">
         <button
           type="button"
           class="btn btn-sm"
+          [attr.aria-pressed]="bg() === 'adulte'"
           [class.btn-primary]="bg() === 'adulte'"
           [class.btn-outline-secondary]="bg() !== 'adulte'"
           (click)="setBg('adulte')"
@@ -125,6 +145,7 @@
         <button
           type="button"
           class="btn btn-sm ms-1"
+          [attr.aria-pressed]="bg() === 'bb'"
           [class.btn-primary]="bg() === 'bb'"
           [class.btn-outline-secondary]="bg() !== 'bb'"
           (click)="setBg('bb')"

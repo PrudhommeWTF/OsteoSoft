@@ -33,6 +33,7 @@
 	overflow-wrap: anywhere;
 	max-height: 18rem;
 	overflow-y: auto;
+	overscroll-behavior: contain;
 	font-size: 0.875rem;
 	padding: 0.75rem;
 	border-radius: 0.5rem;

@@ -80,6 +80,9 @@ export class ThemeService {
     root.setAttribute('data-theme', effective);
     root.setAttribute('data-bs-theme', effective);
     root.style.colorScheme = effective;
+    // La barre du navigateur (mobile) prend la couleur de la barre du haut de l'application.
+    this.document.querySelector('meta[name="theme-color"]')
+      ?.setAttribute('content', effective === 'dark' ? '#171d25' : '#ffffff');
   }
 
   private readStoredThemeMode(): ThemeMode | null {

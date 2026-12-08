@@ -7954,14 +7954,17 @@ app.post('/api/data-management/webosteo-import', heavyOperationLimiter, authMidd
     // Optionnel : export « liste patients » WebOsteo (.xlsx) qui contient
     // l'identite en clair (chiffree dans la sauvegarde .bck).
     listingBase64: z.string().min(1).optional(),
-    listingFileName: z.string().min(1).max(260).optional()
+    listingFileName: z.string().min(1).max(260).optional(),
+    // L'import REMPLACE les donnees du cabinet (suppression puis insertion). Si le
+    // cabinet contient deja des patients, il faut ce drapeau explicite pour confirmer.
+    confirmReplace: z.boolean().optional()
   }).safeParse(req.body);
 
   if (!parsedBody.success) {
     return res.status(400).json({ message: 'Payload d\'import WebOsteo invalide' });
   }
 
-  const { officeId, contentBase64, fileName, listingBase64, listingFileName } = parsedBody.data;
+  const { officeId, contentBase64, fileName, listingBase64, listingFileName, confirmReplace } = parsedBody.data;
 
   const allowedOfficeIds = new Set(getDataManagementScopedOfficeIds(req.userAccess));
   if (!allowedOfficeIds.has(officeId)) {
@@ -7971,6 +7974,20 @@ app.post('/api/data-management/webosteo-import', heavyOperationLimiter, authMidd
   const officeExists = db.prepare('SELECT id FROM offices WHERE id = ?').get(officeId);
   if (!officeExists) {
     return res.status(404).json({ message: 'Cabinet cible introuvable' });
+  }
+
+  // Garde anti-ecrasement : l'import efface tout le contenu du cabinet avant
+  // d'inserer. Si des patients existent deja, exiger une confirmation explicite
+  // plutot que de detruire des donnees reelles sur un mauvais choix de cabinet.
+  if (!confirmReplace) {
+    const existing = db.prepare('SELECT COUNT(*) AS n FROM patients WHERE office_id = ? AND is_deleted = 0').get(officeId);
+    if (existing && existing.n > 0) {
+      return res.status(409).json({
+        message: `Ce cabinet contient deja ${existing.n} patient(s). L'import les remplacera entierement. Confirmez pour continuer.`,
+        requiresConfirmation: true,
+        existingPatients: existing.n
+      });
+    }
   }
 
   const normalizedBase64 = contentBase64.includes(',')
@@ -8077,6 +8094,8 @@ app.post('/api/data-management/webosteo-import', heavyOperationLimiter, authMidd
       importedDeposits: result.importedDeposits,
       importedDocuments: result.importedDocuments,
       updatedRelatedPeople: result.updatedRelatedPeople,
+      // errorCount = total reel ; errors est tronque a 100 pour la reponse.
+      errorCount: result.errors.length,
       errors: result.errors.slice(0, 100),
       tempPasswords: result.tempPasswords,
       listing: result.listing
@@ -10486,17 +10505,11 @@ app.get('/api/patients', authMiddleware, requireAnyPermission(['read-patient-lis
 
   const patients = [];
   for (const row of rows) {
-    // For admins (visiblePatientIds === null): only show patients with activity.
+    // For admins (visiblePatientIds === null): every patient is listed, including a
+    // file created a moment ago that has no appointment or consultation yet.
     // For practitioners: only show patients in their accessible offices.
-    if (visiblePatientIds !== null) {
-      if (!visiblePatientIds.has(Number(row.id))) {
-        continue;
-      }
-    } else {
-      const count = Number(activityCountByPatientId.get(Number(row.id)) ?? 0);
-      if (count <= 0) {
-        continue;
-      }
+    if (visiblePatientIds !== null && !visiblePatientIds.has(Number(row.id))) {
+      continue;
     }
 
     const consultationCount = Number(activityCountByPatientId.get(Number(row.id)) ?? 0);

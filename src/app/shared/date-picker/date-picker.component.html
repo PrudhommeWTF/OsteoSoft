@@ -1,28 +1,48 @@
-<div
+<!-- Déclencheur : vrai bouton (clavier + lecteur d'écran). Son nom accessible
+     = libellé du champ + date choisie en toutes lettres. -->
+<button
+  #trigger
+  type="button"
   class="os-dp-field"
+  [id]="triggerId"
   [class.os-dp-field--disabled]="isDisabled()"
+  [disabled]="isDisabled()"
+  aria-haspopup="dialog"
+  [attr.aria-expanded]="isPanelOpen()"
+  [attr.aria-labelledby]="labelledBy()"
   (click)="openPanel()"
-  [attr.aria-disabled]="isDisabled() ? 'true' : null"
+  (keydown.arrowdown)="$event.preventDefault(); openPanel()"
+  (focus)="linkLabel()"
 >
-  <span class="os-dp-field-value" [class.os-dp-field-value--placeholder]="!displayValue()">
+  <span class="os-dp-field-value" [class.os-dp-field-value--placeholder]="!displayValue()" aria-hidden="true">
     {{ displayValue() || computedPlaceholder }}
   </span>
   <i class="fa-solid fa-calendar-days os-dp-field-icon" aria-hidden="true"></i>
-</div>
+</button>
+<span class="visually-hidden" [id]="uid + '-label'">{{ ariaLabel || 'Date' }}</span>
+<span class="visually-hidden" [id]="uid + '-value'">{{ spokenValue() }}</span>
 
 @if (isPanelOpen()) {
   <!-- Backdrop overlay — click closes panel -->
   <div class="os-dp-overlay" (click)="cancelSelection()" aria-hidden="true"></div>
 
   <!-- Modal popup -->
-  <div class="os-dp-popup" role="dialog" aria-modal="true" [attr.aria-label]="'Sélecteur de date'">
+  <div
+    #popup
+    class="os-dp-popup"
+    role="dialog"
+    aria-modal="true"
+    aria-label="Sélecteur de date"
+    tabindex="-1"
+    (keydown)="onPopupKeydown($event)"
+  >
 
     <!-- ── Header ───────────────────────────────────────────────────────────── -->
     <div class="os-dp-popup-inner">
 
       <!-- Tabs (flexible mode only) -->
       @if (mode === 'flexible') {
-        <div class="os-dp-tabs" role="tablist">
+        <div class="os-dp-tabs" role="tablist" aria-label="Précision de la date">
           <button
             type="button"
             class="os-dp-tab"
@@ -56,16 +76,16 @@
           type="button"
           class="os-dp-nav-btn"
           (click)="prevPanel()"
-          aria-label="Précédent"
+          [attr.aria-label]="prevLabel()"
         >
           <i class="fa-solid fa-chevron-left" aria-hidden="true"></i>
         </button>
-        <span class="os-dp-nav-label">{{ panelLabel() }}</span>
+        <span class="os-dp-nav-label" [id]="uid + '-title'" aria-live="polite">{{ panelLabel() }}</span>
         <button
           type="button"
           class="os-dp-nav-btn"
           (click)="nextPanel()"
-          aria-label="Suivant"
+          [attr.aria-label]="nextLabel()"
         >
           <i class="fa-solid fa-chevron-right" aria-hidden="true"></i>
         </button>
@@ -82,29 +102,64 @@
             <span>{{ d }}</span>
           }
         </div>
-        <div class="os-dp-day-grid" role="grid">
+        <div
+          class="os-dp-day-grid"
+          role="group"
+          [attr.aria-labelledby]="uid + '-title'"
+          [attr.aria-describedby]="uid + '-hint'"
+          (keydown)="onDayGridKeydown($event)"
+        >
           @for (cell of panelDays(); track $index) {
             <button
               type="button"
-              class="os-dp-day"
-              role="gridcell"
+              class="os-dp-day tabular-nums"
               [class.os-dp-day--selected]="isDaySelected(cell)"
               [class.os-dp-day--today]="isToday(cell) && !isDaySelected(cell)"
               [class.os-dp-day--other]="cell.isOtherMonth"
               [class.os-dp-day--disabled]="isDayDisabled(cell)"
               [disabled]="isDayDisabled(cell)"
               [attr.aria-pressed]="isDaySelected(cell)"
-              [attr.aria-label]="cell.day + '/' + cell.month + '/' + cell.year"
+              [attr.aria-current]="isToday(cell) ? 'date' : null"
+              [attr.aria-label]="cell.label"
+              [attr.data-date]="cell.key"
+              [attr.tabindex]="cell.key === tabbableDayKey() ? 0 : -1"
               (click)="selectDay(cell)"
             >{{ cell.day }}</button>
           }
         </div>
+        <p class="visually-hidden" [id]="uid + '-hint'">
+          Flèches pour changer de jour, Page précédente et Page suivante pour changer de mois, Entrée pour choisir, Échap pour fermer.
+        </p>
+
+        <!-- Saisie directe au clavier (plus rapide pour une date de naissance) -->
+        <div class="os-dp-typed">
+          <label class="os-dp-typed-label" [for]="uid + '-typed'">Ou saisir la date</label>
+          <input
+            #typed
+            type="text"
+            class="os-dp-typed-input tabular-nums"
+            [id]="uid + '-typed'"
+            [name]="uid + '-typed'"
+            inputmode="numeric"
+            autocomplete="off"
+            spellcheck="false"
+            maxlength="10"
+            [placeholder]="typedPlaceholder"
+            [attr.aria-invalid]="typedError() ? 'true' : null"
+            [attr.aria-describedby]="typedError() ? uid + '-typed-error' : null"
+            (change)="commitTyped(typed, false)"
+            (keydown.enter)="$event.preventDefault(); $event.stopPropagation(); commitTyped(typed, true)"
+          />
+        </div>
+        @if (typedError()) {
+          <p class="os-dp-typed-error" role="alert" [id]="uid + '-typed-error'">{{ typedError() }}</p>
+        }
 
         <!-- Time row (datetime mode only) -->
         @if (mode === 'datetime') {
           <div class="os-dp-time-row">
             <i class="fa-solid fa-clock" aria-hidden="true"></i>
-            <span class="os-dp-time-label">Heure</span>
+            <span class="os-dp-time-label" aria-hidden="true">Heure</span>
             <select
               class="os-dp-time-select"
               [value]="pendingHour()"
@@ -132,17 +187,18 @@
 
       <!-- Month grid -->
       @if (showingMonthGrid()) {
-        <div class="os-dp-month-grid" role="grid">
+        <div class="os-dp-month-grid" role="group" [attr.aria-label]="'Mois de ' + panelYear()" (keydown)="onCellGridKeydown($event)">
           @for (m of months; track m.value) {
             <button
               type="button"
               class="os-dp-month-cell"
-              role="gridcell"
               [class.os-dp-month-cell--selected]="isMonthSelected(m.value)"
               [class.os-dp-month-cell--current]="isCurrentMonth(m.value) && !isMonthSelected(m.value)"
               [class.os-dp-month-cell--disabled]="isMonthDisabled(m.value)"
               [disabled]="isMonthDisabled(m.value)"
               [attr.aria-pressed]="isMonthSelected(m.value)"
+              [attr.aria-current]="isCurrentMonth(m.value) ? 'date' : null"
+              [attr.aria-label]="monthsLong[m.value - 1] + ' ' + panelYear()"
               (click)="selectMonth(m.value)"
             >{{ m.label }}</button>
           }
@@ -151,17 +207,17 @@
 
       <!-- Year grid -->
       @if (showingYearGrid()) {
-        <div class="os-dp-year-grid" role="grid">
+        <div class="os-dp-year-grid" role="group" [attr.aria-labelledby]="uid + '-title'" (keydown)="onCellGridKeydown($event)">
           @for (year of visibleYears(); track year) {
             <button
               type="button"
-              class="os-dp-year-cell"
-              role="gridcell"
+              class="os-dp-year-cell tabular-nums"
               [class.os-dp-year-cell--selected]="isYearSelected(year)"
               [class.os-dp-year-cell--current]="isCurrentYear(year) && !isYearSelected(year)"
               [class.os-dp-year-cell--disabled]="isYearDisabled(year)"
               [disabled]="isYearDisabled(year)"
               [attr.aria-pressed]="isYearSelected(year)"
+              [attr.aria-current]="isCurrentYear(year) ? 'date' : null"
               (click)="selectYear(year)"
             >{{ year }}</button>
           }

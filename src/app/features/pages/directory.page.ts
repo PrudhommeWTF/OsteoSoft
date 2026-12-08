@@ -1,18 +1,28 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ReactiveFormsModule, FormBuilder, Validators } from '@angular/forms';
+import { ActivatedRoute, Router } from '@angular/router';
 
 import { ApiService } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
 import { DirectoryContact, DirectoryContactPayload, OfficeOption } from '../../core/api.types';
+import { AutofocusDirective } from '../../core/autofocus.directive';
 import { sanitizeCellValue } from '../../core/xlsx-export.utils';
+import { DialogFocusDirective } from '../../core/dialog-focus.directive';
 
 type ContactKindFilter = 'all' | 'person' | 'company';
+
+// Valeurs lisibles dans l'adresse de la page (?type=personnes)
+const KIND_URL_VALUES: Readonly<Record<ContactKindFilter, string | null>> = {
+  all: null,
+  person: 'personnes',
+  company: 'societes'
+};
 
 @Component({
   selector: 'app-directory-page',
   standalone: true,
-  imports: [ReactiveFormsModule],
+  imports: [ReactiveFormsModule, AutofocusDirective, DialogFocusDirective],
   templateUrl: './directory.page.html',
   styleUrl: './directory.page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush
@@ -21,6 +31,9 @@ export class DirectoryPage {
   private readonly api = inject(ApiService);
   private readonly auth = inject(AuthService);
   private readonly fb = inject(FormBuilder);
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+  private searchUrlTimer: ReturnType<typeof setTimeout> | null = null;
 
   readonly isLoading = signal(false);
   readonly isSaving = signal(false);
@@ -153,7 +166,48 @@ export class DirectoryPage {
   });
 
   constructor() {
+    this.restoreFromUrl();
+    inject(DestroyRef).onDestroy(() => {
+      if (this.searchUrlTimer) clearTimeout(this.searchUrlTimer);
+    });
     void this.loadContacts();
+  }
+
+  /**
+   * État partageable dans l'adresse de la page : recherche (q) et type de
+   * contact (type). Un lien copié ou le bouton Retour retrouve le même affichage.
+   */
+  private restoreFromUrl(): void {
+    const params = this.route.snapshot.queryParamMap;
+    this.search.set(params.get('q') ?? '');
+    const type = params.get('type');
+    if (type === KIND_URL_VALUES.person) {
+      this.kindFilter.set('person');
+    } else if (type === KIND_URL_VALUES.company) {
+      this.kindFilter.set('company');
+    }
+  }
+
+  private syncUrl(): void {
+    // Ne jamais interrompre une navigation déjà lancée vers une autre page.
+    if (this.router.currentNavigation()) {
+      return;
+    }
+
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: {
+        q: this.search().trim() || null,
+        type: KIND_URL_VALUES[this.kindFilter()]
+      },
+      queryParamsHandling: 'merge',
+      replaceUrl: true
+    });
+  }
+
+  /** Après un enregistrement refusé : ramène le curseur sur le champ à corriger. */
+  private focusField(id: string): void {
+    document.getElementById(id)?.focus();
   }
 
   async loadContacts(): Promise<void> {
@@ -171,16 +225,16 @@ export class DirectoryPage {
     } catch (error) {
       if (error instanceof HttpErrorResponse) {
         if (error.status === 403) {
-          this.errorMessage.set('Accès refusé au répertoire (droits insuffisants).');
+          this.errorMessage.set('Votre compte n’a pas accès au répertoire. Demandez à l’administrateur du cabinet de vous donner ce droit.');
         } else if (error.status === 401) {
-          this.errorMessage.set('Session expiree. Reconnectez-vous puis reessayez.');
+          this.errorMessage.set('Votre session a expiré. Reconnectez-vous puis réessayez.');
         } else if (error.status === 0) {
-          this.errorMessage.set('Serveur API inaccessible. Verifiez que le backend est demarre.');
+          this.errorMessage.set('Le logiciel ne répond pas. Vérifiez votre connexion puis rechargez la page.');
         } else {
-          this.errorMessage.set('Impossible de charger le répertoire.');
+          this.errorMessage.set('Le répertoire n’a pas pu s’afficher. Rechargez la page\u00a0; si le problème continue, vérifiez votre connexion.');
         }
       } else {
-        this.errorMessage.set('Impossible de charger le répertoire.');
+        this.errorMessage.set('Le répertoire n’a pas pu s’afficher. Rechargez la page\u00a0; si le problème continue, vérifiez votre connexion.');
       }
     } finally {
       this.isLoading.set(false);
@@ -190,6 +244,9 @@ export class DirectoryPage {
   onSearch(value: string): void {
     this.search.set(value);
     this.currentPage.set(1);
+    // Adresse mise à jour après une courte pause, pas à chaque lettre tapée.
+    if (this.searchUrlTimer) clearTimeout(this.searchUrlTimer);
+    this.searchUrlTimer = setTimeout(() => this.syncUrl(), 300);
   }
 
   async onOfficeChange(value: string): Promise<void> {
@@ -225,6 +282,7 @@ export class DirectoryPage {
   async onKindFilterChange(value: ContactKindFilter): Promise<void> {
     this.kindFilter.set(value);
     this.currentPage.set(1);
+    this.syncUrl();
     await this.loadContacts();
   }
 
@@ -279,6 +337,10 @@ export class DirectoryPage {
       return;
     }
 
+    if (this.form.dirty && !window.confirm('Fermer sans enregistrer ?\n\nCe que vous avez saisi sera perdu.')) {
+      return;
+    }
+
     this.isModalOpen.set(false);
     this.modalError.set('');
   }
@@ -290,12 +352,28 @@ export class DirectoryPage {
     }
     if (this.form.invalid || this.isSaving()) {
       this.form.markAllAsTouched();
+      // Message affiché près du bouton : dire ce qui bloque et comment corriger
+      if (this.form.invalid) {
+        this.modalError.set(
+          this.form.controls.email.invalid
+            ? 'L’adresse e-mail n’est pas complète. Corrigez-la (exemple\u00a0: nom@exemple.fr) ou laissez-la vide.'
+            : this.form.controls.officeId.invalid
+              ? 'Choisissez le cabinet auquel rattacher ce contact.'
+              : 'Un des champs contient un texte trop long. Raccourcissez-le puis enregistrez à nouveau.'
+        );
+        const invalidName = Object.entries(this.form.controls).find(([, control]) => control.invalid)?.[0];
+        const invalidElement = invalidName
+          ? document.querySelector<HTMLElement>(`#directory-contact-form [formcontrolname="${invalidName}"]`)
+          : null;
+        invalidElement?.focus();
+      }
       return;
     }
 
     const value = this.form.getRawValue();
     if (!value.firstName.trim() && !value.lastName.trim() && !value.organization.trim()) {
-      this.modalError.set('Renseignez au moins un nom ou une organisation.');
+      this.modalError.set('Il manque un nom\u00a0: indiquez au moins un nom, un prénom ou une organisation.');
+      this.focusField('contact-last-name');
       return;
     }
 
@@ -335,14 +413,14 @@ export class DirectoryPage {
     } catch (error) {
       if (error instanceof HttpErrorResponse) {
         if (error.status === 403) {
-          this.modalError.set('Vous n\'avez pas les droits pour cette action.');
+          this.modalError.set('Votre compte n’a pas le droit de faire cette action. Demandez à l’administrateur du cabinet.');
         } else if (error.status === 404) {
-          this.modalError.set('Cabinet introuvable.');
+          this.modalError.set('Le cabinet choisi n’existe plus. Choisissez un autre cabinet puis enregistrez à nouveau.');
         } else {
-          this.modalError.set('Impossible d\'enregistrer ce contact.');
+          this.modalError.set('Le contact n’a pas pu être enregistré. Vérifiez votre connexion puis réessayez.');
         }
       } else {
-        this.modalError.set('Impossible d\'enregistrer ce contact.');
+        this.modalError.set('Le contact n’a pas pu être enregistré. Vérifiez votre connexion puis réessayez.');
       }
     } finally {
       this.isSaving.set(false);
@@ -354,7 +432,7 @@ export class DirectoryPage {
       return;
     }
 
-    const confirmed = window.confirm(`Supprimer le contact ${contact.displayName} ?`);
+    const confirmed = window.confirm(`Supprimer définitivement le contact ${this.contactName(contact)} ?`);
     if (!confirmed) {
       return;
     }
@@ -364,10 +442,10 @@ export class DirectoryPage {
 
     try {
       await this.api.deleteDirectoryContact(contact.id);
-      this.successMessage.set('Contact supprime.');
+      this.successMessage.set('Contact supprimé.');
       await this.loadContacts();
     } catch {
-      this.errorMessage.set('Impossible de supprimer ce contact.');
+      this.errorMessage.set('Le contact n’a pas pu être supprimé. Réessayez dans un instant.');
     } finally {
       this.isDeletingId.set(null);
     }
@@ -463,10 +541,10 @@ export class DirectoryPage {
         );
       }
 
-      this.successMessage.set('Export du répertoire terminé.');
+      this.successMessage.set('Le répertoire a été téléchargé sur votre ordinateur.');
       this.closeExportModal();
     } catch {
-      this.exportError.set('Impossible d\'exporter le répertoire.');
+      this.exportError.set('Le répertoire n’a pas pu être téléchargé. Réessayez dans un instant.');
     } finally {
       this.isExporting.set(false);
     }
@@ -496,7 +574,7 @@ export class DirectoryPage {
   }
 
   kindLabel(kind: 'person' | 'company'): string {
-    return kind === 'company' ? 'Societe' : 'Personne';
+    return kind === 'company' ? 'Société' : 'Personne';
   }
 
   contactName(contact: DirectoryContact): string {

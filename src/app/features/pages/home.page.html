@@ -1,7 +1,8 @@
 @if (isLoading()) {
   <!-- Skeleton loading -->
-  <div class="skeleton-greeting"></div>
-  <div class="kpi-grid">
+  <div class="visually-hidden" role="status">Chargement du tableau de bord…</div>
+  <div class="skeleton-greeting" aria-hidden="true"></div>
+  <div class="kpi-grid" aria-hidden="true">
     @for (_ of [1,2,3,4]; track $index) {
       <div class="kpi-card skeleton-card"></div>
     }
@@ -10,13 +11,14 @@
   <!-- ── Greeting header ── -->
   <section class="greeting-row" aria-label="Salutation">
     <div class="greeting-left">
-      <p class="greeting-date">{{ todayLong() }}</p>
-      <h1 class="greeting-title">Bonjour{{ greetingFirstName() ? ', ' + greetingFirstName() : '' }}</h1>
+      <p class="greeting-date tabular-nums">{{ todayLong() }}</p>
+      <!-- Le <h1> de la page est rendu par le bandeau de l'application. -->
+      <h2 class="greeting-title">Bonjour{{ greetingFirstName() ? ', ' + greetingFirstName() : '' }}</h2>
     </div>
     @if (nextAppointment()) {
-      <div class="next-rdv-card" aria-label="Prochain rendez-vous">
+      <div class="next-rdv-card">
         <span class="next-rdv-dot" aria-hidden="true"></span>
-        <span class="next-rdv-time">{{ nextAppointmentLabel() }}</span>
+        <span class="next-rdv-time tabular-nums">{{ nextAppointmentLabel() }}</span>
         <span class="next-rdv-label">· prochain rendez-vous</span>
       </div>
     }
@@ -26,7 +28,7 @@
   <section class="kpi-grid" aria-label="Indicateurs clés">
     <article class="kpi-card">
       <div class="kpi-header">
-        <span class="kpi-icon"><i class="fa-solid fa-stethoscope" aria-hidden="true"></i></span>
+        <span class="kpi-icon" aria-hidden="true"><i class="fa-solid fa-stethoscope" aria-hidden="true"></i></span>
         <span [class]="'kpi-badge ' + kpiBadge1().cls">
           @if (kpiBadge1().icon) { <i [class]="'fa-solid ' + kpiBadge1().icon" aria-hidden="true"></i> }
           {{ kpiBadge1().text }}
@@ -38,19 +40,19 @@
 
     <article class="kpi-card">
       <div class="kpi-header">
-        <span class="kpi-icon"><i class="fa-solid fa-calendar-check" aria-hidden="true"></i></span>
+        <span class="kpi-icon" aria-hidden="true"><i class="fa-solid fa-calendar-check" aria-hidden="true"></i></span>
         <span [class]="'kpi-badge ' + kpiBadge2().cls">
           @if (kpiBadge2().icon) { <i [class]="'fa-solid ' + kpiBadge2().icon" aria-hidden="true"></i> }
           {{ kpiBadge2().text }}
         </span>
       </div>
       <div class="kpi-value tabular-nums">{{ kpiUpcomingAppointments() }}</div>
-      <div class="kpi-label">RDV à venir</div>
+      <div class="kpi-label">Rendez-vous à venir</div>
     </article>
 
     <article class="kpi-card">
       <div class="kpi-header">
-        <span class="kpi-icon"><i class="fa-solid fa-users" aria-hidden="true"></i></span>
+        <span class="kpi-icon" aria-hidden="true"><i class="fa-solid fa-users" aria-hidden="true"></i></span>
         <span [class]="'kpi-badge ' + kpiBadge3().cls">
           @if (kpiBadge3().icon) { <i [class]="'fa-solid ' + kpiBadge3().icon" aria-hidden="true"></i> }
           {{ kpiBadge3().text }}
@@ -62,7 +64,7 @@
 
     <article class="kpi-card">
       <div class="kpi-header">
-        <span class="kpi-icon"><i class="fa-solid fa-euro-sign" aria-hidden="true"></i></span>
+        <span class="kpi-icon" aria-hidden="true"><i class="fa-solid fa-euro-sign" aria-hidden="true"></i></span>
         <span [class]="'kpi-badge ' + kpiBadge4().cls">
           @if (kpiBadge4().icon) { <i [class]="'fa-solid ' + kpiBadge4().icon" aria-hidden="true"></i> }
           {{ kpiBadge4().text }}
@@ -92,23 +94,56 @@
         </div>
         <div class="agenda-list">
           @if (todayEvents().length === 0) {
-            <p class="empty-state">Aucun rendez-vous aujourd'hui.</p>
+            <div class="empty-state empty-state--cta">
+              <p>Aucun rendez-vous aujourd'hui.</p>
+              @if (canCreateAppointment()) {
+                <button type="button" class="agenda-start agenda-start--outline" (click)="newAppointment()">
+                  <i class="fa-solid fa-calendar-plus" aria-hidden="true"></i>Prendre un rendez-vous
+                </button>
+              }
+            </div>
           } @else {
             @for (event of todayEvents(); track event.id) {
-              <div class="agenda-item" [routerLink]="['/patients', event.patientId]" role="button" tabindex="0">
-                <div class="agenda-time-block">
-                  <span class="agenda-time">{{ formatTime(event.start) }}</span>
-                  <span class="agenda-dur">{{ formatDuration(agendaSessionMinutes()) }}</span>
-                </div>
-                <div class="agenda-bar" aria-hidden="true"></div>
-                <div class="agenda-avatar" aria-hidden="true">{{ getEventInitials(event.patient) }}</div>
-                <div class="agenda-info">
-                  <span class="agenda-patient">{{ event.patient }}</span>
-                  <span class="agenda-reason">{{ event.reason || event.consultationType }}</span>
-                </div>
-                <span class="status-badge" [class]="getStatusClass(event.status)">
-                  {{ getStatusLabel(event.status) }}
-                </span>
+              <div class="agenda-item" [class.agenda-item--private]="event.isPrivate">
+                @if (event.isPrivate) {
+                  <div class="agenda-main">
+                    <div class="agenda-time-block">
+                      <span class="agenda-time tabular-nums">{{ formatTime(event.start) }}</span>
+                      <span class="agenda-dur tabular-nums">{{ formatDuration(agendaSessionMinutes()) }}</span>
+                    </div>
+                    <div class="agenda-bar" aria-hidden="true"></div>
+                    <div class="agenda-avatar" aria-hidden="true"><i class="fa-solid fa-lock" aria-hidden="true"></i></div>
+                    <div class="agenda-info">
+                      <span class="agenda-patient" [attr.title]="event.privateReason || null">{{ event.privateReason || 'Créneau personnel' }}</span>
+                      <span class="agenda-reason">Créneau personnel</span>
+                    </div>
+                  </div>
+                } @else {
+                  <a class="agenda-main" [routerLink]="['/patients', event.patientId]" [attr.aria-label]="'Ouvrir la fiche de ' + event.patient">
+                    <div class="agenda-time-block">
+                      <span class="agenda-time tabular-nums">{{ formatTime(event.start) }}</span>
+                      <span class="agenda-dur tabular-nums">{{ formatDuration(agendaSessionMinutes()) }}</span>
+                    </div>
+                    <div class="agenda-bar" aria-hidden="true"></div>
+                    <div class="agenda-avatar" aria-hidden="true">{{ getEventInitials(event.patient) }}</div>
+                    <div class="agenda-info">
+                      <span class="agenda-patient" [attr.title]="event.patient">{{ event.patient }}</span>
+                      <span class="agenda-reason" [attr.title]="event.reason || event.consultationType">{{ event.reason || event.consultationType }}</span>
+                    </div>
+                  </a>
+                  <span class="status-badge" [class]="getStatusClass(event.status)">
+                    {{ getStatusLabel(event.status) }}
+                  </span>
+                  @if (event.consultationId) {
+                    <a class="agenda-start agenda-start--outline" [routerLink]="['/patients', event.patientId, 'consultations', event.consultationId]" [attr.aria-label]="'Voir la consultation de ' + event.patient">
+                      <i class="fa-solid fa-file-lines" aria-hidden="true"></i>Voir la consultation
+                    </a>
+                  } @else if (canCreateConsultation()) {
+                    <a class="agenda-start" [routerLink]="['/patients', event.patientId, 'consultations', 'nouvelle']" [attr.aria-label]="'Commencer la consultation de ' + event.patient">
+                      <i class="fa-solid fa-stethoscope" aria-hidden="true"></i>Commencer
+                    </a>
+                  }
+                }
               </div>
             }
           }
@@ -124,13 +159,13 @@
               Consultations par mois
             </h2>
             @if (monthlyTotal() > 0) {
-              <p class="dash-card-subtitle">Année en cours · {{ monthlyTotal() }} consultations</p>
+              <p class="dash-card-subtitle tabular-nums">Année en cours · {{ monthlyTotal() }} consultations</p>
             }
           </div>
         </div>
         @if (hasMonthlyChartData()) {
           <div class="chart-host">
-            <canvas #monthlyChartHost aria-label="Histogramme des consultations mensuelles"></canvas>
+            <canvas #monthlyChartHost role="img" aria-label="Histogramme des consultations mensuelles"></canvas>
           </div>
         } @else {
           <p class="empty-state">Aucune consultation enregistrée sur la période.</p>
@@ -152,22 +187,22 @@
         @if (hasAgeBrackets()) {
           <div class="age-legend">
             <span class="age-legend-item">
-              <span class="age-legend-dot age-legend-dot--female"></span>Femmes
+              <span class="age-legend-dot age-legend-dot--female" aria-hidden="true"></span>Femmes
             </span>
             <span class="age-legend-item">
-              <span class="age-legend-dot age-legend-dot--male"></span>Hommes
+              <span class="age-legend-dot age-legend-dot--male" aria-hidden="true"></span>Hommes
             </span>
           </div>
           <div class="age-rows">
             @for (b of ageBrackets(); track b.label) {
               <div class="age-row">
-                <span class="age-row-label">{{ b.label }}</span>
-                <div class="age-bar-track">
+                <span class="age-row-label">{{ displayLabel(b.label) }}</span>
+                <div class="age-bar-track" aria-hidden="true">
                   <div class="age-bar-female" [style.width]="b.femaleW"></div>
                   <div class="age-bar-male" [style.width]="b.maleW"></div>
                   <div class="age-bar-unknown" [style.width]="b.unknownW"></div>
                 </div>
-                <span class="age-row-total">{{ b.total }}</span>
+                <span class="age-row-total tabular-nums">{{ b.total }}</span>
               </div>
             }
           </div>
@@ -184,7 +219,7 @@
             Paiements en attente
           </h2>
           @if (pendingBadgeLabel()) {
-            <span class="pending-badge">{{ pendingBadgeLabel() }}</span>
+            <span class="pending-badge tabular-nums">{{ pendingBadgeLabel() }}</span>
           }
         </div>
         <div class="payments-list">
@@ -192,27 +227,25 @@
             <p class="empty-state">Aucun paiement en attente.</p>
           } @else {
             @for (payment of pendingPaymentsPageItems(); track payment.invoiceNumber) {
-              <div
+              <a
                 class="payment-row"
                 [routerLink]="['/patients', payment.patientId]"
                 [queryParams]="payment.consultationId ? { consultationId: payment.consultationId } : null"
-                role="button"
-                tabindex="0"
               >
                 <span class="payment-icon" aria-hidden="true">
-                  <i class="fa-solid fa-file-invoice"></i>
+                  <i class="fa-solid fa-file-invoice" aria-hidden="true"></i>
                 </span>
-                <div class="payment-info">
-                  <span class="payment-patient">{{ payment.patientName }}</span>
-                  <span class="payment-meta">{{ payment.invoiceNumber }} · {{ payment.dueDateLabel }}</span>
-                </div>
-                <div class="payment-right">
+                <span class="payment-info">
+                  <span class="payment-patient" [attr.title]="payment.patientName">{{ payment.patientName }}</span>
+                  <span class="payment-meta tabular-nums">{{ payment.invoiceNumber }} · {{ payment.dueDateLabel }}</span>
+                </span>
+                <span class="payment-right">
                   <span class="payment-amount tabular-nums">{{ payment.amountLabel }}</span>
                   <span class="status-badge" [class]="getPaymentStatusClass(payment.status)">
-                    {{ payment.status }}
+                    {{ displayLabel(payment.status) }}
                   </span>
-                </div>
-              </div>
+                </span>
+              </a>
             }
           }
         </div>
@@ -225,9 +258,9 @@
               (click)="goToPendingPaymentsPage(pendingPaymentsPage() - 1)"
               aria-label="Page précédente"
             >
-              <i class="fa-solid fa-chevron-left"></i>
+              <i class="fa-solid fa-chevron-left" aria-hidden="true"></i>
             </button>
-            <span class="pag-info">{{ pendingPaymentsPage() }} / {{ pendingPaymentsTotalPages() }}</span>
+            <span class="pag-info tabular-nums" role="status" aria-live="polite">{{ pendingPaymentsPage() }} / {{ pendingPaymentsTotalPages() }}</span>
             <button
               type="button"
               class="pag-btn"
@@ -235,7 +268,7 @@
               (click)="goToPendingPaymentsPage(pendingPaymentsPage() + 1)"
               aria-label="Page suivante"
             >
-              <i class="fa-solid fa-chevron-right"></i>
+              <i class="fa-solid fa-chevron-right" aria-hidden="true"></i>
             </button>
           </div>
         }
@@ -253,7 +286,7 @@
           <div class="team-list">
             @for (m of teamMembers(); track m.id) {
               <div class="team-row">
-                <span class="team-avatar">{{ getPractitionerInitials(m.displayName) }}</span>
+                <span class="team-avatar" aria-hidden="true">{{ getPractitionerInitials(m.displayName) }}</span>
                 <div class="team-info">
                   <span class="team-name">
                     {{ m.displayName }}
@@ -267,7 +300,7 @@
                   </span>
                 </div>
                 @if (m.retro !== null) {
-                  <span class="team-retro" [class.team-retro--you]="m.isYou">{{ m.retro }}</span>
+                  <span class="team-retro tabular-nums" [class.team-retro--you]="m.isYou">{{ m.retro }}</span>
                 }
               </div>
             }

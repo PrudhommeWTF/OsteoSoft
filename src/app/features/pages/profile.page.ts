@@ -1,11 +1,49 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, Injector, afterNextRender, inject, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
+import { ActivatedRoute, Router } from '@angular/router';
 
 import { ApiService } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
 import { UpdateMyUserProfilePayload } from '../../core/api.types';
 import { ThemeMode, ThemeService } from '../../core/theme.service';
 import { BsTooltipDirective } from '../../core/bs-tooltip.directive';
+
+type ProfileTab = 'securite' | 'identite' | 'pro' | 'documents' | 'compta' | 'agenda' | 'consultation' | 'interface';
+
+// Rubrique où se trouve chaque champ : sert à y ramener l'utilisateur quand une saisie est refusée
+const ACCOUNT_CONTROL_TABS: Readonly<Record<string, ProfileTab>> = {
+  password: 'securite',
+  passwordConfirmation: 'securite',
+  lastName: 'identite',
+  firstName: 'identite',
+  email: 'identite',
+  mobilePhone: 'identite',
+  nameSuffixText: 'identite',
+  colorHex: 'identite',
+  siret: 'pro',
+  adeliCode: 'pro',
+  rppsCode: 'pro',
+  apeNafCode: 'pro',
+  bankName: 'pro',
+  iban: 'pro',
+  letterHeader: 'documents',
+  letterFooter: 'documents',
+  signatureText: 'documents',
+  invoiceMentions: 'documents',
+  defaultYearsForStatistics: 'compta',
+  defaultAgendaView: 'agenda'
+};
+
+const PREFERENCES_CONTROL_TABS: Readonly<Record<string, ProfileTab>> = {
+  consultationOrder: 'consultation',
+  groupConsultationsByYearFrom: 'consultation',
+  patientAutoSaveFrequency: 'consultation',
+  themeMode: 'interface',
+  patientRemarksDisplay: 'interface',
+  slotDurationMinutes: 'agenda',
+  displayHeight: 'agenda',
+  appointmentColorMode: 'agenda'
+};
 
 @Component({
   selector: 'app-profile-page',
@@ -19,14 +57,27 @@ export class ProfilePage {
   readonly authService = inject(AuthService);
   private readonly fb = inject(FormBuilder);
   private readonly themeService = inject(ThemeService);
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+  private readonly injector = inject(Injector);
+
+  // Rubriques, dans l'ordre d'affichage
+  readonly tabs: readonly { id: ProfileTab; label: string }[] = [
+    { id: 'identite', label: 'Identité' },
+    { id: 'pro', label: 'Informations professionnelles' },
+    { id: 'documents', label: 'Courriers et factures' },
+    { id: 'compta', label: 'Statistiques' },
+    { id: 'agenda', label: 'Agenda' },
+    { id: 'consultation', label: 'Consultations' },
+    { id: 'interface', label: 'Affichage' },
+    { id: 'securite', label: 'Mot de passe' }
+  ];
 
   readonly isLoading = signal(false);
   readonly isSaving = signal(false);
   readonly error = signal('');
   readonly success = signal('');
-  readonly activeTab = signal<'securite' | 'identite' | 'pro' | 'documents' | 'compta' | 'agenda' | 'consultation' | 'interface'>(
-    'identite'
-  );
+  readonly activeTab = signal<ProfileTab>('identite');
   readonly lockedRole = signal('');
   readonly lockedIsActive = signal(true);
   readonly lockedCabinets = signal<string[]>([]);
@@ -37,13 +88,13 @@ export class ProfilePage {
 
   readonly patientRemarksDisplayOptions = [
     { value: 'hidden' as const, label: 'Ne pas afficher' },
-    { value: 'edit' as const, label: 'Afficher en écriture' },
-    { value: 'readonly' as const, label: 'Afficher en lecture seule' }
+    { value: 'edit' as const, label: 'Afficher et pouvoir les modifier' },
+    { value: 'readonly' as const, label: 'Afficher sans pouvoir les modifier' }
   ];
 
   readonly appointmentColorModeOptions = [
-    { value: 'calendar' as const, label: 'Couleur du calendrier' },
-    { value: 'user' as const, label: 'Couleur de l’utilisateur' }
+    { value: 'calendar' as const, label: 'Couleur de l’agenda' },
+    { value: 'user' as const, label: 'Couleur du praticien' }
   ];
 
   readonly pdfDisplayModeOptions = [
@@ -52,9 +103,9 @@ export class ProfilePage {
   ];
 
   readonly themeModeOptions = [
-    { value: 'system' as const, label: 'Suivre le thème du système' },
-    { value: 'light' as const, label: 'Forcer le thème clair' },
-    { value: 'dark' as const, label: 'Forcer le thème sombre' }
+    { value: 'system' as const, label: 'Automatique (comme mon ordinateur)' },
+    { value: 'light' as const, label: 'Clair' },
+    { value: 'dark' as const, label: 'Sombre (fond foncé)' }
   ];
 
   readonly agendaViewOptions = ['Mois', 'Semaine', '3 jours', 'Jour'] as const;
@@ -111,6 +162,11 @@ export class ProfilePage {
   });
 
   constructor() {
+    // Rubrique ouverte reprise depuis l'adresse de la page (?rubrique=agenda)
+    const requestedTab = this.route.snapshot.queryParamMap.get('rubrique');
+    if (this.tabs.some((tab) => tab.id === requestedTab)) {
+      this.activeTab.set(requestedTab as ProfileTab);
+    }
     if (this.authService.mustChangePassword()) {
       this.activeTab.set('securite');
     }
@@ -121,12 +177,20 @@ export class ProfilePage {
     if (this.accountForm.invalid || this.preferencesForm.invalid) {
       this.accountForm.markAllAsTouched();
       this.preferencesForm.markAllAsTouched();
-      this.error.set('Veuillez corriger les champs invalides.');
+      // Dire quel champ bloque et dans quelle rubrique le corriger
+      this.error.set(
+        this.accountForm.controls.email.invalid
+          ? 'L’adresse e-mail n’est pas complète (exemple\u00a0: nom@exemple.fr). Corrigez-la dans la rubrique Identité puis enregistrez à nouveau.'
+          : 'Un des champs contient une valeur incorrecte ou un texte trop long. Corrigez-le puis enregistrez à nouveau.'
+      );
+      this.focusFirstInvalidField();
       return;
     }
 
     if (this.hasPasswordMismatch()) {
-      this.error.set('Les mots de passe saisis ne correspondent pas.');
+      this.error.set('Les deux mots de passe ne sont pas identiques. Retapez-les dans la rubrique Mot de passe, ou videz les deux champs pour garder l’actuel.');
+      this.accountForm.controls.passwordConfirmation.markAsTouched();
+      this.focusField('securite', 'passwordConfirmation');
       return;
     }
 
@@ -151,9 +215,9 @@ export class ProfilePage {
       });
 
       await this.authService.refreshSession();
-      this.success.set('Profil enregistré avec succès.');
+      this.success.set('Votre profil est enregistré.');
     } catch {
-      this.error.set('Impossible d’enregistrer votre profil.');
+      this.error.set('Votre profil n’a pas pu être enregistré. Vérifiez votre connexion puis réessayez.');
     } finally {
       this.isSaving.set(false);
     }
@@ -209,10 +273,15 @@ export class ProfilePage {
         this.preferencesForm.reset(preferences);
       }
     } catch {
-      this.error.set('Impossible de charger votre profil.');
+      this.error.set('Votre profil n’a pas pu s’afficher. Rechargez la page\u00a0; si le problème continue, vérifiez votre connexion.');
     } finally {
       this.isLoading.set(false);
     }
+  }
+
+  // Libellé affiché uniquement : la valeur envoyée au serveur ne change pas
+  consultationOrderLabel(option: 'Chronologique' | 'Antichronologique'): string {
+    return option === 'Chronologique' ? 'De la plus ancienne à la plus récente' : 'De la plus récente à la plus ancienne';
   }
 
   hasPasswordMismatch(): boolean {
@@ -226,12 +295,68 @@ export class ProfilePage {
     return password !== confirmation;
   }
 
-  toggleTab(tab: 'securite' | 'identite' | 'pro' | 'documents' | 'compta' | 'agenda' | 'consultation' | 'interface'): void {
-    this.activeTab.set(tab);
+  /** Affichage uniquement : le message n'apparaît qu'après avoir quitté le champ de confirmation. */
+  showPasswordMismatch(): boolean {
+    return this.hasPasswordMismatch() && this.accountForm.controls.passwordConfirmation.touched;
   }
 
-  isTabActive(tab: 'securite' | 'identite' | 'pro' | 'documents' | 'compta' | 'agenda' | 'consultation' | 'interface'): boolean {
+  toggleTab(tab: ProfileTab): void {
+    this.activeTab.set(tab);
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { rubrique: tab === 'identite' ? null : tab },
+      queryParamsHandling: 'merge',
+      replaceUrl: true
+    });
+  }
+
+  isTabActive(tab: ProfileTab): boolean {
     return this.activeTab() === tab;
+  }
+
+  /** Clavier : flèches gauche / droite, Début et Fin passent d'une rubrique à l'autre. */
+  onTabKeydown(event: KeyboardEvent): void {
+    const index = this.tabs.findIndex((tab) => tab.id === this.activeTab());
+    let next = index;
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+      next = (index + 1) % this.tabs.length;
+    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+      next = (index - 1 + this.tabs.length) % this.tabs.length;
+    } else if (event.key === 'Home') {
+      next = 0;
+    } else if (event.key === 'End') {
+      next = this.tabs.length - 1;
+    } else {
+      return;
+    }
+
+    event.preventDefault();
+    const tab = this.tabs[next].id;
+    this.toggleTab(tab);
+    document.getElementById(`prof-tab-${tab}`)?.focus();
+  }
+
+  /** Ouvre la rubrique du premier champ refusé et y place le curseur. */
+  private focusFirstInvalidField(): void {
+    const accountInvalid = Object.entries(this.accountForm.controls).find(([, control]) => control.invalid)?.[0];
+    const preferencesInvalid = Object.entries(this.preferencesForm.controls).find(([, control]) => control.invalid)?.[0];
+    const name = accountInvalid ?? preferencesInvalid;
+    if (!name) {
+      return;
+    }
+
+    const tab = accountInvalid ? ACCOUNT_CONTROL_TABS[name] : PREFERENCES_CONTROL_TABS[name];
+    this.focusField(tab ?? this.activeTab(), name);
+  }
+
+  private focusField(tab: ProfileTab, controlName: string): void {
+    if (this.activeTab() !== tab) {
+      this.toggleTab(tab);
+    }
+    afterNextRender(
+      () => document.querySelector<HTMLElement>(`#profile-form [formcontrolname="${controlName}"]`)?.focus(),
+      { injector: this.injector }
+    );
   }
 
   onThemeModePreviewChange(value: string): void {

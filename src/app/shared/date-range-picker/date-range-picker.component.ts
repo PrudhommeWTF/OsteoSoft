@@ -30,7 +30,7 @@ type DateRangePreset =
   | 'last-year';
 
 const PRESETS: { id: DateRangePreset; label: string }[] = [
-  { id: 'today', label: "Aujourd'hui" },
+  { id: 'today', label: 'Aujourd’hui' },
   { id: 'yesterday', label: 'Hier' },
   { id: 'week', label: 'Cette semaine' },
   { id: 'month', label: 'Ce mois-ci' },
@@ -39,6 +39,8 @@ const PRESETS: { id: DateRangePreset; label: string }[] = [
   { id: 'year', label: 'Cette année' },
   { id: 'last-year', label: 'Année dernière' },
 ];
+
+let nextUid = 0;
 
 /**
  * Date range picker wrapping two DatePickerComponent instances.
@@ -62,6 +64,8 @@ export class DateRangePickerComponent implements OnInit, OnChanges, OnDestroy {
   readonly fromCtrl = new FormControl<string | null>(null);
   readonly toCtrl = new FormControl<string | null>(null);
   readonly presets = PRESETS;
+  /** Identifiant unique : relie chaque libellé (« Du », « Au ») à son champ. */
+  readonly uid = `os-drp-${++nextUid}`;
 
   private readonly subs: Subscription[] = [];
   private emitting = false;

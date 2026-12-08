@@ -1,10 +1,10 @@
 @if (isLoading()) {
-  <div class="cw-loading">
+  <div class="cw-loading" role="status">
     <i class="fa-solid fa-circle-notch fa-spin" aria-hidden="true"></i>
     Chargement…
   </div>
 } @else if (loadError()) {
-  <div class="cw-error">
+  <div class="cw-error" role="alert">
     <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
     {{ loadError() }}
     <button type="button" class="cw-btn-outline" (click)="goBack()">Retour</button>
@@ -14,23 +14,23 @@
 <!-- ══ Topbar ══════════════════════════════════════════════════════════════ -->
 <header class="cw-topbar">
   <div class="cw-topbar-left">
-    <button type="button" class="cw-back-btn" (click)="goBack()" title="Retour à la fiche patient" bsTooltip>
+    <a class="cw-back-btn" [routerLink]="patientId() ? ['/patients', patientId()] : ['/patients']" aria-label="Retour à la fiche patient" title="Retour à la fiche patient" bsTooltip>
       <i class="fa-solid fa-arrow-left" aria-hidden="true"></i>
-    </button>
+    </a>
     <nav class="cw-breadcrumb" aria-label="Fil d'Ariane">
       <a [routerLink]="['/patients', patientId()]" class="cw-breadcrumb-link">{{ patient()?.fullName }}</a>
       <i class="fa-solid fa-chevron-right cw-breadcrumb-sep" aria-hidden="true"></i>
-      <span class="cw-breadcrumb-current">{{ pageTitle() }}</span>
+      <span class="cw-breadcrumb-current" aria-current="page">{{ pageTitle() }}</span>
     </nav>
   </div>
   <div class="cw-topbar-right">
     @if (autosaveState() !== 'disabled') {
-      <span class="cw-autosave-badge" [title]="autosaveStatusText()">
+      <span class="cw-autosave-badge tabular-nums" [title]="autosaveStatusText()">
         <i class="fa-solid fa-cloud-arrow-up" [class.cw-autosave-icon--saving]="autosaveState() === 'saving'" [class.cw-autosave-icon--error]="autosaveState() === 'error'" aria-hidden="true"></i>
         {{ autosaveStatusText() }}
       </span>
     }
-    <button type="button" class="cw-btn-outline" (click)="generatePdf()" [disabled]="isGeneratingPdf()" title="Aperçu PDF" bsTooltip>
+    <button type="button" class="cw-btn-outline" (click)="generatePdf()" [disabled]="isGeneratingPdf()" [attr.aria-busy]="isGeneratingPdf()" title="Aperçu PDF" bsTooltip>
       <i class="fa-solid fa-file-pdf" aria-hidden="true"></i>
       Aperçu PDF
     </button>
@@ -38,89 +38,105 @@
 </header>
 
 <!-- ══ Tab bar ═════════════════════════════════════════════════════════════ -->
-<nav class="cw-tabbar" role="tablist">
-  <button type="button" role="tab" class="cw-tab" [class.cw-tab--active]="activeTab() === 'consultation'" (click)="setTab('consultation')">
+<div class="cw-tabbar" role="tablist" aria-label="Rubriques de la consultation" (keydown)="onTabKeydown($event)">
+  <button type="button" role="tab" id="cw-tab-consultation" aria-controls="cw-panel-consultation" class="cw-tab" [class.cw-tab--active]="activeTab() === 'consultation'" [attr.aria-selected]="activeTab() === 'consultation'" [attr.tabindex]="activeTab() === 'consultation' ? 0 : -1" (click)="setTab('consultation')">
     <i class="fa-solid fa-notes-medical" aria-hidden="true"></i>
     Consultation
   </button>
-  <button type="button" role="tab" class="cw-tab" [class.cw-tab--active]="activeTab() === 'documents'" (click)="setTab('documents')">
+  <button type="button" role="tab" id="cw-tab-documents" aria-controls="cw-panel-documents" class="cw-tab" [class.cw-tab--active]="activeTab() === 'documents'" [attr.aria-selected]="activeTab() === 'documents'" [attr.tabindex]="activeTab() === 'documents' ? 0 : -1" (click)="setTab('documents')">
     <i class="fa-solid fa-paperclip" aria-hidden="true"></i>
     Documents patient
     @if (mode() === 'edit' && activeConsultationDocuments().length > 0) {
-      <span class="cw-tab-badge">{{ activeConsultationDocuments().length }}</span>
+      <span class="cw-tab-badge tabular-nums">{{ activeConsultationDocuments().length }}</span>
     }
     @if (mode() === 'create' && pendingNonLetterDocuments().length > 0) {
-      <span class="cw-tab-badge">{{ pendingNonLetterDocuments().length }}</span>
+      <span class="cw-tab-badge tabular-nums">{{ pendingNonLetterDocuments().length }}</span>
     }
   </button>
-  <button type="button" role="tab" class="cw-tab" [class.cw-tab--active]="activeTab() === 'courriers'" (click)="setTab('courriers')">
+  <button type="button" role="tab" id="cw-tab-courriers" aria-controls="cw-panel-courriers" class="cw-tab" [class.cw-tab--active]="activeTab() === 'courriers'" [attr.aria-selected]="activeTab() === 'courriers'" [attr.tabindex]="activeTab() === 'courriers' ? 0 : -1" (click)="setTab('courriers')">
     <i class="fa-solid fa-envelope-open-text" aria-hidden="true"></i>
     Courriers sortants
   </button>
-  <button type="button" role="tab" class="cw-tab" [class.cw-tab--active]="activeTab() === 'paiement'" (click)="setTab('paiement')">
+  <button type="button" role="tab" id="cw-tab-paiement" aria-controls="cw-panel-paiement" class="cw-tab" [class.cw-tab--active]="activeTab() === 'paiement'" [attr.aria-selected]="activeTab() === 'paiement'" [attr.tabindex]="activeTab() === 'paiement' ? 0 : -1" (click)="setTab('paiement')">
     <i class="fa-solid fa-euro-sign" aria-hidden="true"></i>
     Paiement
   </button>
-</nav>
+</div>
 
 <!-- ══ Body ════════════════════════════════════════════════════════════════ -->
 <div class="cw-body">
 
   <!-- ── Onglet Consultation ─────────────────────────────────────────────── -->
   @if (activeTab() === 'consultation') {
-    <div class="cw-consultation-grid" [formGroup]="editForm">
+    <div class="cw-consultation-grid" [formGroup]="editForm" role="tabpanel" id="cw-panel-consultation" aria-labelledby="cw-tab-consultation">
 
       <!-- Colonne gauche -->
       <div class="cw-col-left">
 
+        @if (mode() === 'create' && restoredDraftAt()) {
+          <div class="cw-draft-banner" role="status">
+            <i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i>
+            <span><strong>Votre saisie a été retrouvée.</strong> Brouillon du {{ restoredDraftLabel() }}. Vous pouvez continuer là où vous vous étiez arrêté.</span>
+            <button type="button" class="cw-btn-ghost" (click)="discardDraft()" [disabled]="isDiscardingDraft()">Repartir de zéro</button>
+          </div>
+        }
+
+        @if (isFirstConsultation()) {
+          <div class="cw-first-banner" role="status">
+            <i class="fa-solid fa-circle-check" aria-hidden="true"></i>
+            <span><strong>La fiche est créée.</strong> Voici la première consultation de {{ patient()?.fullName }} : remplissez ce que vous voulez, tout est facultatif.</span>
+          </div>
+        }
+
         <!-- Patient header -->
         <div class="cw-patient-header">
-          <div class="cw-patient-avatar">{{ patientInitials() }}</div>
+          <div class="cw-patient-avatar" aria-hidden="true">{{ patientInitials() }}</div>
           <div class="cw-patient-info">
-            <div class="cw-patient-name">
+            <!-- Le <h1> de la page est rendu par le bandeau de l'application. -->
+            <h2 class="cw-patient-name">
               {{ patient()?.fullName }}
               @if (sexIcon()) {
                 <i [class]="sexIcon() + ' ' + sexColorClass()" aria-hidden="true"></i>
               }
-            </div>
-            <div class="cw-patient-sub">
-              @if (patient()?.age) { {{ patient()?.age }} ans }
+            </h2>
+            <div class="cw-patient-sub tabular-nums">
+              @if (patient()?.age) { {{ patient()?.age }}&nbsp;ans }
               @if (patient()?.occupationOrSchool) { · {{ patient()?.occupationOrSchool }} }
             </div>
           </div>
         </div>
 
         <!-- Titre de la consultation -->
-        <input type="text" class="cw-title-input" formControlName="title" placeholder="Titre de la consultation…" autocomplete="off" maxlength="200" />
+        <input id="cw-title" type="text" name="consultation-title" class="cw-title-input" formControlName="title" placeholder="Titre de la consultation (ex.&nbsp;: lombalgie, suivi…)" aria-label="Titre de la consultation" autocomplete="off" maxlength="200" />
 
         <!-- Motif principal -->
         <div class="cw-card cw-editor-card">
           <div class="cw-editor-toolbar">
             <span class="cw-editor-label">Motif principal</span>
-            <div class="cw-toolbar-btns">
-              <button type="button" class="cw-toolbar-btn" (click)="applyEditorCommand('motifMainHtml', 'bold')" title="Gras"><i class="fa-solid fa-bold" aria-hidden="true"></i></button>
-              <button type="button" class="cw-toolbar-btn" (click)="applyEditorCommand('motifMainHtml', 'italic')" title="Italique"><i class="fa-solid fa-italic" aria-hidden="true"></i></button>
-              <button type="button" class="cw-toolbar-btn" (click)="applyEditorCommand('motifMainHtml', 'underline')" title="Souligné"><i class="fa-solid fa-underline" aria-hidden="true"></i></button>
-              <button type="button" class="cw-toolbar-btn" (click)="applyEditorCommand('motifMainHtml', 'insertUnorderedList')" title="Liste"><i class="fa-solid fa-list-ul" aria-hidden="true"></i></button>
+            <div class="cw-toolbar-btns" role="group" aria-label="Mise en forme">
+              <button type="button" class="cw-toolbar-btn" (click)="applyEditorCommand('motifMainHtml', 'bold')" aria-label="Gras" title="Gras"><i class="fa-solid fa-bold" aria-hidden="true"></i></button>
+              <button type="button" class="cw-toolbar-btn" (click)="applyEditorCommand('motifMainHtml', 'italic')" aria-label="Italique" title="Italique"><i class="fa-solid fa-italic" aria-hidden="true"></i></button>
+              <button type="button" class="cw-toolbar-btn" (click)="applyEditorCommand('motifMainHtml', 'underline')" aria-label="Souligné" title="Souligné"><i class="fa-solid fa-underline" aria-hidden="true"></i></button>
+              <button type="button" class="cw-toolbar-btn" (click)="applyEditorCommand('motifMainHtml', 'insertUnorderedList')" aria-label="Liste à puces" title="Liste à puces"><i class="fa-solid fa-list-ul" aria-hidden="true"></i></button>
             </div>
           </div>
-          <div #motifMainEditor class="cw-editor" contenteditable="true" (input)="onRichTextInput('motifMainHtml', $event)"></div>
+          <div #motifMainEditor class="cw-editor" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Motif principal" placeholder="Ex.&nbsp;: douleur lombaire depuis trois semaines…" spellcheck="true" (input)="onRichTextInput('motifMainHtml', $event)"></div>
         </div>
 
         <!-- Schéma corporel (repliable) -->
         <div class="cw-schema-wrap">
-          <button type="button" class="cw-schema-toggle" (click)="isSchemaExpanded.set(!isSchemaExpanded())">
+          <button type="button" class="cw-schema-toggle" [attr.aria-expanded]="isSchemaExpanded()" aria-controls="cw-schema-panel" (click)="isSchemaExpanded.set(!isSchemaExpanded())">
             <span class="cw-schema-toggle-left">
               <i class="fa-solid fa-person-rays cw-schema-icon" aria-hidden="true"></i>
               <span>
                 <span class="cw-schema-toggle-title">Schéma corporel</span>
-                <span class="cw-schema-toggle-sub">· optionnel{{ schemaHtml() ? ' · dessiné' : '' }}</span>
+                <span class="cw-schema-toggle-sub">· facultatif{{ schemaHtml() ? ' · dessiné' : '' }}</span>
               </span>
             </span>
             <i class="fa-solid" [class.fa-chevron-down]="!isSchemaExpanded()" [class.fa-chevron-up]="isSchemaExpanded()" aria-hidden="true"></i>
           </button>
           @if (isSchemaExpanded()) {
-            <div class="cw-card cw-schema-card">
+            <div class="cw-card cw-schema-card" id="cw-schema-panel">
               <app-consultation-canvas
                 [value]="schemaHtml()"
                 (valueChange)="schemaHtml.set($event)"
@@ -133,38 +149,38 @@
         <div class="cw-card cw-editor-card">
           <div class="cw-editor-toolbar">
             <span class="cw-editor-label">Examen clinique / Tests</span>
-            <div class="cw-toolbar-btns">
-              <button type="button" class="cw-toolbar-btn" (click)="applyEditorCommand('testsHtml', 'bold')"><i class="fa-solid fa-bold" aria-hidden="true"></i></button>
-              <button type="button" class="cw-toolbar-btn" (click)="applyEditorCommand('testsHtml', 'italic')"><i class="fa-solid fa-italic" aria-hidden="true"></i></button>
-              <button type="button" class="cw-toolbar-btn" (click)="applyEditorCommand('testsHtml', 'insertUnorderedList')"><i class="fa-solid fa-list-ul" aria-hidden="true"></i></button>
+            <div class="cw-toolbar-btns" role="group" aria-label="Mise en forme">
+              <button type="button" class="cw-toolbar-btn" (click)="applyEditorCommand('testsHtml', 'bold')" aria-label="Gras" title="Gras"><i class="fa-solid fa-bold" aria-hidden="true"></i></button>
+              <button type="button" class="cw-toolbar-btn" (click)="applyEditorCommand('testsHtml', 'italic')" aria-label="Italique" title="Italique"><i class="fa-solid fa-italic" aria-hidden="true"></i></button>
+              <button type="button" class="cw-toolbar-btn" (click)="applyEditorCommand('testsHtml', 'insertUnorderedList')" aria-label="Liste à puces" title="Liste à puces"><i class="fa-solid fa-list-ul" aria-hidden="true"></i></button>
             </div>
           </div>
-          <div #testsEditor class="cw-editor" contenteditable="true" (input)="onRichTextInput('testsHtml', $event)"></div>
+          <div #testsEditor class="cw-editor" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Examen clinique et tests" placeholder="Ex.&nbsp;: ce que vous avez observé et testé…" spellcheck="true" (input)="onRichTextInput('testsHtml', $event)"></div>
         </div>
 
         <!-- Traitements -->
         <div class="cw-card cw-editor-card">
           <div class="cw-editor-toolbar">
             <span class="cw-editor-label">Techniques réalisées</span>
-            <div class="cw-toolbar-btns">
-              <button type="button" class="cw-toolbar-btn" (click)="applyEditorCommand('treatmentsHtml', 'bold')"><i class="fa-solid fa-bold" aria-hidden="true"></i></button>
-              <button type="button" class="cw-toolbar-btn" (click)="applyEditorCommand('treatmentsHtml', 'italic')"><i class="fa-solid fa-italic" aria-hidden="true"></i></button>
-              <button type="button" class="cw-toolbar-btn" (click)="applyEditorCommand('treatmentsHtml', 'insertUnorderedList')"><i class="fa-solid fa-list-ul" aria-hidden="true"></i></button>
+            <div class="cw-toolbar-btns" role="group" aria-label="Mise en forme">
+              <button type="button" class="cw-toolbar-btn" (click)="applyEditorCommand('treatmentsHtml', 'bold')" aria-label="Gras" title="Gras"><i class="fa-solid fa-bold" aria-hidden="true"></i></button>
+              <button type="button" class="cw-toolbar-btn" (click)="applyEditorCommand('treatmentsHtml', 'italic')" aria-label="Italique" title="Italique"><i class="fa-solid fa-italic" aria-hidden="true"></i></button>
+              <button type="button" class="cw-toolbar-btn" (click)="applyEditorCommand('treatmentsHtml', 'insertUnorderedList')" aria-label="Liste à puces" title="Liste à puces"><i class="fa-solid fa-list-ul" aria-hidden="true"></i></button>
             </div>
           </div>
-          <div #treatmentsEditor class="cw-editor" contenteditable="true" (input)="onRichTextInput('treatmentsHtml', $event)"></div>
+          <div #treatmentsEditor class="cw-editor" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Techniques réalisées" placeholder="Ex.&nbsp;: ce que vous avez fait pendant la séance…" spellcheck="true" (input)="onRichTextInput('treatmentsHtml', $event)"></div>
         </div>
 
         <!-- Remarques -->
         <div class="cw-card cw-editor-card">
           <div class="cw-editor-toolbar">
             <span class="cw-editor-label">Remarques</span>
-            <div class="cw-toolbar-btns">
-              <button type="button" class="cw-toolbar-btn" (click)="applyEditorCommand('remarksHtml', 'bold')"><i class="fa-solid fa-bold" aria-hidden="true"></i></button>
-              <button type="button" class="cw-toolbar-btn" (click)="applyEditorCommand('remarksHtml', 'italic')"><i class="fa-solid fa-italic" aria-hidden="true"></i></button>
+            <div class="cw-toolbar-btns" role="group" aria-label="Mise en forme">
+              <button type="button" class="cw-toolbar-btn" (click)="applyEditorCommand('remarksHtml', 'bold')" aria-label="Gras" title="Gras"><i class="fa-solid fa-bold" aria-hidden="true"></i></button>
+              <button type="button" class="cw-toolbar-btn" (click)="applyEditorCommand('remarksHtml', 'italic')" aria-label="Italique" title="Italique"><i class="fa-solid fa-italic" aria-hidden="true"></i></button>
             </div>
           </div>
-          <div #remarksEditor class="cw-editor cw-editor--short" contenteditable="true" (input)="onRichTextInput('remarksHtml', $event)"></div>
+          <div #remarksEditor class="cw-editor cw-editor--short" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Remarques" placeholder="Ex.&nbsp;: conseils donnés, suite à prévoir…" spellcheck="true" (input)="onRichTextInput('remarksHtml', $event)"></div>
         </div>
 
       </div>
@@ -174,17 +190,18 @@
 
         <!-- Séance -->
         <div class="cw-card">
-          <div class="cw-card-title">Séance</div>
+          <h2 class="cw-card-title">Séance</h2>
           <div class="cw-form-row">
-            <label class="cw-label">Début de consultation</label>
+            <label class="cw-label" for="cw-started-at">Début de consultation</label>
             <app-date-picker
+              id="cw-started-at"
               formControlName="startedAtLocal"
               [mode]="'datetime'"
             ></app-date-picker>
           </div>
           <div class="cw-form-row">
-            <label class="cw-label">Praticien</label>
-            <input type="text" class="cw-input" formControlName="practitioner" list="cw-practitioner-list" placeholder="Praticien…" autocomplete="off" />
+            <label class="cw-label" for="cw-practitioner">Praticien</label>
+            <input id="cw-practitioner" type="text" name="consultation-practitioner" class="cw-input" formControlName="practitioner" list="cw-practitioner-list" placeholder="Ex.&nbsp;: Dr Martin…" autocomplete="off" spellcheck="false" />
             <datalist id="cw-practitioner-list">
               @for (opt of practitionerOptions(); track opt.username) {
                 <option [value]="opt.displayName">{{ opt.label }}</option>
@@ -192,15 +209,15 @@
             </datalist>
           </div>
           <div class="cw-form-row">
-            <label class="cw-label">Profil de consultation</label>
-            <select class="cw-select" formControlName="profile" (change)="setProfile(editForm.controls.profile.value)">
+            <label class="cw-label" for="cw-profile">Profil de consultation</label>
+            <select id="cw-profile" name="consultation-profile" class="cw-select" formControlName="profile" (change)="setProfile(editForm.controls.profile.value)">
               @for (opt of profileOptions(); track opt) {
                 <option [value]="opt">{{ opt }}</option>
               }
             </select>
           </div>
           <label class="cw-checkbox-row">
-            <input type="checkbox" class="cw-checkbox" formControlName="important" />
+            <input type="checkbox" name="consultation-important" class="cw-checkbox" formControlName="important" />
             <span>Consultation importante</span>
             <i class="fa-solid fa-star cw-important-star" aria-hidden="true"></i>
           </label>
@@ -208,8 +225,8 @@
 
         <!-- EVA -->
         <div class="cw-card">
-          <div class="cw-card-title">Douleur — EVA</div>
-          <div class="cw-eva-scores">
+          <h2 class="cw-card-title">Douleur ressentie <span class="cw-card-title-hint">de 0 (aucune) à 10 (maximale)</span></h2>
+          <div class="cw-eva-scores tabular-nums" aria-hidden="true">
             <span class="cw-eva-value cw-eva-value--before">{{ editForm.controls.evaBefore.value }}</span>
             <i class="fa-solid fa-arrow-right-long cw-eva-arrow" aria-hidden="true"></i>
             <span class="cw-eva-value cw-eva-value--after">{{ editForm.controls.evaAfter.value }}</span>
@@ -220,34 +237,36 @@
             }
           </div>
           <div class="cw-form-row">
-            <label class="cw-label">EVA au début : {{ editForm.controls.evaBefore.value }}/10</label>
-            <input type="range" class="cw-slider cw-slider--before" min="0" max="10" formControlName="evaBefore"
+            <label class="cw-label tabular-nums" for="cw-eva-before">Avant la séance&nbsp;: {{ editForm.controls.evaBefore.value }}/10</label>
+            <input id="cw-eva-before" type="range" name="consultation-eva-before" class="cw-slider cw-slider--before" min="0" max="10" step="1" formControlName="evaBefore"
+              [attr.aria-valuetext]="editForm.controls.evaBefore.value + ' sur 10'"
               [style.background]="getEvaBackground(editForm.controls.evaBefore.value)" />
           </div>
           <div class="cw-form-row">
-            <label class="cw-label">EVA en fin : {{ editForm.controls.evaAfter.value }}/10</label>
-            <input type="range" class="cw-slider cw-slider--after" min="0" max="10" formControlName="evaAfter"
+            <label class="cw-label tabular-nums" for="cw-eva-after">Après la séance&nbsp;: {{ editForm.controls.evaAfter.value }}/10</label>
+            <input id="cw-eva-after" type="range" name="consultation-eva-after" class="cw-slider cw-slider--after" min="0" max="10" step="1" formControlName="evaAfter"
+              [attr.aria-valuetext]="editForm.controls.evaAfter.value + ' sur 10'"
               [style.background]="getEvaBackground(editForm.controls.evaAfter.value)" />
           </div>
         </div>
 
         <!-- Morphologie -->
         <div class="cw-card">
-          <div class="cw-card-title">Morphologie</div>
+          <h2 class="cw-card-title">Morphologie</h2>
           <div class="cw-morph-grid">
             <div class="cw-form-row">
-              <label class="cw-label">Taille (cm)</label>
-              <input type="text" class="cw-input" formControlName="heightCm" placeholder="170" />
+              <label class="cw-label" for="cw-height">Taille (cm)</label>
+              <input id="cw-height" type="text" inputmode="decimal" name="consultation-height-cm" class="cw-input tabular-nums" formControlName="heightCm" placeholder="Ex.&nbsp;: 170…" autocomplete="off" spellcheck="false" />
             </div>
             <div class="cw-form-row">
-              <label class="cw-label">Poids (kg)</label>
-              <input type="text" class="cw-input" formControlName="weightKg" placeholder="70" />
+              <label class="cw-label" for="cw-weight">Poids (kg)</label>
+              <input id="cw-weight" type="text" inputmode="decimal" name="consultation-weight-kg" class="cw-input tabular-nums" formControlName="weightKg" placeholder="Ex.&nbsp;: 70…" autocomplete="off" spellcheck="false" />
             </div>
           </div>
           @if (formBmi()) {
-            <div class="cw-bmi-block">
+            <div class="cw-bmi-block" role="status">
               <span class="cw-bmi-label">IMC calculé</span>
-              <span class="cw-bmi-value">{{ formBmi() }}</span>
+              <span class="cw-bmi-value tabular-nums">{{ formBmi() }}</span>
             </div>
           }
         </div>
@@ -256,11 +275,11 @@
         @if (reasonItems().length > 0) {
           <div class="cw-card">
             <div class="cw-card-title-row">
-              <span class="cw-card-title">Motifs du profil</span>
-              <span class="cw-card-subtitle">{{ selectedReasonItems().length }} sélectionné(s)</span>
+              <h2 class="cw-card-title">Motifs du profil</h2>
+              <span class="cw-card-subtitle tabular-nums">{{ selectedReasonItems().length }} sélectionné(s)</span>
             </div>
             @if (officeName()) {
-              <div class="cw-card-office">Cabinet : {{ officeName() }}</div>
+              <div class="cw-card-office">Cabinet&nbsp;: {{ officeName() }}</div>
             }
             <div class="cw-reason-list">
               @for (item of reasonItems(); track item.reason) {
@@ -270,12 +289,12 @@
                       <input type="checkbox" class="cw-reason-check" [checked]="item.checked" (change)="setReasonChecked(item.reason, $any($event.target).checked)" />
                       {{ item.reason }}
                     </label>
-                    <button type="button" class="cw-reason-important" [class.cw-reason-important--active]="item.important" (click)="setReasonImportant(item.reason, !item.important)" title="Marquer comme important">
+                    <button type="button" class="cw-reason-important" [class.cw-reason-important--active]="item.important" [attr.aria-pressed]="item.important" [attr.aria-label]="'Marquer « ' + item.reason + ' » comme important'" (click)="setReasonImportant(item.reason, !item.important)" title="Marquer comme important">
                       <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
                     </button>
                   </div>
                   @if (item.checked) {
-                    <input type="text" class="cw-input cw-reason-value" placeholder="Préciser…" [value]="item.value" (input)="setReasonValue(item.reason, $any($event.target).value)" />
+                    <input type="text" class="cw-input cw-reason-value" placeholder="Ex.&nbsp;: côté droit, depuis 3 semaines…" autocomplete="off" [attr.aria-label]="'Précision pour ' + item.reason" [value]="item.value" (input)="setReasonValue(item.reason, $any($event.target).value)" />
                   }
                 </div>
               }
@@ -289,12 +308,12 @@
 
   <!-- ── Onglet Documents ────────────────────────────────────────────────── -->
   @if (activeTab() === 'documents') {
-    <div class="cw-tab-content">
+    <div class="cw-tab-content" role="tabpanel" id="cw-panel-documents" aria-labelledby="cw-tab-documents">
       <h2 class="cw-section-title">Documents patient</h2>
       <p class="cw-section-sub">Les documents sont chiffrés et liés au patient et à cette consultation.</p>
 
       @if (documentActionError()) {
-        <div class="cw-error-inline">{{ documentActionError() }}</div>
+        <div class="cw-error-inline" role="alert">{{ documentActionError() }}</div>
       }
 
       <!-- Dropzone -->
@@ -304,28 +323,28 @@
         <p class="cw-dropzone-text">Glissez-déposez vos documents ici</p>
         <label class="cw-dropzone-file-btn">
           Choisir un fichier
-          <input type="file" multiple hidden (change)="onDocumentFilesSelected($event)" />
+          <input type="file" multiple class="visually-hidden" (change)="onDocumentFilesSelected($event)" />
         </label>
         <p class="cw-dropzone-hint">Ordonnances, imagerie, comptes-rendus — PDF, images, DICOM</p>
         @if (isUploadingDocuments()) {
-          <span class="cw-uploading"><i class="fa-solid fa-circle-notch fa-spin" aria-hidden="true"></i> Téléversement…</span>
+          <span class="cw-uploading" role="status"><i class="fa-solid fa-circle-notch fa-spin" aria-hidden="true"></i> Téléversement…</span>
         }
       </div>
 
       <!-- Pending documents (create mode) -->
       @if (pendingNonLetterDocuments().length > 0) {
         <div class="cw-doc-list">
-          <div class="cw-doc-list-title">En attente d'enregistrement</div>
+          <h3 class="cw-doc-list-title">En attente d'enregistrement</h3>
           @for (doc of pendingNonLetterDocuments(); track doc.tempKey) {
             <div class="cw-doc-item">
-              <div class="cw-doc-icon">
+              <div class="cw-doc-icon" aria-hidden="true">
                 <i [class]="doc.mimeType === 'application/pdf' ? 'fa-solid fa-file-pdf' : 'fa-solid fa-file'" aria-hidden="true"></i>
               </div>
               <div class="cw-doc-meta">
-                <span class="cw-doc-name">{{ doc.fileName }}</span>
-                <span class="cw-doc-size">{{ formatFileSize(doc.sizeBytes) }}</span>
+                <span class="cw-doc-name" [attr.title]="doc.fileName">{{ doc.fileName }}</span>
+                <span class="cw-doc-size tabular-nums">{{ formatFileSize(doc.sizeBytes) }}</span>
               </div>
-              <button type="button" class="cw-icon-btn cw-icon-btn--danger" (click)="removePendingDocument(doc.tempKey)" title="Supprimer">
+              <button type="button" class="cw-icon-btn cw-icon-btn--danger" (click)="removePendingDocument(doc.tempKey)" [attr.aria-label]="'Supprimer ' + doc.fileName" title="Supprimer">
                 <i class="fa-solid fa-trash" aria-hidden="true"></i>
               </button>
             </div>
@@ -336,36 +355,36 @@
       <!-- Saved documents (edit mode) -->
       @if (mode() === 'edit' && activeConsultationDocuments().length > 0) {
         <div class="cw-doc-list">
-          @for (doc of activeConsultationDocuments(); track doc.documentRef) {
+          @for (doc of activeConsultationDocuments(); track doc.documentRef; let docIndex = $index) {
             <div class="cw-doc-card">
               <div class="cw-doc-card-top">
-                <div class="cw-doc-icon">
+                <div class="cw-doc-icon" aria-hidden="true">
                   <i [class]="doc.mimeType === 'application/pdf' ? 'fa-solid fa-file-pdf' : 'fa-solid fa-file'" aria-hidden="true"></i>
                 </div>
                 <div class="cw-doc-info">
-                  <span class="cw-doc-name">{{ doc.title || doc.fileName }}</span>
-                  <span class="cw-doc-size">{{ formatFileSize(doc.sizeBytes) }}</span>
+                  <span class="cw-doc-name" [attr.title]="doc.title || doc.fileName">{{ doc.title || doc.fileName }}</span>
+                  <span class="cw-doc-size tabular-nums">{{ formatFileSize(doc.sizeBytes) }}</span>
                 </div>
                 <div class="cw-doc-actions">
-                  <button type="button" class="cw-icon-btn" (click)="openDocument(doc)" title="Ouvrir">
+                  <button type="button" class="cw-icon-btn" (click)="openDocument(doc)" [attr.aria-label]="'Ouvrir ' + (doc.title || doc.fileName)" title="Ouvrir">
                     <i class="fa-solid fa-up-right-from-square" aria-hidden="true"></i>
                   </button>
-                  <button type="button" class="cw-icon-btn" (click)="downloadDocument(doc)" title="Télécharger">
+                  <button type="button" class="cw-icon-btn" (click)="downloadDocument(doc)" [attr.aria-label]="'Télécharger ' + (doc.title || doc.fileName)" title="Télécharger">
                     <i class="fa-solid fa-download" aria-hidden="true"></i>
                   </button>
-                  <button type="button" class="cw-icon-btn cw-icon-btn--danger" (click)="deleteDocument(doc.documentRef)" title="Supprimer">
+                  <button type="button" class="cw-icon-btn cw-icon-btn--danger" (click)="deleteDocument(doc.documentRef)" [attr.aria-label]="'Supprimer ' + (doc.title || doc.fileName)" title="Supprimer">
                     <i class="fa-solid fa-trash" aria-hidden="true"></i>
                   </button>
                 </div>
               </div>
               <div class="cw-doc-card-fields">
                 <div>
-                  <label class="cw-label">Titre</label>
-                  <input type="text" class="cw-input" [value]="doc.title" (blur)="saveDocumentMeta(doc.documentRef, $any($event.target).value, doc.comment)" [placeholder]="doc.fileName" />
+                  <label class="cw-label" [attr.for]="'cw-doc-title-' + docIndex">Titre</label>
+                  <input [id]="'cw-doc-title-' + docIndex" type="text" name="document-title" autocomplete="off" class="cw-input" [value]="doc.title" (blur)="saveDocumentMeta(doc.documentRef, $any($event.target).value, doc.comment)" [placeholder]="doc.fileName" />
                 </div>
                 <div>
-                  <label class="cw-label">Commentaire</label>
-                  <input type="text" class="cw-input" [value]="doc.comment" (blur)="saveDocumentMeta(doc.documentRef, doc.title, $any($event.target).value)" placeholder="Optionnel" />
+                  <label class="cw-label" [attr.for]="'cw-doc-comment-' + docIndex">Commentaire <span class="cw-label-optional">(facultatif)</span></label>
+                  <input [id]="'cw-doc-comment-' + docIndex" type="text" name="document-comment" autocomplete="off" class="cw-input" [value]="doc.comment" (blur)="saveDocumentMeta(doc.documentRef, doc.title, $any($event.target).value)" placeholder="Ex.&nbsp;: radio du genou droit…" />
                 </div>
               </div>
             </div>
@@ -384,7 +403,7 @@
 
   <!-- ── Onglet Courriers ────────────────────────────────────────────────── -->
   @if (activeTab() === 'courriers') {
-    <div class="cw-tab-content">
+    <div class="cw-tab-content" role="tabpanel" id="cw-panel-courriers" aria-labelledby="cw-tab-courriers">
       <div class="cw-section-header">
         <div>
           <h2 class="cw-section-title">Courriers sortants</h2>
@@ -398,11 +417,11 @@
 
       @if (isLetterComposeOpen()) {
         <div class="cw-card cw-letter-compose" [formGroup]="letterForm">
-          <div class="cw-card-title">Nouveau courrier</div>
+          <h3 class="cw-card-title">Nouveau courrier</h3>
           @if (letterTemplates().length > 0) {
             <div class="cw-form-row">
-              <label class="cw-label">Modèle</label>
-              <select class="cw-select" formControlName="templateIndex" (change)="onLetterTemplateChange(letterForm.controls.templateIndex.value)">
+              <label class="cw-label" for="cw-letter-template">Modèle</label>
+              <select id="cw-letter-template" name="letter-template" class="cw-select" formControlName="templateIndex" (change)="onLetterTemplateChange(letterForm.controls.templateIndex.value)">
                 <option value="">— Choisir un modèle —</option>
                 @for (tpl of letterTemplates(); track $index) {
                   <option [value]="$index">{{ tpl.title }}</option>
@@ -411,32 +430,32 @@
             </div>
           }
           <div class="cw-form-row">
-            <label class="cw-label">Date</label>
-            <input type="date" class="cw-input" formControlName="date" />
+            <label class="cw-label" for="cw-letter-date">Date</label>
+            <input id="cw-letter-date" type="date" name="letter-date" autocomplete="off" class="cw-input tabular-nums" formControlName="date" />
           </div>
           <div class="cw-letter-compose-grid">
             <div class="cw-form-row">
-              <label class="cw-label">Destinataire</label>
-              <input type="text" class="cw-input" formControlName="recipient" placeholder="Dr. Dupont, médecin traitant…" />
+              <label class="cw-label" for="cw-letter-recipient">Destinataire</label>
+              <input id="cw-letter-recipient" type="text" name="letter-recipient" autocomplete="off" class="cw-input" formControlName="recipient" placeholder="Ex.&nbsp;: Dr Dupont, médecin traitant…" />
             </div>
             <div class="cw-form-row">
-              <label class="cw-label">Objet</label>
-              <input type="text" class="cw-input" formControlName="subject" placeholder="Objet du courrier…" />
+              <label class="cw-label" for="cw-letter-subject">Objet</label>
+              <input id="cw-letter-subject" type="text" name="letter-subject" autocomplete="off" class="cw-input" formControlName="subject" placeholder="Ex.&nbsp;: compte rendu de consultation…" />
             </div>
           </div>
           <div class="cw-form-row">
-            <label class="cw-label">Contenu</label>
-            <textarea class="cw-textarea" formControlName="content" rows="6" placeholder="Corps du courrier…"></textarea>
+            <label class="cw-label" for="cw-letter-content">Contenu</label>
+            <textarea id="cw-letter-content" name="letter-content" autocomplete="off" class="cw-textarea" formControlName="content" rows="6" placeholder="Ex.&nbsp;: Cher confrère, j'ai reçu en consultation…"></textarea>
           </div>
           @if (letterComposeError()) {
-            <div class="cw-error-inline">{{ letterComposeError() }}</div>
+            <div class="cw-error-inline" role="alert">{{ letterComposeError() }}</div>
           }
           <div class="cw-letter-actions">
             <button type="button" class="cw-btn-outline" (click)="closeLetterCompose()">Annuler</button>
             <button type="button" class="cw-btn-outline" (click)="saveLetterAsPdf()" [disabled]="isSavingLetterPdf()">Aperçu</button>
-            <button type="button" class="cw-btn-ok" (click)="saveLetterAsPdf()" [disabled]="isSavingLetterPdf()">
-              <i class="fa-solid fa-file-pdf" aria-hidden="true"></i>
-              {{ isSavingLetterPdf() ? 'Génération…' : 'Enregistrer en PDF' }}
+            <button type="button" class="cw-btn-ok" (click)="saveLetterAsPdf()" [disabled]="isSavingLetterPdf()" [attr.aria-busy]="isSavingLetterPdf()">
+              <i class="fa-solid" [class.fa-file-pdf]="!isSavingLetterPdf()" [class.fa-circle-notch]="isSavingLetterPdf()" [class.fa-spin]="isSavingLetterPdf()" aria-hidden="true"></i>
+              Enregistrer en PDF
             </button>
           </div>
         </div>
@@ -446,21 +465,21 @@
         <div class="cw-doc-list">
           @for (letter of activeConsultationLetters(); track letter.documentRef) {
             <div class="cw-doc-item">
-              <div class="cw-doc-icon">
+              <div class="cw-doc-icon" aria-hidden="true">
                 <i class="fa-solid fa-envelope-open-text" aria-hidden="true"></i>
               </div>
               <div class="cw-doc-info">
-                <span class="cw-doc-name">{{ letter.title || letter.fileName }}</span>
-                <span class="cw-doc-size">PDF · {{ formatFileSize(letter.sizeBytes) }}</span>
+                <span class="cw-doc-name" [attr.title]="letter.title || letter.fileName">{{ letter.title || letter.fileName }}</span>
+                <span class="cw-doc-size tabular-nums">PDF · {{ formatFileSize(letter.sizeBytes) }}</span>
               </div>
               <div class="cw-doc-actions">
-                <button type="button" class="cw-icon-btn" (click)="openDocument(letter)" title="Ouvrir">
+                <button type="button" class="cw-icon-btn" (click)="openDocument(letter)" [attr.aria-label]="'Ouvrir ' + (letter.title || letter.fileName)" title="Ouvrir">
                   <i class="fa-solid fa-up-right-from-square" aria-hidden="true"></i>
                 </button>
-                <button type="button" class="cw-icon-btn" (click)="downloadDocument(letter)" title="Télécharger">
+                <button type="button" class="cw-icon-btn" (click)="downloadDocument(letter)" [attr.aria-label]="'Télécharger ' + (letter.title || letter.fileName)" title="Télécharger">
                   <i class="fa-solid fa-download" aria-hidden="true"></i>
                 </button>
-                <button type="button" class="cw-icon-btn cw-icon-btn--danger" (click)="deleteDocument(letter.documentRef)" title="Supprimer">
+                <button type="button" class="cw-icon-btn cw-icon-btn--danger" (click)="deleteDocument(letter.documentRef)" [attr.aria-label]="'Supprimer ' + (letter.title || letter.fileName)" title="Supprimer">
                   <i class="fa-solid fa-trash" aria-hidden="true"></i>
                 </button>
               </div>
@@ -478,10 +497,10 @@
 
   <!-- ── Onglet Paiement ─────────────────────────────────────────────────── -->
   @if (activeTab() === 'paiement') {
-    <div class="cw-tab-content">
+    <div class="cw-tab-content" role="tabpanel" id="cw-panel-paiement" aria-labelledby="cw-tab-paiement">
 
       @if (documentActionError()) {
-        <div class="cw-error-inline">{{ documentActionError() }}</div>
+        <div class="cw-error-inline" role="alert">{{ documentActionError() }}</div>
       }
 
       <!-- KPIs billing -->
@@ -490,11 +509,11 @@
           <div class="cw-billing-kpi">
             <div class="cw-kpi-label">Honoraires</div>
             <div class="cw-kpi-amount-row">
-              <span class="cw-kpi-amount">{{ formatAmount(billing.totalAmount) }}</span>
-              <span class="cw-kpi-amount-unit">€ TTC</span>
+              <span class="cw-kpi-amount tabular-nums">{{ formatAmount(billing.totalAmount) }}</span>
+              <span class="cw-kpi-amount-unit">€&nbsp;TTC</span>
             </div>
             @if (billing.invoiceNumber) {
-              <div class="cw-kpi-meta">Facture n° {{ billing.invoiceNumber }}</div>
+              <div class="cw-kpi-meta tabular-nums">Facture n° {{ billing.invoiceNumber }}</div>
             }
           </div>
           <div class="cw-billing-kpi">
@@ -511,7 +530,7 @@
         <!-- Paiements -->
         <div class="cw-card">
           <div class="cw-card-title-row">
-            <span class="cw-card-title">Paiements enregistrés</span>
+            <h2 class="cw-card-title">Paiements enregistrés</h2>
             @if (canManagePayments()) {
               <button type="button" class="cw-btn-primary cw-btn-sm" (click)="openPaymentModal(null)">
                 <i class="fa-solid fa-plus" aria-hidden="true"></i>
@@ -522,19 +541,19 @@
           @if (billing.payments.length > 0) {
             @for (payment of billing.payments; track payment.id) {
               <div class="cw-payment-row">
-                <span class="cw-payment-pastille">
+                <span class="cw-payment-pastille" aria-hidden="true">
                   <i class="fa-solid fa-check" aria-hidden="true"></i>
                 </span>
                 <div class="cw-payment-info">
-                  <span class="cw-payment-amount">{{ formatAmount(payment.amount) }} € par {{ payment.method }}</span>
-                  <span class="cw-payment-date">le {{ payment.paidAt | slice:0:10 }}</span>
+                  <span class="cw-payment-amount tabular-nums">{{ formatAmount(payment.amount) }}&nbsp;€ par {{ payment.method }}</span>
+                  <span class="cw-payment-date tabular-nums">le {{ formatPaymentDate(payment.paidAt) }}</span>
                 </div>
                 @if (canManagePayments()) {
                   <div class="cw-payment-actions">
-                    <button type="button" class="cw-icon-btn" (click)="openPaymentModal(payment.id)" title="Modifier">
+                    <button type="button" class="cw-icon-btn" (click)="openPaymentModal(payment.id)" [attr.aria-label]="'Modifier le paiement de ' + formatAmount(payment.amount) + ' €'" title="Modifier">
                       <i class="fa-solid fa-pen" aria-hidden="true"></i>
                     </button>
-                    <button type="button" class="cw-icon-btn cw-icon-btn--danger" (click)="deletePayment(payment.id)" title="Supprimer">
+                    <button type="button" class="cw-icon-btn cw-icon-btn--danger" (click)="deletePayment(payment.id)" [attr.aria-label]="'Supprimer le paiement de ' + formatAmount(payment.amount) + ' €'" title="Supprimer">
                       <i class="fa-solid fa-trash" aria-hidden="true"></i>
                     </button>
                   </div>
@@ -568,14 +587,14 @@
       } @else {
         <!-- No billing yet — unified Facturation card -->
         <div class="cw-card cw-billing-facturation-card">
-          <div class="cw-billing-section-label">Facturation</div>
+          <h2 class="cw-billing-section-label" id="cw-billing-choice-label">Facturation</h2>
 
-          <div class="cw-billing-choices">
-            <button type="button" class="cw-billing-choice" [class.cw-billing-choice--selected]="billingChoice() === 'bill'" (click)="selectBillingChoice('bill')">
+          <div class="cw-billing-choices" role="group" aria-labelledby="cw-billing-choice-label">
+            <button type="button" class="cw-billing-choice" [class.cw-billing-choice--selected]="billingChoice() === 'bill'" [attr.aria-pressed]="billingChoice() === 'bill'" (click)="selectBillingChoice('bill')">
               <i class="fa-solid fa-file-invoice" aria-hidden="true"></i>
               <span>Facturer la consultation</span>
             </button>
-            <button type="button" class="cw-billing-choice" [class.cw-billing-choice--selected]="billingChoice() === 'free'" (click)="selectBillingChoice('free')">
+            <button type="button" class="cw-billing-choice" [class.cw-billing-choice--selected]="billingChoice() === 'free'" [attr.aria-pressed]="billingChoice() === 'free'" (click)="selectBillingChoice('free')">
               <i class="fa-solid fa-gift" aria-hidden="true"></i>
               <span>Consultation gratuite</span>
             </button>
@@ -587,8 +606,8 @@
               <!-- Prestation + montants -->
               <div class="cw-billing-form-grid">
                 <div class="cw-form-row">
-                  <label class="cw-label">Prestation</label>
-                  <select class="cw-select" formControlName="serviceLabel" (change)="onBillingServiceChange(billingForm.controls.serviceLabel.value)">
+                  <label class="cw-label" for="cw-billing-service">Prestation</label>
+                  <select id="cw-billing-service" name="billing-service" class="cw-select" formControlName="serviceLabel" (change)="onBillingServiceChange(billingForm.controls.serviceLabel.value)">
                     @for (opt of billingServiceOptions(); track opt.label) {
                       <option [value]="opt.label">{{ opt.label }}</option>
                     }
@@ -596,19 +615,19 @@
                   </select>
                 </div>
                 <div class="cw-form-row">
-                  <label class="cw-label">Montant HT (€)</label>
-                  <input type="number" class="cw-input" formControlName="amountHt" min="0" step="0.5" />
+                  <label class="cw-label" for="cw-billing-amount-ht">Montant HT (€)</label>
+                  <input id="cw-billing-amount-ht" type="number" inputmode="decimal" name="billing-amount-ht" autocomplete="off" class="cw-input tabular-nums" formControlName="amountHt" min="0" step="0.5" />
                 </div>
                 <div class="cw-form-row">
-                  <label class="cw-label">TVA (%)</label>
-                  <input type="number" class="cw-input" formControlName="tvaRate" min="0" max="100" />
+                  <label class="cw-label" for="cw-billing-tva">TVA (%)</label>
+                  <input id="cw-billing-tva" type="number" inputmode="decimal" name="billing-tva-rate" autocomplete="off" class="cw-input tabular-nums" formControlName="tvaRate" min="0" max="100" />
                 </div>
               </div>
 
               <!-- Règlements -->
               <div class="cw-billing-splits-section">
                 <div class="cw-billing-splits-header">
-                  <span class="cw-billing-section-label">Règlements</span>
+                  <h3 class="cw-billing-section-label">Règlements</h3>
                   <button type="button" class="cw-billing-splits-add" (click)="addPaymentSplit()">
                     <i class="fa-solid fa-plus" aria-hidden="true"></i>
                     Ajouter un règlement
@@ -622,25 +641,25 @@
                   </div>
                 } @else {
                   <div class="cw-billing-splits-list">
-                    @for (split of paymentSplits(); track split.id) {
-                      <div class="cw-billing-split-row">
-                        <select class="cw-select" [value]="split.method" (change)="updatePaymentSplitMethod(split.id, $any($event.target).value)">
+                    @for (split of paymentSplits(); track split.id; let splitIndex = $index) {
+                      <div class="cw-billing-split-row" role="group" [attr.aria-label]="'Règlement ' + (splitIndex + 1)">
+                        <select class="cw-select" name="split-method" [attr.aria-label]="'Moyen de paiement du règlement ' + (splitIndex + 1)" [value]="split.method" (change)="updatePaymentSplitMethod(split.id, $any($event.target).value)">
                           <option value="">— Moyen de paiement —</option>
                           @for (m of billingPaymentMethodOptions(); track m) {
                             <option [value]="m">{{ m }}</option>
                           }
                         </select>
-                        <input type="number" class="cw-input" [value]="split.amount" (input)="updatePaymentSplitAmount(split.id, $any($event.target).value)" placeholder="0,00" min="0" step="0.5" />
-                        <button type="button" class="cw-split-remove" (click)="removePaymentSplit(split.id)" title="Supprimer ce règlement">
+                        <input type="number" inputmode="decimal" name="split-amount" autocomplete="off" class="cw-input tabular-nums" [attr.aria-label]="'Montant en euros du règlement ' + (splitIndex + 1)" [value]="split.amount" (input)="updatePaymentSplitAmount(split.id, $any($event.target).value)" placeholder="Ex.&nbsp;: 55,00…" min="0" step="0.5" />
+                        <button type="button" class="cw-split-remove" (click)="removePaymentSplit(split.id)" [attr.aria-label]="'Supprimer le règlement ' + (splitIndex + 1)" title="Supprimer ce règlement">
                           <i class="fa-solid fa-xmark" aria-hidden="true"></i>
                         </button>
                       </div>
                     }
                   </div>
-                  <div class="cw-billing-splits-balance">
-                    <span class="cw-splits-paid">Réglé : <strong>{{ formatAmount(paymentSplitsTotal()) }} €</strong></span>
+                  <div class="cw-billing-splits-balance tabular-nums" role="status">
+                    <span class="cw-splits-paid">Réglé&nbsp;: <strong>{{ formatAmount(paymentSplitsTotal()) }}&nbsp;€</strong></span>
                     @if (paymentSplitsRemaining() > 0.005) {
-                      <span class="cw-splits-remaining">Restant : <strong>{{ formatAmount(paymentSplitsRemaining()) }} €</strong></span>
+                      <span class="cw-splits-remaining">Restant&nbsp;: <strong>{{ formatAmount(paymentSplitsRemaining()) }}&nbsp;€</strong></span>
                     } @else {
                       <span class="cw-splits-complete"><i class="fa-solid fa-circle-check" aria-hidden="true"></i> Soldé</span>
                     }
@@ -651,14 +670,14 @@
               <!-- Commentaire + total + action -->
               <div class="cw-billing-form-footer">
                 <div class="cw-form-row cw-billing-comment-row">
-                  <label class="cw-label">Commentaire interne</label>
-                  <input type="text" class="cw-input" formControlName="internalComment" placeholder="Optionnel…" />
+                  <label class="cw-label" for="cw-billing-comment">Commentaire interne <span class="cw-label-optional">(facultatif)</span></label>
+                  <input id="cw-billing-comment" type="text" name="billing-internal-comment" autocomplete="off" class="cw-input" formControlName="internalComment" placeholder="Ex.&nbsp;: règlement en deux fois…" />
                 </div>
                 <div class="cw-billing-footer-actions">
-                  <div class="cw-billing-total">Total TTC : <strong>{{ formatAmount(billingTotalTtc()) }} €</strong></div>
-                  <button type="button" class="cw-btn-ok" (click)="generateInvoice()" [disabled]="isGeneratingInvoice()">
-                    <i class="fa-solid fa-file-invoice-dollar" aria-hidden="true"></i>
-                    {{ isGeneratingInvoice() ? 'Génération…' : 'Générer la facture acquittée' }}
+                  <div class="cw-billing-total tabular-nums">Total TTC&nbsp;: <strong>{{ formatAmount(billingTotalTtc()) }}&nbsp;€</strong></div>
+                  <button type="button" class="cw-btn-ok" (click)="generateInvoice()" [disabled]="isGeneratingInvoice()" [attr.aria-busy]="isGeneratingInvoice()">
+                    <i class="fa-solid" [class.fa-file-invoice-dollar]="!isGeneratingInvoice()" [class.fa-circle-notch]="isGeneratingInvoice()" [class.fa-spin]="isGeneratingInvoice()" aria-hidden="true"></i>
+                    Générer la facture acquittée
                   </button>
                 </div>
               </div>
@@ -681,16 +700,18 @@
 
 <!-- ══ Payment modal ═══════════════════════════════════════════════════════ -->
 @if (isPaymentModalOpen()) {
-  <div class="cw-modal-backdrop" (click)="closePaymentModal()">
-    <div class="cw-modal" (click)="$event.stopPropagation()" [formGroup]="paymentForm">
+  <div class="cw-modal-backdrop" aria-hidden="true" (click)="closePaymentModal()"></div>
+  <div class="cw-modal-wrap" role="dialog" aria-modal="true" aria-labelledby="cw-payment-modal-title" appDialogFocus (dialogEscape)="isSavingPayment() || closePaymentModal()">
+    <!-- Vrai formulaire : Entrée dans un champ = bouton « Enregistrer ». -->
+    <form class="cw-modal" [formGroup]="paymentForm" (ngSubmit)="savePayment()" novalidate>
       <div class="cw-modal-header">
-        <h3 class="cw-modal-title">{{ editingPaymentId() ? 'Modifier le paiement' : 'Ajouter un paiement' }}</h3>
-        <button type="button" class="cw-modal-close" (click)="closePaymentModal()"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+        <h2 id="cw-payment-modal-title" class="cw-modal-title">{{ editingPaymentId() ? 'Modifier le paiement' : 'Ajouter un paiement' }}</h2>
+        <button type="button" class="cw-modal-close" aria-label="Fermer" (click)="closePaymentModal()"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
       </div>
       <div class="cw-modal-body">
         <div class="cw-form-row">
-          <label class="cw-label">Moyen de paiement</label>
-          <select class="cw-select" formControlName="method">
+          <label class="cw-label" for="cw-payment-method">Moyen de paiement</label>
+          <select id="cw-payment-method" name="payment-method" class="cw-select" formControlName="method">
             <option value="">— Choisir —</option>
             @for (m of billingPaymentMethodOptions(); track m) {
               <option [value]="m">{{ m }}</option>
@@ -699,37 +720,40 @@
         </div>
         @if (isChequeSelected()) {
           <div class="cw-form-row">
-            <label class="cw-label">Banque</label>
-            <input type="text" class="cw-input" formControlName="bankName" placeholder="Nom de la banque" />
+            <label class="cw-label" for="cw-payment-bank">Banque</label>
+            <input id="cw-payment-bank" type="text" name="payment-bank-name" autocomplete="off" class="cw-input" formControlName="bankName" placeholder="Ex.&nbsp;: Crédit Agricole…" />
           </div>
           <div class="cw-form-row">
-            <label class="cw-label">Numéro de chèque</label>
-            <input type="text" class="cw-input" formControlName="chequeNumber" placeholder="N° de chèque" />
+            <label class="cw-label" for="cw-payment-cheque">Numéro de chèque</label>
+            <input id="cw-payment-cheque" type="text" inputmode="numeric" name="payment-cheque-number" autocomplete="off" spellcheck="false" class="cw-input tabular-nums" formControlName="chequeNumber" placeholder="Ex.&nbsp;: 1234567…" />
           </div>
         }
         <div class="cw-form-row">
-          <label class="cw-label">Montant (€)</label>
-          <input type="text" class="cw-input" formControlName="amount" placeholder="55,00" />
+          <label class="cw-label" for="cw-payment-amount">Montant (€)</label>
+          <input id="cw-payment-amount" type="text" inputmode="decimal" name="payment-amount" autocomplete="off" spellcheck="false" class="cw-input tabular-nums" formControlName="amount" placeholder="Ex.&nbsp;: 55,00…" />
         </div>
         <div class="cw-form-row">
-          <label class="cw-label">Date du paiement</label>
-          <app-date-picker formControlName="paidAtLocal" [mode]="'datetime'"></app-date-picker>
+          <label class="cw-label" for="cw-payment-date">Date du paiement</label>
+          <app-date-picker id="cw-payment-date" formControlName="paidAtLocal" [mode]="'datetime'"></app-date-picker>
         </div>
         <div class="cw-form-row">
-          <label class="cw-label">Commentaire</label>
-          <input type="text" class="cw-input" formControlName="comment" placeholder="Commentaire…" />
+          <label class="cw-label" for="cw-payment-comment">Commentaire <span class="cw-label-optional">(facultatif)</span></label>
+          <input id="cw-payment-comment" type="text" name="payment-comment" autocomplete="off" class="cw-input" formControlName="comment" placeholder="Ex.&nbsp;: acompte…" />
         </div>
         @if (documentActionError()) {
-          <div class="cw-error-inline">{{ documentActionError() }}</div>
+          <div class="cw-error-inline" role="alert">{{ documentActionError() }}</div>
         }
       </div>
       <div class="cw-modal-footer">
         <button type="button" class="cw-btn-outline" (click)="closePaymentModal()">Annuler</button>
-        <button type="button" class="cw-btn-primary" (click)="savePayment()" [disabled]="isSavingPayment()">
-          {{ isSavingPayment() ? 'Enregistrement…' : 'Enregistrer' }}
+        <button type="submit" class="cw-btn-primary" [disabled]="isSavingPayment()" [attr.aria-busy]="isSavingPayment()">
+          @if (isSavingPayment()) {
+            <i class="fa-solid fa-circle-notch fa-spin" aria-hidden="true"></i>
+          }
+          Enregistrer
         </button>
       </div>
-    </div>
+    </form>
   </div>
 }
 
@@ -737,39 +761,28 @@
 <footer class="cw-footer">
   <div class="cw-footer-left">
     @if (saveError()) {
-      <span class="cw-save-error">
+      <span class="cw-save-error" role="alert">
         <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
         {{ saveError() }}
       </span>
     }
   </div>
   <div class="cw-footer-right">
-    <button type="button" class="cw-btn-outline" (click)="goBack()">Annuler</button>
-    @if (mode() === 'create') {
-      <button type="button" class="cw-btn-outline" (click)="save({ close: false })" [disabled]="isSaving() || editForm.invalid">
-        <i class="fa-solid fa-floppy-disk" aria-hidden="true"></i>
-        {{ isSaving() ? 'Sauvegarde…' : 'Sauvegarder' }}
-      </button>
-      <button type="button" class="cw-btn-primary" (click)="save({ close: true })" [disabled]="isSaving() || editForm.invalid">
-        <i class="fa-solid fa-check" aria-hidden="true"></i>
-        {{ isSaving() ? 'Création…' : 'Créer la consultation' }}
-      </button>
-    } @else {
-      <button type="button" class="cw-btn-outline" (click)="save({ close: false })" [disabled]="isSaving() || editForm.invalid">
-        <i class="fa-solid fa-floppy-disk" aria-hidden="true"></i>
-        {{ isSaving() ? 'Sauvegarde…' : 'Sauvegarder' }}
-      </button>
-      <button type="button" class="cw-btn-primary" (click)="save({ close: true })" [disabled]="isSaving() || editForm.invalid">
-        <i class="fa-solid fa-check" aria-hidden="true"></i>
-        {{ isSaving() ? 'Enregistrement…' : 'Enregistrer et fermer' }}
-      </button>
-    }
+    <button type="button" class="cw-btn-ghost" (click)="goBack()" [disabled]="isSaving()">Annuler</button>
+    <button type="button" class="cw-btn-outline" (click)="submitSave(false)" [disabled]="isSaving()" title="Enregistre et vous laisse sur cet écran, par exemple pour saisir le paiement" bsTooltip>
+      <i class="fa-solid fa-floppy-disk" aria-hidden="true"></i>
+      Enregistrer et continuer
+    </button>
+    <button type="button" class="cw-btn-primary" (click)="submitSave(true)" [disabled]="isSaving()" [attr.aria-busy]="isSaving()">
+      <i class="fa-solid" [class.fa-check]="!isSaving()" [class.fa-circle-notch]="isSaving()" [class.fa-spin]="isSaving()" aria-hidden="true"></i>
+      Enregistrer et fermer
+    </button>
   </div>
 </footer>
 
 <!-- Autosave toast -->
 @if (autosaveToastVisible()) {
-  <div class="cw-toast">
+  <div class="cw-toast" role="status" aria-live="polite">
     <i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i>
     {{ autosaveToastMessage() }}
   </div>

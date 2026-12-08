@@ -24,6 +24,69 @@
   color: var(--text-soft);
 }
 
+/* ── Filtres : période et données affichées ── */
+.stats-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px 16px;
+  padding: 14px 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  margin-bottom: 14px;
+}
+
+.stats-filter {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  flex: 1 1 190px;
+  min-width: 0;
+  max-width: 280px;
+}
+
+.stats-filter-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-soft);
+}
+
+/* La période est le réglage principal : mise en avant */
+.stats-filter--period {
+  .stats-filter-label {
+    color: var(--accent);
+  }
+
+  .form-select {
+    border-color: var(--accent);
+    font-weight: 600;
+  }
+}
+
+.stats-note {
+  margin: 0 0 14px;
+  font-size: 13px;
+  color: var(--text-soft);
+}
+
+.stats-card-heading {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.stats-card-help {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--text-soft);
+}
+
 /* ── Section tab bar ── */
 .stats-tabs {
   display: flex;
@@ -64,26 +127,44 @@
   }
 }
 
-.stats-tab-count {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
-  border-radius: 99px;
-  font-size: 10.5px;
-  font-weight: 700;
-  background: rgba(0, 0, 0, 0.12);
-  color: inherit;
-
-  .stats-tab.active & {
-    background: rgba(255, 255, 255, 0.25);
-  }
-}
-
 /* ── Charts ── */
 .chart-wrap {
   position: relative;
   height: 260px;
+}
+
+/* ── Mobile : filtres empilés, pas de glisser-déposer au doigt ── */
+@media (max-width: 560px) {
+  .stats-filter {
+    flex-basis: 100%;
+    max-width: none;
+  }
+
+  .stats-tab {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+
+  .stats-drag-handle {
+    display: none;
+  }
+}
+
+/* ── Réorganisation des blocs ── */
+/* Pendant un glisser-déposer, le texte des blocs survolés ne se sélectionne pas */
+.stats-dragging {
+  user-select: none;
+}
+
+/* Bloc agrandi : le défilement ne se propage pas à la page derrière */
+.stats-card-maximized {
+  overscroll-behavior: contain;
+}
+
+@media (pointer: coarse) {
+  .stats-tab,
+  .stats-move-btn {
+    min-height: 44px;
+    min-width: 44px;
+  }
 }

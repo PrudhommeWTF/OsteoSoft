@@ -256,13 +256,68 @@
 .agenda-item {
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 10px 8px;
+  gap: 12px;
+  padding: 6px 8px;
   border-radius: var(--radius-sm);
-  cursor: pointer;
   transition: background 0.12s;
 
   &:hover { background: var(--surface-2); }
+  &--private { opacity: 0.75; }
+}
+
+/* Zone cliquable principale : ouvre la fiche du patient */
+.agenda-main {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex: 1;
+  min-width: 0;
+  padding: 4px 0;
+  color: inherit;
+  text-decoration: none;
+  border-radius: var(--radius-sm);
+
+  &:hover { color: inherit; }
+}
+
+/* Action directe sur la ligne : commencer ou revoir la consultation */
+.agenda-start {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 14px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.15s, color 0.15s;
+
+  /* Discret au repos (une ligne par patient), plein au survol */
+  &:hover { background: var(--accent); color: var(--accent-contrast); }
+
+  &--outline {
+    background: var(--surface);
+    color: var(--text);
+    border-color: var(--border);
+
+    &:hover { background: var(--surface-2); color: var(--text); }
+  }
+}
+
+.empty-state--cta {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+
+  p { margin: 0; }
 }
 
 .agenda-time-block {
@@ -486,9 +541,13 @@
   padding: 9px 8px;
   border-radius: var(--radius-sm);
   cursor: pointer;
-  transition: background 0.12s;
+  transition: background-color 0.12s;
+  // Vrai lien <a> : même rendu que l'ancienne ligne cliquable.
+  color: inherit;
+  text-decoration: none;
+  min-width: 0;
 
-  &:hover { background: var(--surface-2); }
+  &:hover { background: var(--surface-2); color: inherit; }
 }
 
 .payment-icon {
@@ -664,17 +723,17 @@
 /* ── Responsive ── */
 @media (max-width: 1100px) {
   .kpi-grid {
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .dashboard-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
 @media (max-width: 600px) {
   .kpi-grid {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
 
   .greeting-title {
@@ -684,4 +743,26 @@
   .next-rdv-card {
     display: none;
   }
+}
+
+/* Téléphone : le rendez-vous sur une ligne, son statut et son action dessous */
+@media (max-width: 600px) {
+  .agenda-item {
+    flex-wrap: wrap;
+    row-gap: 6px;
+    padding: 10px 6px;
+  }
+
+  .agenda-main {
+    flex-basis: 100%;
+  }
+
+  .agenda-start {
+    margin-left: auto;
+  }
+}
+
+@media (max-width: 600px) {
+  .kpi-card { min-width: 0; padding: 14px; }
+  .kpi-header { flex-wrap: wrap; gap: 6px; }
 }

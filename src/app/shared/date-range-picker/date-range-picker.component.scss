@@ -8,6 +8,7 @@
 
   .os-drp-preset-btn {
     padding: 3px 12px;
+    font-family: inherit;
     font-size: 0.78rem;
     font-weight: 600;
     border: 1px solid var(--app-card-border);
@@ -20,7 +21,15 @@
     &:hover {
       border-color: var(--bs-primary);
       color: var(--bs-primary);
-      background: rgba(77, 146, 209, 0.08);
+      background: color-mix(in srgb, var(--bs-primary) 8%, transparent);
     }
+  }
+}
+
+// Cibles tactiles confortables sur écran tactile
+@media (pointer: coarse) {
+  .os-drp-wrapper .os-drp-preset-btn {
+    min-height: 44px;
+    padding-inline: 14px;
   }
 }

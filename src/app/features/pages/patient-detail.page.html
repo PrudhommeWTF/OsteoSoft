@@ -1,9 +1,9 @@
 @if (isLoading()) {
-  <div class="d-flex justify-content-center py-5">
+  <div class="d-flex justify-content-center py-5" role="status">
     <div>
-      <div class="spinner-border text-primary mb-3" role="status" aria-hidden="true"></div>
-      <p class="text-center text-muted mb-0">Chargement des informations du patient...</p>
-      <div class="placeholder-glow mt-3">
+      <div class="spinner-border text-primary mb-3" aria-hidden="true"></div>
+      <p class="text-center text-muted mb-0">Chargement des informations du patient…</p>
+      <div class="placeholder-glow mt-3" aria-hidden="true">
         <span class="placeholder col-12 mb-2"></span>
         <span class="placeholder col-10 mb-2"></span>
         <span class="placeholder col-8"></span>
@@ -11,49 +11,78 @@
     </div>
   </div>
 } @else if (!patient()) {
-  <div class="alert alert-danger mt-4">
-    <i class="fa-solid fa-triangle-exclamation me-2"></i>Patient introuvable.
+  <div class="alert alert-danger mt-4" role="alert">
+    <i class="fa-solid fa-triangle-exclamation me-2" aria-hidden="true"></i>Patient introuvable.
     <a routerLink="/patients" class="alert-link ms-2">Retour à la liste</a>
   </div>
 } @else {
   @if (autosaveToastVisible()) {
     <div class="position-fixed bottom-0 end-0 p-3" style="z-index: 1400; max-width: min(92vw, 420px);" aria-live="polite" aria-atomic="true">
       <div class="alert alert-success shadow-sm mb-0 py-2 px-3" role="status">
-        <i class="fa-solid fa-floppy-disk me-2"></i>{{ autosaveToastMessage() }}
+        <i class="fa-solid fa-floppy-disk me-2" aria-hidden="true"></i>{{ autosaveToastMessage() }}
       </div>
     </div>
   }
 
   <!-- ── Back button ── -->
   <div class="pd-topbar">
-    <button type="button" class="pd-back-btn" (click)="goBack()">
+    <a routerLink="/patients" class="pd-back-btn">
       <i class="fa-solid fa-arrow-left" aria-hidden="true"></i>
-      Listing patients
-    </button>
+      Tous les patients
+    </a>
   </div>
+
+  <!-- ── Fiche tout juste créée : proposer la suite logique ── -->
+  @if (isJustCreated()) {
+    <div class="pd-welcome" role="status">
+      <span class="pd-welcome-icon" aria-hidden="true"><i class="fa-solid fa-circle-check" aria-hidden="true"></i></span>
+      <div class="pd-welcome-text">
+        <strong>La fiche de {{ patient()!.fullName }} est créée.</strong>
+        <span>Que souhaitez-vous faire maintenant ?</span>
+      </div>
+      <div class="pd-welcome-actions">
+        @if (canCreateConsultation()) {
+          <a [routerLink]="['/patients', patient()?.id, 'consultations', 'nouvelle']" [queryParams]="{ premiere: 1 }" class="pd-btn-primary">
+            <i class="fa-solid fa-stethoscope" aria-hidden="true"></i>
+            Commencer la consultation
+          </a>
+        }
+        @if (canCreateAppointment()) {
+          <button type="button" class="pd-btn-outline" (click)="bookAppointment()">
+            <i class="fa-solid fa-calendar-plus" aria-hidden="true"></i>
+            Prendre rendez-vous
+          </button>
+        }
+        <button type="button" class="pd-btn-icon" aria-label="Fermer ce message" (click)="isJustCreated.set(false)">
+          <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+        </button>
+      </div>
+    </div>
+  }
 
   <!-- ── Summary card ── -->
   <div class="pd-summary-card">
     <div class="pd-summary-hero">
       <div class="pd-avatar-lg" aria-hidden="true">{{ patientInitials() }}</div>
       <div class="pd-summary-info">
-        <h1 class="pd-patient-name">
+        <!-- Le <h1> de la page est rendu par le bandeau de l'application. -->
+        <h2 class="pd-patient-name">
           <i [class]="sexIcon() + ' pd-sex-icon ' + sexColorClass()" aria-hidden="true"></i>
           {{ patient()!.fullName }}
           @if (patient()!.isDeceased) {
             <span class="pd-deceased-badge">Décédé(e)</span>
           }
-        </h1>
-        <p class="pd-summary-meta">
+        </h2>
+        <p class="pd-summary-meta tabular-nums">
           @if (patient()!.age !== null) {
-            <span>{{ patient()!.age }} ans</span>
+            <span>{{ patient()!.age }}&nbsp;ans</span>
           }
           @if (birthDateLabel()) {
-            <span class="pd-meta-sep">·</span>
+            <span class="pd-meta-sep" aria-hidden="true">·</span>
             <span>{{ birthDateLabel() }}</span>
           }
           @if (patient()!.city) {
-            <span class="pd-meta-sep">·</span>
+            <span class="pd-meta-sep" aria-hidden="true">·</span>
             <span>{{ patient()!.city }}</span>
           }
         </p>
@@ -65,8 +94,14 @@
         @if (canCreateConsultation()) {
           <a [routerLink]="['/patients', patient()?.id, 'consultations', 'nouvelle']" class="pd-btn-primary">
             <i class="fa-solid fa-stethoscope" aria-hidden="true"></i>
-            Consultation
+            Nouvelle consultation
           </a>
+        }
+        @if (canCreateAppointment()) {
+          <button type="button" class="pd-btn-outline" (click)="bookAppointment()">
+            <i class="fa-solid fa-calendar-plus" aria-hidden="true"></i>
+            Prendre rendez-vous
+          </button>
         }
         <button type="button" class="pd-btn-outline" (click)="openPatientLetterComposeModal()">
           <i class="fa-solid fa-pen-fancy" aria-hidden="true"></i>
@@ -79,30 +114,32 @@
         @if (canEditPatient()) {
           <button
             type="button"
-            class="pd-btn-icon"
+            class="pd-btn-outline"
             [class.active]="isEditPanelOpen()"
-            (click)="isEditPanelOpen.set(!isEditPanelOpen())"
-            aria-label="Modifier la fiche patient">
+            [attr.aria-expanded]="isEditPanelOpen()"
+            aria-controls="pd-edit-panel"
+            (click)="isEditPanelOpen.set(!isEditPanelOpen())">
             <i class="fa-solid fa-pen" aria-hidden="true"></i>
+            Modifier la fiche
           </button>
         }
       </div>
     </div>
     <div class="pd-summary-stats">
       <div class="pd-stat">
-        <span class="pd-stat-value">{{ totalConsultationCount() }}</span>
+        <span class="pd-stat-value tabular-nums">{{ totalConsultationCount() }}</span>
         <span class="pd-stat-label">Consultation{{ totalConsultationCount() !== 1 ? 's' : '' }}</span>
       </div>
       <div class="pd-stat">
-        <span class="pd-stat-value">{{ patient()!.lastVisit ? formatShortDate(patient()!.lastVisit) : '—' }}</span>
+        <span class="pd-stat-value tabular-nums">{{ patient()!.lastVisit ? formatShortDate(patient()!.lastVisit) : '—' }}</span>
         <span class="pd-stat-label">Dernière visite</span>
       </div>
       <div class="pd-stat">
-        <span class="pd-stat-value">{{ patientTotalPaidLabel() }}</span>
+        <span class="pd-stat-value tabular-nums">{{ patientTotalPaidLabel() }}</span>
         <span class="pd-stat-label">Total réglé</span>
       </div>
       <div class="pd-stat">
-        <span class="pd-stat-value">{{ patientTotalDueLabel() }}</span>
+        <span class="pd-stat-value tabular-nums">{{ patientTotalDueLabel() }}</span>
         <span class="pd-stat-label">Solde dû</span>
       </div>
     </div>
@@ -110,7 +147,7 @@
 
   <!-- ── Edit panel ── -->
   @if (isEditPanelOpen()) {
-    <div class="pd-edit-panel">
+    <div class="pd-edit-panel" id="pd-edit-panel">
       <div class="pd-edit-panel-header">
         <h2 class="pd-edit-panel-title">
           <i class="fa-solid fa-pen-to-square" aria-hidden="true"></i>
@@ -118,123 +155,130 @@
         </h2>
         <div class="pd-edit-panel-actions">
           @if (saveError()) {
-            <span class="pd-edit-error">{{ saveError() }}</span>
+            <span class="pd-edit-error" role="alert">{{ saveError() }}</span>
           }
           <button type="button" class="pd-btn-outline" (click)="isEditPanelOpen.set(false)">Annuler</button>
           @if (canEditPatient()) {
-            <button type="button" class="pd-btn-primary" [disabled]="isSaving() || editForm.invalid" (click)="saveEdit()">
+            <button type="submit" form="patient-edit-form" class="pd-btn-primary" [disabled]="isSaving()" [attr.aria-busy]="isSaving()">
               @if (isSaving()) {
-                <span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
-                Enregistrement...
+                <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
               } @else {
                 <i class="fa-solid fa-floppy-disk" aria-hidden="true"></i>
-                Enregistrer
               }
+              Enregistrer
             </button>
           }
         </div>
       </div>
       <div class="pd-edit-panel-body">
-        <form [formGroup]="editForm">
+        <!-- Entrée dans un champ = bouton « Enregistrer » (relié par l'attribut form). -->
+        <form id="patient-edit-form" [formGroup]="editForm" (ngSubmit)="submitEdit()" novalidate>
           <div class="row g-3 mb-4">
             <!-- État civil -->
             <div class="col-12">
-              <p class="pd-edit-section-title"><i class="fa-solid fa-id-card me-2"></i>État civil</p>
+              <p class="pd-edit-section-title"><i class="fa-solid fa-id-card me-2" aria-hidden="true"></i>État civil</p>
             </div>
             <div class="col-12">
-              <label class="form-label fw-semibold">Sexe</label>
-              <div class="sex-cards">
-                <button type="button" class="sex-card" [class.active]="editSexValue() === 'Non renseigne'" (click)="setEditSex('Non renseigne')">
-                  <i class="fa-solid fa-circle-question"></i><span>Indéterminé</span>
+              <span id="edit-sex-label" class="form-label fw-semibold d-block">Sexe</span>
+              <div class="sex-cards" role="group" aria-labelledby="edit-sex-label">
+                <button type="button" class="sex-card" [class.active]="editSexValue() === 'Non renseigne'" [attr.aria-pressed]="editSexValue() === 'Non renseigne'" (click)="setEditSex('Non renseigne')">
+                  <i class="fa-solid fa-circle-question" aria-hidden="true"></i><span>Indéterminé</span>
                 </button>
-                <button type="button" class="sex-card" [class.active]="editSexValue() === 'Femme'" (click)="setEditSex('Femme')">
-                  <i class="fa-solid fa-venus"></i><span>Femme</span>
+                <button type="button" class="sex-card" [class.active]="editSexValue() === 'Femme'" [attr.aria-pressed]="editSexValue() === 'Femme'" (click)="setEditSex('Femme')">
+                  <i class="fa-solid fa-venus" aria-hidden="true"></i><span>Femme</span>
                 </button>
-                <button type="button" class="sex-card" [class.active]="editSexValue() === 'Homme'" (click)="setEditSex('Homme')">
-                  <i class="fa-solid fa-mars"></i><span>Homme</span>
+                <button type="button" class="sex-card" [class.active]="editSexValue() === 'Homme'" [attr.aria-pressed]="editSexValue() === 'Homme'" (click)="setEditSex('Homme')">
+                  <i class="fa-solid fa-mars" aria-hidden="true"></i><span>Homme</span>
                 </button>
               </div>
             </div>
             <div class="col-12 col-md-6">
               <label class="form-label" for="edit-lastname">Nom</label>
-              <input id="edit-lastname" type="text" class="form-control" formControlName="lastName" />
+              <input id="edit-lastname" type="text" name="patient-last-name" class="form-control" autocomplete="off" spellcheck="false" formControlName="lastName" />
             </div>
             <div class="col-12 col-md-6">
               <label class="form-label" for="edit-firstname">Prénom</label>
-              <input id="edit-firstname" type="text" class="form-control" formControlName="firstName" />
+              <input id="edit-firstname" type="text" name="patient-first-name" class="form-control" autocomplete="off" spellcheck="false" formControlName="firstName" />
             </div>
             <div class="col-12 col-md-6">
               <label class="form-label" for="edit-birthdate">Date de naissance</label>
-              <app-date-picker id="edit-birthdate" mode="flexible" formControlName="birthDate" autocomplete="bday" [maxDate]="todayNgbDate" />
+              <app-date-picker id="edit-birthdate" mode="flexible" formControlName="birthDate" [maxDate]="todayNgbDate" />
             </div>
             <div class="col-12 col-md-6 d-flex align-items-end">
               <div class="d-flex flex-wrap align-items-center gap-3">
                 @if (editAgeText()) {
-                  <span class="age-badge">{{ editAgeText() }}</span>
+                  <span class="age-badge tabular-nums">{{ editAgeText() }}</span>
                 }
                 <div class="form-check form-switch">
-                  <input id="patient-is-deceased" class="form-check-input" type="checkbox" formControlName="isDeceased" />
+                  <input id="patient-is-deceased" class="form-check-input" type="checkbox" name="patient-is-deceased" formControlName="isDeceased" />
                   <label class="form-check-label" for="patient-is-deceased">Patient décédé</label>
                 </div>
               </div>
             </div>
             <div class="col-12 col-md-6">
               <label class="form-label" for="edit-mobile-phone">Téléphone portable</label>
-              <input id="edit-mobile-phone" type="text" class="form-control" formControlName="mobilePhone" />
+              <input id="edit-mobile-phone" type="tel" inputmode="tel" name="patient-mobile-phone" class="form-control tabular-nums" autocomplete="off" spellcheck="false" placeholder="Ex.&nbsp;: 06 12 34 56 78…" formControlName="mobilePhone" />
             </div>
             <div class="col-12 col-md-6">
               <label class="form-label" for="edit-landline-phone">Téléphone fixe</label>
-              <input id="edit-landline-phone" type="text" class="form-control" formControlName="landlinePhone" />
+              <input id="edit-landline-phone" type="tel" inputmode="tel" name="patient-landline-phone" class="form-control tabular-nums" autocomplete="off" spellcheck="false" placeholder="Ex.&nbsp;: 01 23 45 67 89…" formControlName="landlinePhone" />
             </div>
             <div class="col-12">
-              <label class="form-label" for="edit-email">Email</label>
-              <input id="edit-email" type="email" class="form-control" formControlName="email" />
+              <label class="form-label" for="edit-email">Adresse e-mail</label>
+              <input id="edit-email" type="email" inputmode="email" name="patient-email" class="form-control" autocomplete="off" spellcheck="false" autocapitalize="none" placeholder="Ex.&nbsp;: camille.lefevre@exemple.fr…" formControlName="email"
+                [class.is-invalid]="editForm.controls.email.touched && editForm.controls.email.invalid"
+                [attr.aria-invalid]="editForm.controls.email.touched && editForm.controls.email.invalid ? 'true' : null"
+                [attr.aria-describedby]="editForm.controls.email.touched && editForm.controls.email.invalid ? 'edit-email-error' : null" />
+              @if (editForm.controls.email.touched && editForm.controls.email.invalid) {
+                <div id="edit-email-error" class="invalid-feedback d-block" role="alert">Adresse e-mail invalide. Exemple&nbsp;: prenom.nom&#64;exemple.fr</div>
+              }
             </div>
             <div class="col-12">
               <label class="form-label" for="edit-address1">Adresse</label>
-              <input id="edit-address1" type="text" class="form-control mb-2" formControlName="address1" placeholder="Numéro et rue" />
-              <input id="edit-address2" type="text" class="form-control" formControlName="address2" placeholder="Complément" />
+              <input id="edit-address1" type="text" name="patient-address-1" class="form-control mb-2" autocomplete="off" formControlName="address1" placeholder="Ex.&nbsp;: 12 rue des Lilas…" />
+              <label class="visually-hidden" for="edit-address2">Complément d'adresse</label>
+              <input id="edit-address2" type="text" name="patient-address-2" class="form-control" autocomplete="off" formControlName="address2" placeholder="Ex.&nbsp;: bâtiment B, 2ᵉ étage…" />
             </div>
             <div class="col-12 col-md-3 position-relative">
               <label class="form-label" for="edit-postalcode">Code postal</label>
-              <input id="edit-postalcode" type="text" class="form-control" formControlName="postalCode" (input)="onPostalCodeInput($any($event.target).value)" (focus)="onPostalCodeFocus()" (blur)="onPostalCodeBlur()" />
+              <input id="edit-postalcode" type="text" inputmode="numeric" name="patient-postal-code" class="form-control tabular-nums" autocomplete="off" spellcheck="false" formControlName="postalCode" (input)="onPostalCodeInput($any($event.target).value)" (focus)="onPostalCodeFocus()" (blur)="onPostalCodeBlur($event)" />
               @if (showPostalCodeSuggestions()) {
-                <ul class="autocomplete-list list-group shadow-sm">
+                <div class="autocomplete-list list-group shadow-sm tabular-nums" role="group" aria-label="Codes postaux proposés" (focusout)="onSuggestionsFocusOut($event, 'postalCode')">
                   @for (postalCode of postalCodeSuggestions(); track postalCode) {
-                    <li class="list-group-item list-group-item-action" (mousedown)="applyPostalCodeSuggestion(postalCode)">{{ postalCode }}</li>
+                    <button type="button" class="list-group-item list-group-item-action" (mousedown)="$event.preventDefault()" (click)="applyPostalCodeSuggestion(postalCode)">{{ postalCode }}</button>
                   }
-                </ul>
+                </div>
               }
             </div>
             <div class="col-12 col-md-5 position-relative">
               <label class="form-label" for="edit-city">Ville</label>
-              <input id="edit-city" type="text" class="form-control" formControlName="city" (input)="onCityInput($any($event.target).value)" (focus)="onCityFocus()" (blur)="onCityBlur()" />
+              <input id="edit-city" type="text" name="patient-city" class="form-control" autocomplete="off" spellcheck="false" formControlName="city" (input)="onCityInput($any($event.target).value)" (focus)="onCityFocus()" (blur)="onCityBlur($event)" />
               @if (showCitySuggestions()) {
-                <ul class="autocomplete-list list-group shadow-sm">
+                <div class="autocomplete-list list-group shadow-sm" role="group" aria-label="Villes proposées" (focusout)="onSuggestionsFocusOut($event, 'city')">
                   @for (city of citySuggestions(); track city) {
-                    <li class="list-group-item list-group-item-action" (mousedown)="applyCitySuggestion(city)">{{ city }}</li>
+                    <button type="button" class="list-group-item list-group-item-action" (mousedown)="$event.preventDefault()" (click)="applyCitySuggestion(city)">{{ city }}</button>
                   }
-                </ul>
+                </div>
               }
             </div>
             <div class="col-12 col-md-4">
               <label class="form-label" for="edit-country">Pays</label>
-              <input id="edit-country" type="text" class="form-control" formControlName="country" />
+              <input id="edit-country" type="text" name="patient-country" class="form-control" autocomplete="off" formControlName="country" />
             </div>
             <div class="col-12">
               <label class="form-label" for="edit-remarks">Remarques générales</label>
-              <textarea id="edit-remarks" rows="4" class="form-control" formControlName="generalRemarks"></textarea>
+              <textarea id="edit-remarks" rows="4" name="patient-general-remarks" class="form-control" autocomplete="off" formControlName="generalRemarks"></textarea>
             </div>
           </div>
 
           <div class="row g-3 mb-4">
             <!-- Informations patient -->
             <div class="col-12">
-              <p class="pd-edit-section-title"><i class="fa-solid fa-user-pen me-2"></i>Informations complémentaires</p>
+              <p class="pd-edit-section-title"><i class="fa-solid fa-user-pen me-2" aria-hidden="true"></i>Informations complémentaires</p>
             </div>
             <div class="col-12 col-md-6">
               <label class="form-label" for="edit-marital-status">Statut marital</label>
-              <select id="edit-marital-status" class="form-select" formControlName="maritalStatus">
+              <select id="edit-marital-status" name="patient-marital-status" class="form-select" formControlName="maritalStatus">
                 <option value="Non renseigne">Non renseigné</option>
                 <option value="Celibataire">Célibataire</option>
                 <option value="Marie(e)">Marié(e)</option>
@@ -245,37 +289,42 @@
             </div>
             <div class="col-12 col-md-6">
               <label class="form-label" for="edit-children-count">Nombre d'enfant(s)</label>
-              <input id="edit-children-count" type="number" min="0" max="50" class="form-control" formControlName="childrenCount" />
+              <input id="edit-children-count" type="number" inputmode="numeric" min="0" max="50" name="patient-children-count" class="form-control tabular-nums" autocomplete="off" formControlName="childrenCount" />
             </div>
             <div class="col-12 col-md-6">
               <label class="form-label" for="edit-occupation">Profession / Scolarité</label>
-              <input id="edit-occupation" type="text" class="form-control" formControlName="occupationOrSchool" />
+              <input id="edit-occupation" type="text" name="patient-occupation" class="form-control" autocomplete="off" formControlName="occupationOrSchool" />
             </div>
             <div class="col-12 col-md-6">
               <label class="form-label" for="edit-hobbies">Loisirs / Activité physique</label>
-              <input id="edit-hobbies" type="text" class="form-control" formControlName="hobbies" />
+              <input id="edit-hobbies" type="text" name="patient-hobbies" class="form-control" autocomplete="off" formControlName="hobbies" />
             </div>
             <div class="col-12 col-md-6 position-relative">
               <label class="form-label" for="edit-primary-doctor">Médecin traitant</label>
               <input
                 id="edit-primary-doctor"
                 type="search"
+                name="patient-primary-doctor-search"
                 class="form-control"
-                placeholder="Rechercher une personne par nom..."
+                autocomplete="off"
+                spellcheck="false"
+                placeholder="Ex.&nbsp;: Dr Martin…"
                 [value]="primaryDoctorSearch()"
+                (keydown.enter)="$event.preventDefault()"
                 (input)="onPrimaryDoctorSearchChange($any($event.target).value)"
-                (blur)="primaryDoctorSuggestions.set([])" />
+                (blur)="onPrimaryDoctorBlur($event)" />
               @if (isSearchingPrimaryDoctor()) {
-                <div class="form-text" aria-live="polite">
-                  <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
-                  Recherche en cours...
+                <div class="form-text" role="status" aria-live="polite">
+                  <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+                  Recherche en cours…
                 </div>
               }
               @if (primaryDoctorSuggestions().length > 0) {
-                <ul class="autocomplete-list list-group shadow-sm">
+                <div class="autocomplete-list list-group shadow-sm" role="group" aria-label="Médecins proposés" (focusout)="onSuggestionsFocusOut($event, 'primaryDoctor')">
                   @for (contact of primaryDoctorSuggestions(); track contact.id) {
-                    <li
-                      class="list-group-item list-group-item-action"
+                    <button
+                      type="button"
+                      class="list-group-item list-group-item-action text-start"
                       (mousedown)="$event.preventDefault()"
                       (click)="applyPrimaryDoctorSuggestion(contact)">
                       <strong>{{ contact.fullName }}</strong>
@@ -283,23 +332,23 @@
                       @if ((contact.city ?? '').trim()) {
                         <span class="small text-muted ms-2">{{ contact.city }}</span>
                       }
-                    </li>
+                    </button>
                   }
-                </ul>
+                </div>
               }
               <input type="hidden" formControlName="primaryDoctor" />
             </div>
             <div class="col-12 col-md-6">
               <label class="form-label" for="edit-social-security">Numéro de sécurité sociale</label>
-              <input id="edit-social-security" type="text" class="form-control" formControlName="socialSecurityNumber" />
+              <input id="edit-social-security" type="text" inputmode="numeric" name="patient-social-security-number" class="form-control tabular-nums" autocomplete="off" spellcheck="false" placeholder="Ex.&nbsp;: 1 85 01 99 999 999 99…" formControlName="socialSecurityNumber" />
             </div>
             <div class="col-12 col-md-6">
               <label class="form-label" for="edit-referred-by">Envoyé par</label>
-              <input id="edit-referred-by" type="text" class="form-control" formControlName="referredBy" />
+              <input id="edit-referred-by" type="text" name="patient-referred-by" class="form-control" autocomplete="off" formControlName="referredBy" />
             </div>
             <div class="col-12 col-md-6">
               <label class="form-label" for="edit-manual-preference">Préférence manuelle</label>
-              <select id="edit-manual-preference" class="form-select" formControlName="manualPreference">
+              <select id="edit-manual-preference" name="patient-manual-preference" class="form-select" formControlName="manualPreference">
                 <option value="Non renseigne">Non renseigné</option>
                 <option value="Droitier">Droitier</option>
                 <option value="Gaucher">Gaucher</option>
@@ -308,24 +357,24 @@
             <!-- Related people -->
             <div class="col-12">
               <div class="d-flex justify-content-between align-items-center mb-2">
-                <label class="form-label fw-semibold mb-0">Liens de parenté avec d'autres patients</label>
-                <button type="button" class="btn btn-outline-primary btn-sm" (click)="toggleRelatedPicker()">
-                  <i class="fa-solid fa-user-plus me-1"></i>{{ showRelatedPicker() ? 'Fermer' : 'Ajouter' }}
+                <span class="form-label fw-semibold mb-0">Liens de parenté avec d'autres patients</span>
+                <button type="button" class="btn btn-outline-primary btn-sm" [attr.aria-expanded]="showRelatedPicker()" (click)="toggleRelatedPicker()">
+                  <i class="fa-solid fa-user-plus me-1" aria-hidden="true"></i>{{ showRelatedPicker() ? 'Fermer' : 'Ajouter' }}
                 </button>
               </div>
               @if (selectedRelatedPatients().length > 0) {
                 <div class="d-flex flex-wrap gap-2 mb-2">
                   @for (person of selectedRelatedPatients(); track person.id) {
                     <span class="badge bg-body-tertiary text-body border d-flex align-items-center gap-1 related-pill p-2">
-                      <i [class]="getRelatedPatientIcon(person.sex) + ' me-1'"></i>
+                      <i [class]="getRelatedPatientIcon(person.sex) + ' me-1'" aria-hidden="true"></i>
                       @if (person.id > 0) {
-                        <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none related-pill-link" (click)="openRelatedPatient(person.id)">
+                        <a class="btn btn-link btn-sm p-0 text-decoration-none related-pill-link" [routerLink]="['/patients', person.id]">
                           {{ formatRelatedPatientLabel(person) }}
-                        </button>
+                        </a>
                       } @else {
                         <span>{{ formatRelatedPatientLabel(person) }}</span>
                       }
-                      <button type="button" class="btn-close btn-close-xs ms-1" aria-label="Retirer" (click)="removeRelatedPatient(person.id)"></button>
+                      <button type="button" class="btn-close btn-close-xs ms-1" [attr.aria-label]="'Retirer ' + person.fullName" (click)="removeRelatedPatient(person.id)"></button>
                     </span>
                   }
                 </div>
@@ -333,24 +382,26 @@
               @if (showRelatedPicker()) {
                 <div class="border rounded p-2 bg-light-subtle">
                   <label class="form-label small mb-1" for="relatedPatientSearch">Rechercher un patient existant</label>
-                  <input id="relatedPatientSearch" type="search" class="form-control form-control-sm" placeholder="Nom ou prénom (2 caractères min.)" [value]="relatedSearch()" (input)="onRelatedSearchChange($any($event.target).value)" />
-                  @if (isSearchingRelated()) {
-                    <div class="small text-muted mt-2">Recherche en cours...</div>
-                  } @else if (relatedSearch().trim().length >= 2 && relatedSearchResults().length === 0) {
-                    <div class="small text-muted mt-2">Aucun patient trouvé.</div>
-                  }
+                  <input id="relatedPatientSearch" type="search" name="related-patient-search" class="form-control form-control-sm" autocomplete="off" spellcheck="false" placeholder="Ex.&nbsp;: Lefèvre (2 lettres au moins)…" [value]="relatedSearch()" (keydown.enter)="$event.preventDefault()" (input)="onRelatedSearchChange($any($event.target).value)" />
+                  <div role="status" aria-live="polite">
+                    @if (isSearchingRelated()) {
+                      <div class="small text-muted mt-2">Recherche en cours…</div>
+                    } @else if (relatedSearch().trim().length >= 2 && relatedSearchResults().length === 0) {
+                      <div class="small text-muted mt-2">Aucun patient trouvé.</div>
+                    }
+                  </div>
                   @if (relatedSearchResults().length > 0) {
-                    <ul class="list-group list-group-flush mt-2">
+                    <div class="list-group list-group-flush mt-2">
                       @for (result of relatedSearchResults(); track result.id) {
-                        <li class="list-group-item list-group-item-action cursor-pointer py-2 px-2" (click)="addRelatedPatient(result)">
-                          <div class="d-flex align-items-center gap-2">
-                            <i [class]="getRelatedPatientIcon(result.sex) + ' text-secondary'"></i>
-                            <span class="fw-semibold">{{ result.fullName }}</span>
-                            <span class="text-muted small ms-auto">{{ getRelatedPatientMeta(result) }}</span>
-                          </div>
-                        </li>
+                        <button type="button" class="list-group-item list-group-item-action py-2 px-2" (click)="addRelatedPatient(result)">
+                          <span class="d-flex align-items-center gap-2">
+                            <i [class]="getRelatedPatientIcon(result.sex) + ' text-secondary'" aria-hidden="true"></i>
+                            <span class="fw-semibold text-break">{{ result.fullName }}</span>
+                            <span class="text-muted small ms-auto tabular-nums">{{ getRelatedPatientMeta(result) }}</span>
+                          </span>
+                        </button>
                       }
-                    </ul>
+                    </div>
                   }
                 </div>
               }
@@ -360,7 +411,7 @@
           <!-- RGPD -->
           <div class="row g-3">
             <div class="col-12">
-              <p class="pd-edit-section-title"><i class="fa-solid fa-file-signature me-2"></i>Consentement RGPD</p>
+              <p class="pd-edit-section-title"><i class="fa-solid fa-file-signature me-2" aria-hidden="true"></i>Consentement RGPD</p>
             </div>
             <div class="col-12">
               @if (patient()!.consentWithdrawnAt) {
@@ -371,34 +422,34 @@
                 <span class="badge text-bg-warning">Consentement non signé</span>
               }
               @if (patient()!.consentSignedAt) {
-                <span class="ms-2 small text-muted">le {{ formatShortDate(patient()!.consentSignedAt!) }}</span>
+                <span class="ms-2 small text-muted tabular-nums">le {{ formatShortDate(patient()!.consentSignedAt!) }}</span>
               }
             </div>
             <div class="col-12 d-flex flex-wrap gap-2">
               @if (canEditPatient() && !patient()!.consentWithdrawnAt) {
-                <button type="button" class="btn btn-outline-danger btn-sm" [disabled]="isWithdrawingConsent()" (click)="withdrawConsent()">
+                <button type="button" class="btn btn-outline-danger btn-sm" [disabled]="isWithdrawingConsent()" [attr.aria-busy]="isWithdrawingConsent()" (click)="withdrawConsent()">
                   @if (isWithdrawingConsent()) {
-                    <span class="spinner-border spinner-border-sm me-2" role="status" aria-hidden="true"></span>
+                    <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
                   } @else {
-                    <i class="fa-solid fa-ban me-2"></i>
+                    <i class="fa-solid fa-ban me-2" aria-hidden="true"></i>
                   }
                   Retirer le consentement
                 </button>
               }
-              <button type="button" class="btn btn-outline-secondary btn-sm" [disabled]="isDownloadingConsentPdf()" (click)="downloadConsentForm()">
+              <button type="button" class="btn btn-outline-secondary btn-sm" [disabled]="isDownloadingConsentPdf()" [attr.aria-busy]="isDownloadingConsentPdf()" (click)="downloadConsentForm()">
                 @if (isDownloadingConsentPdf()) {
-                  <span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
+                  <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
                 } @else {
-                  <i class="fa-solid fa-file-pdf me-1"></i>
+                  <i class="fa-solid fa-file-pdf me-1" aria-hidden="true"></i>
                 }
                 Télécharger le formulaire
               </button>
             </div>
             @if (withdrawConsentError()) {
-              <div class="col-12"><div class="alert alert-danger mb-0">{{ withdrawConsentError() }}</div></div>
+              <div class="col-12"><div class="alert alert-danger mb-0" role="alert">{{ withdrawConsentError() }}</div></div>
             }
             @if (withdrawConsentSuccess()) {
-              <div class="col-12"><div class="alert alert-success mb-0">{{ withdrawConsentSuccess() }}</div></div>
+              <div class="col-12"><div class="alert alert-success mb-0" role="status">{{ withdrawConsentSuccess() }}</div></div>
             }
           </div>
         </form>
@@ -414,16 +465,16 @@
 
       <!-- Coordonnées -->
       <div class="pd-card">
-        <div class="pd-card-header">
+        <h3 class="pd-card-header">
           <i class="fa-solid fa-address-card" aria-hidden="true"></i>
           Coordonnées
-        </div>
+        </h3>
         <div class="pd-card-body">
           @if (patient()!.mobilePhone) {
             <div class="pd-info-row">
               <i class="fa-solid fa-mobile-screen pd-info-icon" aria-hidden="true"></i>
               <div class="pd-info-content">
-                <a [href]="'tel:' + patient()!.mobilePhone" class="pd-info-link">{{ patient()!.mobilePhone }}</a>
+                <a [href]="'tel:' + patient()!.mobilePhone" class="pd-info-link tabular-nums">{{ patient()!.mobilePhone }}</a>
                 <span class="pd-info-label">Mobile</span>
               </div>
             </div>
@@ -432,7 +483,7 @@
             <div class="pd-info-row">
               <i class="fa-solid fa-phone pd-info-icon" aria-hidden="true"></i>
               <div class="pd-info-content">
-                <a [href]="'tel:' + patient()!.landlinePhone" class="pd-info-link">{{ patient()!.landlinePhone }}</a>
+                <a [href]="'tel:' + patient()!.landlinePhone" class="pd-info-link tabular-nums">{{ patient()!.landlinePhone }}</a>
                 <span class="pd-info-label">Fixe</span>
               </div>
             </div>
@@ -441,7 +492,7 @@
             <div class="pd-info-row">
               <i class="fa-solid fa-phone pd-info-icon" aria-hidden="true"></i>
               <div class="pd-info-content">
-                <a [href]="'tel:' + patient()!.phone" class="pd-info-link">{{ patient()!.phone }}</a>
+                <a [href]="'tel:' + patient()!.phone" class="pd-info-link tabular-nums">{{ patient()!.phone }}</a>
               </div>
             </div>
           }
@@ -469,10 +520,10 @@
 
       <!-- Informations médicales -->
       <div class="pd-card">
-        <div class="pd-card-header">
+        <h3 class="pd-card-header">
           <i class="fa-solid fa-heart-pulse" aria-hidden="true"></i>
           Informations médicales
-        </div>
+        </h3>
         <div class="pd-card-body">
           @if (patient()!.primaryDoctor) {
             <div class="pd-info-row">
@@ -512,16 +563,16 @@
                     <div class="pd-antecedent-top">
                       <span class="pd-antecedent-cat">{{ item.category }}</span>
                       @if (item.important) {
-                        <span class="pd-antecedent-important-badge" aria-label="Important">!</span>
+                        <span class="pd-antecedent-important-badge" role="img" aria-label="Important">!</span>
                       }
                       @if (item.dateDisplay) {
-                        <span class="pd-antecedent-date">{{ getAntecedentDateLabel(item) }}</span>
+                        <span class="pd-antecedent-date tabular-nums">{{ getAntecedentDateLabel(item) }}</span>
                       }
                       @if (canEditPatient()) {
-                        <button type="button" class="pd-btn-xs pd-btn-icon-only ms-auto" (click)="openAntecedentEditModal(item.id)" aria-label="Modifier">
+                        <button type="button" class="pd-btn-xs pd-btn-icon-only ms-auto" (click)="openAntecedentEditModal(item.id)" [attr.aria-label]="'Modifier l\'antécédent ' + item.category">
                           <i class="fa-solid fa-pen-to-square" aria-hidden="true"></i>
                         </button>
-                        <button type="button" class="pd-btn-xs pd-btn-icon-only pd-btn-danger" (click)="removeAntecedent(item.id)" aria-label="Supprimer">
+                        <button type="button" class="pd-btn-xs pd-btn-icon-only pd-btn-danger" (click)="removeAntecedent(item.id)" [attr.aria-label]="'Supprimer l\'antécédent ' + item.category">
                           <i class="fa-solid fa-trash" aria-hidden="true"></i>
                         </button>
                       }
@@ -537,16 +588,16 @@
 
       <!-- Documents -->
       <div class="pd-card">
-        <div class="pd-card-header">
+        <h3 class="pd-card-header">
           <i class="fa-solid fa-paperclip" aria-hidden="true"></i>
           Documents
           @if (patientDocuments().length) {
-            <span class="pd-count-chip">{{ patientDocuments().length }}</span>
+            <span class="pd-count-chip tabular-nums">{{ patientDocuments().length }}</span>
           }
-        </div>
+        </h3>
         <div class="pd-card-body">
           @if (documentActionError()) {
-            <div class="alert alert-danger mb-3">{{ documentActionError() }}</div>
+            <div class="alert alert-danger mb-3" role="alert">{{ documentActionError() }}</div>
           }
           <div
             class="pd-upload-zone"
@@ -559,12 +610,13 @@
             <label class="pd-upload-label" for="patient-document-upload-input">choisir un fichier</label>
             <input id="patient-document-upload-input" type="file" class="pd-upload-input" multiple (change)="onPatientDocumentFileSelected($event)" />
             @if (isUploadingPatientDocuments()) {
-              <span class="pd-upload-progress">Téléversement en cours...</span>
+              <span class="pd-upload-progress" role="status">Téléversement en cours…</span>
             }
           </div>
           @if (isLoadingDocuments()) {
-            <div class="pd-loading-sm">
-              <div class="spinner-border spinner-border-sm text-primary" role="status" aria-hidden="true"></div>
+            <div class="pd-loading-sm" role="status">
+              <div class="spinner-border spinner-border-sm text-primary" aria-hidden="true"></div>
+              <span class="visually-hidden">Chargement des documents…</span>
             </div>
           } @else if (patientDocuments().length === 0) {
             <span class="pd-info-empty">Aucun document</span>
@@ -573,14 +625,14 @@
               @for (document of patientDocuments(); track document.documentRef) {
                 <div class="pd-doc-item">
                   <div class="pd-doc-info">
-                    <span class="pd-doc-name">{{ document.title || document.fileName }}</span>
-                    <span class="pd-doc-meta">{{ formatShortDate(document.createdAt) }} · {{ formatFileSize(document.sizeBytes) }}</span>
+                    <span class="pd-doc-name" [attr.title]="document.title || document.fileName">{{ document.title || document.fileName }}</span>
+                    <span class="pd-doc-meta tabular-nums">{{ formatShortDate(document.createdAt) }} · {{ formatFileSize(document.sizeBytes) }}</span>
                   </div>
                   <div class="pd-doc-actions">
-                    <button type="button" class="pd-btn-xs" (click)="openPatientDocument(document)" aria-label="Ouvrir">
+                    <button type="button" class="pd-btn-xs" (click)="openPatientDocument(document)" [attr.aria-label]="'Ouvrir ' + (document.title || document.fileName)">
                       <i class="fa-solid fa-up-right-from-square" aria-hidden="true"></i>
                     </button>
-                    <button type="button" class="pd-btn-xs" (click)="openPatientDocument(document, true)" aria-label="Télécharger">
+                    <button type="button" class="pd-btn-xs" (click)="openPatientDocument(document, true)" [attr.aria-label]="'Télécharger ' + (document.title || document.fileName)">
                       <i class="fa-solid fa-download" aria-hidden="true"></i>
                     </button>
                   </div>
@@ -594,47 +646,48 @@
 
     <!-- ── Right main area ── -->
     <div class="pd-main">
-      <div class="pd-tabs" role="tablist">
-        <button type="button" class="pd-tab" role="tab"
+      <div class="pd-tabs" role="tablist" aria-label="Rubriques du dossier" (keydown)="onPatientTabKeydown($event)">
+        <button type="button" class="pd-tab" role="tab" id="pd-tab-consultations" aria-controls="pd-panel-consultations"
           [class.active]="activePatientTab() === 'consultations'"
           [attr.aria-selected]="activePatientTab() === 'consultations'"
-          (click)="activePatientTab.set('consultations')">
+          [attr.tabindex]="activePatientTab() === 'consultations' ? 0 : -1"
+          (click)="selectPatientTab('consultations')">
           <i class="fa-solid fa-stethoscope" aria-hidden="true"></i>
           Consultations
           @if (totalConsultationCount()) {
-            <span class="pd-tab-badge">{{ totalConsultationCount() }}</span>
+            <span class="pd-tab-badge tabular-nums">{{ totalConsultationCount() }}</span>
           }
         </button>
-        <button type="button" class="pd-tab" role="tab"
+        <button type="button" class="pd-tab" role="tab" id="pd-tab-corps" aria-controls="pd-panel-corps"
           [class.active]="activePatientTab() === 'corps'"
           [attr.aria-selected]="activePatientTab() === 'corps'"
-          (click)="activePatientTab.set('corps')">
+          [attr.tabindex]="activePatientTab() === 'corps' ? 0 : -1"
+          (click)="selectPatientTab('corps')">
           <i class="fa-solid fa-person" aria-hidden="true"></i>
           Suivi corporel
         </button>
-        <button type="button" class="pd-tab" role="tab"
+        <button type="button" class="pd-tab" role="tab" id="pd-tab-facturation" aria-controls="pd-panel-facturation"
           [class.active]="activePatientTab() === 'facturation'"
           [attr.aria-selected]="activePatientTab() === 'facturation'"
-          (click)="activePatientTab.set('facturation')">
+          [attr.tabindex]="activePatientTab() === 'facturation' ? 0 : -1"
+          (click)="selectPatientTab('facturation')">
           <i class="fa-solid fa-file-invoice-dollar" aria-hidden="true"></i>
           Facturation
         </button>
       </div>
 
       @if (activePatientTab() === 'consultations') {
-        <div class="pd-tab-content pd-tab-content--consultations" role="tabpanel">
-          @if (canCreateConsultation()) {
-            <div class="pd-tab-actions">
-              <a [routerLink]="['/patients', patient()?.id, 'consultations', 'nouvelle']" class="pd-btn-primary">
-                <i class="fa-solid fa-plus" aria-hidden="true"></i>
-                Nouvelle consultation
-              </a>
-            </div>
-          }
+        <div class="pd-tab-content pd-tab-content--consultations" role="tabpanel" id="pd-panel-consultations" aria-labelledby="pd-tab-consultations">
           @if (consultationTimelineGroups().length === 0) {
             <div class="pd-empty">
               <i class="fa-solid fa-stethoscope" aria-hidden="true"></i>
               <span>Aucune consultation enregistrée</span>
+              @if (canCreateConsultation()) {
+                <a [routerLink]="['/patients', patient()?.id, 'consultations', 'nouvelle']" [queryParams]="{ premiere: 1 }" class="pd-btn-primary">
+                  <i class="fa-solid fa-stethoscope" aria-hidden="true"></i>
+                  Commencer la première consultation
+                </a>
+              }
             </div>
           } @else {
             <div class="pd-consult-list">
@@ -647,7 +700,7 @@
                     (click)="toggleGroupExpand(group.key, group.initiallyOpen)">
                     <i class="fa-solid fa-calendar-days" aria-hidden="true"></i>
                     {{ group.label }}
-                    <span class="pd-year-count">{{ group.consultations.length }}</span>
+                    <span class="pd-year-count tabular-nums">{{ group.consultations.length }}</span>
                     <i class="fa-solid fa-chevron-down pd-group-chevron" aria-hidden="true"></i>
                   </button>
                 }
@@ -657,28 +710,31 @@
                       <button
                         type="button"
                         class="pd-consult-card-header"
+                        [attr.aria-expanded]="isConsultationExpanded(consultation.id)"
+                        [attr.aria-controls]="'pd-consult-body-' + consultation.id"
                         (click)="toggleConsultationExpand(consultation.id)">
                         <!-- Date block -->
-                        <span class="pd-consult-date-block">
+                        <span class="pd-consult-date-block tabular-nums">
                           <span class="pd-consult-day">{{ getConsultationDateParts(consultation.startedAt).day }}</span>
                           <span class="pd-consult-mon">{{ getConsultationDateParts(consultation.startedAt).mon }}</span>
                         </span>
                         <!-- Title + meta -->
                         <span class="pd-consult-info">
-                          <span class="pd-consult-title">
+                          <span class="pd-consult-title" [attr.title]="consultation.title || null">
                             {{ consultation.title || 'Consultation sans titre' }}
                             @if (consultation.important) {
                               <i class="fa-solid fa-star pd-consult-star" aria-hidden="true"></i>
+                              <span class="visually-hidden">(importante)</span>
                             }
                           </span>
-                          <span class="pd-consult-meta">
+                          <span class="pd-consult-meta tabular-nums">
                             @if (consultation.practitioner) { {{ consultation.practitioner }} · }
                             {{ getConsultationDateParts(consultation.startedAt).time }}
                           </span>
                         </span>
                         <!-- Billing -->
                         @if (consultationBillingStates()[consultation.id]; as billing) {
-                          <span class="pd-consult-amount">{{ formatAmount(billing.totalAmount) }} €</span>
+                          <span class="pd-consult-amount tabular-nums">{{ formatAmount(billing.totalAmount) }}&nbsp;€</span>
                           <span class="pd-billing-pill pd-billing-pill--{{ billing.paymentStatus }}">
                             {{ billing.paymentStatus === 'paid' ? 'Réglé' : billing.paymentStatus === 'partial' ? 'Partiel' : 'En attente' }}
                           </span>
@@ -687,28 +743,28 @@
                       </button>
 
                       @if (isConsultationExpanded(consultation.id)) {
-                        <div class="pd-consult-card-body">
+                        <div class="pd-consult-card-body" [id]="'pd-consult-body-' + consultation.id">
                           @if (consultation.motifMainHtml) {
                             <div class="pd-consult-section">
-                              <div class="pd-consult-section-title">Anamnèse</div>
+                              <h3 class="pd-consult-section-title">Anamnèse</h3>
                               <div class="pd-consult-section-content" [innerHTML]="sanitizeHtml(consultation.motifMainHtml)"></div>
                             </div>
                           }
                           @if (consultation.testsHtml) {
                             <div class="pd-consult-section">
-                              <div class="pd-consult-section-title">Examen clinique</div>
+                              <h3 class="pd-consult-section-title">Examen clinique</h3>
                               <div class="pd-consult-section-content" [innerHTML]="sanitizeHtml(consultation.testsHtml)"></div>
                             </div>
                           }
                           @if (consultation.treatmentsHtml) {
                             <div class="pd-consult-section">
-                              <div class="pd-consult-section-title">Techniques réalisées</div>
+                              <h3 class="pd-consult-section-title">Techniques réalisées</h3>
                               <div class="pd-consult-section-content" [innerHTML]="sanitizeHtml(consultation.treatmentsHtml)"></div>
                             </div>
                           }
                           @if (consultation.reasonItems.length) {
                             <div class="pd-consult-section">
-                              <div class="pd-consult-section-title">Motifs</div>
+                              <h3 class="pd-consult-section-title">Motifs</h3>
                               <div class="pd-technique-pills">
                                 @for (r of consultation.reasonItems; track r.label) {
                                   <span class="pd-technique-pill">{{ r.label }}</span>
@@ -718,7 +774,7 @@
                           }
                           @if (consultation.remarksHtml) {
                             <div class="pd-consult-section">
-                              <div class="pd-consult-section-title">Remarques</div>
+                              <h3 class="pd-consult-section-title">Remarques</h3>
                               <div class="pd-consult-section-content" [innerHTML]="sanitizeHtml(consultation.remarksHtml)"></div>
                             </div>
                           }
@@ -740,21 +796,21 @@
       }
 
       @if (activePatientTab() === 'corps') {
-        <div class="pd-tab-content pd-placeholder" role="tabpanel">
+        <div class="pd-tab-content pd-placeholder" role="tabpanel" id="pd-panel-corps" aria-labelledby="pd-tab-corps">
           <i class="fa-solid fa-person" aria-hidden="true"></i>
           <p>Suivi corporel à venir</p>
         </div>
       }
 
       @if (activePatientTab() === 'facturation') {
-        <div class="pd-tab-content" role="tabpanel">
+        <div class="pd-tab-content" role="tabpanel" id="pd-panel-facturation" aria-labelledby="pd-tab-facturation">
           <div class="pd-fact-kpis">
             <div class="pd-fact-kpi">
-              <span class="pd-fact-kpi-value">{{ patientTotalPaidLabel() }}</span>
+              <span class="pd-fact-kpi-value tabular-nums">{{ patientTotalPaidLabel() }}</span>
               <span class="pd-fact-kpi-label">Total réglé</span>
             </div>
             <div class="pd-fact-kpi pd-fact-kpi--due">
-              <span class="pd-fact-kpi-value">{{ patientTotalDueLabel() }}</span>
+              <span class="pd-fact-kpi-value tabular-nums">{{ patientTotalDueLabel() }}</span>
               <span class="pd-fact-kpi-label">Solde dû</span>
             </div>
           </div>
@@ -765,17 +821,17 @@
             </div>
           } @else {
             <div class="pd-invoice-table">
-              <div class="pd-invoice-head">
-                <span>N° Facture</span>
+              <div class="pd-invoice-head" aria-hidden="true">
+                <span>N°&nbsp;Facture</span>
                 <span>Date</span>
                 <span>Montant</span>
                 <span>Statut</span>
               </div>
               @for (row of invoiceRows(); track row.consultationId) {
                 <a class="pd-invoice-row" [routerLink]="['/patients', patient()?.id, 'consultations', row.consultationId]">
-                  <span class="pd-invoice-num">{{ row.invoiceNumber }}</span>
-                  <span>{{ row.issuedAt }}</span>
-                  <span class="pd-invoice-amount">{{ row.amount }}</span>
+                  <span class="pd-invoice-num tabular-nums"><span class="visually-hidden">Facture </span>{{ row.invoiceNumber }}</span>
+                  <span class="tabular-nums">{{ row.issuedAt }}</span>
+                  <span class="pd-invoice-amount tabular-nums">{{ row.amount }}</span>
                   <span class="pd-invoice-status pd-invoice-status--{{ row.statusCls }}">{{ row.statusLabel }}</span>
                 </a>
               }
@@ -788,13 +844,17 @@
 
 
   @if (isAntecedentModalOpen()) {
-    <div class="antecedent-modal-backdrop" (click)="closeAntecedentModal()"></div>
-    <div
+    <div class="antecedent-modal-backdrop" aria-hidden="true" (click)="closeAntecedentModal()"></div>
+    <!-- Vrai formulaire : Entrée dans un champ = bouton principal. -->
+    <form
       class="antecedent-modal"
       role="dialog"
       aria-modal="true"
       aria-labelledby="antecedentModalTitle"
-      (click)="$event.stopPropagation()">
+      novalidate
+      appDialogFocus
+      (dialogEscape)="closeAntecedentModal()"
+      (submit)="$event.preventDefault(); addAntecedent()">
       <div class="antecedent-modal-header">
         <h3 id="antecedentModalTitle" class="mb-0">
           @if (editingAntecedentId()) {
@@ -824,9 +884,13 @@
           <input
             id="antecedentCategory"
             type="text"
+            name="antecedent-category"
             class="form-control"
+            autocomplete="off"
             list="detailAntecedentCategoryOptions"
-            placeholder="Ex: Orthopédie"
+            placeholder="Ex.&nbsp;: chirurgie, traumatisme…"
+            [attr.aria-invalid]="antecedentError() && !antecedentCategory().trim() ? 'true' : null"
+            [attr.aria-describedby]="antecedentError() ? 'antecedentError' : null"
             [value]="antecedentCategory()"
             (input)="setAntecedentCategory($any($event.target).value)" />
           <datalist id="detailAntecedentCategoryOptions">
@@ -842,7 +906,9 @@
             id="antecedentDescription"
             class="form-control"
             rows="4"
-            placeholder="Détails de l'antécédent..."
+            name="antecedent-description"
+            autocomplete="off"
+            placeholder="Ex.&nbsp;: entorse de la cheville droite, rééducation 3 mois…"
             [value]="antecedentDescription()"
             (input)="setAntecedentDescription($any($event.target).value)"></textarea>
         </div>
@@ -858,40 +924,40 @@
         </div>
 
         @if (antecedentError()) {
-          <div class="alert alert-danger mt-3 mb-0">{{ antecedentError() }}</div>
+          <div id="antecedentError" class="alert alert-danger mt-3 mb-0" role="alert">{{ antecedentError() }}</div>
         }
       </div>
       <div class="antecedent-modal-footer">
         <button type="button" class="btn btn-outline-secondary" (click)="closeAntecedentModal()" title="Fermer" bsTooltip>Annuler</button>
         @if (canEditPatient()) {
-          <button type="button" class="btn btn-primary" (click)="addAntecedent()" title="Ajouter l'antécédent" bsTooltip>
+          <button type="submit" class="btn btn-primary">
             @if (editingAntecedentId()) {
               Enregistrer les modifications
             } @else {
-              Ajouter l'élément
+              Ajouter l'antécédent
             }
           </button>
         }
       </div>
-    </div>
+    </form>
   }
 
   @if (showAuditModal()) {
-    <div class="modal fade show d-block" tabindex="-1" role="dialog" aria-modal="true">
+    <div class="modal fade show d-block pd-audit-modal" role="dialog" aria-modal="true" aria-labelledby="pd-audit-modal-title" appDialogFocus (dialogEscape)="closeAuditModal()">
       <div class="modal-dialog modal-xl modal-dialog-scrollable">
         <div class="modal-content">
           <div class="modal-header">
-            <h5 class="modal-title">Historique des modifications</h5>
+            <h3 id="pd-audit-modal-title" class="modal-title h5">Historique des modifications</h3>
             <button type="button" class="btn-close" aria-label="Fermer" (click)="closeAuditModal()" title="Fermer" bsTooltip></button>
           </div>
           <div class="modal-body">
             @if (isLoadingAuditLogs()) {
-              <div class="d-flex flex-column align-items-center justify-content-center py-4 gap-2">
-                <div class="spinner-border spinner-border-sm text-primary" role="status" aria-hidden="true"></div>
-                <span class="small text-muted">Chargement de l'historique...</span>
+              <div class="d-flex flex-column align-items-center justify-content-center py-4 gap-2" role="status">
+                <div class="spinner-border spinner-border-sm text-primary" aria-hidden="true"></div>
+                <span class="small text-muted">Chargement de l'historique…</span>
               </div>
             } @else if (auditLoadError()) {
-              <div class="alert alert-danger mb-0">{{ auditLoadError() }}</div>
+              <div class="alert alert-danger mb-0" role="alert">{{ auditLoadError() }}</div>
             } @else if (auditRows().length === 0) {
               <div class="alert alert-light border mb-0">Aucune modification enregistrée pour ce patient.</div>
             } @else {
@@ -899,17 +965,17 @@
                 <table class="table table-sm table-striped align-middle mb-0">
                   <thead>
                     <tr>
-                      <th>Date</th>
-                      <th>Utilisateur</th>
-                      <th>Champ</th>
-                      <th>Avant</th>
-                      <th>Après</th>
+                      <th scope="col">Date</th>
+                      <th scope="col">Utilisateur</th>
+                      <th scope="col">Champ</th>
+                      <th scope="col">Avant</th>
+                      <th scope="col">Après</th>
                     </tr>
                   </thead>
                   <tbody>
                     @for (row of auditRows(); track row.id) {
                       <tr>
-                        <td>{{ formatConsultationDate(row.createdAt) }}</td>
+                        <td class="tabular-nums text-nowrap">{{ formatConsultationDate(row.createdAt) }}</td>
                         <td>{{ row.username }}</td>
                         <td>{{ row.field }}</td>
                         <td class="audit-cell">{{ row.before || '—' }}</td>
@@ -927,7 +993,7 @@
         </div>
       </div>
     </div>
-    <div class="modal-backdrop fade show"></div>
+    <div class="modal-backdrop fade show" aria-hidden="true" (click)="closeAuditModal()"></div>
   }
 }
 

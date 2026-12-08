@@ -19,9 +19,8 @@ test.describe.serial('Facturation et PDF', () => {
   test('facturer une consultation genere une facture numerotee et telechargeable', async ({ page }) => {
     // Patient + acces a une nouvelle consultation.
     await createPatient(page, { lastName: LAST_NAME, firstName: FIRST_NAME, sex: 'Homme' });
-    await page.locator('input.pat-search-input').fill(LAST_NAME);
-    await page.getByRole('link', { name: new RegExp(LAST_NAME, 'i') }).click();
-    await expect(page).toHaveURL(/\/patients\/\d+$/);
+    // La creation mene directement a la fiche du patient.
+    await expect(page).toHaveURL(/\/patients\/\d+\?nouveau=1$/);
 
     await page.getByRole('link', { name: 'Nouvelle consultation' }).click();
     await expect(page).toHaveURL(/\/consultations\/nouvelle$/);

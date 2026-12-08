@@ -46,12 +46,13 @@
   font-weight: 700;
   color: var(--text);
   line-height: 1.2;
+  margin: 0;
 }
 
 .setup-brand-sub {
   font-size: 12.5px;
   color: var(--text-soft);
-  margin-top: 1px;
+  margin: 1px 0 0;
 }
 
 /* ── Card ── */
@@ -200,8 +201,9 @@
   display: flex;
   align-items: center;
   overflow-x: auto;
-  padding-bottom: 4px;
-  margin-bottom: 20px;
+  padding: 0 0 4px;
+  margin: 0 0 20px;
+  list-style: none;
 }
 
 .progress-step {
@@ -223,7 +225,7 @@
     font-weight: 700;
     color: var(--text-soft);
     background: var(--surface);
-    transition: all 0.2s;
+    transition: border-color 0.2s, background-color 0.2s, color 0.2s;
   }
 
   .step-label {
@@ -308,7 +310,6 @@
   font-size: 13.5px;
   color: var(--text);
   font-family: inherit;
-  outline: none;
   appearance: none;
   transition: border-color 0.15s, box-shadow 0.15s;
   width: 100%;
@@ -347,7 +348,6 @@
   font-size: 13.5px;
   color: var(--text);
   font-family: inherit;
-  outline: none;
   cursor: pointer;
   width: 100%;
   box-sizing: border-box;
@@ -376,7 +376,6 @@
   width: 100%;
   box-sizing: border-box;
   cursor: pointer;
-  outline: none;
 
   &:focus { border-color: var(--accent); }
 }
@@ -528,6 +527,18 @@
   font-size: 13.5px;
   color: var(--text);
   font-weight: 500;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Poignée de réordonnancement : bouton (flèches haut/bas) au rendu identique à l'icône. */
+.wiz-grip {
+  background: none;
+  border: none;
+  padding: 0 4px;
+  font: inherit;
+  cursor: grab;
+  flex-shrink: 0;
 }
 
 /* ── Footer ── */
@@ -548,6 +559,7 @@
   font-family: inherit;
   cursor: pointer;
   padding: 0;
+  text-decoration: none;
   transition: color 0.15s;
 
   &:hover { color: var(--text); }
@@ -592,5 +604,21 @@
     flex-wrap: wrap;
     .wiz-input { border-radius: var(--radius-sm); width: 100%; }
     .wiz-input-btn { border-radius: var(--radius-sm); flex: 1; }
+  }
+}
+
+/* Cibles tactiles : 44px minimum sur les boutons propres à l'assistant. */
+@media (pointer: coarse) {
+  .setup-footer-ghost,
+  .setup-footer-cta,
+  .setup-demo-link,
+  .wiz-input-btn,
+  .wiz-grip {
+    min-height: 44px;
+  }
+
+  .setup-footer-ghost {
+    display: inline-flex;
+    align-items: center;
   }
 }

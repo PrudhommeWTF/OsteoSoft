@@ -15,13 +15,15 @@ import { AuthService } from '../../core/auth.service';
 import { AgendaSettings, Appointment, DashboardEvent, LocalAgendaCalendar, OfficeOpeningHours, OfficeWeekDay, OfficeOption, Patient, Practitioner } from '../../core/api.types';
 import { TopbarService } from '../../core/topbar.service';
 import { DatePickerComponent } from '../../shared/date-picker/date-picker.component';
+import { AutofocusDirective } from '../../core/autofocus.directive';
 import { WeekCalendar } from './week-calendar';
+import { DialogFocusDirective } from '../../core/dialog-focus.directive';
 import { sanitizeCellValue } from '../../core/xlsx-export.utils';
 
 @Component({
   selector: 'app-agenda-page',
   standalone: true,
-  imports: [ReactiveFormsModule, WeekCalendar, DatePickerComponent],
+  imports: [ReactiveFormsModule, WeekCalendar, DatePickerComponent, AutofocusDirective, DialogFocusDirective],
   templateUrl: './agenda.page.html',
   styleUrl: './agenda.page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush
@@ -40,6 +42,10 @@ export class AgendaPage implements OnDestroy {
     if (req > this.lastCreateAppointmentRequest) {
       this.lastCreateAppointmentRequest = req;
       this.openCreateModal();
+      const prefill = this.topbarService.consumeAppointmentPrefill();
+      if (prefill) {
+        this.selectCreatePatient(prefill);
+      }
     }
   });
 
@@ -83,7 +89,7 @@ export class AgendaPage implements OnDestroy {
   readonly createPatientSearch = signal('');
   readonly createPatientResults = signal<Patient[]>([]);
   readonly isSearchingCreatePatient = signal(false);
-  readonly selectedCreatePatient = signal<Patient | null>(null);
+  readonly selectedCreatePatient = signal<Pick<Patient, 'id' | 'fullName' | 'phone'> | null>(null);
   readonly isCreatingAppointment = signal(false);
   readonly createAppointmentError = signal('');
   readonly createAppointmentSuccess = signal('');
@@ -139,6 +145,27 @@ export class AgendaPage implements OnDestroy {
     return slots;
   });
 
+  /** Durée d'une séance telle que réglée pour le cabinet (les rendez-vous n'ont pas de durée propre). */
+  readonly sessionDurationLabel = computed((): string => {
+    const s = this.agendaSettings();
+    const minutes = s?.defaultSessionDurationMinutes ?? s?.slotDurationMinutes ?? 60;
+    if (minutes < 60) return `${minutes}\u00a0min`;
+    const hours = Math.floor(minutes / 60);
+    const rest = minutes % 60;
+    return rest ? `${hours}\u00a0h\u00a0${String(rest).padStart(2, '0')}` : `${hours}\u00a0h`;
+  });
+
+  /** Récapitulatif en clair affiché à côté du bouton de création. */
+  readonly createSummary = computed((): string => {
+    const date = this.selectedSlotDate();
+    const time = this.selectedSlotTime();
+    if (!date || !time) return '';
+    const parsed = new Date(`${date}T${time}`);
+    if (Number.isNaN(parsed.getTime())) return '';
+    const day = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }).format(parsed);
+    return `${day.charAt(0).toUpperCase()}${day.slice(1)} à ${time.replace(':', '\u00a0h\u00a0')}`;
+  });
+
   private createPatientSearchDebounceId: ReturnType<typeof setTimeout> | null = null;
   private createPatientSearchRequestId = 0;
   private readonly activeOfficeSyncEffect = effect(() => {
@@ -157,6 +184,8 @@ export class AgendaPage implements OnDestroy {
   });
 
   readonly createPatientMode = signal<'existing' | 'new'>('existing');
+  // Champ fautif du dernier essai de création : le message s'affiche sous ce champ et le focus y revient.
+  readonly createErrorField = signal<string | null>(null);
 
   readonly createAppointmentForm = this.fb.nonNullable.group({
     patientId: [0],
@@ -290,6 +319,7 @@ export class AgendaPage implements OnDestroy {
     }
 
     this.createAppointmentError.set('');
+    this.createErrorField.set(null);
     this.createAppointmentSuccess.set('');
     this.createPatientSearch.set('');
     this.createPatientResults.set([]);
@@ -311,13 +341,51 @@ export class AgendaPage implements OnDestroy {
       reason: '',
       status: 'A confirmer'
     });
+    // Date du jour par défaut : le cas le plus fréquent, et les horaires libres s'affichent aussitôt.
+    this.createAppointmentForm.controls.slotDate.setValue(this.todayIsoDate());
     this.isCreateModalOpen.set(true);
-    void this.ensurePractitionersLoaded();
+    void this.ensurePractitionersLoaded().then(() => this.applyDefaultPractitioner());
   }
 
-  closeCreateModal(): void {
+  getInitials(fullName: string): string {
+    return fullName
+      .trim()
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((part) => part.charAt(0).toUpperCase())
+      .join('');
+  }
+
+  private todayIsoDate(): string {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  }
+
+  /** Présélectionne le praticien connecté (ou l'unique praticien) pour éviter une liste « — Sélectionner — ». */
+  private applyDefaultPractitioner(): void {
+    const control = this.createAppointmentForm.controls.practitioner;
+    if (control.value) return;
+    const list = this.practitioners();
+    if (list.length === 0) return;
+    const username = this.authService.username();
+    const mine = list.find((p) => p.username === username) ?? (list.length === 1 ? list[0] : null);
+    if (mine) {
+      control.setValue(mine.displayName || mine.username);
+    }
+  }
+
+  closeCreateModal(forceClose = false): void {
+    // On ne demande que si quelque chose a vraiment été saisi ou choisi.
+    const hasTypedSomething = this.createAppointmentForm.dirty
+      || this.selectedCreatePatient() !== null
+      || this.createPatientSearch().trim() !== '';
+    if (!forceClose && hasTypedSomething && !window.confirm('Fermer sans enregistrer ?\n\nCe que vous avez saisi sera perdu.')) {
+      return;
+    }
+
     this.isCreateModalOpen.set(false);
     this.createAppointmentError.set('');
+    this.createErrorField.set(null);
     this.createAppointmentSuccess.set('');
     this.createPatientSearch.set('');
     this.createPatientResults.set([]);
@@ -355,7 +423,9 @@ export class AgendaPage implements OnDestroy {
     }, 220);
   }
 
-  selectCreatePatient(patient: Patient): void {
+  selectCreatePatient(patient: Pick<Patient, 'id' | 'fullName' | 'phone'>): void {
+    this.createPatientMode.set('existing');
+    this.createAppointmentError.set('');
     this.selectedCreatePatient.set(patient);
     this.createPatientResults.set([]);
     this.createPatientSearch.set(patient.fullName);
@@ -377,6 +447,7 @@ export class AgendaPage implements OnDestroy {
 
   onCreatePrivateToggle(value: boolean): void {
     this.createAppointmentForm.controls.isPrivate.setValue(value);
+    this.createAppointmentError.set('');
     if (value) {
       this.clearSelectedCreatePatient();
       this.createAppointmentForm.controls.patientFirstName.setValue('');
@@ -409,6 +480,7 @@ export class AgendaPage implements OnDestroy {
 
   selectTimeSlot(time: string): void {
     this.selectedSlotTime.set(time);
+    this.createAppointmentError.set('');
     const date = this.selectedSlotDate();
     if (date && time) {
       this.createAppointmentForm.controls.startsAt.setValue(`${date}T${time}`);
@@ -455,33 +527,69 @@ export class AgendaPage implements OnDestroy {
     }
   }
 
+  /** Marque le champ fautif (message affiché dessous) et y place le curseur. */
+  private focusCreateField(fieldId: string): void {
+    this.createErrorField.set(fieldId);
+    setTimeout(() => {
+      const host = document.getElementById(fieldId);
+      // Le sélecteur de date est un composant : le focus va sur son bouton d'ouverture.
+      const target = host?.matches('input, select, textarea, button')
+        ? host
+        : host?.querySelector<HTMLElement>('button, input');
+      target?.focus();
+    }, 0);
+  }
+
   async createAppointment(): Promise<void> {
     if (!this.canCreateAppointment()) {
-      this.createAppointmentError.set('Vous ne disposez pas du droit de creer un rendez-vous.');
+      this.createAppointmentError.set('Votre compte n\'a pas le droit de créer un rendez-vous.');
       return;
     }
 
-    if (!this.createAppointmentForm.valid) {
-      this.createAppointmentError.set('Veuillez remplir tous les champs.');
+    if (this.isCreatingAppointment()) {
       return;
     }
 
     const raw = this.createAppointmentForm.getRawValue();
     const isPrivate = Boolean(raw.isPrivate);
+    this.createErrorField.set(null);
 
+    // Un message par oubli, dans l'ordre de la fenêtre : on dit quoi compléter, pas « formulaire invalide ».
     if (isPrivate) {
       if (!raw.privateReason.trim()) {
-        this.createAppointmentError.set('Veuillez saisir une raison pour le rendez-vous prive.');
+        this.createAppointmentError.set('Donnez un intitulé au créneau (congé, réunion, déjeuner…).');
+        this.focusCreateField('create-private-reason');
         return;
       }
     } else {
       const hasSelectedPatient = Number.isInteger(Number(raw.patientId)) && Number(raw.patientId) > 0;
       if (!hasSelectedPatient) {
+        if (this.createPatientMode() === 'existing') {
+          this.createAppointmentError.set('Choisissez le patient dans la liste, ou cliquez sur « C\'est un nouveau patient ».');
+          this.focusCreateField('create-patient-search');
+          return;
+        }
         if (!raw.patientLastName.trim() || !raw.patientFirstName.trim()) {
-          this.createAppointmentError.set('Veuillez sélectionner un patient existant ou saisir son nom et son prénom.');
+          this.createAppointmentError.set('Indiquez le nom et le prénom du nouveau patient.');
+          this.focusCreateField(raw.patientLastName.trim() ? 'create-patient-firstname' : 'create-patient-lastname');
           return;
         }
       }
+    }
+
+    if (!this.selectedSlotDate()) {
+      this.createAppointmentError.set('Choisissez la date du rendez-vous.');
+      this.focusCreateField('create-slot-date');
+      return;
+    }
+    if (!this.selectedSlotTime()) {
+      this.createAppointmentError.set('Choisissez l\'heure du rendez-vous.');
+      this.focusCreateField('create-slot-time');
+      return;
+    }
+    if (!this.createAppointmentForm.valid) {
+      this.createAppointmentError.set('Un champ est trop long ou mal rempli. Vérifiez votre saisie.');
+      return;
     }
 
     this.isCreatingAppointment.set(true);
@@ -511,11 +619,11 @@ export class AgendaPage implements OnDestroy {
       this.createAppointmentSuccess.set('Rendez-vous créé avec succès.');
       setTimeout(() => {
         this.isCreatingAppointment.set(false);
-        this.closeCreateModal();
+        this.closeCreateModal(true);
         void this.load();
       }, 800);
     } catch (error) {
-      this.createAppointmentError.set('Erreur lors de la création du rendez-vous.');
+      this.createAppointmentError.set('Le rendez-vous n\'a pas pu être enregistré. Vérifiez que l\'horaire est libre, puis réessayez.');
       this.isCreatingAppointment.set(false);
     }
   }

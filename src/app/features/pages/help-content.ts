@@ -19,32 +19,34 @@ export const HELP_GUIDES: readonly HelpScreenGuide[] = [
     title: 'Accueil',
     appRoute: '/accueil',
     screenshot: '/help/accueil.png',
-    summary: 'Vue synthèse des activités du cabinet, des patients récents et des paiements en attente.',
+    summary: 'La page qui s’ouvre après la connexion\u00a0: vos rendez-vous du jour, les paiements en attente et quelques chiffres.',
     actions: [
       {
-        title: 'Consulter les indicateurs du tableau de bord',
+        title: 'Commencer la consultation d’un patient du jour',
         manipulations: [
-          'Ouvrir le menu latéral puis cliquer sur Accueil.',
-          'Lire les blocs des patients récents et des paiements en attente.',
-          'Vérifier les tendances globales avant de démarrer la journée.'
+          'Dans le menu, groupe «\u00a0Mon activité\u00a0», cliquez sur Accueil.',
+          'Dans «\u00a0Agenda du jour\u00a0», repérez le rendez-vous du patient.',
+          'Cliquez sur «\u00a0Commencer\u00a0»\u00a0: l’écran de consultation s’ouvre.',
+          'Une fois la consultation enregistrée, le bouton devient «\u00a0Voir la consultation\u00a0».'
         ],
         useCases: [
-          'Prendre une décision rapide sur les priorités du jour.',
-          'Identifier les factures ou relances à traiter en premier.',
-          'Vérifier l\'activité générale du cabinet sur la période.'
+          'Démarrer la séance d’un patient sans chercher sa fiche.',
+          'Relire une consultation faite plus tôt dans la journée.',
+          'Voir d’un coup d’œil ce qu’il reste à faire aujourd’hui.'
         ]
       },
       {
-        title: 'Piloter le mini calendrier de consultation',
+        title: 'Lire les chiffres et les paiements en attente',
         manipulations: [
-          'Utiliser les boutons période précédente / suivante.',
-          'Cliquer sur Aujourd\'hui pour recentrer la vue.',
-          'Basculer entre les modes Mois, Semaine, 3 jours et Jour.'
+          'En haut de page, lisez les quatre chiffres\u00a0: consultations du jour, rendez-vous à venir, patients actifs, encaissé ce mois.',
+          'Dans «\u00a0Paiements en attente\u00a0», cliquez sur une ligne pour ouvrir la fiche du patient concerné.',
+          'S’il n’y a aucun rendez-vous aujourd’hui, cliquez sur «\u00a0Prendre un rendez-vous\u00a0».',
+          'Cliquez sur «\u00a0Voir la semaine\u00a0» pour ouvrir l’agenda.'
         ],
         useCases: [
-          'Repérer rapidement les plages chargées.',
-          'Vérifier la disponibilité avant de proposer un rendez-vous.',
-          'Présenter une vision planning claire à un secrétaire.'
+          'Savoir quels patients n’ont pas encore réglé.',
+          'Suivre votre activité du mois sans ouvrir les statistiques.',
+          'Préparer votre journée le matin.'
         ]
       }
     ]
@@ -54,67 +56,88 @@ export const HELP_GUIDES: readonly HelpScreenGuide[] = [
     title: 'Agenda',
     appRoute: '/agenda',
     screenshot: '/help/agenda.png',
-    summary: 'Planification des rendez-vous et navigation fine par date, praticien et statut.',
+    summary: 'Vos rendez-vous, jour par jour ou semaine par semaine. C’est ici que vous prenez, déplacez et annulez les rendez-vous.',
     actions: [
       {
-        title: 'Créer un rendez-vous',
+        title: 'Prendre un rendez-vous',
         manipulations: [
-          'Aller sur Agenda puis choisir un créneau horaire libre.',
-          'Saisir patient, motif et durée puis valider.',
-          'Vérifier que le rendez-vous apparaît dans la bonne colonne de date.'
+          'Cliquez sur «\u00a0Nouveau rendez-vous\u00a0» (ou directement sur un horaire libre de l’agenda).',
+          'Choisissez «\u00a0Avec un patient\u00a0». Pour un congé, une réunion ou un déjeuner, choisissez «\u00a0Créneau personnel\u00a0».',
+          '1 · Pour qui\u00a0? Tapez le nom du patient et cliquez dessus. S’il est nouveau, cliquez sur «\u00a0C’est un nouveau patient\u00a0»\u00a0: le nom et le prénom suffisent.',
+          '2 · Quand\u00a0? La date du jour est déjà proposée. Cliquez sur un horaire de la journée\u00a0: les horaires barrés sont déjà pris.',
+          '3 · Motif\u00a0: facultatif, par exemple «\u00a0mal de dos\u00a0».',
+          'Cliquez sur «\u00a0Créer le rendez-vous\u00a0». Il n’y a pas de durée à saisir\u00a0: la durée d’une séance se règle une fois pour toutes dans Paramètres.'
         ],
         useCases: [
-          'Programmer une première consultation patient.',
-          'Ajouter un contrôle de suivi après une séance.',
-          'Bloquer un créneau interne non médical.'
+          'Un patient appelle pour prendre rendez-vous.',
+          'Réserver un horaire pour une personne qui n’a pas encore de fiche.',
+          'Bloquer un horaire pour un congé ou une réunion.'
         ]
       },
       {
-        title: 'Modifier ou déplacer un rendez-vous',
+        title: 'Déplacer ou annuler un rendez-vous',
         manipulations: [
-          'Cliquer sur un rendez-vous existant.',
-          'Mettre à jour heure, durée, statut ou commentaire.',
-          'Enregistrer puis vérifier la cohérence dans la vue.'
+          'Cliquez sur le rendez-vous dans l’agenda.',
+          'Pour le déplacer\u00a0: cliquez sur «\u00a0Reprogrammer\u00a0», choisissez la nouvelle date et la nouvelle heure, puis «\u00a0Confirmer le report\u00a0».',
+          'Pour l’annuler\u00a0: cliquez sur «\u00a0Annuler le rendez-vous\u00a0», indiquez le motif, puis confirmez.',
+          'Pour ouvrir le dossier du patient\u00a0: cliquez sur «\u00a0Voir la fiche\u00a0».'
         ],
         useCases: [
-          'Décaler un patient suite à un retard.',
-          'Passer un rendez-vous en confirmé, annulé ou à confirmer.',
-          'Ajouter des détails utiles pour la consultation.'
+          'Un patient demande à changer d’horaire.',
+          'Un patient prévient qu’il ne viendra pas.',
+          'Relire la fiche d’un patient avant son arrivée.'
+        ]
+      },
+      {
+        title: 'Changer la période affichée',
+        manipulations: [
+          'Choisissez la vue\u00a0: Jour, 3 jours, Semaine ou Mois.',
+          'Utilisez les flèches pour avancer ou reculer.',
+          'Cliquez sur «\u00a0Aujourd’hui\u00a0» pour revenir à la date du jour.'
+        ],
+        useCases: [
+          'Chercher un horaire libre la semaine prochaine.',
+          'Voir si le mois est chargé.',
+          'Revenir rapidement à la journée en cours.'
         ]
       }
     ]
   },
   {
     slug: 'patients',
-    title: 'Listing patients',
+    title: 'Patients',
     appRoute: '/patients',
     screenshot: '/help/patients.png',
-    summary: 'Recherche, tri et navigation rapide vers la fiche detaillee des patients.',
+    summary: 'La liste de tous vos patients. Cherchez un patient pour ouvrir sa fiche, ou créez une nouvelle fiche.',
     actions: [
       {
-        title: 'Rechercher un patient',
+        title: 'Retrouver un patient',
         manipulations: [
-          'Saisir le nom dans la barre de recherche.',
-          'Utiliser la pagination pour parcourir les résultats.',
-          'Ajuster le nombre de lignes affichees par page.'
+          'Dans le menu, cliquez sur Patients.',
+          'Tapez son nom ou son prénom dans le champ «\u00a0Rechercher par nom ou prénom\u00a0».',
+          'Cliquez sur la ligne du patient\u00a0: sa fiche s’ouvre.',
+          'Si la liste est longue, utilisez les flèches «\u00a0Page précédente\u00a0» et «\u00a0Page suivante\u00a0» en bas.'
         ],
         useCases: [
-          'Retrouver une fiche en quelques secondes a l accueil du cabinet.',
-          'Vérifier si un patient existe déjà avant création.',
-          'Preparer un appel de confirmation de rendez-vous.'
+          'Ouvrir la fiche d’un patient qui arrive au cabinet.',
+          'Vérifier si un patient a déjà une fiche avant d’en créer une.',
+          'Retrouver un numéro de téléphone.'
         ]
       },
       {
-        title: 'Ouvrir la fiche d un patient',
+        title: 'Créer la fiche d’un nouveau patient',
         manipulations: [
-          'Cliquer sur une ligne du tableau patient.',
-          'Attendre l ouverture automatique de la fiche detail.',
-          'Naviguer ensuite vers les consultations ou documents associés.'
+          'Cliquez sur «\u00a0Nouveau patient\u00a0».',
+          'Étape 1, Identité\u00a0: c’est la seule étape obligatoire. Remplissez les champs marqués d’une étoile.',
+          'Les étapes Coordonnées, Autres infos et Antécédents sont facultatives. Cliquez sur «\u00a0Continuer\u00a0» pour passer à la suivante, ou directement sur le nom d’une étape.',
+          'À tout moment, cliquez sur «\u00a0Enregistrer la fiche\u00a0»\u00a0: vous pourrez compléter le reste plus tard.',
+          'À la dernière étape, «\u00a0Enregistrer et commencer la consultation\u00a0» crée la fiche et ouvre tout de suite la consultation.',
+          'Après l’enregistrement, la fiche du patient s’affiche avec deux propositions\u00a0: «\u00a0Commencer la consultation\u00a0» ou «\u00a0Prendre rendez-vous\u00a0».'
         ],
         useCases: [
-          'Mettre à jour les coordonnées avant une visite.',
-          'Accéder a l historique clinique.',
-          'Vérifier les informations administratives pour la facturation.'
+          'Un nouveau patient se présente au cabinet.',
+          'Créer rapidement une fiche pendant un appel, et la compléter le jour de la visite.',
+          'Noter les antécédents d’un patient dès sa première venue.'
         ]
       }
     ]
@@ -124,32 +147,50 @@ export const HELP_GUIDES: readonly HelpScreenGuide[] = [
     title: 'Fiche patient',
     appRoute: '/patients/:id',
     screenshot: '/help/fiche-patient.png',
-    summary: 'Dossier complet patient: identité, contexte clinique, suivi et actes.',
+    summary: 'Tout ce qui concerne un patient\u00a0: ses coordonnées, ses consultations, son suivi corporel et ses factures.',
     actions: [
       {
-        title: 'Mettre à jour la fiche administrative',
+        title: 'Utiliser les boutons en haut de la fiche',
         manipulations: [
-          'Ouvrir la fiche puis modifier les champs utiles.',
-          'Vérifier les informations de contact et les remarques importantes.',
-          'Enregistrer les changements et valider l affichage.'
+          '«\u00a0Nouvelle consultation\u00a0»\u00a0: ouvre l’écran de consultation pour ce patient.',
+          '«\u00a0Prendre rendez-vous\u00a0»\u00a0: ouvre l’agenda avec ce patient déjà choisi.',
+          '«\u00a0Courrier\u00a0»\u00a0: prépare un courrier pour ce patient.',
+          '«\u00a0Historique\u00a0»\u00a0: montre les modifications apportées à la fiche.',
+          '«\u00a0Modifier la fiche\u00a0»\u00a0: permet de corriger les coordonnées et les informations, puis d’enregistrer.',
+          '«\u00a0Tous les patients\u00a0», en haut à gauche, ramène à la liste des patients.'
         ],
         useCases: [
-          'Changement de téléphone ou d\'adresse.',
-          'Ajout d une information utile au secretariat.',
-          'Preparation d un dossier avant transmission.'
+          'Le patient a changé de téléphone ou d’adresse.',
+          'Fixer le prochain rendez-vous à la fin de la séance.',
+          'Écrire au médecin traitant du patient.'
         ]
       },
       {
-        title: 'Suivre les consultations et actes',
+        title: 'Faire une consultation',
         manipulations: [
-          'Accéder a la section consultations depuis la fiche.',
-          'Ouvrir une consultation existante pour lecture ou mise à jour.',
-          'Créer une nouvelle consultation si necessaire.'
+          'Cliquez sur «\u00a0Nouvelle consultation\u00a0» (ou sur «\u00a0Commencer\u00a0» depuis l’Accueil).',
+          'Remplissez ce qui vous est utile\u00a0: motif, examen, techniques réalisées, remarques. Tout est facultatif.',
+          'Dans «\u00a0Douleur ressentie\u00a0», notez la douleur de 0 (aucune) à 10 (maximale) «\u00a0Avant la séance\u00a0» puis «\u00a0Après la séance\u00a0».',
+          'Votre saisie est gardée automatiquement en brouillon\u00a0: si la page se ferme par erreur, vous la retrouverez.',
+          'En bas de l’écran\u00a0: «\u00a0Enregistrer et continuer\u00a0» enregistre sans quitter, «\u00a0Enregistrer et fermer\u00a0» enregistre et revient à la fiche, «\u00a0Annuler\u00a0» quitte sans enregistrer.'
         ],
         useCases: [
-          'Continuer une prise en charge déjà engagée.',
-          'Comparer l\'évolution des symptômes dans le temps.',
-          'Documenter une nouvelle séance après rendez-vous.'
+          'Noter le compte rendu d’une séance.',
+          'Comparer la douleur du patient avant et après la séance.',
+          'Enregistrer en cours de séance pour ne rien perdre.'
+        ]
+      },
+      {
+        title: 'Relire les consultations passées',
+        manipulations: [
+          'Dans la fiche, ouvrez l’onglet «\u00a0Consultations\u00a0».',
+          'Cliquez sur une consultation pour la relire ou la compléter.',
+          'Les onglets «\u00a0Suivi corporel\u00a0» et «\u00a0Facturation\u00a0» montrent le reste du dossier.'
+        ],
+        useCases: [
+          'Se rappeler ce qui a été fait la dernière fois.',
+          'Suivre l’évolution d’un patient d’une séance à l’autre.',
+          'Vérifier si une consultation a été réglée.'
         ]
       }
     ]
@@ -159,32 +200,33 @@ export const HELP_GUIDES: readonly HelpScreenGuide[] = [
     title: 'Répertoire',
     appRoute: '/repertoire',
     screenshot: '/help/repertoire.png',
-    summary: 'Annuaire des correspondants et contacts du cabinet (médecins, partenaires, etc.).',
+    summary: 'Le carnet d’adresses du cabinet\u00a0: médecins, confrères et autres correspondants.',
     actions: [
       {
-        title: 'Consulter et filtrer les contacts',
+        title: 'Retrouver un contact',
         manipulations: [
-          'Ouvrir Répertoire puis utiliser la recherche ou les filtres disponibles.',
-          'Cliquer sur une fiche contact pour afficher les détails.',
-          'Vérifier email, téléphone et catégorie avant action.'
+          'Dans le menu, groupe «\u00a0Cabinet\u00a0», cliquez sur Répertoire.',
+          'Tapez un nom, une fonction ou une ville dans le champ de recherche.',
+          'Pour ne voir que les personnes ou que les sociétés, cliquez sur «\u00a0Personnes\u00a0» ou «\u00a0Sociétés\u00a0».',
+          'L’adresse e-mail, le téléphone et la ville s’affichent sur la ligne du contact.'
         ],
         useCases: [
-          'Retrouver rapidement un médecin adresseur.',
-          'Vérifier les coordonnées avant un courrier.',
-          'Identifier un contact par spécialité.'
+          'Retrouver le téléphone d’un médecin.',
+          'Vérifier une adresse avant d’envoyer un courrier.',
+          'Chercher un correspondant par sa spécialité.'
         ]
       },
       {
-        title: 'Créer ou modifier un contact',
+        title: 'Ajouter, modifier ou supprimer un contact',
         manipulations: [
-          'Utiliser le bouton d\'ajout ou d\'édition.',
-          'Saisir les champs obligatoires puis enregistrer.',
-          'Contrôler la présence du contact dans la liste après sauvegarde.'
+          'Pour ajouter\u00a0: cliquez sur «\u00a0Nouveau contact\u00a0», indiquez au moins un nom ou une organisation, puis «\u00a0Enregistrer le contact\u00a0».',
+          'Pour corriger\u00a0: cliquez sur «\u00a0Modifier\u00a0» sur la ligne du contact, changez ce qu’il faut, puis «\u00a0Enregistrer le contact\u00a0».',
+          'Pour retirer un contact\u00a0: cliquez sur «\u00a0Supprimer\u00a0» et confirmez.'
         ],
         useCases: [
-          'Ajouter un nouveau partenaire local.',
-          'Corriger un numéro de téléphone obsolète.',
-          'Maintenir une base de correspondants propre.'
+          'Ajouter un nouveau médecin correspondant.',
+          'Corriger un numéro de téléphone qui a changé.',
+          'Retirer un contact qui n’exerce plus.'
         ]
       }
     ]
@@ -194,32 +236,33 @@ export const HELP_GUIDES: readonly HelpScreenGuide[] = [
     title: 'Facturation',
     appRoute: '/facturation',
     screenshot: '/help/facturation.png',
-    summary: 'Suivi des paiements, encaissements et pilotage des factures du cabinet.',
+    summary: 'Ce qui entre (recettes) et ce qui sort (dépenses) de votre cabinet, et le modèle de vos factures.',
     actions: [
       {
-        title: 'Suivre les factures et paiements',
+        title: 'Suivre les recettes et les dépenses',
         manipulations: [
-          'Ouvrir Facturation puis consulter les indicateurs de suivi.',
-          'Filtrer les lignes par statut ou période.',
-          'Vérifier les montants, échéances et moyens de paiement.'
+          'Dans le menu, cliquez sur Facturation\u00a0: l’onglet «\u00a0Opérations\u00a0» liste les recettes et les dépenses.',
+          'Pour noter un achat ou une charge, cliquez sur «\u00a0Ajouter une dépense\u00a0».',
+          'Pour noter un dépôt de chèques ou d’espèces à la banque, utilisez «\u00a0Remises en banque\u00a0».',
+          'Pour récupérer vos chiffres dans un fichier, cliquez sur «\u00a0Exporter\u00a0».'
         ],
         useCases: [
-          'Prioriser les relances de factures impayées.',
-          'Préparer une vue synthèse en fin de semaine.',
-          'Contrôler la coherence des règlements saisis.'
+          'Vérifier ce qui a été encaissé ce mois-ci.',
+          'Enregistrer le loyer ou un achat de matériel.',
+          'Préparer les chiffres pour votre déclaration ou votre comptable.'
         ]
       },
       {
-        title: 'Mettre à jour le statut de règlement',
+        title: 'Enregistrer le paiement d’une consultation',
         manipulations: [
-          'Ouvrir la ligne de facture concernée.',
-          'Saisir la date et le moyen de règlement.',
-          'Valider puis contrôler la mise à jour du tableau de suivi.'
+          'Ouvrez la consultation du patient (depuis sa fiche ou depuis l’Accueil).',
+          'Ouvrez l’onglet «\u00a0Paiement\u00a0».',
+          'Indiquez le moyen de paiement puis enregistrez.'
         ],
         useCases: [
-          'Marquer une facture comme réglée après réception du paiement.',
-          'Corriger un statut erroné.',
-          'Fiabiliser la comptabilité courante du cabinet.'
+          'Le patient règle à la fin de la séance.',
+          'Un patient règle plus tard une consultation restée en attente.',
+          'Remettre une facture au patient.'
         ]
       }
     ]
@@ -229,32 +272,33 @@ export const HELP_GUIDES: readonly HelpScreenGuide[] = [
     title: 'Statistiques',
     appRoute: '/statistiques',
     screenshot: '/help/statistiques.png',
-    summary: 'Analyse des performances du cabinet: activité, patientèle et tendances temporelles.',
+    summary: 'Les chiffres de votre activité\u00a0: vos patients, vos consultations, vos recettes et vos bénéfices.',
     actions: [
       {
-        title: 'Analyser une période d\'activité',
+        title: 'Choisir la période et la rubrique',
         manipulations: [
-          'Choisir une période depuis les contrôles de la page.',
-          'Lire les courbes et les histogrammes associés.',
-          'Comparer les résultats avec la période précédente.'
+          'Dans le menu, cliquez sur Statistiques.',
+          'En haut de page, choisissez la «\u00a0Période affichée\u00a0»\u00a0: cette année ou les dernières années.',
+          'Cliquez sur une rubrique\u00a0: Patients, Consultations, Recettes et bénéfices, ou Par praticien.',
+          'Sous chaque titre, une phrase explique comment lire le graphique ou le tableau.'
         ],
         useCases: [
-          'Mesurer la croissance ou baisse d\'activité.',
-          'Identifier les mois creux pour ajuster l\'organisation.',
-          'Suivre l\'effet d\'une action de communication.'
+          'Voir si votre activité augmente d’une année sur l’autre.',
+          'Repérer les mois les plus calmes.',
+          'Savoir d’où viennent vos patients.'
         ]
       },
       {
-        title: 'Exploiter les indicateurs de pilotage',
+        title: 'Regarder un graphique de plus près',
         manipulations: [
-          'Répéter l\'analyse sur différents filtres.',
-          'Noter les indicateurs clés pour le reporting interne.',
-          'Revenir à une vue globale pour valider la tendance générale.'
+          'Cliquez sur «\u00a0Agrandir\u00a0» pour afficher un graphique en grand, puis sur «\u00a0Réduire\u00a0» pour revenir.',
+          'Passez la souris sur un point ou une barre pour lire le chiffre exact.',
+          'Dans les classements, cliquez sur le nom d’un patient pour ouvrir sa fiche.'
         ],
         useCases: [
-          'Préparer un bilan d\'activité trimestriel.',
-          'Partager une vision objective avec les associés.',
-          'Anticiper la charge de travail à venir.'
+          'Lire précisément le chiffre d’un mois.',
+          'Montrer un graphique à un associé.',
+          'Retrouver un patient venu très souvent.'
         ]
       }
     ]
@@ -264,32 +308,34 @@ export const HELP_GUIDES: readonly HelpScreenGuide[] = [
     title: 'Mon profil',
     appRoute: '/mon-profil',
     screenshot: '/help/profil.png',
-    summary: 'Paramétrage du compte utilisateur, préférences et options de personnalisation.',
+    summary: 'Vos informations personnelles, votre mot de passe et vos préférences d’affichage.',
     actions: [
       {
-        title: 'Modifier les informations du compte',
+        title: 'Modifier mes informations ou mon mot de passe',
         manipulations: [
-          'Ouvrir Mon profil puis sélectionner l\'onglet concerné.',
-          'Mettre à jour les champs (identité, contact, mot de passe).',
-          'Enregistrer et vérifier le message de confirmation.'
+          'Ouvrez Mon profil puis choisissez la rubrique\u00a0: Identité, Informations professionnelles, Courriers et factures…',
+          'Modifiez les champs voulus.',
+          'Pour changer de mot de passe\u00a0: rubrique «\u00a0Mot de passe\u00a0», tapez le nouveau mot de passe deux fois.',
+          'Cliquez sur «\u00a0Enregistrer mon profil\u00a0» en bas de page\u00a0: toutes les rubriques sont enregistrées en une seule fois.'
         ],
         useCases: [
-          'Mise à jour d\'email professionnel.',
-          'Changement de mot de passe utilisateur.',
-          'Correction d\'informations personnelles.'
+          'Changer d’adresse e-mail ou de téléphone.',
+          'Choisir un nouveau mot de passe.',
+          'Mettre à jour les informations qui apparaissent sur vos factures.'
         ]
       },
       {
-        title: 'Ajuster les préférences d\'interface',
+        title: 'Régler l’affichage à mon goût',
         manipulations: [
-          'Accéder aux réglages interface et agenda.',
-          'Choisir thème, mode PDF, options d\'affichage.',
-          'Sauvegarder pour appliquer la personnalisation.'
+          'Rubrique «\u00a0Affichage\u00a0»\u00a0: choisissez des couleurs d’écran claires ou sombres.',
+          'Rubrique «\u00a0Agenda\u00a0»\u00a0: choisissez la vue affichée à l’ouverture et ce qui apparaît sur les rendez-vous.',
+          'Rubrique «\u00a0Consultations\u00a0»\u00a0: choisissez l’ordre d’affichage des consultations.',
+          'Cliquez sur «\u00a0Enregistrer mon profil\u00a0».'
         ],
         useCases: [
-          'Adapter l\'interface au confort visuel de l\'utilisateur.',
-          'Uniformiser les préférences d\'impression PDF.',
-          'Optimiser le poste de travail pour un usage quotidien.'
+          'Reposer vos yeux avec un écran sombre.',
+          'Afficher le week-end dans l’agenda si vous travaillez le samedi.',
+          'Voir la consultation la plus récente en premier.'
         ]
       }
     ]
