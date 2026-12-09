@@ -47,7 +47,7 @@
     "chart.js": "^4.5.1",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.6",
-    "dompurify": "^3.4.1",
+    "dompurify": "^3.5.1",
     "dotenv": "^17.4.2",
     "exceljs": "^4.4.0",
     "express": "^5.2.1",
@@ -59,12 +59,14 @@
     "jszip": "^3.10.1",
     "rxjs": "~7.8.0",
     "tslib": "^2.3.0",
-    "zod": "^4.3.6",
+    "zod": "^4.6.7",
     "zone.js": "^0.16.1"
   },
   "overrides": {
-    "ip-address": "^10.2.0",
-    "cross-spawn": "^7.1.1"
+    "ip-address": "^10.7.4",
+    "cross-spawn": "^7.1.1",
+    "body-parser": "^2.4.0",
+    "qs": "^6.17.1"
   },
   "devDependencies": {
     "@angular/build": "^21.2.24",
