@@ -28,7 +28,7 @@ CTID="${CTID:-}"
 # l'hote courant), sinon le conteneur herite du nom de l'hote Proxmox. On utilise
 # CT_HOSTNAME, surchargeable via l'environnement.
 CT_HOSTNAME="${CT_HOSTNAME:-osteosoft}"
-STORAGE="${STORAGE:-local-lvm}"
+STORAGE="${STORAGE:-}"
 TEMPLATE_STORAGE="${TEMPLATE_STORAGE:-local}"
 DISK_GB="${DISK_GB:-8}"
 CORES="${CORES:-2}"
@@ -65,6 +65,16 @@ if [ -z "$CTID" ]; then
   log "CTID non fourni, utilisation du prochain libre : $CTID"
 fi
 pct status "$CTID" >/dev/null 2>&1 && die "Le conteneur $CTID existe déjà."
+
+# ── Stockage ─────────────────────────────────────────────────────────────────
+# Sans STORAGE : local-lvm s'il existe (défaut de Proxmox), sinon le premier
+# stockage actif qui accepte des conteneurs (tous les hôtes n'ont pas local-lvm).
+if [ -z "$STORAGE" ]; then
+  CT_STORAGES="$(pvesm status --content rootdir 2>/dev/null | awk 'NR > 1 && $3 == "active" { print $1 }')"
+  STORAGE="$(printf '%s\n' "$CT_STORAGES" | grep -x 'local-lvm' || printf '%s\n' "$CT_STORAGES" | head -n 1)"
+  [ -n "$STORAGE" ] || die "Aucun stockage actif n'accepte de conteneurs (voir : pvesm status --content rootdir). Précisez STORAGE=<nom>."
+  log "STORAGE non fourni, utilisation de : $STORAGE"
+fi
 
 # ── Template ─────────────────────────────────────────────────────────────────
 # Motif de nom attendu : debian-<release>-standard_<version>_amd64.tar.(zst|gz)
