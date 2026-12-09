@@ -12002,6 +12002,48 @@ app.delete('/api/integrations/doctolib/tokens/:id', authMiddleware, requirePermi
   return res.json({ revoked: true });
 });
 
+// Anti-doublon de l'intégration : un RDV existe-t-il déjà pour ce patient à cet instant ?
+// datetime() normalise le fuseau : « 13:00+01:00 » et « 12:00Z » sont le même RDV.
+function findAppointmentAtInstant(patientId, startsAt) {
+  return db
+    .prepare(
+      `SELECT id FROM appointments
+       WHERE patient_id = ? AND (starts_at = ? OR datetime(starts_at) = datetime(?))
+       LIMIT 1`
+    )
+    .get(patientId, startsAt, startsAt);
+}
+
+// Consultation correspondant à un RDV, selon la règle de l'agenda : celle liée au RDV
+// OsteoSoft, sinon la plus récente du patient le même jour.
+function findConsultationForAppointment(patientId, startsAt, appointmentId) {
+  const row = db
+    .prepare(
+      `SELECT COALESCE(
+         (SELECT c.id FROM appointments a JOIN consultations c ON c.id = a.consultation_id WHERE a.id = ?),
+         (SELECT id FROM consultations
+          WHERE patient_id = ? AND date(started_at) = date(?)
+          ORDER BY datetime(started_at) DESC, id DESC LIMIT 1)
+       ) AS id`
+    )
+    .get(appointmentId ?? null, patientId, startsAt);
+  return row?.id ?? null;
+}
+
+// Pré-vérification de l'extension, à l'ouverture d'un RDV Doctolib.
+app.get('/api/integrations/doctolib/appointment-exists', authSessionOrToken, requirePermission('create-appointment'), (req, res) => {
+  const patientId = Number(req.query.patientId);
+  const startsAt = typeof req.query.startsAt === 'string' ? req.query.startsAt : '';
+  if (!Number.isInteger(patientId) || patientId <= 0 || !startsAt) {
+    return res.status(400).json({ message: 'Paramètres invalides' });
+  }
+  const appointment = findAppointmentAtInstant(patientId, startsAt);
+  return res.json({
+    exists: Boolean(appointment),
+    consultationId: findConsultationForAppointment(patientId, startsAt, appointment?.id)
+  });
+});
+
 app.post('/api/appointments', authSessionOrToken, requirePermission('create-appointment'), (req, res) => {
   const parsed = createAppointmentSchema.safeParse(req.body);
   if (!parsed.success) {
@@ -12083,6 +12125,14 @@ app.post('/api/appointments', authSessionOrToken, requirePermission('create-appo
       return res.status(400).json({ error: 'Patient information required' });
     }
     effectivePatientId = quickPatientId;
+  }
+
+  // Intégration (extension Doctolib) : un re-clic ne doit pas recréer le même RDV.
+  // Limité au jeton pour ne rien changer au comportement de l'agenda.
+  if (req.user.integration) {
+    if (findAppointmentAtInstant(effectivePatientId, startsAt)) {
+      return res.status(409).json({ error: 'Ce rendez-vous existe déjà dans OsteoSoft pour ce patient.' });
+    }
   }
 
   if (effectiveConsultationId !== null) {

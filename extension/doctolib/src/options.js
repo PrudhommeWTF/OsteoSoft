@@ -10,16 +10,18 @@ function setStatus(message, ok) {
 }
 
 async function load() {
-  const { baseUrl, token } = await chrome.storage.local.get(['baseUrl', 'token']);
+  const { baseUrl, appUrl, token } = await chrome.storage.local.get(['baseUrl', 'appUrl', 'token']);
   if (baseUrl) $('baseUrl').value = baseUrl;
+  if (appUrl) $('appUrl').value = appUrl;
   if (token) $('token').value = token;
 }
 
 async function save() {
   const baseUrl = $('baseUrl').value.trim().replace(/\/+$/, '');
+  const appUrl = $('appUrl').value.trim().replace(/\/+$/, '');
   const token = $('token').value.trim();
 
-  if (!/^https?:\/\//.test(baseUrl)) {
+  if (!/^https?:\/\//.test(baseUrl) || (appUrl && !/^https?:\/\//.test(appUrl))) {
     setStatus('Adresse invalide (http:// ou https:// attendu).', false);
     return;
   }
@@ -29,20 +31,21 @@ async function save() {
   }
 
   // Autorise les appels vers l'origine OsteoSoft.
-  let origin;
+  // L'origine de l'interface sert à retrouver l'onglet OsteoSoft ouvert (clic sur l'icône).
+  let origins;
   try {
-    origin = `${new URL(baseUrl).origin}/*`;
+    origins = [...new Set([baseUrl, appUrl || baseUrl].map((u) => `${new URL(u).origin}/*`))];
   } catch {
     setStatus('Adresse invalide.', false);
     return;
   }
-  const granted = await chrome.permissions.request({ origins: [origin] });
+  const granted = await chrome.permissions.request({ origins });
   if (!granted) {
     setStatus('Permission d\'accès à OsteoSoft refusée.', false);
     return;
   }
 
-  await chrome.storage.local.set({ baseUrl, token });
+  await chrome.storage.local.set({ baseUrl, appUrl, token });
   setStatus('Réglages enregistrés.', true);
 }
 

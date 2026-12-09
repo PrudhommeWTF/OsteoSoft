@@ -1,12 +1,10 @@
 // Content script (contexte isolé). Rôle :
 //  1. injecter injected.js dans la page pour capter la réponse /api/appointments/<id> ;
-//  2. à chaque RDV capté, demander au background si le patient existe dans OsteoSoft ;
-//  3. afficher le bon bouton flottant (« Créer le RDV » ou « Créer le patient »).
+//  2. à chaque RDV capté, demander au background ce qu'OsteoSoft en sait (patient, RDV) ;
+//  3. afficher un menu déroulant « OsteoSoft » regroupant les actions possibles.
 //
-// Bouton flottant volontaire : l'ancrage dans le panneau Doctolib dépend d'un DOM
-// susceptible de changer. Un bouton fixe, lié au dernier RDV ouvert, est robuste.
-// Évolution possible : ancrer le bouton dans le panneau une fois le sélecteur
-// stabilisé sur le site réel.
+// Nos éléments restent hors du DOM de Doctolib (React le réécrit) : un conteneur fixe,
+// simplement positionné à gauche du bouton « Annuler » de la fiche (voir place()).
 
 (function injectPageScript() {
   const s = document.createElement('script');
@@ -15,74 +13,248 @@
   (document.head || document.documentElement).appendChild(s);
 })();
 
-let currentAppointment = null;
-
+const ROOT = 'osteosoft-doctolib-root';
 const host = document.createElement('div');
-host.id = 'osteosoft-doctolib-root';
-host.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:2147483647;font-family:system-ui,sans-serif;';
+host.id = ROOT;
 document.documentElement.appendChild(host);
 
-function clearUi() {
-  host.replaceChildren();
-}
+// Styles préfixés par l'id : rien ne déborde sur Doctolib, et ses styles globaux
+// (boutons, liens) sont neutralisés sur nos éléments.
+const style = document.createElement('style');
+style.textContent = `
+#${ROOT} { position: fixed; right: 16px; bottom: 76px; z-index: 2147483647; display: flex;
+  flex-direction: column; align-items: flex-end; gap: 6px;
+  font: 14px/1.3 system-ui, sans-serif; letter-spacing: normal; text-transform: none; }
+#${ROOT} * { box-sizing: border-box; font: inherit; letter-spacing: inherit; text-transform: inherit; }
+#${ROOT} .osd-toggle { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border: 0;
+  border-radius: 8px; color: #fff; background: #2d7d46; cursor: pointer; font-weight: 600; }
+#${ROOT} .osd-toggle svg { width: 18px; height: 16px; flex: none; }
+#${ROOT} .osd-sep { height: 1px; margin: 6px 0; background: #d5dbe1; }
+#${ROOT} .osd-menu { min-width: 250px; margin: 0; padding: 6px 0; background: #fff; color: #1f2933;
+  border: 1px solid #d5dbe1; border-radius: 8px; box-shadow: 0 4px 16px rgba(0,0,0,.18); }
+#${ROOT} .osd-item { display: block; width: 100%; padding: 9px 14px; border: 0; background: none;
+  color: inherit; text-align: left; text-decoration: none; cursor: pointer; }
+#${ROOT} .osd-item:hover, #${ROOT} .osd-item:focus-visible { background: #e8f0f9; outline: none; }
+#${ROOT} .osd-item[disabled] { cursor: progress; opacity: .6; }
+#${ROOT} .osd-toggle:focus-visible { outline: 2px solid #1f2933; outline-offset: 2px; }
+#${ROOT} .osd-note { padding: 9px 14px; color: #5b6770; font-size: 13px; }
+#${ROOT} .osd-notice { max-width: 280px; padding: 8px 12px; border-radius: 8px; color: #fff; font-size: 13px; }
+`;
 
-function button(label, onClick, variant) {
-  const b = document.createElement('button');
-  b.textContent = label;
-  const bg = variant === 'secondary' ? '#6c757d' : '#2d7d46';
-  b.style.cssText = `display:block;margin-top:8px;padding:10px 14px;border:0;border-radius:8px;color:#fff;background:${bg};cursor:pointer;box-shadow:0 2px 8px rgba(0,0,0,.2);font-size:14px;`;
-  b.addEventListener('click', onClick);
-  return b;
+// Affiche ou masque le conteneur, puis le colle à gauche du bouton « Annuler », bas aligné sur lui. Si Doctolib
+// change ce bouton, on retombe sur l'angle bas droit, au-dessus de la barre d'actions.
+function place() {
+  // Visible uniquement sur la page du RDV capté (/pages/appointments/<id>) : Doctolib est
+  // une SPA, sans ce test le menu resterait affiché, avec l'ancien patient, sur l'agenda etc.
+  const visible = Boolean(state) && window.location.pathname.includes(String(state.appt.id));
+  host.style.display = visible ? '' : 'none';
+  if (!visible) {
+    if (menuOpen) {
+      menuOpen = false;
+      render();
+    }
+    return;
+  }
+  const cancel = document.querySelector('[data-test-id="cancel-consultation-button"]');
+  const rect = cancel?.getBoundingClientRect();
+  const found = rect && rect.width > 0;
+  host.style.right = `${found ? window.innerWidth - rect.left + 12 : 16}px`;
+  host.style.bottom = `${found ? window.innerHeight - rect.bottom : 76}px`;
 }
+// shortcut: suivi par minuterie (navigation SPA et barre d'actions sans événement fiable) ;
+// passer à un ResizeObserver/MutationObserver si le décalage d'une demi-seconde gêne.
+setInterval(() => { if (state) place(); }, 500);
 
-function toast(message, ok) {
-  const t = document.createElement('div');
-  t.textContent = message;
-  t.style.cssText = `margin-top:8px;padding:8px 12px;border-radius:8px;font-size:13px;color:#fff;background:${ok ? '#2d7d46' : '#b02a37'};max-width:280px;`;
-  host.appendChild(t);
-}
+// Dernier RDV capté et ce qu'OsteoSoft en sait :
+// { appt, loading, error, count, patientId, patientUrl, appointmentExists, consultationUrl, busy }
+let state = null;
+let menuOpen = false;
+let notice = null; // { message, ok } : retour d'une action, affiché au-dessus du bouton
+let noticeTimer;
 
-function patientName(appt) {
-  const p = appt.patient || {};
-  return `${(p.last_name || '').toUpperCase()} ${p.first_name || ''}`.trim();
-}
-
-async function send(type, payload) {
+function send(type, payload) {
   return chrome.runtime.sendMessage({ type, payload });
 }
 
-async function renderFor(appt) {
-  clearUi();
-  currentAppointment = appt;
+function notify(message, ok) {
+  notice = { message, ok };
+  clearTimeout(noticeTimer);
+  noticeTimer = setTimeout(() => { notice = null; render(); }, 6000);
+}
+
+function el(tag, className, text) {
+  const node = document.createElement(tag);
+  node.className = className;
+  node.textContent = text;
+  return node;
+}
+
+// Lotus du logo OsteoSoft : icône « spa » de Font Awesome Free (CC BY 4.0), comme dans l'interface.
+function lotusIcon() {
+  const NS = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 576 512');
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(NS, 'path');
+  path.setAttribute('fill', 'currentColor');
+  path.setAttribute('d', 'M169.7 227.5c34.3 18.7 64.5 44.1 88.8 74.5 11.1 13.9 21 28.9 29.4 44.8 8.5-15.9 18.3-30.8 29.4-44.8 24.3-30.5 54.5-55.9 88.8-74.5 41.7-22.7 89.4-35.5 139.7-35.5l9.9 0c11.1 0 20.1 9 20.1 20.1 0 148-119.9 267.9-267.9 267.9l-40.2 0C119.9 480 0 360.1 0 212.1 0 201 9 192 20.1 192l9.9 0c50.4 0 98.1 12.8 139.7 35.5zM303.9 38c16.9 15.9 61.4 63.4 89 142.3-40.1 20.2-75.8 48.2-104.9 82.1-29.2-33.9-64.8-61.8-104.9-82.1 27.6-78.9 72.2-126.4 89-142.3 4.3-4.1 10-6 15.9-6s11.6 2 15.9 6z');
+  svg.appendChild(path);
+  return svg;
+}
+
+function actionItem(label, run) {
+  const item = el('button', 'osd-item', label);
+  item.type = 'button';
+  item.setAttribute('role', 'menuitem');
+  item.disabled = Boolean(state.busy);
+  item.addEventListener('click', run);
+  return item;
+}
+
+function linkItem(label, url) {
+  const item = el('a', 'osd-item', label);
+  item.href = url;
+  item.target = '_blank';
+  item.rel = 'noopener';
+  item.setAttribute('role', 'menuitem');
+  item.addEventListener('click', (event) => {
+    // Clic simple : réutilise l'onglet OsteoSoft déjà ouvert. Avec Cmd/Ctrl/Maj (ou si
+    // l'extension ne répond pas), le lien s'ouvre normalement dans un nouvel onglet.
+    if (!event.metaKey && !event.ctrlKey && !event.shiftKey) {
+      event.preventDefault();
+      send('open', { url }).then((res) => { if (!res?.ok) window.open(url, '_blank', 'noopener'); });
+    }
+    menuOpen = false;
+    render();
+  });
+  return item;
+}
+
+// Lance une action serveur sur le RDV courant ; ignore la réponse si l'utilisateur
+// a ouvert un autre RDV entre-temps.
+async function run(type, payload, onOk, failure) {
+  const current = state;
+  current.busy = true;
+  render();
+  const res = await send(type, payload);
+  current.busy = false;
+  if (state !== current) return;
+  if (res?.ok) onOk(res);
+  else notify(res?.error || failure, false);
+  render();
+}
+
+function menuItems() {
+  if (state.loading) return [el('div', 'osd-note', 'Vérification dans OsteoSoft…')];
+  if (state.error) return [el('div', 'osd-note', state.error)];
+  if (!state.patientId) {
+    return [actionItem('Créer le patient dans OsteoSoft', () =>
+      run('createPatient', { appointment: state.appt }, (res) => {
+        // Le menu reste ouvert : les actions sur le patient sont proposées aussitôt.
+        Object.assign(state, { patientId: res.patientId, patientUrl: res.patientUrl, count: 1 });
+        notify('Patient créé dans OsteoSoft.', true);
+      }, 'Échec de la création du patient.'))];
+  }
+  // La fiche patient d'abord, séparée des actions de création qui suivent.
+  const separator = el('div', 'osd-sep', '');
+  separator.setAttribute('role', 'separator');
+  const items = [linkItem('Ouvrir la fiche OsteoSoft', state.patientUrl), separator];
+  if (state.appointmentExists) {
+    items.push(el('div', 'osd-note', 'RDV déjà dans OsteoSoft'));
+  } else {
+    items.push(actionItem('Créer le RDV dans OsteoSoft', () =>
+      run('createAppointment', { appointment: state.appt, patientId: state.patientId }, () => {
+        state.appointmentExists = true;
+        menuOpen = false;
+        notify('Rendez-vous créé dans OsteoSoft.', true);
+      }, 'Échec de la création du RDV.')));
+  }
+  items.push(state.consultationUrl
+    ? linkItem('Ouvrir la consultation OsteoSoft (déjà créée)', state.consultationUrl)
+    : linkItem('Créer la consultation dans OsteoSoft', `${state.patientUrl}/consultations/nouvelle`));
+  if (state.count > 1) {
+    items.push(el('div', 'osd-note', `${state.count} patients homonymes : le premier est retenu.`));
+  }
+  return items;
+}
+
+function render() {
+  host.replaceChildren(style);
+  if (!state) return;
+
+  if (notice) {
+    const n = el('div', 'osd-notice', notice.message);
+    n.setAttribute('role', 'status');
+    n.style.background = notice.ok ? '#2d7d46' : '#b02a37';
+    host.appendChild(n);
+  }
+  if (menuOpen) {
+    const menu = el('div', 'osd-menu', '');
+    menu.setAttribute('role', 'menu');
+    menu.setAttribute('aria-label', 'Actions OsteoSoft');
+    menu.append(...menuItems());
+    host.appendChild(menu);
+  }
+  const toggle = el('button', 'osd-toggle', '');
+  toggle.append(lotusIcon(), menuOpen ? 'OsteoSoft ▴' : 'OsteoSoft ▾');
+  toggle.type = 'button';
+  toggle.setAttribute('aria-haspopup', 'menu');
+  toggle.setAttribute('aria-expanded', String(menuOpen));
+  toggle.addEventListener('click', () => {
+    menuOpen = !menuOpen;
+    render();
+    (menuOpen ? host.querySelector('[role="menuitem"]') : host.querySelector('.osd-toggle'))?.focus();
+  });
+  host.appendChild(toggle);
+  place();
+}
+
+// Clavier : Échap ferme, flèches haut/bas parcourent les actions.
+host.addEventListener('keydown', (event) => {
+  if (!menuOpen) return;
+  if (event.key === 'Escape') {
+    menuOpen = false;
+    render();
+    host.querySelector('.osd-toggle')?.focus();
+  } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+    event.preventDefault();
+    const items = [...host.querySelectorAll('[role="menuitem"]')];
+    const next = items.indexOf(document.activeElement) + (event.key === 'ArrowDown' ? 1 : -1);
+    items[(next + items.length) % items.length]?.focus();
+  }
+});
+
+// Clic en dehors : ferme le menu. composedPath() et non contains() : render() remplace
+// nos éléments pendant le clic, la cible n'est donc plus dans le conteneur à ce stade.
+document.addEventListener('click', (event) => {
+  if (menuOpen && !event.composedPath().includes(host)) {
+    menuOpen = false;
+    render();
+  }
+});
+
+async function load(appt) {
+  const current = { appt, loading: true };
+  state = current;
+  menuOpen = false;
+  notice = null;
+  render();
 
   const match = await send('match', { appointment: appt });
+  if (state !== current) return;
+  current.loading = false;
   if (!match || match.error) {
-    toast(match?.error || 'OsteoSoft injoignable. Vérifiez les réglages de l\'extension.', false);
-    return;
-  }
-
-  const name = patientName(appt);
-  if (match.count > 0) {
-    const label = match.count === 1
-      ? `Créer le RDV dans OsteoSoft — ${name}`
-      : `Créer le RDV (${match.count} patients « ${name} »)`;
-    host.appendChild(button(label, async () => {
-      const res = await send('createAppointment', { appointment: appt, patientId: match.patientId });
-      clearUi();
-      toast(res?.ok ? 'Rendez-vous créé dans OsteoSoft.' : (res?.error || 'Échec de la création du RDV.'), Boolean(res?.ok));
-    }));
+    current.error = match?.error || 'OsteoSoft injoignable. Vérifiez les réglages de l\'extension.';
+    notify(current.error, false);
   } else {
-    host.appendChild(button(`Créer le patient dans OsteoSoft — ${name}`, async () => {
-      const res = await send('createPatientAndAppointment', { appointment: appt });
-      clearUi();
-      toast(res?.ok ? 'Patient et RDV créés dans OsteoSoft.' : (res?.error || 'Échec de la création.'), Boolean(res?.ok));
-    }, 'secondary'));
+    Object.assign(current, match);
   }
+  render();
 }
 
 window.addEventListener('message', (event) => {
   if (event.source !== window) return;
   const msg = event.data;
   if (!msg || msg.source !== 'osteosoft-doctolib' || msg.kind !== 'appointment') return;
-  void renderFor(msg.data);
+  void load(msg.data);
 });

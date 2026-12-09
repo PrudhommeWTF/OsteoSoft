@@ -1,6 +1,6 @@
 # Extension Doctolib → OsteoSoft (squelette v0.1.0)
 
-Ajoute un bouton **« Créer dans OsteoSoft »** sur les rendez-vous de Doctolib Pro.
+Ajoute un menu **« OsteoSoft »** sur les rendez-vous de Doctolib Pro.
 Aucun identifiant Doctolib n'est stocké : l'extension réutilise la session déjà
 ouverte du praticien et parle à OsteoSoft via un **jeton d'intégration**.
 
@@ -10,9 +10,11 @@ ouverte du praticien et parle à OsteoSoft via un **jeton d'intégration**.
    le site quand on ouvre un rendez-vous : `GET /api/appointments/<id>`
    (réponse = le RDV + le patient imbriqué). On ne reconstruit pas l'id signé.
 2. `content.js` reçoit ce RDV, demande à OsteoSoft si le patient existe, et affiche
-   le bon bouton :
-   - patient trouvé → **« Créer le RDV dans OsteoSoft »** ;
-   - patient inconnu → **« Créer le patient dans OsteoSoft »** (crée patient + RDV).
+   un menu déroulant **« OsteoSoft »** dont les actions dépendent du cas :
+   - patient inconnu → **« Créer le patient dans OsteoSoft »** ;
+   - patient trouvé → **« Ouvrir la fiche OsteoSoft »**, **« Créer le RDV dans OsteoSoft »**
+     (sauf s'il y est déjà) et **« Créer la consultation dans OsteoSoft »**
+     (ou **« Ouvrir la consultation OsteoSoft »** si le patient en a déjà une ce jour-là).
 3. `background.js` (service worker) appelle OsteoSoft avec le jeton :
    - recherche : `GET /api/patients?search=`
    - patient : `POST /api/patients`
@@ -47,12 +49,18 @@ RDV → `POST /api/appointments` : `start_date` → `startsAt`, `status` → `'A
    **Charger l'extension non empaquetée** → choisir ce dossier `extension/doctolib`.
 3. Clic sur l'icône de l'extension → saisir l'**adresse d'OsteoSoft** + le **jeton**,
    enregistrer (accepter la demande de permission d'accès à OsteoSoft).
-4. Ouvrir un rendez-vous dans Doctolib Pro → le bouton apparaît en bas à droite.
+   En développement, l'adresse est celle de l'API (`http://localhost:4199`),
+   pas celle de `ng serve` (`http://localhost:4200`) : cette dernière va dans
+   le champ facultatif « Adresse de l'interface ».
+   Ensuite, clic gauche sur l'icône = aller sur OsteoSoft ; les réglages restent
+   accessibles par clic droit → Options.
+4. Ouvrir un rendez-vous dans Doctolib Pro → le menu « OsteoSoft » apparaît en bas, à gauche du bouton « Annuler ».
 
 ## Reste à valider sur le site réel
 
-- **Placement du bouton** : v0.1 pose un bouton flottant (robuste). Pour l'ancrer
-  dans le panneau du RDV, repérer un sélecteur stable et adapter `content.js`.
+- **Placement du menu** : conteneur fixe, calé à gauche du bouton « Annuler »
+  (`data-test-id="cancel-consultation-button"`). Si Doctolib renomme ce bouton,
+  le menu retombe en bas à droite ; adapter alors `place()` dans `content.js`.
 - **Statuts Doctolib** : mappés en `'A confirmer'` par défaut ; affiner si besoin.
 - **Motif** (`visit_motive_id`) : non résolu en libellé (nécessiterait un appel
   supplémentaire) ; `reason` est générique pour l'instant.
