@@ -12,6 +12,7 @@
 
 import crypto from 'node:crypto';
 import argon2 from 'argon2';
+import { parseOfficeConsultationProfiles, normalizeOfficeConsultationProfiles } from './patients.mjs';
 
 /** @typedef {any} Db */
 
@@ -548,6 +549,56 @@ export function createWebOsteoImport(db, {
     let weoConsultations = [];
     try { weoConsultations = weoDb.prepare('SELECT * FROM consultation').all(); } catch { /* ignore */ }
 
+    // Profils de consultation (WebOsteo : type_motif) et leurs motifs à cocher (motif),
+    // puis les motifs cochés sur chaque consultation (motif_consultation).
+    let weoProfiles = [];
+    let weoReasons = [];
+    let weoCheckedReasons = [];
+    try { weoProfiles = weoDb.prepare('SELECT * FROM type_motif ORDER BY ordre, id').all(); } catch { /* ignore */ }
+    try { weoReasons = weoDb.prepare('SELECT * FROM motif ORDER BY ordre, id').all(); } catch { /* ignore */ }
+    try { weoCheckedReasons = weoDb.prepare('SELECT * FROM motif_consultation').all(); } catch { /* ignore */ }
+    const weoProfileNameById = new Map(weoProfiles.map((/** @type {any} */ t) => [str(t.id), str(t.nom)]));
+    const weoReasonLabelById = new Map(weoReasons.map((/** @type {any} */ m) => [str(m.id), str(m.nom)]));
+    const checkedReasonsByConsultation = new Map();
+    for (const /** @type {any} */ row of weoCheckedReasons) {
+      const label = weoReasonLabelById.get(str(row.motif));
+      if (!label) continue;
+      const key = str(row.consultation);
+      const list = checkedReasonsByConsultation.get(key) ?? [];
+      // Un libellé ne figure qu'une fois par consultation, comme dans l'interface.
+      if (!list.some((/** @type {any} */ item) => item.label === label)) {
+        list.push({ label, value: str(row.comment), important: !['', '0', 'non'].includes(str(row.important).toLowerCase()) });
+      }
+      checkedReasonsByConsultation.set(key, list);
+    }
+    const insertReasonItem = db.prepare(
+      `INSERT INTO consultation_reason_items (consultation_id, label, value, important, display_order)
+       VALUES (?, ?, ?, ?, ?)`
+    );
+
+    // Réglages du cabinet : un profil WebOsteo absent est ajouté avec ses motifs ; un profil
+    // de même nom est complété des motifs qui lui manquent, sans rien retirer ni réordonner.
+    if (weoProfiles.length > 0) {
+      const officeProfiles = /** @type {any[]} */ (parseOfficeConsultationProfiles(
+        /** @type {any} */ (db.prepare('SELECT consultation_profiles_json AS json FROM offices WHERE id = ?').get(officeId))?.json
+      ));
+      for (const /** @type {any} */ t of weoProfiles) {
+        const name = str(t.nom);
+        if (!name) continue;
+        const reasons = weoReasons.filter((/** @type {any} */ m) => str(m.type) === str(t.id)).map((/** @type {any} */ m) => str(m.nom)).filter(Boolean);
+        let profile = officeProfiles.find((candidate) => candidate.name.toLowerCase() === name.toLowerCase());
+        if (!profile) {
+          profile = { id: `webosteo-${str(t.id)}`, name, reasons: [], serviceLabel: '' };
+          officeProfiles.push(profile);
+        }
+        for (const reason of reasons) {
+          if (!profile.reasons.includes(reason)) profile.reasons.push(reason);
+        }
+      }
+      db.prepare('UPDATE offices SET consultation_profiles_json = ? WHERE id = ?')
+        .run(JSON.stringify(normalizeOfficeConsultationProfiles(officeProfiles)), officeId);
+    }
+
     const findExistingConsultation = db.prepare(
       'SELECT id FROM consultations WHERE patient_id = ? AND started_at = ? AND office_id = ?'
     );
@@ -572,7 +623,7 @@ export function createWebOsteoImport(db, {
         const evaBefore = Math.min(10, Math.max(0, num(wc.douleur)));
         const evaAfter = Math.min(10, Math.max(0, num(wc.douleur2 ?? wc.douleur_apres)));
         const important = str(wc.important) === '1' ? 1 : 0;
-        const profile = str(wc.nourrisson).toLowerCase() === 'oui' ? 'Nourrisson' : 'Adulte';
+        const profile = weoProfileNameById.get(str(wc.type_motifs)) || 'Adulte';
         // Use titre if present, otherwise derive a plain-text title from remarques_motifs (WebOsteo ≥ v7)
         // or motif (older schema fallback)
         const rawTitle = str(wc.titre) || str(wc.remarques_motifs ?? wc.motif)
@@ -609,6 +660,10 @@ export function createWebOsteoImport(db, {
           treatmentsHtml: str(wc.traitement),
           remarksHtml: str(wc.remarques)
         });
+
+        for (const [index, item] of (checkedReasonsByConsultation.get(str(wc.id)) ?? []).entries()) {
+          insertReasonItem.run(consultationId, item.label, encryptSensitiveField(item.value), item.important ? 1 : 0, index + 1);
+        }
 
         updatePatientRetentionFields(patientId, startedAt);
         importedConsultations += 1;
