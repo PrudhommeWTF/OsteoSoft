@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [0.4.1-rc.7](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.6...v0.4.1-rc.7) (2026-12-09)
+
+
+### Nouvelles fonctionnalités
+
+* **consultation:** consultation gratuite / non facturable, reprise de WebOsteo ([daef4b1](https://github.com/PrudhommeWTF/OsteoSoft/commit/daef4b1ce991c63f6a82e4581f02e4ca9d0477d3))
+
 ### [0.4.1-rc.6](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.5...v0.4.1-rc.6) (2026-12-09)
 
 
