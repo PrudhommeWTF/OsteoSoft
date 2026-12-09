@@ -8,10 +8,9 @@
 // Le jeton est un jeton d'intégration généré dans OsteoSoft (Réglages > Intégrations).
 
 async function getConfig() {
-  const { baseUrl, appUrl, token } = await chrome.storage.local.get(['baseUrl', 'appUrl', 'token']);
-  const api = (baseUrl || '').replace(/\/+$/, '');
-  // appUrl : adresse de l'interface, si elle diffère de l'API (ex. ng serve en développement).
-  return { baseUrl: api, appUrl: (appUrl || '').replace(/\/+$/, '') || api, token: token || '' };
+  // Une seule adresse : celle d'OsteoSoft. L'interface y est servie, et l'API sous /api.
+  const { baseUrl, token } = await chrome.storage.local.get(['baseUrl', 'token']);
+  return { baseUrl: (baseUrl || '').replace(/\/+$/, ''), token: token || '' };
 }
 
 async function osteo(method, path, body) {
@@ -97,12 +96,12 @@ async function matchPatient(appt) {
     appointmentExists = Boolean(check?.exists);
     consultationId = check?.consultationId ?? null;
   }
-  const { appUrl } = await getConfig();
+  const { baseUrl } = await getConfig();
   return {
     count: patients.length,
     patientId,
-    patientUrl: patientId ? `${appUrl}/patients/${patientId}` : null,
-    consultationUrl: consultationId ? `${appUrl}/patients/${patientId}/consultations/${consultationId}` : null,
+    patientUrl: patientId ? `${baseUrl}/patients/${patientId}` : null,
+    consultationUrl: consultationId ? `${baseUrl}/patients/${patientId}/consultations/${consultationId}` : null,
     appointmentExists
   };
 }
@@ -119,13 +118,13 @@ async function createAppointment(appt, patientId) {
 
 // Amène l'onglet OsteoSoft déjà ouvert au premier plan (et sur `url` si fournie) ;
 // sans onglet ouvert, en crée un.
-async function showOsteoSoft(appUrl, url) {
+async function showOsteoSoft(baseUrl, url) {
   // Motif sans port (les ports ne sont pas admis partout), puis filtre exact sur l'adresse.
-  const { protocol, hostname } = new URL(appUrl);
+  const { protocol, hostname } = new URL(baseUrl);
   const tabs = await chrome.tabs.query({ url: `${protocol}//${hostname}/*` });
-  const tab = tabs.find((t) => (t.url || '').startsWith(appUrl));
+  const tab = tabs.find((t) => (t.url || '').startsWith(baseUrl));
   if (!tab) {
-    await chrome.tabs.create({ url: url || appUrl });
+    await chrome.tabs.create({ url: url || baseUrl });
     return;
   }
   await chrome.tabs.update(tab.id, { active: true, ...(url && url !== tab.url ? { url } : {}) });
@@ -148,16 +147,16 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
         case 'createPatient': {
           const patientId = await createPatient(appt);
           if (!patientId) throw new Error('Patient non créé');
-          const { appUrl } = await getConfig();
-          sendResponse({ ok: true, patientId, patientUrl: `${appUrl}/patients/${patientId}` });
+          const { baseUrl } = await getConfig();
+          sendResponse({ ok: true, patientId, patientUrl: `${baseUrl}/patients/${patientId}` });
           break;
         }
         case 'open': {
           // Uniquement vers OsteoSoft : le message vient d'une page Doctolib.
-          const { appUrl } = await getConfig();
+          const { baseUrl } = await getConfig();
           const url = String(message.payload?.url || '');
-          if (!appUrl || !url.startsWith(`${appUrl}/`)) throw new Error('Adresse refusée');
-          await showOsteoSoft(appUrl, url);
+          if (!baseUrl || !url.startsWith(`${baseUrl}/`)) throw new Error('Adresse refusée');
+          await showOsteoSoft(baseUrl, url);
           sendResponse({ ok: true });
           break;
         }
@@ -174,11 +173,11 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
 // Clic gauche sur l'icône : va sur l'onglet OsteoSoft déjà ouvert, sinon en ouvre un.
 // Les réglages restent accessibles par le clic droit (entrée « Options » du navigateur).
 chrome.action.onClicked.addListener(async () => {
-  const { appUrl } = await getConfig();
-  if (!appUrl) {
+  const { baseUrl } = await getConfig();
+  if (!baseUrl) {
     // Pas encore configurée : rien à ouvrir, on amène l'utilisateur aux réglages.
     chrome.runtime.openOptionsPage();
     return;
   }
-  await showOsteoSoft(appUrl, null);
+  await showOsteoSoft(baseUrl, null);
 });
