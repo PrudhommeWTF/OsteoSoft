@@ -4,6 +4,7 @@ import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 
 import { ApiService } from '../../core/api.service';
+import { AuthService } from '../../core/auth.service';
 import { SetupService } from '../../core/setup.service';
 import {
   CreateSetupOfficePayload,
@@ -43,6 +44,7 @@ Je vous remercie par avance, et vous prie d'agréer mes sincères salutations.`;
 })
 export class InstallationPage {
   private readonly api = inject(ApiService);
+  private readonly auth = inject(AuthService);
   private readonly router = inject(Router);
   private readonly setupService = inject(SetupService);
   private readonly fb = inject(FormBuilder);
@@ -87,6 +89,12 @@ export class InstallationPage {
 
   readonly flowMode = signal<SetupFlowMode>('welcome');
   readonly step = signal<OfficeCreateStep>(1);
+  /** Installation depuis une sauvegarde WebOsteo : seule l'étape 1 est demandée, le reste vient de la sauvegarde. */
+  readonly fromWebOsteo = signal(false);
+  private webosteoBackup: File | null = null;
+  private webosteoListing: File | null = null;
+  /** Cabinet déjà créé par un premier essai : un nouvel essai ne refait que la reprise. */
+  private webosteoOfficeId: number | null = null;
   readonly isCreating = signal(false);
   readonly isInstallingDemo = signal(false);
   readonly error = signal('');
@@ -125,6 +133,68 @@ export class InstallationPage {
     }
     this.flowMode.set('create');
     this.step.set(1);
+    this.fromWebOsteo.set(false);
+  }
+
+  startWebOsteoInstallation(): void {
+    this.startNewInstallation();
+    this.fromWebOsteo.set(true);
+  }
+
+  onWebosteoFileSelected(event: Event, kind: 'backup' | 'listing'): void {
+    const file = (event.target as HTMLInputElement).files?.item(0) ?? null;
+    if (kind === 'backup') {
+      this.webosteoBackup = file;
+    } else {
+      this.webosteoListing = file;
+    }
+  }
+
+  async installFromWebOsteo(): Promise<void> {
+    if (!this.isStepValid(1)) {
+      this.markStepTouched(1);
+      return;
+    }
+    const backup = this.webosteoBackup;
+    if (!backup) {
+      this.error.set('Choisissez la sauvegarde WebOsteo à reprendre (fichier .bck).');
+      return;
+    }
+
+    this.isCreating.set(true);
+    this.error.set('');
+    try {
+      this.webosteoOfficeId ??= await this.api.createSetupOffice(this.buildPayload());
+      this.setupService.markComplete();
+      // La reprise passe par l'import existant, qui exige un compte connecté.
+      if ((await this.auth.login('admin', this.officeForm.controls.adminPassword.value.trim(), false)) !== 'success') {
+        throw new Error('la connexion au compte admin a échoué.');
+      }
+      const listing = this.webosteoListing;
+      await this.api.importWebosteoData({
+        officeId: this.webosteoOfficeId,
+        contentBase64: await this.readFileAsBase64(backup),
+        fileName: backup.name,
+        ...(listing ? { listingBase64: await this.readFileAsBase64(listing), listingFileName: listing.name } : {})
+      });
+      await this.router.navigateByUrl('/');
+    } catch (err) {
+      this.error.set(this.webosteoOfficeId === null
+        ? this.serverErrorMessage(err, 'Erreur lors de la création du cabinet')
+        : `Le cabinet est créé, mais la reprise a échoué : ${this.serverErrorMessage(err, err instanceof Error ? err.message : 'erreur inconnue.')} `
+          + 'Réessayez ici avec un autre fichier, ou connectez-vous avec le compte admin pour la relancer depuis les réglages.');
+    } finally {
+      this.isCreating.set(false);
+    }
+  }
+
+  private readFileAsBase64(file: File): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '');
+      reader.onerror = () => reject(new Error('le fichier est illisible.'));
+      reader.readAsDataURL(file);
+    });
   }
 
   backToWelcome(): void {
@@ -194,6 +264,12 @@ export class InstallationPage {
 
   /** Touche Entree ou bouton principal : etape suivante, puis creation a la derniere etape. */
   submitWizard(): void {
+    if (this.fromWebOsteo()) {
+      if (!this.isCreating()) {
+        void this.installFromWebOsteo();
+      }
+      return;
+    }
     if (this.step() < 6) {
       this.nextStep();
       return;

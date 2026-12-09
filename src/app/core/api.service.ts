@@ -127,8 +127,8 @@ export class ApiService {
     return firstValueFrom(this.http.get<SetupStatus>(`${this.baseUrl}/setup/status`));
   }
 
-  async createSetupOffice(payload: CreateSetupOfficePayload): Promise<void> {
-    await firstValueFrom(this.http.post<{ officeId: number }>(`${this.baseUrl}/setup/office`, payload));
+  async createSetupOffice(payload: CreateSetupOfficePayload): Promise<number> {
+    return (await firstValueFrom(this.http.post<{ officeId: number }>(`${this.baseUrl}/setup/office`, payload))).officeId;
   }
 
   async createSetupDemoInstance(): Promise<void> {
