@@ -3697,6 +3697,124 @@
         <app-update-panel />
       }
 
+      @if (activeSection().id === 'integrations') {
+        <section class="set-section" aria-labelledby="doctolib-card-title">
+          <div class="card">
+            <div class="card-body">
+              <h3 id="doctolib-card-title" class="h5 mb-2">
+                <i class="fa-solid fa-calendar-check me-2" aria-hidden="true"></i>Extension Doctolib
+              </h3>
+              <p class="text-body-secondary mb-3">
+                Installez l'extension Doctolib dans votre navigateur, puis collez-y un jeton généré ici. Un bouton
+                « Créer dans OsteoSoft » apparaîtra sur vos rendez-vous Doctolib : il vérifie si le patient existe
+                déjà, puis crée le patient et/ou le rendez-vous dans OsteoSoft.
+              </p>
+              <div class="alert alert-warning d-flex gap-2" role="note">
+                <i class="fa-solid fa-triangle-exclamation mt-1" aria-hidden="true"></i>
+                <div>
+                  <strong>À savoir.</strong> Le jeton donne accès, en votre nom, à la recherche et à la création de
+                  patients et de rendez-vous. Ne le partagez pas et révoquez-le dès qu'il n'est plus utilisé. Aucun
+                  identifiant Doctolib n'est stocké par OsteoSoft.
+                </div>
+              </div>
+
+              @if (doctolibError()) {
+                <div class="alert alert-danger" role="alert">{{ doctolibError() }}</div>
+              }
+
+              @if (doctolibCreatedToken()) {
+                <div class="alert alert-success" role="status">
+                  <p class="mb-2"><strong>Jeton créé.</strong> Copiez-le maintenant : il ne sera plus jamais affiché.</p>
+                  <div class="input-group mb-2">
+                    <input type="text" class="form-control font-monospace" [value]="doctolibCreatedToken()" readonly
+                      aria-label="Jeton d'accès Doctolib" />
+                    <button type="button" class="btn btn-outline-secondary" (click)="copyDoctolibToken()">
+                      @if (doctolibCopied()) {
+                        <i class="fa-solid fa-check me-1" aria-hidden="true"></i>Copié
+                      } @else {
+                        <i class="fa-regular fa-copy me-1" aria-hidden="true"></i>Copier
+                      }
+                    </button>
+                  </div>
+                  <button type="button" class="btn btn-sm btn-link p-0" (click)="dismissDoctolibCreatedToken()">Masquer</button>
+                </div>
+              }
+
+              <div class="row g-2 align-items-end mb-4">
+                <div class="col-sm-5">
+                  <label class="form-label" for="doctolib-token-label">Nom du jeton (facultatif)</label>
+                  <input id="doctolib-token-label" type="text" class="form-control" maxlength="120"
+                    placeholder="Ex : Poste du cabinet" [value]="doctolibTokenLabel()"
+                    (input)="doctolibTokenLabel.set($any($event.target).value)" />
+                </div>
+                <div class="col-sm-4">
+                  <label class="form-label" for="doctolib-token-office">Cabinet (facultatif)</label>
+                  <select id="doctolib-token-office" class="form-select" [value]="doctolibTokenOfficeId() ?? ''"
+                    (change)="doctolibTokenOfficeId.set($any($event.target).value ? +$any($event.target).value : null)">
+                    <option value="">Tous les cabinets accessibles</option>
+                    @for (office of offices(); track office.id) {
+                      <option [value]="office.id">{{ office.name }}</option>
+                    }
+                  </select>
+                </div>
+                <div class="col-sm-3">
+                  <button type="button" class="btn btn-primary w-100" [disabled]="isCreatingDoctolibToken()"
+                    (click)="createDoctolibToken()">
+                    @if (isCreatingDoctolibToken()) {
+                      <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Génération…
+                    } @else {
+                      <i class="fa-solid fa-key me-1" aria-hidden="true"></i>Générer un jeton
+                    }
+                  </button>
+                </div>
+              </div>
+
+              <h4 class="h6">Jetons</h4>
+              @if (isLoadingDoctolibTokens()) {
+                <p class="text-body-secondary">
+                  <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Chargement…
+                </p>
+              } @else if (doctolibTokens().length === 0) {
+                <p class="text-body-secondary">Aucun jeton pour l'instant.</p>
+              } @else {
+                <div class="table-responsive">
+                  <table class="table table-sm align-middle">
+                    <thead>
+                      <tr>
+                        <th scope="col">Nom</th>
+                        <th scope="col">Cabinet</th>
+                        <th scope="col">Créé le</th>
+                        <th scope="col">Dernière utilisation</th>
+                        <th scope="col" class="text-end">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (token of doctolibTokens(); track token.id) {
+                        <tr [class.text-body-secondary]="token.revoked">
+                          <td>
+                            {{ token.label || '—' }}
+                            @if (token.revoked) { <span class="badge text-bg-secondary ms-1">révoqué</span> }
+                          </td>
+                          <td>{{ doctolibOfficeName(token.officeId) }}</td>
+                          <td>{{ formatDoctolibDate(token.createdAt) }}</td>
+                          <td>{{ formatDoctolibDate(token.lastUsedAt, true) }}</td>
+                          <td class="text-end">
+                            @if (!token.revoked) {
+                              <button type="button" class="btn btn-sm btn-outline-danger"
+                                (click)="revokeDoctolibToken(token.id)">Révoquer</button>
+                            }
+                          </td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              }
+            </div>
+          </div>
+        </section>
+      }
+
     </div><!-- /set-panel-body -->
   </article><!-- /set-panel -->
 

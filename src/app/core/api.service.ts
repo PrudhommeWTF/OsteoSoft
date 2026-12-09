@@ -59,6 +59,8 @@ import {
   DataImportResult,
   WebosteoImportPayload,
   WebosteoImportResult,
+  DoctolibToken,
+  DoctolibTokenCreated,
   GeneralSettingsPayload,
   InvoiceSummaryTile,
   LocationPair,
@@ -994,6 +996,23 @@ export class ApiService {
     return firstValueFrom(
       this.http.post<WebosteoImportResult>(`${this.baseUrl}/data-management/webosteo-import`, payload)
     );
+  }
+
+  async getDoctolibTokens(): Promise<DoctolibToken[]> {
+    const response = await firstValueFrom(
+      this.http.get<{ tokens: DoctolibToken[] }>(`${this.baseUrl}/integrations/doctolib/tokens`)
+    );
+    return response.tokens ?? [];
+  }
+
+  async createDoctolibToken(payload: { label?: string; officeId?: number | null }): Promise<DoctolibTokenCreated> {
+    return firstValueFrom(
+      this.http.post<DoctolibTokenCreated>(`${this.baseUrl}/integrations/doctolib/tokens`, payload)
+    );
+  }
+
+  async revokeDoctolibToken(id: number): Promise<void> {
+    await firstValueFrom(this.http.delete<void>(`${this.baseUrl}/integrations/doctolib/tokens/${id}`));
   }
 
   async getAuditLogs(limit = 100): Promise<SystemAuditLog[]> {
