@@ -20,6 +20,7 @@ import { z } from 'zod';
 
 import { createFieldCrypto } from './lib/crypto.mjs';
 import { markBaselineIfEmpty, runMigrations } from './lib/migrations.mjs';
+import { createDoctolibIntegration } from './lib/doctolib-integration.mjs';
 import { mapAuditLogRow, createAuditLog } from './lib/audit.mjs';
 import {
   SUPER_ADMIN_PROFILE_ID,
@@ -1028,6 +1029,10 @@ const {
   requireAnyPermission,
   canUserAccessPatient
 } = createAccessControl(db, { writeAuthSecurityLog });
+
+// Intégration Doctolib (extension navigateur) : jetons porteurs dédiés. La
+// factory crée sa propre table au besoin.
+const doctolibIntegration = createDoctolibIntegration(db);
 
 const anonymizePatientTx = db.transaction((patientId) => {
   const anonymizedValue = encryptSensitiveField('ANONYMIZED');
@@ -4611,6 +4616,31 @@ function authMiddleware(req, res, next) {
     });
     return res.status(401).json({ message: 'Session invalide' });
   }
+}
+
+// Auth alternative pour l'intégration Doctolib : accepte soit la session
+// (cookie + CSRF, via authMiddleware), soit un jeton porteur d'intégration.
+// Le jeton n'est accepté que sur les rares routes qui montent ce middleware ;
+// partout ailleurs il reste sans effet. Pas de CSRF pour le jeton : ce n'est
+// pas un identifiant ambiant, il ne peut pas être rejoué par un site tiers.
+function authSessionOrToken(req, res, next) {
+  if (req.cookies[SESSION_COOKIE_NAME]) {
+    return authMiddleware(req, res, next);
+  }
+  const authz = String(req.headers['authorization'] ?? '');
+  const match = /^Bearer\s+(.+)$/i.exec(authz);
+  if (match) {
+    const resolved = doctolibIntegration.verifyToken(match[1].trim());
+    if (resolved) {
+      req.user = { sub: resolved.userId, integration: true };
+      return next();
+    }
+  }
+  writeAuthSecurityLog(req, 'unauthenticated_request_blocked', {
+    reason: 'missing_or_invalid_integration_token',
+    statusCode: 401
+  });
+  return res.status(401).json({ message: 'Session ou jeton absent' });
 }
 
 function isLoopbackAddress(address) {
@@ -9945,7 +9975,7 @@ app.get('/api/patients/referrals', authMiddleware, requirePermission('create-pat
   return res.json({ referrals: referrals.slice(0, 20) });
 });
 
-app.post('/api/patients', authMiddleware, requirePermission('create-patient-record'), async (req, res) => {
+app.post('/api/patients', authSessionOrToken, requirePermission('create-patient-record'), async (req, res) => {
   const parsed = createPatientSchema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({ message: 'Payload invalide' });
@@ -10400,7 +10430,7 @@ app.delete('/api/patient-documents/:documentRef', authMiddleware, requirePermiss
   return res.status(204).send();
 });
 
-app.get('/api/patients', authMiddleware, requireAnyPermission(['read-patient-list', 'manage-data-rgpd']), (req, res) => {
+app.get('/api/patients', authSessionOrToken, requireAnyPermission(['read-patient-list', 'manage-data-rgpd']), (req, res) => {
   const query = String(req.query.search ?? '').trim().toLowerCase();
   const requestedOfficeId = Number(req.query.officeId);
 
@@ -11937,7 +11967,42 @@ app.get('/api/appointments', authMiddleware, requirePermission('read-agenda'), (
   });
 });
 
-app.post('/api/appointments', authMiddleware, requirePermission('create-appointment'), (req, res) => {
+// --- Intégration Doctolib : gestion des jetons (auth session classique) ---
+// Le praticien génère, liste et révoque ses jetons depuis les Réglages. Le
+// clair du jeton n'est renvoyé qu'à la création.
+app.post('/api/integrations/doctolib/tokens', authMiddleware, requirePermission('create-appointment'), (req, res) => {
+  const label = String(req.body?.label ?? '').slice(0, 120);
+  const rawOfficeId = Number(req.body?.officeId);
+  const officeId = Number.isInteger(rawOfficeId) && rawOfficeId > 0 ? rawOfficeId : null;
+  if (officeId !== null) {
+    const isAdmin = req.userAccess?.role === 'admin' || req.userAccess?.profileId === SUPER_ADMIN_PROFILE_ID;
+    const officeIds = Array.isArray(req.userAccess?.officeIds) ? req.userAccess.officeIds : [];
+    if (!isAdmin && !officeIds.includes(officeId)) {
+      return res.status(403).json({ message: 'Cabinet non accessible' });
+    }
+  }
+  const created = doctolibIntegration.issueToken({ userId: req.user.sub, officeId, label });
+  writeAuditLog(req.user.sub, 'CREATE', 'doctolib_integration_tokens', String(created.id), { label });
+  return res.status(201).json(created);
+});
+
+app.get('/api/integrations/doctolib/tokens', authMiddleware, requirePermission('create-appointment'), (req, res) => {
+  return res.json({ tokens: doctolibIntegration.listTokens(req.user.sub) });
+});
+
+app.delete('/api/integrations/doctolib/tokens/:id', authMiddleware, requirePermission('create-appointment'), (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id <= 0) {
+    return res.status(400).json({ message: 'Identifiant invalide' });
+  }
+  if (!doctolibIntegration.revokeToken({ id, userId: req.user.sub })) {
+    return res.status(404).json({ message: 'Jeton introuvable' });
+  }
+  writeAuditLog(req.user.sub, 'DELETE', 'doctolib_integration_tokens', String(id), {});
+  return res.json({ revoked: true });
+});
+
+app.post('/api/appointments', authSessionOrToken, requirePermission('create-appointment'), (req, res) => {
   const parsed = createAppointmentSchema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({ error: 'Invalid payload', details: parsed.error.flatten() });
