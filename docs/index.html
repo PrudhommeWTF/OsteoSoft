@@ -1,231 +1,488 @@
 <!doctype html>
 <html lang="fr">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>OsteoSoft — Cabinet Management Software</title>
-    <meta
-      name="description"
-      content="OsteoSoft is a practice management software for healthcare professionals: patients, scheduling, billing, security and GDPR compliance."
-    />
-    <link
-      href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css"
-      rel="stylesheet"
-      integrity="sha384-sRIl4kxILFvY47J16cr9ZwB07vP4J8+LH7qKQnuqkuIAvNWLzeN8tE5YBujZqJLB"
-      crossorigin="anonymous"
-    />
-    <style>
-      .hero {
-        background: linear-gradient(135deg, #0d6efd 0%, #0a58ca 100%);
-      }
-      [data-lang] {
-        display: none;
-      }
-      [data-lang].is-active {
-        display: block;
-      }
-    </style>
-  </head>
-  <body>
-    <header class="hero text-white py-4">
-      <div class="container py-4">
-        <div class="d-flex justify-content-end mb-3 gap-2">
-          <button id="lang-fr" type="button" class="btn btn-sm btn-light">FR</button>
-          <button id="lang-en" type="button" class="btn btn-sm btn-outline-light">EN</button>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>OsteoSoft, le logiciel de cabinet des ostéopathes, hébergé chez vous</title>
+  <meta name="description" content="Agenda, dossiers patients, consultations, facturation et comptabilité dans une seule application, installée sur votre propre serveur. Vos données ne quittent pas le cabinet.">
+  <meta property="og:title" content="OsteoSoft, le logiciel de cabinet des ostéopathes">
+  <meta property="og:description" content="Du rendez-vous à la facture réglée, sans que rien ne quitte votre cabinet.">
+  <meta property="og:image" content="assets/accueil.png">
+  <meta property="og:type" content="website">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <link rel="preload" href="assets/fonts/manrope-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <style>
+    /* Police hébergée ici même : le site n'appelle aucun service tiers, comme le logiciel. */
+    @font-face {
+      font-family: 'Manrope';
+      src: url('assets/fonts/manrope-latin-wght-normal.woff2') format('woff2');
+      font-weight: 200 800;
+      font-display: swap;
+      unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+    }
+    @font-face {
+      font-family: 'Manrope';
+      src: url('assets/fonts/manrope-latin-ext-wght-normal.woff2') format('woff2');
+      font-weight: 200 800;
+      font-display: swap;
+      unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1E00-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113;
+    }
+
+    :root {
+      --paper: #fbfcfd;
+      --mist: #e8f0f9;
+      --blue: #3a68a8;
+      --blue-deep: #2b5290;
+      --ink: #14304f;
+      --bone: #ece5d3;
+      --bone-edge: #b9ad8c;
+      --ok: #2f7d5b;
+      --text: #1d2a3a;
+      --soft: #55657a;
+      --rule: #d5e0ec;
+      --wrap: 1160px;
+      --gutter: clamp(20px, 4vw, 48px);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--text);
+      font-family: 'Manrope', system-ui, -apple-system, 'Segoe UI', sans-serif;
+      font-size: 17px;
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+      overflow-x: hidden;
+    }
+    img { max-width: 100%; height: auto; display: block; }
+    a { color: var(--blue-deep); }
+    :focus-visible { outline: 3px solid var(--blue); outline-offset: 3px; border-radius: 4px; }
+
+    h1, h2, h3 { color: var(--ink); margin: 0; font-weight: 800; letter-spacing: -0.03em; }
+    h1 { font-size: clamp(2.35rem, 5.4vw, 4.5rem); line-height: 1.02; letter-spacing: -0.04em; }
+    h2 { font-size: clamp(1.75rem, 3.3vw, 2.7rem); line-height: 1.08; }
+    h3 { font-size: 1.3rem; line-height: 1.2; letter-spacing: -0.02em; }
+    p { margin: 0; max-width: 62ch; }
+    .lead { font-size: clamp(1.08rem, 1.5vw, 1.28rem); line-height: 1.5; color: var(--soft); font-weight: 500; }
+
+    .wrap { max-width: var(--wrap); margin: 0 auto; padding: 0 var(--gutter); }
+    .skip { position: absolute; left: -9999px; }
+    .skip:focus { left: 12px; top: 12px; background: #fff; padding: 10px 14px; z-index: 50; }
+
+    /* Barre du haut */
+    .top { position: sticky; top: 0; z-index: 20; background: rgba(251, 252, 253, 0.92); backdrop-filter: blur(8px); border-bottom: 1px solid var(--rule); }
+    .top-in { display: flex; align-items: center; gap: 28px; height: 68px; }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; font-size: 1.15rem; letter-spacing: -0.02em; color: var(--ink); text-decoration: none; }
+    .brand img { width: 34px; height: 34px; border-radius: 9px; }
+    .top nav { margin-left: auto; display: flex; gap: 26px; }
+    .top nav a { color: var(--text); text-decoration: none; font-weight: 600; font-size: 0.95rem; }
+    .top nav a:hover { color: var(--blue-deep); text-decoration: underline; text-underline-offset: 5px; }
+
+    .btn { display: inline-block; padding: 13px 22px; border-radius: 10px; font-weight: 700; font-size: 1rem; text-decoration: none; border: 2px solid transparent; line-height: 1.2; }
+    .btn-main { background: var(--blue); color: #fff; }
+    .btn-main:hover { background: var(--blue-deep); }
+    .btn-line { border-color: var(--ink); color: var(--ink); }
+    .btn-line:hover { background: var(--ink); color: #fff; }
+    .btn-small { padding: 9px 16px; font-size: 0.93rem; }
+    .actions { display: flex; flex-wrap: wrap; gap: 12px; }
+
+    /* Ouverture */
+    /* clip : la capture peut déborder vers le bas, pas élargir la page. */
+    .hero { padding: clamp(48px, 8vw, 104px) 0 0; overflow-x: clip; }
+    .hero h1 { max-width: 15ch; }
+    .hero-sub { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 8fr); gap: 48px; margin-top: 34px; align-items: start; }
+    .hero-sub .lead { margin-bottom: 28px; }
+    .hero-note { margin-top: 18px; font-size: 0.92rem; color: var(--soft); }
+    /* La capture déborde à droite de la page et descend sur la section suivante. */
+    .hero-shot { margin: 0 calc(-1 * var(--gutter) - 22vw) -130px 0; position: relative; z-index: 2; }
+    .shot { border: 1px solid var(--rule); border-radius: 14px; background: #fff; box-shadow: 0 30px 70px -28px rgba(20, 48, 79, 0.45), 0 4px 14px rgba(20, 48, 79, 0.08); overflow: hidden; }
+
+    /* Le fil d'une séance : une colonne vertébrale dont chaque vertèbre est une étape. */
+    .fil { background: var(--mist); padding: 210px 0 clamp(72px, 9vw, 120px); }
+    .fil-head { max-width: 720px; }
+    .fil-head .lead { margin-top: 18px; }
+    .steps { list-style: none; margin: 72px 0 0; padding: 0; position: relative; }
+    .steps::before { content: ''; position: absolute; left: 36px; top: 12px; bottom: 12px; width: 8px; margin-left: -4px; border-radius: 4px; background: var(--bone); box-shadow: inset 0 0 0 1px var(--bone-edge); }
+    .step { position: relative; padding: 0 0 88px 116px; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 44px; align-items: start; }
+    .step:last-child { padding-bottom: 0; }
+    .vert { position: absolute; left: 12px; top: 0; width: 48px; height: 34px; border-radius: 10px; background: var(--bone); border: 2px solid var(--bone-edge); color: var(--ink); font-weight: 800; font-size: 0.95rem; display: grid; place-items: center; transition: background-color 0.5s, border-color 0.5s, color 0.5s; }
+    /* Les deux apophyses, de part et d'autre du corps de la vertèbre. */
+    .vert::before, .vert::after { content: ''; position: absolute; top: 7px; width: 13px; height: 14px; background: inherit; border: 2px solid var(--bone-edge); transition: border-color 0.5s; }
+    .vert::before { right: 100%; border-right: 0; border-radius: 7px 0 0 7px; }
+    .vert::after { left: 100%; border-left: 0; border-radius: 0 7px 7px 0; }
+    .step.is-on .vert { background: var(--blue); border-color: var(--blue-deep); color: #fff; }
+    .step.is-on .vert::before, .step.is-on .vert::after { border-color: var(--blue-deep); }
+    .step-text p { margin-top: 12px; color: var(--soft); }
+    .step-text ul { margin: 16px 0 0; padding: 0; list-style: none; }
+    .step-text li { padding: 9px 0; border-top: 1px solid rgba(20, 48, 79, 0.14); font-weight: 600; font-size: 0.97rem; }
+    .step-wide { grid-template-columns: minmax(0, 1fr); }
+    .step-wide .cols { columns: 2; column-gap: 44px; margin-top: 16px; padding: 0; list-style: none; max-width: 760px; }
+    .step-wide .cols li { break-inside: avoid; }
+
+    /* Facture d'exemple (données fictives) */
+    .bill { background: #fff; border: 1px solid var(--rule); border-radius: 14px; padding: 26px 28px; box-shadow: 0 30px 70px -34px rgba(20, 48, 79, 0.45); max-width: 440px; }
+    .bill-top { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding-bottom: 14px; border-bottom: 2px solid var(--ink); }
+    .bill-top strong { font-size: 1.15rem; color: var(--ink); }
+    .bill-top span { font-variant-numeric: tabular-nums; color: var(--soft); font-weight: 600; font-size: 0.92rem; }
+    .bill dl { margin: 0; }
+    .bill-row { display: flex; justify-content: space-between; gap: 16px; padding: 11px 0; border-bottom: 1px solid var(--rule); font-size: 0.97rem; }
+    .bill-row dt { color: var(--soft); }
+    .bill-row dd { margin: 0; font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; }
+    .bill-total { display: flex; justify-content: space-between; align-items: center; padding-top: 16px; }
+    .bill-total b { font-size: 1.7rem; letter-spacing: -0.03em; color: var(--ink); font-variant-numeric: tabular-nums; }
+    .paid { background: #e3f3ea; color: var(--ok); font-weight: 800; padding: 5px 12px; border-radius: 99px; font-size: 0.9rem; }
+    .fictif { margin-top: 12px; font-size: 0.85rem; color: var(--soft); }
+
+    /* Confidentialité : bande sombre */
+    .keep { background: var(--ink); color: #dbe6f3; padding: clamp(72px, 9vw, 120px) 0; }
+    .keep h2 { color: #fff; max-width: 14ch; }
+    .keep-grid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 56px; align-items: start; }
+    .keep .lead { color: #b9cbe0; margin-top: 20px; }
+    .facts { margin: 0; }
+    .facts div { display: grid; grid-template-columns: 11rem minmax(0, 1fr); gap: 20px; padding: 18px 0; border-top: 1px solid rgba(255, 255, 255, 0.18); }
+    .facts div:last-child { border-bottom: 1px solid rgba(255, 255, 255, 0.18); }
+    .facts dt { color: #fff; font-weight: 800; }
+    .facts dd { margin: 0; color: #c7d6e8; }
+
+    /* Sections claires */
+    .band { padding: clamp(72px, 9vw, 120px) 0; }
+    .band + .band { border-top: 1px solid var(--rule); }
+    .duo { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 56px; align-items: center; }
+    .duo .lead { margin-top: 18px; }
+    .duo p + p { margin-top: 14px; }
+    .ticks { list-style: none; margin: 0; padding: 0; columns: 2; column-gap: 32px; }
+    .ticks li { break-inside: avoid; padding: 12px 0 12px 34px; border-top: 1px solid var(--rule); font-weight: 700; color: var(--ink); position: relative; }
+    .ticks li::before { content: ''; position: absolute; left: 4px; top: 18px; width: 14px; height: 8px; border-left: 3px solid var(--ok); border-bottom: 3px solid var(--ok); transform: rotate(-45deg); }
+
+    /* Menu de l'extension, reproduit tel qu'il apparaît */
+    .ext { justify-self: center; width: min(100%, 360px); }
+    .ext-btn { display: inline-flex; align-items: center; gap: 8px; background: #fff; border: 1px solid #b8c6d8; border-radius: 8px; padding: 9px 14px; font-weight: 700; color: var(--ink); box-shadow: 0 2px 6px rgba(20, 48, 79, 0.1); }
+    .ext-btn img { width: 20px; height: 20px; border-radius: 5px; }
+    .ext-menu { margin-top: 8px; background: #fff; border: 1px solid #b8c6d8; border-radius: 10px; box-shadow: 0 26px 50px -24px rgba(20, 48, 79, 0.5); padding: 6px; }
+    .ext-menu div { padding: 11px 12px; border-radius: 6px; font-weight: 600; font-size: 0.96rem; }
+    .ext-menu div:first-child { background: var(--mist); color: var(--blue-deep); }
+    .ext-menu hr { border: 0; border-top: 1px solid var(--rule); margin: 6px 0; }
+    .ext-menu .muted { color: var(--soft); font-weight: 500; }
+    .legal { font-size: 0.85rem; color: var(--soft); margin-top: 18px; }
+
+    /* Installation */
+    .setup { background: var(--mist); }
+    .setup ol { list-style: none; counter-reset: s; margin: 48px 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0; }
+    .setup li { counter-increment: s; padding: 24px 28px 0 0; border-top: 3px solid var(--ink); margin-right: 28px; }
+    .setup li:last-child { margin-right: 0; }
+    .setup li::before { content: counter(s); display: block; font-weight: 800; font-size: 2.4rem; letter-spacing: -0.04em; color: var(--blue); line-height: 1; margin-bottom: 14px; }
+    .setup li p { margin-top: 8px; color: var(--soft); font-size: 0.98rem; }
+    pre { background: var(--ink); color: #e6eef8; padding: 22px 24px; border-radius: 12px; overflow-x: auto; font-size: 0.9rem; line-height: 1.7; margin: 40px 0 0; max-width: 720px; font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; }
+    .setup .after { margin-top: 18px; color: var(--soft); font-size: 0.95rem; }
+
+    /* Questions */
+    .faq { max-width: 820px; }
+    .faq h2 { margin-bottom: 32px; }
+    details { border-top: 1px solid var(--rule); }
+    details:last-of-type { border-bottom: 1px solid var(--rule); }
+    summary { cursor: pointer; padding: 20px 40px 20px 0; font-weight: 800; color: var(--ink); font-size: 1.08rem; list-style: none; position: relative; }
+    summary::-webkit-details-marker { display: none; }
+    summary::after { content: '+'; position: absolute; right: 6px; top: 14px; font-size: 1.6rem; font-weight: 500; color: var(--blue); }
+    details[open] summary::after { content: '−'; }
+    details p { padding: 0 0 22px; color: var(--soft); }
+
+    /* Appel final */
+    .end { background: var(--blue); color: #fff; padding: clamp(64px, 8vw, 104px) 0; }
+    .end h2 { color: #fff; max-width: 18ch; }
+    .end p { color: #dce8f7; margin: 18px 0 30px; font-size: 1.12rem; font-weight: 500; }
+    .end .btn-main { background: #fff; color: var(--ink); }
+    .end .btn-main:hover { background: var(--mist); }
+    .end .btn-line { border-color: #fff; color: #fff; }
+    .end .btn-line:hover { background: #fff; color: var(--ink); }
+
+    footer { padding: 32px 0 44px; font-size: 0.92rem; color: var(--soft); }
+    footer .wrap { display: flex; flex-wrap: wrap; gap: 10px 28px; justify-content: space-between; }
+    footer a { color: var(--soft); }
+
+    @media (max-width: 900px) {
+      .top nav a:not(.btn) { display: none; }
+      .hero-sub, .keep-grid, .duo { grid-template-columns: minmax(0, 1fr); }
+      .hero-shot { margin: 8px calc(-1 * var(--gutter) - 30vw) -90px 0; }
+      .hero-sub { gap: 28px; }
+      .fil { padding-top: 150px; }
+      .step { grid-template-columns: minmax(0, 1fr); gap: 24px; padding: 0 0 64px 84px; }
+      .steps::before { left: 28px; }
+      .vert { left: 4px; }
+      .vert::before, .vert::after { width: 9px; }
+      .step-wide .cols { columns: 1; }
+      .setup ol { grid-template-columns: minmax(0, 1fr); gap: 28px; }
+      .setup li { margin-right: 0; }
+      .facts div { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+      .ext { justify-self: start; }
+    }
+    @media (max-width: 520px) {
+      .ticks { columns: 1; }
+      .step { padding-left: 72px; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      html { scroll-behavior: auto; }
+      .vert, .vert::before, .vert::after { transition: none; }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip" href="#contenu">Aller au contenu</a>
+
+  <header class="top">
+    <div class="wrap top-in">
+      <a class="brand" href="#"><img src="assets/favicon.svg" alt="">OsteoSoft</a>
+      <nav aria-label="Sections de la page">
+        <a href="#seance">Le logiciel</a>
+        <a href="#donnees">Vos données</a>
+        <a href="#webosteo">Venir de WebOsteo</a>
+        <a href="#questions">Questions</a>
+        <a class="btn btn-main btn-small" href="#installation">Installer</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="contenu">
+    <section class="hero">
+      <div class="wrap">
+        <h1>Du rendez-vous à la facture réglée, sans que rien ne quitte votre cabinet.</h1>
+        <div class="hero-sub">
+          <div>
+            <p class="lead">OsteoSoft réunit l’agenda, les dossiers patients, les consultations, la facturation et la comptabilité des ostéopathes. Il s’installe sur votre propre serveur : les données de vos patients restent chez vous.</p>
+            <div class="actions">
+              <a class="btn btn-main" href="#installation">Installer OsteoSoft</a>
+              <a class="btn btn-line" href="#seance">Voir le logiciel</a>
+            </div>
+            <p class="hero-note">L’installation propose un cabinet de démonstration, rempli de patients fictifs, pour essayer sans rien saisir.</p>
+          </div>
+          <div class="hero-shot">
+            <img class="shot" src="assets/accueil.png" width="1600" height="1000" alt="Tableau de bord d’OsteoSoft : cinq consultations du jour, dix rendez-vous à venir, l’agenda de la journée et les paiements en attente.">
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="fil" id="seance">
+      <div class="wrap">
+        <div class="fil-head">
+          <h2>Une séance, de bout en bout, sans rien ressaisir</h2>
+          <p class="lead">Chaque étape reprend ce que la précédente a déjà enregistré. Le rendez-vous devient une consultation, la consultation devient une facture, la facture rejoint vos comptes.</p>
         </div>
 
-        <div data-lang="fr" class="is-active">
-          <span class="badge text-bg-light text-primary mb-3">OsteoSoft</span>
-          <h1 class="display-5 fw-bold">Le logiciel de gestion de cabinet pensé pour les praticiens.</h1>
-          <p class="lead col-lg-9">
-            Centralisez votre activité: suivi patient, agenda, facturation, statistiques, sécurité des données et conformité RGPD.
-          </p>
-          <div class="d-flex flex-wrap gap-2">
-            <a class="btn btn-light btn-lg" href="https://github.com/PrudhommeWTF/OsteoSoft">Voir le projet</a>
-            <a class="btn btn-outline-light btn-lg" href="https://github.com/PrudhommeWTF/OsteoSoft/blob/main/README.md"
-              >Documentation</a
-            >
+        <ol class="steps">
+          <li class="step">
+            <span class="vert" aria-hidden="true">1</span>
+            <div class="step-text">
+              <h3>Le rendez-vous</h3>
+              <p>Un agenda par cabinet, en vue jour, trois jours, semaine ou mois. Vous posez un rendez-vous ou une absence sur un ou plusieurs créneaux d’un seul geste.</p>
+              <ul>
+                <li>Horaires d’ouverture propres à chaque cabinet</li>
+                <li>Taux de remplissage de la journée</li>
+                <li>Rendez-vous repris depuis Doctolib Pro</li>
+              </ul>
+            </div>
+            <img class="shot" src="assets/agenda.png" width="1600" height="1000" loading="lazy" alt="Agenda en vue jour : cinq rendez-vous d’une heure, le résumé de la journée et un taux de remplissage de 100 %.">
+          </li>
+
+          <li class="step">
+            <span class="vert" aria-hidden="true">2</span>
+            <div class="step-text">
+              <h3>Le dossier du patient</h3>
+              <p>Tout ce que vous savez du patient tient sur une page : coordonnées, antécédents, documents, proches, et l’historique complet de ses séances.</p>
+              <ul>
+                <li>Recherche d’un patient depuis n’importe quel écran</li>
+                <li>Documents joints par glisser-déposer</li>
+                <li>Solde dû visible d’un coup d’œil</li>
+              </ul>
+            </div>
+            <img class="shot" src="assets/fiche-patient.png" width="1600" height="1000" loading="lazy" alt="Fiche d’une patiente : coordonnées, informations médicales, documents et quatre consultations, dont deux réglées.">
+          </li>
+
+          <li class="step step-wide">
+            <span class="vert" aria-hidden="true">3</span>
+            <div class="step-text">
+              <h3>La consultation</h3>
+              <p>Vous rédigez pendant ou après la séance, à votre rythme. Le logiciel enregistre tout seul pendant la saisie : une fenêtre fermée par erreur ne fait rien perdre.</p>
+              <ul class="cols">
+                <li>Profils de consultation : adulte, enfant, nourrisson, femme enceinte</li>
+                <li>Schéma corporel à annoter</li>
+                <li>Motif, tests et traitement dans des rubriques séparées</li>
+                <li>Courriers types à personnaliser</li>
+                <li>Compte rendu en PDF</li>
+                <li>Brouillon retrouvé à la réouverture</li>
+              </ul>
+            </div>
+          </li>
+
+          <li class="step">
+            <span class="vert" aria-hidden="true">4</span>
+            <div class="step-text">
+              <h3>La facture</h3>
+              <p>La facture se crée depuis la consultation, déjà remplie. Le tarif proposé suit le profil du patient : le tarif enfant s’applique de lui-même aux mineurs.</p>
+              <ul>
+                <li>Numérotation automatique, annulations tracées</li>
+                <li>Chèque, carte, espèces, virement</li>
+                <li>Modèle de facture personnalisable</li>
+              </ul>
+            </div>
+            <div>
+              <div class="bill" role="img" aria-label="Exemple de facture réglée de 60 euros pour une consultation d’ostéopathie.">
+                <div class="bill-top"><strong>Facture</strong><span>2026-000142</span></div>
+                <dl>
+                  <div class="bill-row"><dt>Patiente</dt><dd>Lefèvre Camille</dd></div>
+                  <div class="bill-row"><dt>Consultation d’ostéopathie</dt><dd>60,00 €</dd></div>
+                  <div class="bill-row"><dt>Règlement</dt><dd>Chèque</dd></div>
+                </dl>
+                <div class="bill-total"><b>60,00 €</b><span class="paid">Réglée</span></div>
+              </div>
+              <p class="fictif">Exemple avec des données fictives.</p>
+            </div>
+          </li>
+
+          <li class="step">
+            <span class="vert" aria-hidden="true">5</span>
+            <div class="step-text">
+              <h3>Vos comptes</h3>
+              <p>Les règlements alimentent le livre de recettes. Vous préparez vos remises en banque, saisissez vos dépenses et suivez les impayés à relancer.</p>
+              <ul>
+                <li>Remises de chèques et d’espèces</li>
+                <li>Lettres de relance prêtes à envoyer</li>
+                <li>Exports Excel pour votre comptable</li>
+              </ul>
+            </div>
+            <img class="shot" src="assets/statistiques.png" width="1600" height="1000" loading="lazy" alt="Statistiques du cabinet : répartition des patients par sexe et par tranche d’âge, patients venus le plus souvent.">
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="keep" id="donnees">
+      <div class="wrap keep-grid">
+        <div>
+          <h2>Rien ne sort du cabinet</h2>
+          <p class="lead">Un dossier d’ostéopathie est une donnée de santé. OsteoSoft tourne sur une machine qui vous appartient, et n’appelle aucun service extérieur pour fonctionner.</p>
+        </div>
+        <dl class="facts">
+          <div><dt>Chiffrement</dt><dd>Les informations sensibles sont chiffrées dans la base (AES-256). Vos sauvegardes peuvent l’être aussi.</dd></div>
+          <div><dt>Accès</dt><dd>Un compte par personne, avec des droits réglés module par module. Les mots de passe ne sont jamais conservés en clair.</dd></div>
+          <div><dt>Traçabilité</dt><dd>Chaque action est inscrite dans un journal qu’on ne peut pas modifier sans que cela se voie.</dd></div>
+          <div><dt>RGPD</dt><dd>Consentement du patient, durée de conservation calculée pour chaque dossier, anonymisation.</dd></div>
+          <div><dt>Plusieurs cabinets</dt><dd>Les données de chaque cabinet sont cloisonnées. Chaque praticien ne voit que ce qui le concerne.</dd></div>
+        </dl>
+      </div>
+    </section>
+
+    <section class="band" id="webosteo">
+      <div class="wrap duo">
+        <div>
+          <h2>Vous venez de WebOsteo&nbsp;?</h2>
+          <p class="lead">Déposez votre sauvegarde WebOsteo : OsteoSoft reprend votre historique complet, comptabilité comprise.</p>
+          <p>Vos patients gardent leurs consultations, leurs factures et leurs règlements. Les paramètres déjà réglés dans OsteoSoft ne sont pas écrasés.</p>
+        </div>
+        <ul class="ticks">
+          <li>Patients et antécédents</li>
+          <li>Consultations</li>
+          <li>Rendez-vous</li>
+          <li>Factures et règlements</li>
+          <li>Remises en banque</li>
+          <li>Dépenses</li>
+          <li>Praticiens</li>
+          <li>Tarifs et coordonnées</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="band" id="doctolib">
+      <div class="wrap duo">
+        <div class="ext" aria-hidden="true">
+          <span class="ext-btn"><img src="assets/favicon.svg" alt="">OsteoSoft ▾</span>
+          <div class="ext-menu">
+            <div>Ouvrir la fiche OsteoSoft</div>
+            <hr>
+            <div>Créer le RDV dans OsteoSoft</div>
+            <div>Créer la consultation dans OsteoSoft</div>
           </div>
         </div>
-
-        <div data-lang="en">
-          <span class="badge text-bg-light text-primary mb-3">OsteoSoft</span>
-          <h1 class="display-5 fw-bold">Practice management software built for healthcare professionals.</h1>
-          <p class="lead col-lg-9">
-            Manage patients, scheduling, billing, analytics, and sensitive data protection in one secure web platform.
-          </p>
-          <div class="d-flex flex-wrap gap-2">
-            <a class="btn btn-light btn-lg" href="https://github.com/PrudhommeWTF/OsteoSoft">View project</a>
-            <a class="btn btn-outline-light btn-lg" href="https://github.com/PrudhommeWTF/OsteoSoft/blob/main/README.md"
-              >Documentation</a
-            >
-          </div>
+        <div>
+          <h2>Vos rendez-vous Doctolib, sans les recopier</h2>
+          <p class="lead">Une extension pour Chrome, Edge et Safari ajoute un menu OsteoSoft sur chaque rendez-vous de Doctolib Pro.</p>
+          <p>Elle reconnaît le patient s’il existe déjà. Sinon elle crée sa fiche, puis le rendez-vous ou directement la consultation. Vos identifiants Doctolib ne sont jamais enregistrés par OsteoSoft.</p>
+          <p class="legal">Doctolib est une marque de Doctolib SAS. OsteoSoft est un logiciel indépendant, sans lien avec cette société.</p>
         </div>
       </div>
-    </header>
+    </section>
 
-    <main>
-      <div data-lang="fr" class="is-active">
-        <section class="py-5">
-          <div class="container">
-            <div class="row g-4">
-              <div class="col-md-4">
-                <div class="card h-100 shadow-sm">
-                  <div class="card-body">
-                    <h2 class="h5">Gestion patient complète</h2>
-                    <p class="mb-0">
-                      Dossier patient, consultations, documents, consentement RGPD et anonymisation intégrée.
-                    </p>
-                  </div>
-                </div>
-              </div>
-              <div class="col-md-4">
-                <div class="card h-100 shadow-sm">
-                  <div class="card-body">
-                    <h2 class="h5">Agenda & facturation</h2>
-                    <p class="mb-0">
-                      Pilotage des rendez-vous, paiements, exports, dépôts comptables et suivi des impayés.
-                    </p>
-                  </div>
-                </div>
-              </div>
-              <div class="col-md-4">
-                <div class="card h-100 shadow-sm">
-                  <div class="card-body">
-                    <h2 class="h5">Sécurité de niveau pro</h2>
-                    <p class="mb-0">
-                      Contrôle d’accès granulaire, chiffrement des données sensibles et mécanismes anti-abus API.
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section class="bg-light py-5">
-          <div class="container">
-            <h2 class="h3 mb-4">Dernières évolutions</h2>
-            <ul class="list-group">
-              <li class="list-group-item">Import WebOsteo renforcé avec meilleure récupération des données.</li>
-              <li class="list-group-item">Améliorations RGPD: consentement, rétention et anonymisation automatiques.</li>
-              <li class="list-group-item">Refonte de la génération PDF et personnalisation des templates.</li>
-              <li class="list-group-item">Améliorations UX: date picker, dashboard, outil d’aide et interfaces modernisées.</li>
-            </ul>
-          </div>
-        </section>
-
-        <section class="py-5">
-          <div class="container">
-            <div class="p-4 p-lg-5 bg-primary text-white rounded-3">
-              <h2 class="h3">Contact & demande de démo</h2>
-              <p class="mb-4">
-                Vous souhaitez une présentation du produit ou échanger sur un besoin métier ? Ouvrez une demande depuis le dépôt.
-              </p>
-              <div class="d-flex flex-wrap gap-2">
-                <a class="btn btn-light" href="https://github.com/PrudhommeWTF/OsteoSoft/issues/new"
-                  >Demander une démo</a
-                >
-                <a class="btn btn-outline-light" href="https://github.com/PrudhommeWTF/OsteoSoft/issues"
-                  >Contacter l'équipe</a
-                >
-              </div>
-            </div>
-          </div>
-        </section>
+    <section class="band setup" id="installation">
+      <div class="wrap">
+        <h2>Installé une fois, mis à jour depuis l’écran</h2>
+        <ol>
+          <li><h3>Une machine au cabinet</h3><p>Un mini-PC, un NAS ou un serveur Proxmox suffit. Les postes du cabinet s’y connectent avec leur navigateur, sur Mac comme sur PC.</p></li>
+          <li><h3>Trois commandes</h3><p>Le script crée l’environnement et lance le logiciel. C’est l’affaire de la personne qui s’occupe de votre informatique.</p></li>
+          <li><h3>L’assistant prend le relais</h3><p>À la première ouverture, il vous fait créer le cabinet, restaurer une sauvegarde ou charger le cabinet de démonstration.</p></li>
+        </ol>
+<pre><code>git clone https://github.com/PrudhommeWTF/OsteoSoft.git
+cd OsteoSoft/deploy/lxc
+./proxmox-create-lxc.sh</code></pre>
+        <p class="after">Sur Proxmox. Une installation avec Docker est aussi prévue : voir le <a href="https://github.com/PrudhommeWTF/OsteoSoft/blob/main/INSTALLATION.md">guide d’installation</a>.</p>
       </div>
+    </section>
 
-      <div data-lang="en">
-        <section class="py-5">
-          <div class="container">
-            <div class="row g-4">
-              <div class="col-md-4">
-                <div class="card h-100 shadow-sm">
-                  <div class="card-body">
-                    <h2 class="h5">Complete patient records</h2>
-                    <p class="mb-0">
-                      Patient files, consultation tracking, documents, GDPR consent and anonymization workflow.
-                    </p>
-                  </div>
-                </div>
-              </div>
-              <div class="col-md-4">
-                <div class="card h-100 shadow-sm">
-                  <div class="card-body">
-                    <h2 class="h5">Scheduling & billing</h2>
-                    <p class="mb-0">
-                      Appointments, payments, exports, accounting deposits and overdue invoice follow-up.
-                    </p>
-                  </div>
-                </div>
-              </div>
-              <div class="col-md-4">
-                <div class="card h-100 shadow-sm">
-                  <div class="card-body">
-                    <h2 class="h5">Professional-grade security</h2>
-                    <p class="mb-0">
-                      Granular access control, sensitive data encryption and API abuse-protection mechanisms.
-                    </p>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </section>
-
-        <section class="bg-light py-5">
-          <div class="container">
-            <h2 class="h3 mb-4">Latest updates</h2>
-            <ul class="list-group">
-              <li class="list-group-item">Enhanced WebOsteo import with stronger data recovery.</li>
-              <li class="list-group-item">Improved GDPR workflows: consent, retention and automatic anonymization.</li>
-              <li class="list-group-item">PDF generation refactor with customizable templates.</li>
-              <li class="list-group-item">UX updates: modern date picker, richer dashboard and help center enhancements.</li>
-            </ul>
-          </div>
-        </section>
-
-        <section class="py-5">
-          <div class="container">
-            <div class="p-4 p-lg-5 bg-primary text-white rounded-3">
-              <h2 class="h3">Contact & demo request</h2>
-              <p class="mb-4">
-                Need a product walkthrough or want to discuss your practice requirements? Open a request from the repository.
-              </p>
-              <div class="d-flex flex-wrap gap-2">
-                <a class="btn btn-light" href="https://github.com/PrudhommeWTF/OsteoSoft/issues/new">Request a demo</a>
-                <a class="btn btn-outline-light" href="https://github.com/PrudhommeWTF/OsteoSoft/issues">Contact team</a>
-              </div>
-            </div>
-          </div>
-        </section>
+    <section class="band" id="questions">
+      <div class="wrap faq">
+        <h2>Questions fréquentes</h2>
+        <details>
+          <summary>Faut-il une connexion Internet pour travailler ?</summary>
+          <p>Non. Le logiciel fonctionne sur le réseau du cabinet. Internet ne sert qu’à récupérer les mises à jour, quand vous le décidez.</p>
+        </details>
+        <details>
+          <summary>Que se passe-t-il si la machine tombe en panne ?</summary>
+          <p>OsteoSoft produit des sauvegardes complètes, que vous pouvez chiffrer. Sur une nouvelle machine, l’assistant d’installation propose de restaurer la dernière.</p>
+        </details>
+        <details>
+          <summary>Nous sommes plusieurs praticiens. Est-ce prévu ?</summary>
+          <p>Oui. Chaque praticien a son compte, sa couleur dans l’agenda et ses droits. Les recettes se suivent par praticien, avec la rétrocession si vous la pratiquez.</p>
+        </details>
+        <details>
+          <summary>Comment arrivent les nouvelles versions ?</summary>
+          <p>Un écran du logiciel signale la nouvelle version et l’installe à votre demande, après une sauvegarde. Vous choisissez de suivre les versions stables ou les préversions.</p>
+        </details>
+        <details>
+          <summary>Peut-on essayer avant de saisir ses propres patients ?</summary>
+          <p>Oui. À l’installation, choisissez le cabinet de démonstration : il est rempli de patients, de rendez-vous et de factures fictifs.</p>
+        </details>
       </div>
-    </main>
+    </section>
 
-    <footer class="py-4 border-top">
-      <div class="container d-flex flex-wrap justify-content-between gap-2">
-        <span class="text-body-secondary">© OsteoSoft</span>
-        <a class="text-decoration-none" href="https://github.com/PrudhommeWTF/OsteoSoft">GitHub</a>
+    <section class="end">
+      <div class="wrap">
+        <h2>Essayez-le avec un cabinet fictif, gardez-le pour le vôtre</h2>
+        <p>Installez OsteoSoft, chargez le cabinet de démonstration et déroulez une séance complète, du rendez-vous à la facture.</p>
+        <div class="actions">
+          <a class="btn btn-main" href="#installation">Installer OsteoSoft</a>
+          <a class="btn btn-line" href="https://github.com/PrudhommeWTF/OsteoSoft/issues/new">Poser une question</a>
+        </div>
       </div>
-    </footer>
-    <script>
-      (() => {
-        const frBtn = document.getElementById("lang-fr");
-        const enBtn = document.getElementById("lang-en");
-        const blocks = document.querySelectorAll("[data-lang]");
-        const setLang = (lang) => {
-          blocks.forEach((block) => {
-            block.classList.toggle("is-active", block.getAttribute("data-lang") === lang);
-          });
-          frBtn.classList.toggle("btn-light", lang === "fr");
-          frBtn.classList.toggle("btn-outline-light", lang !== "fr");
-          enBtn.classList.toggle("btn-light", lang === "en");
-          enBtn.classList.toggle("btn-outline-light", lang !== "en");
-          document.documentElement.lang = lang;
-        };
-        frBtn.addEventListener("click", () => setLang("fr"));
-        enBtn.addEventListener("click", () => setLang("en"));
-      })();
-    </script>
-  </body>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap">
+      <span>OsteoSoft, logiciel de gestion de cabinet d’ostéopathie</span>
+      <span><a href="https://github.com/PrudhommeWTF/OsteoSoft">Code source</a> &nbsp; <a href="https://github.com/PrudhommeWTF/OsteoSoft/releases">Versions</a> &nbsp; <a href="https://github.com/PrudhommeWTF/OsteoSoft/blob/main/CHANGELOG.md">Nouveautés</a></span>
+    </div>
+  </footer>
+
+  <script>
+    // La colonne se colore vertèbre après vertèbre, à mesure que la page avance.
+    (function () {
+      var steps = document.querySelectorAll('.step');
+      if (!('IntersectionObserver' in window)) { steps.forEach(function (s) { s.classList.add('is-on'); }); return; }
+      var seen = new IntersectionObserver(function (entries) {
+        entries.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add('is-on'); seen.unobserve(e.target); } });
+      }, { rootMargin: '0px 0px -45% 0px' });
+      steps.forEach(function (s) { seen.observe(s); });
+    })();
+  </script>
+</body>
 </html>
