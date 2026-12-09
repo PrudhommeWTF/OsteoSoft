@@ -23,22 +23,27 @@ document.documentElement.appendChild(host);
 const style = document.createElement('style');
 style.textContent = `
 #${ROOT} { position: fixed; right: 16px; bottom: 76px; z-index: 2147483647; display: flex;
-  flex-direction: column; align-items: flex-end; gap: 6px;
-  font: 14px/1.3 system-ui, sans-serif; letter-spacing: normal; text-transform: none; }
+  flex-direction: column; align-items: flex-end; gap: 8px;
+  font: 600 15px/1.3 system-ui, sans-serif; letter-spacing: normal; text-transform: none; }
 #${ROOT} * { box-sizing: border-box; font: inherit; letter-spacing: inherit; text-transform: inherit; }
-#${ROOT} .osd-toggle { display: flex; align-items: center; gap: 8px; padding: 10px 14px; border: 0;
-  border-radius: 8px; color: #fff; background: #2d7d46; cursor: pointer; font-weight: 600; }
-#${ROOT} .osd-toggle svg { width: 18px; height: 16px; flex: none; }
-#${ROOT} .osd-sep { height: 1px; margin: 6px 0; background: #d5dbe1; }
-#${ROOT} .osd-menu { min-width: 250px; margin: 0; padding: 6px 0; background: #fff; color: #1f2933;
-  border: 1px solid #d5dbe1; border-radius: 8px; box-shadow: 0 4px 16px rgba(0,0,0,.18); }
-#${ROOT} .osd-item { display: block; width: 100%; padding: 9px 14px; border: 0; background: none;
-  color: inherit; text-align: left; text-decoration: none; cursor: pointer; }
-#${ROOT} .osd-item:hover, #${ROOT} .osd-item:focus-visible { background: #e8f0f9; outline: none; }
+#${ROOT} .osd-toggle { display: flex; align-items: center; gap: 8px; padding: 9px 14px;
+  border: 1px solid #b8c6d8; border-radius: 8px; color: #14304f; background: #fff; cursor: pointer;
+  font-weight: 700; box-shadow: 0 2px 6px rgba(20,48,79,.1); }
+#${ROOT} .osd-toggle:hover { background: #e8f0f9; }
+#${ROOT} .osd-logo { display: grid; place-items: center; width: 20px; height: 20px; flex: none;
+  border-radius: 5px; background: #3a68a8; color: #fff; }
+#${ROOT} .osd-logo svg { width: 12px; height: 11px; }
+#${ROOT} .osd-sep { height: 1px; margin: 6px 0; background: #d5e0ec; }
+#${ROOT} .osd-menu { min-width: 280px; margin: 0; padding: 6px; background: #fff; color: #1d2a3a;
+  border: 1px solid #b8c6d8; border-radius: 10px; box-shadow: 0 26px 50px -24px rgba(20,48,79,.5); }
+#${ROOT} .osd-item { display: block; width: 100%; padding: 11px 12px; border: 0; border-radius: 6px;
+  background: none; color: inherit; text-align: left; text-decoration: none; cursor: pointer; }
+#${ROOT} .osd-item:first-child, #${ROOT} .osd-item:hover, #${ROOT} .osd-item:focus-visible {
+  background: #e8f0f9; color: #2b5290; outline: none; }
+#${ROOT} .osd-item:focus-visible, #${ROOT} .osd-toggle:focus-visible { outline: 2px solid #3a68a8; outline-offset: 2px; }
 #${ROOT} .osd-item[disabled] { cursor: progress; opacity: .6; }
-#${ROOT} .osd-toggle:focus-visible { outline: 2px solid #1f2933; outline-offset: 2px; }
-#${ROOT} .osd-note { padding: 9px 14px; color: #5b6770; font-size: 13px; }
-#${ROOT} .osd-notice { max-width: 280px; padding: 8px 12px; border-radius: 8px; color: #fff; font-size: 13px; }
+#${ROOT} .osd-note { padding: 11px 12px; color: #55657a; font-weight: 500; }
+#${ROOT} .osd-notice { max-width: 280px; padding: 9px 12px; border-radius: 8px; color: #fff; font-size: 13px; }
 `;
 
 // Affiche ou masque le conteneur, puis le colle à gauche du bouton « Annuler », bas aligné sur lui. Si Doctolib
@@ -185,7 +190,7 @@ function render() {
   if (notice) {
     const n = el('div', 'osd-notice', notice.message);
     n.setAttribute('role', 'status');
-    n.style.background = notice.ok ? '#2d7d46' : '#b02a37';
+    n.style.background = notice.ok ? '#2f7d5b' : '#b02a37';
     host.appendChild(n);
   }
   if (menuOpen) {
@@ -196,7 +201,9 @@ function render() {
     host.appendChild(menu);
   }
   const toggle = el('button', 'osd-toggle', '');
-  toggle.append(lotusIcon(), menuOpen ? 'OsteoSoft ▴' : 'OsteoSoft ▾');
+  const logo = el('span', 'osd-logo', '');
+  logo.appendChild(lotusIcon());
+  toggle.append(logo, menuOpen ? 'OsteoSoft ▴' : 'OsteoSoft ▾');
   toggle.type = 'button';
   toggle.setAttribute('aria-haspopup', 'menu');
   toggle.setAttribute('aria-expanded', String(menuOpen));
