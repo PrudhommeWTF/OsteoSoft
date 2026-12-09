@@ -275,6 +275,32 @@ export function createWebOsteoImport(db, {
     let weoCourriers = [];
     try { weoCourriers = weoDb.prepare('SELECT * FROM courrier_entrant').all(); } catch { /* table may not exist */ }
 
+    // WebOsteo range un code pays (« FR ») : OsteoSoft affiche un nom, pris dans la liste des pays de WebOsteo.
+    const countryLabels = new Map();
+    try {
+      for (const /** @type {any} */ row of weoDb.prepare('SELECT id, label FROM pays').all()) countryLabels.set(str(row.id).toUpperCase(), str(row.label));
+    } catch { /* table absente : le code est gardé tel quel */ }
+    const countryName = (/** @type {any} */ code) => countryLabels.get(str(code).toUpperCase()) || str(code) || 'France';
+    // Préférences du praticien : un champ déjà rempli dans OsteoSoft est conservé.
+    const fillUserPreferences = db.prepare(
+      `UPDATE users SET
+         bank_name_cipher = CASE WHEN bank_name_cipher = '' THEN ? ELSE bank_name_cipher END,
+         iban_cipher = CASE WHEN iban_cipher = '' THEN ? ELSE iban_cipher END,
+         letter_footer = CASE WHEN letter_footer = '' THEN ? ELSE letter_footer END,
+         name_suffix_text = CASE WHEN name_suffix_text = '' THEN ? ELSE name_suffix_text END,
+         country = CASE WHEN upper(country) = upper(?) THEN ? ELSE country END
+       WHERE username = ?`
+    );
+    const applyUserPreferences = (/** @type {any} */ wu) => fillUserPreferences.run(
+      str(wu.rib_banque) ? encryptSensitiveField(str(wu.rib_banque)) : '',
+      str(wu.rib_compte) ? encryptSensitiveField(str(wu.rib_compte)) : '',
+      str(wu.footer),
+      str(wu.texte_after_nom),
+      str(wu.pays), countryName(wu.pays),
+      str(wu.login)
+    );
+    const agendaViews = { mois: 'Mois', semaine: 'Semaine', '3jours': '3 jours', jour: 'Jour' };
+
     // userPreparedData: Map<login, { hash, tempPassword, isActive, retro }>
     const userPreparedData = new Map();
     for (const wu of weoUsers) {
@@ -335,6 +361,7 @@ export function createWebOsteoImport(db, {
         if (!username) continue;
         const existing = db.prepare('SELECT id FROM users WHERE username = ?').get(username);
         if (existing) {
+          applyUserPreferences(wu);
           userLoginToUsername.set(username, username);
           continue;
         }
@@ -376,6 +403,11 @@ export function createWebOsteoImport(db, {
         db.prepare(
           `INSERT OR REPLACE INTO office_user_delegations (office_id, user_id, profile_id) VALUES (?, ?, 'cabinet-member')`
         ).run(officeId, newUserId);
+
+        applyUserPreferences(wu);
+        // La vue de l'agenda n'est reprise qu'à la création du compte : ensuite, c'est le choix de l'utilisateur.
+        const agendaView = agendaViews[/** @type {keyof typeof agendaViews} */ (str(wu.agenda_vue).toLowerCase())];
+        if (agendaView) db.prepare('UPDATE users SET default_agenda_view = ? WHERE id = ?').run(agendaView, newUserId);
 
         tempPasswords[username] = prepared.tempPassword;
         userLoginToUsername.set(username, username);
@@ -497,7 +529,7 @@ export function createWebOsteoImport(db, {
           address2,
           postalCode,
           city,
-          country: str(wp.pays) || 'France',
+          country: countryName(wp.pays),
           maritalStatus,
           childrenCount,
           occupationOrSchool: str(wp.profession),
@@ -1427,6 +1459,50 @@ export function createWebOsteoImport(db, {
     } catch (err) {
       errors.push({ entity: 'parametres', message: err instanceof Error ? err.message : 'Erreur' });
     }
+
+    // ---- Listes de référence ----
+    // Moyens de paiement : ceux d'OsteoSoft sont gardés, les autres sont ajoutés avec leur état
+    // (actif ou non). « Acte gratuit », « En attente » et « Avoir » ne sont pas des moyens de
+    // paiement dans OsteoSoft. Types d'antécédent : ajoutés à la liste proposée.
+    try {
+      const fold = (/** @type {any} */ v) => str(v).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+      const known = db.prepare('SELECT label FROM payment_methods WHERE office_id = ?').all(officeId).map((/** @type {any} */ r) => fold(r.label));
+      const isKnown = (/** @type {string} */ label) => ['acte gratuit', 'en attente', 'avoir'].includes(label)
+        || known.some((/** @type {string} */ k) => k === label || k.includes(`(${label})`) || (label === 'cb' && k.startsWith('carte')));
+      for (const /** @type {any} */ method of weoDb.prepare('SELECT libelle, enabled, ordre FROM moyen_paiement ORDER BY ordre').all()) {
+        const label = str(method.libelle);
+        if (!label || isKnown(fold(label))) continue;
+        db.prepare('INSERT INTO payment_methods (office_id, system_key, label, is_active, display_order) VALUES (?, ?, ?, ?, ?)')
+          .run(officeId, '', label, str(method.enabled) === '1' ? 1 : 0, known.length);
+        known.push(fold(label));
+        importedSettings += 1;
+      }
+    } catch { /* table absente */ }
+    try {
+      storeAntecedentTypes(weoDb.prepare('SELECT nom FROM type_antecedent ORDER BY ordre').all().map((/** @type {any} */ r) => str(r.nom)).filter(Boolean));
+    } catch { /* table absente */ }
+
+    // ---- Courriers sortants ----
+    // Rangés dans les documents du patient de la consultation, en texte brut.
+    try {
+      for (const /** @type {any} */ letter of weoDb.prepare('SELECT * FROM courrier_sortant').all()) {
+        const consultationId = weoConsultationIdToOsteoId.get(str(letter.consultation));
+        const owner = /** @type {any} */ (consultationId ? db.prepare('SELECT patient_id FROM consultations WHERE id = ?').get(consultationId) : null);
+        const content = Buffer.from(str(letter.contenu), 'utf8');
+        if (!owner || content.length === 0) continue;
+        const title = str(letter.titre) || 'Courrier';
+        const day = parseWeoDate(str(letter.date_courrier).slice(0, 8));
+        const added = db.prepare(
+          `INSERT OR IGNORE INTO patient_documents
+            (document_ref, patient_id, consultation_id, office_id, file_name, mime_type, size_bytes, title_cipher, content_cipher, document_type, created_at)
+           VALUES (?, ?, ?, ?, ?, 'text/plain', ?, ?, ?, 'document', ?)`
+        ).run(
+          `doc-weo-sortant-${str(letter.id)}`, owner.patient_id, consultationId, officeId, `${title}.txt`, content.length,
+          encryptSensitiveField(title), encryptSensitiveField(content.toString('base64')), day ? `${day}T00:00:00.000Z` : new Date().toISOString()
+        );
+        importedDocuments += Number(added.changes);
+      }
+    } catch { /* table absente */ }
     })(); // end of atomic import transaction
 
     return {

@@ -35,6 +35,21 @@ function buildWebosteoBase64() {
            CREATE TABLE prestation (id TEXT, libelle TEXT, montant_ht REAL, tva REAL, ordre INTEGER, deleted INTEGER);
            CREATE TABLE utilisateur (login TEXT, cabinet INTEGER);`);
   db.prepare('INSERT INTO utilisateur VALUES (?,?)').run('Dr Test', 1);
+  // Préférences du praticien, listes de référence et courrier sortant.
+  db.exec(`ALTER TABLE utilisateur ADD COLUMN rib_banque TEXT; ALTER TABLE utilisateur ADD COLUMN rib_compte TEXT;
+           ALTER TABLE utilisateur ADD COLUMN footer TEXT; ALTER TABLE utilisateur ADD COLUMN texte_after_nom TEXT;
+           ALTER TABLE utilisateur ADD COLUMN agenda_vue TEXT; ALTER TABLE utilisateur ADD COLUMN pays TEXT;
+           UPDATE utilisateur SET rib_banque = 'Banque Test', rib_compte = '00012345678', footer = 'Pied de page test',
+             texte_after_nom = 'Ostéopathe D.O.', agenda_vue = '3jours', pays = 'FR';
+           CREATE TABLE pays (id TEXT, label TEXT);
+           INSERT INTO pays VALUES ('FR', 'France'), ('GF', 'Guyane française');
+           CREATE TABLE moyen_paiement (libelle TEXT, enabled TEXT, ordre INTEGER);
+           INSERT INTO moyen_paiement VALUES ('Chèque', '1', 0), ('CB', '1', 1), ('Espèces', '1', 2), ('Acte gratuit', '1', 3),
+             ('Virement', '', 6), ('Avoir', '0', 99);
+           CREATE TABLE type_antecedent (nom TEXT, ordre INTEGER);
+           INSERT INTO type_antecedent VALUES ('Imagerie test', 1);
+           CREATE TABLE courrier_sortant (id INTEGER, date_courrier TEXT, titre TEXT, contenu TEXT, consultation INTEGER);
+           INSERT INTO courrier_sortant VALUES (1, '20240115', 'Lettre test', 'Bonjour', 1);`);
   for (const [nom, valeur] of [
     ['entete_ville', 'Votre ville'], ['entete_ville_1', 'Ville WebOsteo'], ['entete_cp_1', '75001'],
     ['entete_adresse1_1', '1 rue du Test'], ['entete_site_1', 'exemple.test'],
@@ -72,6 +87,8 @@ function buildWebosteoBase64() {
            UPDATE consultation SET type_motifs = '3' WHERE id = 1;
            ALTER TABLE patient ADD COLUMN preference_manuelle TEXT;
            UPDATE patient SET preference_manuelle = 'g';
+           ALTER TABLE patient ADD COLUMN pays TEXT;
+           UPDATE patient SET pays = 'FR';
            ALTER TABLE patient ADD COLUMN statut_marital_comment TEXT;
            ALTER TABLE patient ADD COLUMN nombre_enfant_comment TEXT;
            UPDATE patient SET statut_marital_comment = 'en instance de divorce', nombre_enfant_comment = 'jumeaux de 4 ans';
@@ -228,7 +245,7 @@ describe('Import WebOsteo', () => {
       ['Consultation WebOsteo', 6000], ['Consultation WebOsteo pour enfant', 5500]
     ]);
     assert.equal(services.filter((s) => s.is_child === 1).length, 1);
-    assert.equal(r.body.importedSettings, filled + 1 + 2);
+    assert.equal(r.body.importedSettings, filled + 1 + 2 + 1); // + le moyen de paiement « Virement »
   });
 
   test('profils, motifs du profil et motifs cochés sont repris', async () => {
@@ -294,6 +311,25 @@ describe('Import WebOsteo', () => {
     assert.match(await notes(ids.first), /note interne/);
     assert.match(await notes(ids.cancelled), /Annulée par l'avoir AV-0001/);
     assert.match(await notes(ids.creditNote), /Avoir annulant la facture WEO-0003/);
+  });
+
+  test('préférences du praticien, pays, listes de référence et courrier sortant sont repris', async () => {
+    const db = openTestDb(server);
+    const user = db.prepare("SELECT letter_footer, name_suffix_text, default_agenda_view, country, bank_name_cipher <> '' AS bank, iban_cipher <> '' AS iban FROM users WHERE username = 'Dr Test'").get();
+    const methods = db.prepare('SELECT label, is_active FROM payment_methods WHERE office_id = ? ORDER BY id').all(officeId);
+    const type = db.prepare("SELECT COUNT(*) n FROM antecedent_types WHERE label = 'Imagerie test'").get().n;
+    const letter = db.prepare("SELECT file_name, mime_type, size_bytes FROM patient_documents WHERE document_ref = 'doc-weo-sortant-1'").get();
+    const patientId = db.prepare('SELECT id FROM patients ORDER BY id LIMIT 1').get().id;
+    db.close();
+    assert.deepEqual({ ...user }, {
+      letter_footer: 'Pied de page test', name_suffix_text: 'Ostéopathe D.O.', default_agenda_view: '3 jours', country: 'France', bank: 1, iban: 1
+    });
+    // Seul « Virement » est nouveau : chèque, CB et espèces existent déjà, les pseudo-moyens sont ignorés.
+    assert.deepEqual(methods.filter((m) => /virement|gratuit|avoir/i.test(m.label)).map((m) => [m.label, m.is_active]), [['Virement', 0]]);
+    assert.equal(methods.filter((m) => /ch[eè]que/i.test(m.label)).length, 1);
+    assert.equal(type, 1);
+    assert.deepEqual({ ...letter }, { file_name: 'Lettre test.txt', mime_type: 'text/plain', size_bytes: 7 });
+    assert.match(JSON.stringify((await admin.get(`/api/patients/${patientId}`)).body), /"country":"France"/);
   });
 
   test('les consultations sont rattachées à l agenda, ou y reçoivent un rendez-vous', () => {
