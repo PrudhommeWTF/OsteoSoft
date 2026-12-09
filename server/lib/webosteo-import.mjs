@@ -638,6 +638,7 @@ export function createWebOsteoImport(db, {
 
         const libelle = str(wa.libelle);
         const statut = str(wa.statut).toLowerCase();
+        if (statut === 'deleted') continue; // rendez-vous supprimé dans WebOsteo
         let status = 'Confirme';
         if (statut === 'absent' || str(wa.absent).toLowerCase() === 'oui') {
           status = 'Absent';
@@ -662,6 +663,38 @@ export function createWebOsteoImport(db, {
         importedAppointments += 1;
       } catch (err) {
         errors.push({ entity: 'agenda', message: `ID ${str(wa.id)}: ${err instanceof Error ? err.message : 'Erreur'}` });
+      }
+    }
+
+    // ---- Rapprochement consultations / agenda ----
+    // WebOsteo ne relie pas ses rendez-vous à ses consultations : on rattache chaque
+    // consultation au rendez-vous du même patient, le même jour, le plus proche en heure.
+    // Une consultation sans rendez-vous en reçoit un, pour apparaître dans l'agenda.
+    const findAppointmentForConsultation = db.prepare(
+      `SELECT id FROM appointments
+       WHERE patient_id = ? AND office_id = ? AND consultation_id IS NULL AND status <> 'Absent'
+         AND date(starts_at) = date(?)
+       ORDER BY abs(julianday(starts_at) - julianday(?)) LIMIT 1`
+    );
+    const linkAppointment = db.prepare("UPDATE appointments SET consultation_id = ?, status = 'Termine' WHERE id = ?");
+    const createLinkedAppointment = db.prepare(
+      `INSERT INTO appointments (patient_id, starts_at, reason_cipher, status, office_id, consultation_id, practitioner, user_id)
+       VALUES (?, ?, ?, 'Termine', ?, ?, ?, ?)`
+    );
+    const unlinkedConsultations = db.prepare(
+      `SELECT c.id, c.patient_id, c.started_at, c.title, c.practitioner, c.user_id FROM consultations c
+       WHERE c.office_id = ? AND NOT EXISTS (SELECT 1 FROM appointments a WHERE a.consultation_id = c.id)
+       ORDER BY c.started_at, c.id`
+    ).all(officeId);
+    for (const /** @type {any} */ c of unlinkedConsultations) {
+      const match = /** @type {any} */ (findAppointmentForConsultation.get(c.patient_id, officeId, c.started_at, c.started_at));
+      if (match) {
+        linkAppointment.run(c.id, match.id);
+      } else {
+        createLinkedAppointment.run(
+          c.patient_id, c.started_at, encryptSensitiveField(c.title || 'Consultation'), officeId, c.id, c.practitioner, c.user_id
+        );
+        importedAppointments += 1;
       }
     }
 
