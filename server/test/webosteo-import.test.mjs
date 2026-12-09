@@ -5,6 +5,7 @@
 import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import Database from 'better-sqlite3';
+import JSZip from 'jszip';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -39,6 +40,7 @@ function buildWebosteoBase64() {
   db.exec(`ALTER TABLE utilisateur ADD COLUMN rib_banque TEXT; ALTER TABLE utilisateur ADD COLUMN rib_compte TEXT;
            ALTER TABLE utilisateur ADD COLUMN footer TEXT; ALTER TABLE utilisateur ADD COLUMN texte_after_nom TEXT;
            ALTER TABLE utilisateur ADD COLUMN agenda_vue TEXT; ALTER TABLE utilisateur ADD COLUMN pays TEXT;
+           ALTER TABLE utilisateur ADD COLUMN signature_url TEXT; UPDATE utilisateur SET signature_url = '/documents/signature/tampon.png';
            UPDATE utilisateur SET rib_banque = 'Banque Test', rib_compte = '00012345678', footer = 'Pied de page test',
              texte_after_nom = 'Ostéopathe D.O.', agenda_vue = '3jours', pays = 'FR';
            CREATE TABLE pays (id TEXT, label TEXT);
@@ -362,6 +364,24 @@ describe('Import WebOsteo', () => {
     const db = openTestDb(server);
     assert.equal(db.prepare('SELECT consultation_profiles_json j FROM offices WHERE id = ?').get(officeId).j, profilesBefore);
     db.close();
+  });
+
+  test('une archive .bck apporte la signature du praticien et le bordereau d origine des remises', async () => {
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64');
+    const zip = new JSZip();
+    zip.file('webosteo.data', Buffer.from(weoBase64, 'base64'));
+    zip.file('signature/tampon.png', png);
+    zip.file('remises-cheques/bordereau-remise-1.pdf', Buffer.from('%PDF-1.4 bordereau de test'));
+    const r = await importWebosteo({ fileName: 'backup.bck', contentBase64: (await zip.generateAsync({ type: 'nodebuffer' })).toString('base64') });
+    assert.equal(r.status, 200);
+    const db = openTestDb(server);
+    const signature = db.prepare("SELECT signature_text s FROM users WHERE username = 'Dr Test'").get().s;
+    db.close();
+    assert.equal(signature, `data:image/png;base64,${png.toString('base64')}`);
+    const deposits = (await admin.get(`/api/billing/deposits?type=cheque&officeId=${officeId}`)).body.deposits;
+    assert.deepEqual(deposits.map((d) => d.hasSourceDocument), [true]);
+    const file = await admin.get(`/api/billing/deposits/${deposits[0].id}/source-document`);
+    assert.deepEqual([file.status, file.raw], [200, '%PDF-1.4 bordereau de test']);
   });
 
   test('un cabinet déjà peuplé refuse l import sans confirmReplace (409), sans rien effacer', async () => {

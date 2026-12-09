@@ -3745,6 +3745,8 @@ async function ensureSeedData() {
   ensureColumn('invoice_payments', 'bank_name_cipher', "bank_name_cipher TEXT NOT NULL DEFAULT ''");
   ensureColumn('invoice_payments', 'cheque_number', "cheque_number TEXT NOT NULL DEFAULT ''");
   ensureColumn('accounting_deposits', 'bank_name_cipher', "bank_name_cipher TEXT NOT NULL DEFAULT ''");
+  // Bordereau d'origine (PDF en base64, chiffré) d'une remise reprise d'un autre logiciel.
+  ensureColumn('accounting_deposits', 'source_document_cipher', "source_document_cipher TEXT NOT NULL DEFAULT ''");
   ensureColumn('patient_payment_credits', 'bank_name_cipher', "bank_name_cipher TEXT NOT NULL DEFAULT ''");
   ensureColumn('user_preference', 'slot_duration_minutes', 'slot_duration_minutes INTEGER NOT NULL DEFAULT 15');
   ensureColumn('user_preference', 'display_height', 'display_height INTEGER NOT NULL DEFAULT 14');
@@ -8066,17 +8068,20 @@ app.post('/api/data-management/webosteo-import', heavyOperationLimiter, authMidd
       }
       sqliteBuffer = await sqliteEntry.async('nodebuffer');
 
-      // Extract patient document files from the zip's patients/ folder (courrier_entrant)
+      // Fichiers de l'archive : documents des patients (courrier_entrant, clé = nom du fichier),
+      // signatures des praticiens et bordereaux de remise (clé = dossier/nom du fichier).
       const patientFileEntries = [];
-      zip.folder('patients')?.forEach((relativePath, entry) => {
-        if (!entry.dir) patientFileEntries.push({ relativePath, entry });
-      });
-      for (const { relativePath, entry } of patientFileEntries) {
+      for (const folder of ['patients', 'signature', 'remises-cheques']) {
+        zip.folder(folder)?.forEach((relativePath, entry) => {
+          if (!entry.dir) patientFileEntries.push({ key: `${folder === 'patients' ? '' : `${folder}/`}${path.basename(relativePath)}`, entry });
+        });
+      }
+      for (const { key, entry } of patientFileEntries) {
         try {
           const buf = await entry.async('nodebuffer');
           const detected = await fileTypeFromBuffer(buf);
           const mimeType = detected?.mime ?? 'application/octet-stream';
-          weoDocumentFiles.set(path.basename(relativePath), {
+          weoDocumentFiles.set(key, {
             base64: buf.toString('base64'),
             mimeType,
             sizeBytes: buf.length
@@ -14247,6 +14252,7 @@ app.get('/api/billing/deposits', authMiddleware, requirePermission('read-billing
   const rows = db.prepare(
     `SELECT d.id, d.type, d.deposit_code, d.occurred_at, d.bank_name_cipher, d.account_label, d.title,
             d.amount_cents, d.currency, d.office_id, d.notes, o.name AS office_name,
+            d.source_document_cipher <> '' AS has_source_document,
             (
               SELECT COUNT(*)
               FROM accounting_deposit_items di
@@ -14290,6 +14296,7 @@ app.get('/api/billing/deposits', authMiddleware, requirePermission('read-billing
       officeName: String(row.office_name ?? '').trim(),
       title: String(row.title ?? '').trim(),
       notes: String(row.notes ?? '').trim(),
+      hasSourceDocument: Number(row.has_source_document) === 1,
       operationIds: itemMap.get(Number(row.id)) ?? []
     }))
   });
@@ -14509,6 +14516,21 @@ app.delete('/api/billing/deposits/:id', authMiddleware, requirePermission('mark-
 
   db.prepare('UPDATE accounting_deposits SET is_deleted = 1 WHERE id = ?').run(depositId);
   return res.status(204).send();
+});
+
+app.get('/api/billing/deposits/:id/source-document', authMiddleware, requirePermission('read-billing-kpis'), (req, res) => {
+  const row = db.prepare(
+    'SELECT office_id, deposit_code, source_document_cipher FROM accounting_deposits WHERE id = ? AND is_deleted = 0'
+  ).get(Number(req.params.id) || 0);
+  if (!row || !row.source_document_cipher) {
+    return res.status(404).json({ message: 'Bordereau d\'origine introuvable' });
+  }
+  if (!getScopedBillingOfficeIds(req.userAccess, Number(row.office_id)).length) {
+    return res.status(403).json({ message: 'Cabinet inaccessible' });
+  }
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename="bordereau-origine-${String(row.deposit_code || req.params.id).replace(/[^\w.-]/g, '_')}.pdf"`);
+  return res.send(Buffer.from(safeDecryptField(row.source_document_cipher), 'base64'));
 });
 
 app.get('/api/billing/deposits/:id/detail', authMiddleware, requirePermission('read-billing-kpis'), (req, res) => {

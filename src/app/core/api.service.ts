@@ -457,6 +457,10 @@ export class ApiService {
     await firstValueFrom(this.http.delete<void>(`${this.baseUrl}/billing/deposits/${depositId}`));
   }
 
+  async getBillingDepositSourceDocument(depositId: number): Promise<Blob> {
+    return firstValueFrom(this.http.get(`${this.baseUrl}/billing/deposits/${depositId}/source-document`, { responseType: 'blob' }));
+  }
+
   async getBillingDepositDetail(depositId: number): Promise<BillingDepositDetail> {
     const response = await firstValueFrom(
       this.http.get<{ detail: BillingDepositDetail }>(`${this.baseUrl}/billing/deposits/${depositId}/detail`)

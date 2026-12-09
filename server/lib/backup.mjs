@@ -477,7 +477,8 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex 
       accountingDeposits: db.prepare(
         `SELECT id, occurred_at, office_id, owner_user_id, type, deposit_code, bank_name_cipher,
                 account_label, title, amount_cents, currency, notes,
-                retrocession_percent, retrocession_recipient, is_deleted, created_by, created_at
+                retrocession_percent, retrocession_recipient, is_deleted, created_by, created_at,
+                source_document_cipher
          FROM accounting_deposits
          ORDER BY id ASC`
       ).all(),
@@ -689,8 +690,9 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex 
         `INSERT INTO accounting_deposits (
           id, occurred_at, office_id, owner_user_id, type, deposit_code, bank_name_cipher,
           account_label, title, amount_cents, currency, notes,
-          retrocession_percent, retrocession_recipient, is_deleted, created_by, created_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          retrocession_percent, retrocession_recipient, is_deleted, created_by, created_at,
+          source_document_cipher
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
        );
        const insertAccountingDepositItem = db.prepare(
         `INSERT INTO accounting_deposit_items (id, deposit_id, source_type, source_id, created_at)
@@ -1067,7 +1069,8 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex 
           String(row.retrocession_recipient ?? ''),
           Number(row.is_deleted) ? 1 : 0,
           row.created_by != null ? Number(row.created_by) : null,
-          row.created_at ?? new Date().toISOString()
+          row.created_at ?? new Date().toISOString(),
+          restoreCipherField(row.source_document_cipher ?? '')
         );
       }
 
