@@ -49,9 +49,9 @@ RDV → `POST /api/appointments` : `start_date` → `startsAt`, `status` → `'A
    **Charger l'extension non empaquetée** → choisir ce dossier `extension/doctolib`.
 3. Clic sur l'icône de l'extension → saisir l'**adresse d'OsteoSoft** + le **jeton**,
    enregistrer (accepter la demande de permission d'accès à OsteoSoft).
-   En développement, l'adresse est celle de l'API (`http://localhost:4199`),
-   pas celle de `ng serve` (`http://localhost:4200`) : cette dernière va dans
-   le champ facultatif « Adresse de l'interface ».
+   C'est l'adresse à laquelle on ouvre OsteoSoft dans le navigateur : l'extension
+   appelle l'API sous `/api` de cette même adresse (derrière un reverse proxy,
+   l'adresse publique ; en développement, `http://localhost:4200`).
    Ensuite, clic gauche sur l'icône = aller sur OsteoSoft ; les réglages restent
    accessibles par clic droit → Options.
 4. Ouvrir un rendez-vous dans Doctolib Pro → le menu « OsteoSoft » apparaît en bas, à gauche du bouton « Annuler ».

@@ -1,4 +1,5 @@
 export const environment = {
   production: false,
-  apiUrl: 'http://localhost:4199/api'
+  // Même adresse que l'interface : ng serve relaie /api vers l'API (proxy.conf.json).
+  apiUrl: '/api'
 };

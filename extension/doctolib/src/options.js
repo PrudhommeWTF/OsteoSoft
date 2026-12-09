@@ -10,18 +10,16 @@ function setStatus(message, ok) {
 }
 
 async function load() {
-  const { baseUrl, appUrl, token } = await chrome.storage.local.get(['baseUrl', 'appUrl', 'token']);
+  const { baseUrl, token } = await chrome.storage.local.get(['baseUrl', 'token']);
   if (baseUrl) $('baseUrl').value = baseUrl;
-  if (appUrl) $('appUrl').value = appUrl;
   if (token) $('token').value = token;
 }
 
 async function save() {
   const baseUrl = $('baseUrl').value.trim().replace(/\/+$/, '');
-  const appUrl = $('appUrl').value.trim().replace(/\/+$/, '');
   const token = $('token').value.trim();
 
-  if (!/^https?:\/\//.test(baseUrl) || (appUrl && !/^https?:\/\//.test(appUrl))) {
+  if (!/^https?:\/\//.test(baseUrl)) {
     setStatus('Adresse invalide (http:// ou https:// attendu).', false);
     return;
   }
@@ -34,7 +32,7 @@ async function save() {
   // L'origine de l'interface sert à retrouver l'onglet OsteoSoft ouvert (clic sur l'icône).
   let origins;
   try {
-    origins = [...new Set([baseUrl, appUrl || baseUrl].map((u) => `${new URL(u).origin}/*`))];
+    origins = [`${new URL(baseUrl).origin}/*`];
   } catch {
     setStatus('Adresse invalide.', false);
     return;
@@ -45,7 +43,8 @@ async function save() {
     return;
   }
 
-  await chrome.storage.local.set({ baseUrl, appUrl, token });
+  await chrome.storage.local.set({ baseUrl, token });
+  await chrome.storage.local.remove('appUrl'); // ancien réglage « adresse de l'interface »
   setStatus('Réglages enregistrés.', true);
 }
 
