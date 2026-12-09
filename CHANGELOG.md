@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [0.4.1-rc.9](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.8...v0.4.1-rc.9) (2026-12-09)
+
+
+### Nouvelles fonctionnalités
+
+* **reglages:** brancher l'affichage sécu/mutuelle, le fax et la prestation par défaut ([7b972cc](https://github.com/PrudhommeWTF/OsteoSoft/commit/7b972cc41d3e4c39a187d99d3709658af2e9fc1c))
+
 ### [0.4.1-rc.8](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.7...v0.4.1-rc.8) (2026-12-09)
 
 
