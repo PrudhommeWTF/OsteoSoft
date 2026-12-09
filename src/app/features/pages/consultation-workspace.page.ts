@@ -157,6 +157,8 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
   // Context
   readonly practitioners = signal<Practitioner[]>([]);
   readonly officeProfiles = signal<OfficeConsultationProfile[]>([]);
+  /** Prestation par défaut du praticien connecté (réglée dans son profil). */
+  private readonly userDefaultService = signal('');
   readonly officeId = signal<number | null>(null);
   readonly officeName = signal<string | null>(null);
   readonly billingServiceOptions = signal<Array<{ label: string; amountHt: number; tvaRate: number; isChild: boolean }>>([]);
@@ -1518,6 +1520,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
         this.officeName.set(context.officeName ?? null);
         this.practitioners.set(Array.isArray(context.practitioners) ? context.practitioners : []);
         this.officeProfiles.set(Array.isArray(context.profiles) ? context.profiles : []);
+        this.userDefaultService.set(String(context.defaultService ?? '').trim());
         if (this.mode() === 'create') this.applyDefaultPractitioner();
         if (Array.isArray(context.paymentMethods)) {
           const serviceOptions = (context.serviceTypes ?? [])
@@ -1950,7 +1953,8 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
 
   /**
    * Prestation proposée tant que l'utilisateur n'en a pas choisi une : celle liée au
-   * profil de la consultation, sinon le tarif enfant pour un patient mineur, sinon la première.
+   * profil de la consultation, sinon le tarif enfant pour un patient mineur, sinon la
+   * prestation par défaut du praticien, sinon la première.
    */
   private applyBillingDefaults(): void {
     if (this.billingForm.controls.serviceLabel.dirty) return;
@@ -1959,6 +1963,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     const linkedLabel = String(this.officeProfiles().find((p) => p.name === profileName)?.serviceLabel ?? '').trim();
     const selected = (linkedLabel ? options.find((o) => o.label === linkedLabel) : undefined)
       ?? (this.isPatientMinor() ? options.find((o) => o.isChild) : undefined)
+      ?? options.find((o) => o.label === this.userDefaultService())
       ?? options[0];
     if (selected) {
       this.billingForm.patchValue({ serviceLabel: selected.label, amountHt: selected.amountHt, tvaRate: selected.tvaRate });

@@ -4910,7 +4910,8 @@ const userAccountFieldsSchema = z.object({
   retrocessionRecipient: z.string().max(120).optional().default(''),
   defaultAgendaView: z.string().max(80).optional().default('Semaine'),
   visibleCalendars: z.string().max(120).optional().default('Tous les calendriers'),
-  defaultService: z.string().max(120).optional().default('Aucune prestation'),
+  // Absente de la requête : la valeur enregistrée est conservée.
+  defaultService: z.string().max(120).optional(),
   invoiceMentions: z.string().max(2000).optional().default(''),
   includeFreeConsultations: z.boolean().optional().default(true),
   showConsultationHour: z.boolean().optional().default(true)
@@ -5677,7 +5678,7 @@ app.put('/api/profile/me', authMiddleware, async (req, res) => {
          retrocession_recipient = ?,
          default_agenda_view = ?,
          visible_calendars = ?,
-         default_service = ?,
+         default_service = COALESCE(?, default_service),
          invoice_mentions = ?,
          include_free_consultations = ?,
          show_consultation_hour = ?
@@ -5704,7 +5705,7 @@ app.put('/api/profile/me', authMiddleware, async (req, res) => {
     payload.retrocessionRecipient.trim(),
     payload.defaultAgendaView.trim() || 'Semaine',
     payload.visibleCalendars.trim() || 'Tous les calendriers',
-    payload.defaultService.trim() || 'Aucune prestation',
+    payload.defaultService?.trim() || null,
     payload.invoiceMentions.trim(),
     payload.includeFreeConsultations ? 1 : 0,
     payload.showConsultationHour ? 1 : 0,
@@ -8632,7 +8633,9 @@ app.get('/api/consultation-context', authMiddleware, requirePermission('create-c
     practitioners,
     profiles: parseOfficeConsultationProfiles(officeRow.consultationProfilesJson),
     serviceTypes,
-    paymentMethods
+    paymentMethods,
+    // Prestation par défaut de l'utilisateur connecté (profil), proposée à la facturation.
+    defaultService: String(db.prepare('SELECT default_service FROM users WHERE id = ?').get(req.user.sub)?.default_service ?? '').trim()
   });
 });
 
@@ -8859,7 +8862,7 @@ app.post('/api/users', authMiddleware, adminOnlyMiddleware, async (req, res) => 
     payload.retrocessionRecipient.trim(),
     payload.defaultAgendaView.trim() || 'Semaine',
     payload.visibleCalendars.trim() || 'Tous les calendriers',
-    payload.defaultService.trim() || 'Aucune prestation',
+    payload.defaultService?.trim() || 'Aucune prestation',
     payload.invoiceMentions.trim(),
     payload.includeFreeConsultations ? 1 : 0,
     payload.showConsultationHour ? 1 : 0
@@ -8993,7 +8996,7 @@ app.put('/api/users/:id', authMiddleware, adminOnlyMiddleware, async (req, res) 
          retrocession_recipient = ?,
          default_agenda_view = ?,
          visible_calendars = ?,
-         default_service = ?,
+         default_service = COALESCE(?, default_service),
          invoice_mentions = ?,
          include_free_consultations = ?,
          show_consultation_hour = ?
@@ -9024,7 +9027,7 @@ app.put('/api/users/:id', authMiddleware, adminOnlyMiddleware, async (req, res) 
     payload.retrocessionRecipient.trim(),
     payload.defaultAgendaView.trim() || 'Semaine',
     payload.visibleCalendars.trim() || 'Tous les calendriers',
-    payload.defaultService.trim() || 'Aucune prestation',
+    payload.defaultService?.trim() || null,
     payload.invoiceMentions.trim(),
     payload.includeFreeConsultations ? 1 : 0,
     payload.showConsultationHour ? 1 : 0,
