@@ -313,6 +313,9 @@ export function createWebOsteoImport(db, {
     db.transaction(() => {
       // ---- Remplacement des données du cabinet cible ----
       db.prepare('DELETE FROM appointments WHERE office_id = ?').run(officeId);
+      db.prepare(
+        "DELETE FROM accounting_operation_meta WHERE source_type = 'invoice' AND source_id IN (SELECT id FROM invoices WHERE office_id = ?)"
+      ).run(officeId);
       db.prepare('DELETE FROM invoices WHERE office_id = ?').run(officeId);
       db.prepare('DELETE FROM patient_payment_credits WHERE office_id = ?').run(officeId);
       db.prepare('DELETE FROM consultations WHERE office_id = ?').run(officeId);
@@ -734,9 +737,9 @@ export function createWebOsteoImport(db, {
 
         const libelle = str(wa.libelle);
         const statut = str(wa.statut).toLowerCase();
-        if (statut === 'deleted') continue; // rendez-vous supprimé dans WebOsteo
         let status = 'Confirme';
-        if (statut === 'absent' || str(wa.absent).toLowerCase() === 'oui') {
+        if (statut === 'deleted') status = 'Annule'; // rendez-vous supprimé dans WebOsteo
+        else if (statut === 'absent' || str(wa.absent).toLowerCase() === 'oui') {
           status = 'Absent';
         }
 
@@ -768,7 +771,7 @@ export function createWebOsteoImport(db, {
     // Une consultation sans rendez-vous en reçoit un, pour apparaître dans l'agenda.
     const findAppointmentForConsultation = db.prepare(
       `SELECT id FROM appointments
-       WHERE patient_id = ? AND office_id = ? AND consultation_id IS NULL AND status <> 'Absent'
+       WHERE patient_id = ? AND office_id = ? AND consultation_id IS NULL AND status NOT IN ('Absent', 'Annule')
          AND date(starts_at) = date(?)
        ORDER BY abs(julianday(starts_at) - julianday(?)) LIMIT 1`
     );
@@ -835,18 +838,48 @@ export function createWebOsteoImport(db, {
     // Numéros déjà pris (toutes origines) : WebOsteo contient de vrais doublons de numéro.
     const usedInvoiceNumbers = new Set(db.prepare('SELECT invoice_number FROM invoices').all().map((/** @type {any} */ r) => String(r.invoice_number)));
 
+    // Factures d'un patient supprimé dans WebOsteo : son identité n'est plus lisible, mais la
+    // facture reste une pièce comptable. Elles sont rattachées à une fiche unique, créée au besoin.
+    let deletedPatientsHolderId = 0;
+    const getDeletedPatientsHolderId = () => {
+      if (!deletedPatientsHolderId) {
+        deletedPatientsHolderId = Number(db.prepare(
+          `INSERT INTO patients (cipher_full_name, cipher_phone, cipher_medical_notes, consent_signed, office_id)
+           VALUES (?, ?, ?, 0, ?)`
+        ).run(
+          encryptSensitiveField('[Patients supprimés dans WebOsteo]'),
+          encryptSensitiveField('Non renseigne'),
+          encryptSensitiveField(JSON.stringify({
+            generalRemarks: 'Fiche créée par l\'import WebOsteo pour conserver les factures de patients supprimés dans WebOsteo.'
+          })),
+          officeId
+        ).lastInsertRowid);
+      }
+      return deletedPatientsHolderId;
+    };
+    const userDisplayName = db.prepare("SELECT trim(first_name || ' ' || last_name) AS name FROM users WHERE username = ?");
+    /** @type {Map<string, { id: number, number: string, base: string, notes: string[] }>} */
+    const invoiceByWeoId = new Map();
+    const insertOperationMeta = db.prepare(
+      `INSERT OR REPLACE INTO accounting_operation_meta (source_type, source_id, retrocession_percent, retrocession_recipient)
+       VALUES ('invoice', ?, ?, ?)`
+    );
+
     for (const wf of weoFactures) {
       try {
         // Find patient via personne
         const personne = personneById.get(str(wf.personne_client));
         let patientId = null;
         if (personne && str(personne.type_entite) === 'patient') {
-          patientId = weoPatientIdToOsteoId.get(str(personne.id_entite)) ?? null;
+          patientId = weoPatientIdToOsteoId.get(str(personne.id_entite)) ?? getDeletedPatientsHolderId();
         }
         if (!patientId) continue;
 
-        // date_facture vaut YYYYMMDD ou YYYYMMDDHHMMSS selon la version de WebOsteo.
-        const issuedAt = parseWeoDate(str(wf.date_facture).slice(0, 8));
+        // date_facture vaut YYYYMMDD ou YYYYMMDDHHMMSS selon la version de WebOsteo ;
+        // à défaut, la date de la consultation puis celle de création.
+        const issuedAt = parseWeoDate(str(wf.date_facture).slice(0, 8))
+          ?? parseWeoDate(str(wf.date_consultation).slice(0, 8))
+          ?? parseWeoDate(str(wf.created).slice(0, 8));
         if (!issuedAt) continue;
 
         const amountCents = Math.round(num(wf.montant_ttc) * 100);
@@ -887,6 +920,16 @@ export function createWebOsteoImport(db, {
         );
 
         const invoiceId = Number(inserted.lastInsertRowid);
+        invoiceByWeoId.set(str(wf.id), {
+          id: invoiceId, number: invoiceNumber, base: str(wf.commentaire), notes: [str(wf.commentaire), str(wf.commentaire_interne)].filter(Boolean)
+        });
+
+        // Rétrocession : même emplacement que la comptabilité d'OsteoSoft (taux et bénéficiaire par opération).
+        if (num(wf.retro_taux) > 0) {
+          const recipient = str(wf.retro_destinataire);
+          const named = /** @type {any} */ (recipient ? userDisplayName.get(recipient) : null);
+          insertOperationMeta.run(invoiceId, num(wf.retro_taux), (str(named?.name) || recipient).slice(0, 120));
+        }
 
         // Invoice lines
         const lines = factureLinesByFacture.get(str(wf.id)) ?? [];
@@ -924,9 +967,11 @@ export function createWebOsteoImport(db, {
               str(wf.devise) || 'EUR',
               str(paiement.moyen_paiement),
               str(paiement.paiement_banque) ? encryptSensitiveField(str(paiement.paiement_banque)) : '',
-              str(paiement.cheque_emetteur),
+              // Le numéro du chèque est dans « reference » ; « cheque_emetteur » est le nom de l'émetteur.
+              str(paiement.moyen_paiement).toLowerCase().startsWith('ch') ? str(paiement.reference) : '',
               str(paiement.reference),
-              str(paiement.commentaire) || str(paiement.libelle)
+              [str(paiement.commentaire) || str(paiement.libelle), str(paiement.cheque_emetteur) && `Émetteur : ${str(paiement.cheque_emetteur)}`]
+                .filter(Boolean).join(' — ')
             );
             const weoPaiementId = str(paiement.id);
             if (weoPaiementId && !weoPaymentIdToOsteoInvoicePaymentId.has(weoPaiementId)) {
@@ -961,6 +1006,21 @@ export function createWebOsteoImport(db, {
       } catch (err) {
         errors.push({ entity: 'facture', message: `ID ${str(wf.id)}: ${err instanceof Error ? err.message : 'Erreur'}` });
       }
+    }
+
+    // Avoirs : OsteoSoft n'a pas de lien entre factures, il est écrit dans le commentaire
+    // interne des deux factures. Le commentaire interne de WebOsteo y est repris aussi.
+    for (const wf of weoFactures) {
+      const origin = invoiceByWeoId.get(str(wf.id_facture_origine));
+      const creditNote = invoiceByWeoId.get(str(wf.id));
+      if (origin && creditNote) {
+        creditNote.notes.push(`Avoir annulant la facture ${origin.number}`);
+        origin.notes.push(`Annulée par l'avoir ${creditNote.number}`);
+      }
+    }
+    const setInvoiceNotes = db.prepare('UPDATE invoices SET notes_cipher = ? WHERE id = ?');
+    for (const invoice of invoiceByWeoId.values()) {
+      if (invoice.notes.join('\n') !== invoice.base) setInvoiceNotes.run(encryptSensitiveField(invoice.notes.join('\n')), invoice.id);
     }
 
     // ---- Contacts ----
