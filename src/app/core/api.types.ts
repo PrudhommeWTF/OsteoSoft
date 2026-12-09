@@ -616,6 +616,8 @@ export type BillingDepositListItem = {
   officeName: string;
   title: string;
   notes: string;
+  /** Vrai si le bordereau d'origine (repris d'un autre logiciel) est conservé. */
+  hasSourceDocument?: boolean;
   operationIds: string[];
 };
 

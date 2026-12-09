@@ -288,14 +288,21 @@ export function createWebOsteoImport(db, {
          iban_cipher = CASE WHEN iban_cipher = '' THEN ? ELSE iban_cipher END,
          letter_footer = CASE WHEN letter_footer = '' THEN ? ELSE letter_footer END,
          name_suffix_text = CASE WHEN name_suffix_text = '' THEN ? ELSE name_suffix_text END,
+         signature_text = CASE WHEN signature_text = '' THEN ? ELSE signature_text END,
          country = CASE WHEN upper(country) = upper(?) THEN ? ELSE country END
        WHERE username = ?`
     );
+    // Signature : image du dossier signature/ de l'archive, rangée comme OsteoSoft le fait (data URL).
+    const signatureDataUrl = (/** @type {any} */ wu) => {
+      const file = weoDocumentFiles?.get(`signature/${str(wu.signature_url).split('/').pop()}`);
+      return file && file.mimeType.startsWith('image/') ? `data:${file.mimeType};base64,${file.base64}` : '';
+    };
     const applyUserPreferences = (/** @type {any} */ wu) => fillUserPreferences.run(
       str(wu.rib_banque) ? encryptSensitiveField(str(wu.rib_banque)) : '',
       str(wu.rib_compte) ? encryptSensitiveField(str(wu.rib_compte)) : '',
       str(wu.footer),
       str(wu.texte_after_nom),
+      signatureDataUrl(wu),
       str(wu.pays), countryName(wu.pays),
       str(wu.login)
     );
@@ -1222,6 +1229,11 @@ export function createWebOsteoImport(db, {
       );
       const depositId = Number(depositResult.lastInsertRowid);
       importedDeposits += 1;
+      // Bordereau d'origine : le fichier de l'archive porte l'identifiant de la remise.
+      const slip = weoDocumentFiles?.get(`remises-cheques/bordereau-remise-${weoRemiseId}.pdf`);
+      if (slip && slip.mimeType === 'application/pdf') {
+        db.prepare('UPDATE accounting_deposits SET source_document_cipher = ? WHERE id = ?').run(encryptSensitiveField(slip.base64), depositId);
+      }
 
       const linkedPaiementIds = paiementIdsByRemise.get(weoRemiseId) ?? [];
       for (const weoPaiementId of linkedPaiementIds) {

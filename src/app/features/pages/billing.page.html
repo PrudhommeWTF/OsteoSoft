@@ -1233,6 +1233,11 @@
                         <button type="button" class="btn btn-outline-secondary btn-sm me-1" (click)="downloadDepositPdf(deposit.id)" title="Télécharger le bordereau (PDF)" [attr.aria-label]="'Télécharger le bordereau ' + (deposit.code || '') + ' (PDF)'" bsTooltip>
                           <i class="fa-solid fa-file-pdf" aria-hidden="true"></i>
                         </button>
+                        @if (deposit.hasSourceDocument) {
+                          <button type="button" class="btn btn-outline-secondary btn-sm me-1" (click)="downloadDepositSourceDocument(deposit)" title="Télécharger le bordereau d'origine (PDF)" [attr.aria-label]="'Télécharger le bordereau d\'origine ' + (deposit.code || deposit.id)">
+                            <i class="fa-solid fa-file-arrow-down" aria-hidden="true"></i>
+                          </button>
+                        }
                         <button type="button" class="btn btn-outline-danger btn-sm" [disabled]="!canManageBilling()" (click)="deleteDeposit(deposit.id)" title="Supprimer le bordereau" [attr.aria-label]="'Supprimer le bordereau ' + (deposit.code || '')" bsTooltip>
                           <i class="fa-solid fa-trash-can" aria-hidden="true"></i>
                         </button>

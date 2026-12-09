@@ -408,7 +408,10 @@ export class PdfBuilderService {
     y += (totalsRowH * 3) + 7;
 
     // ── Payment + Signature blocks ────────────────────────────
-    const paymentBoxH = 20;
+    // Une signature en image (tampon) a besoin de place sous les mentions du cadre.
+    const signatureRaw = String(profile.signatureText ?? '').trim();
+    const signatureIsImage = /^data:image\//i.test(signatureRaw);
+    const paymentBoxH = signatureIsImage ? 36 : 20;
     drawSection('Liste des paiements effectués', tableX, y, tableW * 0.62, paymentBoxH, []);
     pdf.setFont('helvetica', 'bold');
     pdf.setFontSize(8.8);
@@ -440,9 +443,17 @@ export class PdfBuilderService {
     writeRight(`Éditée à ${editionPlace}, le ${this.formatShortDate(issuedAtIso)}`, signatureX + signatureW - 2, y + 7);
     pdf.setFont('helvetica', 'bold');
     writeRight('Signature', signatureX + signatureW - 2, y + 13);
-    if (String(profile.signatureText ?? '').trim()) {
+    if (signatureIsImage) {
+      try {
+        // Hauteur fixe, largeur selon les proportions de l'image, sans dépasser le cadre.
+        const image = pdf.getImageProperties(signatureRaw);
+        const imageH = paymentBoxH - 17;
+        const imageW = Math.min(signatureW - 4, imageH * (image.width / image.height));
+        pdf.addImage(signatureRaw, signatureRaw.startsWith('data:image/png') ? 'PNG' : 'JPEG', signatureX + signatureW - 2 - imageW, y + 15, imageW, imageH);
+      } catch { /* image illisible : le cadre reste vide, à signer à la main */ }
+    } else if (signatureRaw) {
       pdf.setFont('helvetica', 'italic');
-      writeRight(String(profile.signatureText ?? '').trim(), signatureX + signatureW - 2, y + 18);
+      writeRight(signatureRaw, signatureX + signatureW - 2, y + 18);
     }
 
     this.writeUnifiedFooter(pdf, { margin, pageWidth, pageHeight, profile, office, includeVatMention: true });

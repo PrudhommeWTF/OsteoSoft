@@ -1634,6 +1634,20 @@ export class BillingPage implements OnDestroy {
     }
   }
 
+  async downloadDepositSourceDocument(deposit: BillingDepositListItem): Promise<void> {
+    this.errorMessage.set('');
+    try {
+      const url = URL.createObjectURL(await this.api.getBillingDepositSourceDocument(deposit.id));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `bordereau-origine-${deposit.code || deposit.id}.pdf`;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      this.errorMessage.set('Le bordereau d\'origine n\'a pas pu être téléchargé. Réessayez dans un instant.');
+    }
+  }
+
   async downloadDepositPdf(depositId: number): Promise<void> {
     this.errorMessage.set('');
     try {
