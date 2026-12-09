@@ -19,6 +19,7 @@ function buildWebosteoBase64() {
   db.exec(`
     CREATE TABLE patient (id INTEGER, nom TEXT, prenom TEXT, date_naissance TEXT, sexe TEXT);
     CREATE TABLE consultation (id INTEGER, patient INTEGER, date_consult TEXT, titre TEXT, motif TEXT, traitement TEXT, createdby TEXT);
+    CREATE TABLE agenda (id INTEGER, patient INTEGER, start_rdv TEXT, libelle TEXT, statut TEXT, absent TEXT, createdby TEXT);
     CREATE TABLE personne (id INTEGER, type_entite TEXT, id_entite INTEGER);
     CREATE TABLE facture (id INTEGER, personne_client INTEGER, date_facture TEXT, montant_ttc REAL, etat_paiement TEXT, numero_formatte TEXT, devise TEXT, id_consultation INTEGER);
     CREATE TABLE facture_ligne (id_facture INTEGER, libelle TEXT, quantite REAL, montant_ht_unitaire REAL, taux_tva REAL, ordre INTEGER);
@@ -53,6 +54,13 @@ function buildWebosteoBase64() {
   db.prepare('INSERT INTO operation_prestation VALUES (?,?,?,?,?,?)').run(12, 'Autre', 1, 10, 0, 0);
   db.prepare('INSERT INTO patient VALUES (?,?,?,?,?)').run(1, 'Testpatient', 'Fictif', '19900101', 'f');
   db.prepare('INSERT INTO consultation VALUES (?,?,?,?,?,?,?)').run(1, 1, '202401151000', 'Consultation test', 'Motif fictif', 'Traitement fictif', 'Dr Test');
+  // Agenda : deux RDV le jour de la consultation 1 (le plus proche en heure est rattaché),
+  // un RDV supprimé (ignoré) ; la consultation 2 n'a aucun RDV (il est créé).
+  db.prepare('INSERT INTO consultation VALUES (?,?,?,?,?,?,?)').run(2, 1, '202402201400', 'Suivi sans RDV', '', '', 'Dr Test');
+  const rdv = db.prepare('INSERT INTO agenda VALUES (?,?,?,?,?,?,?)');
+  rdv.run(1, 1, '202401151700', 'Loin', '', '', 'Dr Test');
+  rdv.run(2, 1, '202401150930', 'Proche', '', '', 'Dr Test');
+  rdv.run(3, 1, '202403010900', 'Supprimé', 'deleted', '', 'Dr Test');
   db.prepare('INSERT INTO personne VALUES (?,?,?)').run(1, 'patient', 1);
   db.prepare('INSERT INTO facture VALUES (?,?,?,?,?,?,?,?)').run(1, 1, '20240115', 50.0, 'paye', 'WEO-0001', 'EUR', 1);
   db.prepare('INSERT INTO facture_ligne VALUES (?,?,?,?,?,?)').run(1, 'Consultation', 1, 50.0, 0, 0);
@@ -89,6 +97,8 @@ function tableCounts() {
   const counts = {
     patients: one('SELECT COUNT(*) n FROM patients'),
     consultations: one('SELECT COUNT(*) n FROM consultations'),
+    appointments: one('SELECT COUNT(*) n FROM appointments'),
+    linkedAppointments: one('SELECT COUNT(*) n FROM appointments WHERE consultation_id IS NOT NULL'),
     invoices: one('SELECT COUNT(*) n FROM invoices'),
     invoicePayments: one('SELECT COUNT(*) n FROM invoice_payments'),
     accountingDeposits: one('SELECT COUNT(*) n FROM accounting_deposits'),
@@ -171,6 +181,20 @@ describe('Import WebOsteo', () => {
     ]);
     assert.equal(services.filter((s) => s.is_child === 1).length, 1);
     assert.equal(r.body.importedSettings, filled + 1 + 2);
+  });
+
+  test('les consultations sont rattachées à l agenda, ou y reçoivent un rendez-vous', () => {
+    const db = openTestDb(server);
+    const rows = db.prepare(
+      `SELECT a.starts_at, a.status, c.started_at AS consultation FROM appointments a
+       LEFT JOIN consultations c ON c.id = a.consultation_id ORDER BY a.starts_at`
+    ).all().map((r) => [r.starts_at.slice(0, 16), r.status, r.consultation?.slice(0, 16) ?? null]);
+    db.close();
+    assert.deepEqual(rows, [
+      ['2024-01-15T09:30', 'Termine', '2024-01-15T10:00'],
+      ['2024-01-15T17:00', 'Confirme', null],
+      ['2024-02-20T14:00', 'Termine', '2024-02-20T14:00']
+    ]);
   });
 
   test('un second import du même fichier ne crée aucun doublon', async () => {
