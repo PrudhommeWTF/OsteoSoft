@@ -13,7 +13,8 @@ import {
   normalizeOfficeInvoiceNumberingConfiguration,
   normalizeInvoiceTemplateLayoutJson,
   inferPaymentMethodSystemKey,
-  normalizeOfficeIds
+  normalizeOfficeIds,
+  normalizeOfficeServiceTypesPayload
 } from '../lib/office-settings.mjs';
 
 describe('Horaires d ouverture', () => {
@@ -91,5 +92,17 @@ describe('Modèle de facture', () => {
     // Un modèle vide reste un JSON valide et complet
     const empty = JSON.parse(normalizeInvoiceTemplateLayoutJson(null));
     assert.ok(empty.practitioner, 'les blocs par défaut sont présents');
+  });
+});
+
+describe('Prestations', () => {
+  test('une seule tarification enfant par cabinet : la première cochée l emporte', () => {
+    const items = normalizeOfficeServiceTypesPayload([
+      { label: 'Adulte', amountHt: 70 },
+      { label: 'Enfant', amountHt: 55, isChild: true },
+      { label: 'Nourrisson', amountHt: 50, isChild: true },
+      { label: '', isChild: true }
+    ]);
+    assert.deepEqual(items.map((i) => [i.label, i.isChild]), [['Adulte', false], ['Enfant', true], ['Nourrisson', false]]);
   });
 });

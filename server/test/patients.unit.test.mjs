@@ -38,6 +38,15 @@ describe('Profils de consultation d un cabinet', () => {
     assert.deepEqual(profiles[1].reasons, []);
   });
 
+  test('conserve la prestation liée au profil, vide par défaut', () => {
+    const profiles = normalizeOfficeConsultationProfiles([
+      { name: 'Enfant', reasons: [], serviceLabel: '  Consultation pediatrique ' },
+      { name: 'Adulte', reasons: [] }
+    ]);
+    assert.equal(profiles[0].serviceLabel, 'Consultation pediatrique');
+    assert.equal(profiles[1].serviceLabel, '');
+  });
+
   test('parseOfficeConsultationProfiles tolère un JSON invalide', () => {
     assert.deepEqual(parseOfficeConsultationProfiles('pas du json'), []);
     assert.deepEqual(parseOfficeConsultationProfiles(''), []);

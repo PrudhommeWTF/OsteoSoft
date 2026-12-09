@@ -540,6 +540,7 @@ db.exec(`
     amount_ht_cents INTEGER NOT NULL DEFAULT 0,
     vat_rate REAL NOT NULL DEFAULT 0,
     display_order INTEGER NOT NULL DEFAULT 0,
+    is_child INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY(office_id) REFERENCES offices(id) ON DELETE CASCADE
   );
@@ -874,6 +875,17 @@ const VERSIONED_MIGRATIONS = [
       for (const [key, value] of maxByKey.entries()) {
         const [officeIdRaw, prefix] = key.split('\u0000');
         insert.run(Number(officeIdRaw), prefix, value);
+      }
+    }
+  },
+  {
+    version: 3,
+    name: 'tarifs: indicateur de tarification enfant (service_types.is_child)',
+    up: (database) => {
+      // Une base neuve a déjà la colonne (schéma socle ci-dessus).
+      const columns = database.prepare('PRAGMA table_info(service_types)').all();
+      if (!columns.some((column) => column.name === 'is_child')) {
+        database.exec('ALTER TABLE service_types ADD COLUMN is_child INTEGER NOT NULL DEFAULT 0');
       }
     }
   }
@@ -1550,7 +1562,7 @@ Je vous remercie par avance, et vous prie d'agréer mes sincères salutations.`;
 function readOfficeServiceTypes(officeId) {
   return db
     .prepare(
-      `SELECT id, label, amount_ht_cents, vat_rate, display_order
+      `SELECT id, label, amount_ht_cents, vat_rate, display_order, is_child
        FROM service_types
        WHERE office_id = ?
        ORDER BY display_order ASC, id ASC`
@@ -1561,7 +1573,8 @@ function readOfficeServiceTypes(officeId) {
       label: String(row.label ?? '').trim(),
       amountHt: Number(row.amount_ht_cents ?? 0) / 100,
       vatRate: Number(row.vat_rate ?? 0),
-      displayOrder: Number(row.display_order ?? 0)
+      displayOrder: Number(row.display_order ?? 0),
+      isChild: Number(row.is_child ?? 0) === 1
     }));
 }
 
@@ -1773,27 +1786,28 @@ function replaceOfficeBusinessSettings(officeId, serviceTypes, paymentMethods) {
 
   const transaction = db.transaction(() => {
     const upsertServiceType = db.prepare(
-      `INSERT INTO service_types (id, office_id, label, amount_ht_cents, vat_rate, display_order)
-       VALUES (?, ?, ?, ?, ?, ?)
+      `INSERT INTO service_types (id, office_id, label, amount_ht_cents, vat_rate, display_order, is_child)
+       VALUES (?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(id)
        DO UPDATE SET office_id = excluded.office_id,
                      label = excluded.label,
                      amount_ht_cents = excluded.amount_ht_cents,
                      vat_rate = excluded.vat_rate,
-                     display_order = excluded.display_order`
+                     display_order = excluded.display_order,
+                     is_child = excluded.is_child`
     );
     const insertServiceType = db.prepare(
-      `INSERT INTO service_types (office_id, label, amount_ht_cents, vat_rate, display_order)
-       VALUES (?, ?, ?, ?, ?)`
+      `INSERT INTO service_types (office_id, label, amount_ht_cents, vat_rate, display_order, is_child)
+       VALUES (?, ?, ?, ?, ?, ?)`
     );
     const keepServiceTypeIds = [];
 
     for (const item of normalizedServiceTypes) {
       if (item.id) {
-        upsertServiceType.run(item.id, normalizedOfficeId, item.label, item.amountHtCents, item.vatRate, item.displayOrder);
+        upsertServiceType.run(item.id, normalizedOfficeId, item.label, item.amountHtCents, item.vatRate, item.displayOrder, item.isChild ? 1 : 0);
         keepServiceTypeIds.push(item.id);
       } else {
-        const result = insertServiceType.run(normalizedOfficeId, item.label, item.amountHtCents, item.vatRate, item.displayOrder);
+        const result = insertServiceType.run(normalizedOfficeId, item.label, item.amountHtCents, item.vatRate, item.displayOrder, item.isChild ? 1 : 0);
         keepServiceTypeIds.push(Number(result.lastInsertRowid));
       }
     }
@@ -8573,7 +8587,7 @@ app.get('/api/consultation-context', authMiddleware, requirePermission('create-c
 
   const serviceTypeRows = db
     .prepare(
-      `SELECT label, amount_ht_cents, vat_rate, display_order
+      `SELECT label, amount_ht_cents, vat_rate, display_order, is_child
        FROM service_types
        WHERE office_id = ?
        ORDER BY display_order ASC, id ASC`
@@ -8584,7 +8598,8 @@ app.get('/api/consultation-context', authMiddleware, requirePermission('create-c
     label: String(row.label ?? '').trim(),
     amountHt: Number(row.amount_ht_cents ?? 0) / 100,
     vatRate: Number(row.vat_rate ?? 0),
-    displayOrder: Number(row.display_order ?? 0)
+    displayOrder: Number(row.display_order ?? 0),
+    isChild: Number(row.is_child ?? 0) === 1
   })).filter((item) => item.label.length > 0);
 
   const paymentMethodRows = db

@@ -215,6 +215,8 @@ export function normalizeOfficeServiceTypesPayload(/** @type {any} */ rawService
     return [];
   }
 
+  // Une seule tarification enfant par cabinet : la première cochée l'emporte.
+  let childTaken = false;
   return rawServiceTypes
     .map((item, index) => {
       const id = item?.id != null ? Number(item.id) : null;
@@ -223,12 +225,15 @@ export function normalizeOfficeServiceTypesPayload(/** @type {any} */ rawService
         return null;
       }
 
+      const isChild = item?.isChild === true && !childTaken;
+      childTaken = childTaken || isChild;
       return {
         id: id != null && Number.isInteger(id) && id > 0 ? id : null,
         label,
         amountHtCents: Math.max(0, Math.round((Number(item?.amountHt) || 0) * 100)),
         vatRate: Math.min(Math.max(Number(item?.vatRate) || 0, 0), 100),
-        displayOrder: index + 1
+        displayOrder: index + 1,
+        isChild
       };
     })
     .filter(Boolean);

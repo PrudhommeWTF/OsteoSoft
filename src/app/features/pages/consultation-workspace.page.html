@@ -30,6 +30,12 @@
         {{ autosaveStatusText() }}
       </span>
     }
+    @if (canCreateConsultation()) {
+      <button type="button" class="cw-btn-outline" (click)="submitSave(false)" [disabled]="isSaving()" [attr.aria-busy]="isSaving()" title="Enregistre la consultation et vous laisse sur cet écran" bsTooltip>
+        <i class="fa-solid" [class.fa-floppy-disk]="!isSaving()" [class.fa-circle-notch]="isSaving()" [class.fa-spin]="isSaving()" aria-hidden="true"></i>
+        Enregistrer
+      </button>
+    }
     <button type="button" class="cw-btn-outline" (click)="generatePdf()" [disabled]="isGeneratingPdf()" [attr.aria-busy]="isGeneratingPdf()" title="Aperçu PDF" bsTooltip>
       <i class="fa-solid fa-file-pdf" aria-hidden="true"></i>
       Aperçu PDF

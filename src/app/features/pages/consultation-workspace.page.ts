@@ -159,7 +159,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
   readonly officeProfiles = signal<OfficeConsultationProfile[]>([]);
   readonly officeId = signal<number | null>(null);
   readonly officeName = signal<string | null>(null);
-  readonly billingServiceOptions = signal<Array<{ label: string; amountHt: number; tvaRate: number }>>([]);
+  readonly billingServiceOptions = signal<Array<{ label: string; amountHt: number; tvaRate: number; isChild: boolean }>>([]);
   readonly billingPaymentMethodOptions = signal<string[]>([]);
   readonly letterTemplates = signal<OfficePatientLetterTemplate[]>([]);
   readonly isLoadingContext = signal(false);
@@ -660,6 +660,8 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
       }
       return next;
     });
+    // Le profil peut être lié à une prestation : la proposition par défaut suit le profil.
+    this.applyBillingDefaults();
   }
 
   setReasonChecked(reason: string, checked: boolean): void {
@@ -1505,7 +1507,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
         if (this.mode() === 'create') this.applyDefaultPractitioner();
         if (Array.isArray(context.paymentMethods)) {
           const serviceOptions = (context.serviceTypes ?? [])
-            .map((item) => ({ label: String(item.label ?? '').trim(), amountHt: Number(item.amountHt) || 0, tvaRate: Number(item.vatRate) || 0 }))
+            .map((item) => ({ label: String(item.label ?? '').trim(), amountHt: Number(item.amountHt) || 0, tvaRate: Number(item.vatRate) || 0, isChild: item.isChild === true }))
             .filter((item) => Boolean(item.label));
           this.billingServiceOptions.set(serviceOptions);
           this.billingPaymentMethodOptions.set(context.paymentMethods.map((m) => String(m ?? '').trim()).filter(Boolean));
@@ -1530,7 +1532,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
       const office = offices.find((o) => o.id === contextOfficeId) ?? offices[0] ?? null;
       if (!office) return;
       const serviceOptions = (office.serviceTypes ?? [])
-        .map((item) => ({ label: String(item.label ?? '').trim(), amountHt: Number(item.amountHt) || 0, tvaRate: Number(item.vatRate) || 0 }))
+        .map((item) => ({ label: String(item.label ?? '').trim(), amountHt: Number(item.amountHt) || 0, tvaRate: Number(item.vatRate) || 0, isChild: item.isChild === true }))
         .filter((item) => Boolean(item.label));
       const paymentMethods = (office.paymentMethods ?? [])
         .filter((m) => m.isActive)
@@ -1929,11 +1931,31 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     return null;
   }
 
+  /**
+   * Prestation proposée tant que l'utilisateur n'en a pas choisi une : celle liée au
+   * profil de la consultation, sinon le tarif enfant pour un patient mineur, sinon la première.
+   */
   private applyBillingDefaults(): void {
+    if (this.billingForm.controls.serviceLabel.dirty) return;
     const options = this.billingServiceOptions();
-    if (options.length > 0 && !this.billingForm.controls.serviceLabel.dirty) {
-      this.billingForm.patchValue({ serviceLabel: options[0].label, amountHt: options[0].amountHt, tvaRate: options[0].tvaRate });
+    const profileName = String(this.editForm.controls.profile.value ?? '').trim();
+    const linkedLabel = String(this.officeProfiles().find((p) => p.name === profileName)?.serviceLabel ?? '').trim();
+    const selected = (linkedLabel ? options.find((o) => o.label === linkedLabel) : undefined)
+      ?? (this.isPatientMinor() ? options.find((o) => o.isChild) : undefined)
+      ?? options[0];
+    if (selected) {
+      this.billingForm.patchValue({ serviceLabel: selected.label, amountHt: selected.amountHt, tvaRate: selected.tvaRate });
     }
+  }
+
+  /** Moins de 18 ans à la date de la consultation ; faux si la date de naissance est inconnue. */
+  private isPatientMinor(): boolean {
+    const birth = new Date(String(this.patient()?.birthDate ?? ''));
+    if (Number.isNaN(birth.getTime())) return false;
+    const majority = new Date(birth);
+    majority.setFullYear(birth.getFullYear() + 18);
+    const consultationDate = new Date(this.fromDateTimeLocal(this.editForm.controls.startedAtLocal.value) ?? Date.now());
+    return consultationDate < majority;
   }
 
   private populateBillingForm(): void {
