@@ -899,6 +899,7 @@
   &--paid    { background: var(--ok-soft);   color: var(--ok); }
   &--partial { background: var(--warn-soft);  color: var(--warn); }
   &--pending { background: var(--danger-soft); color: var(--danger-text, var(--danger)); }
+  &--free    { border: 1px solid currentColor; opacity: .75; }
 }
 
 /* Chevron */

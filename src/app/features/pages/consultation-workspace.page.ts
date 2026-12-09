@@ -1075,10 +1075,24 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
   markAsFreeAct(): void {
     this.billingChoice.set('free');
     this.isBillingModalOpen.set(false);
+    void this.persistBillingChoice();
+  }
+
+  // Enregistre « gratuite » / « à facturer » sur la consultation. Sans consultation
+  // enregistrée, le choix est envoyé juste après sa création (voir createConsultation).
+  private async persistBillingChoice(): Promise<void> {
+    const id = this.consultationId();
+    if (!id) return;
+    try {
+      await this.api.setConsultationNotBillable(id, this.billingChoice() === 'free');
+    } catch {
+      this.saveError.set('Le choix de facturation n\'a pas pu être enregistré. Réessayez.');
+    }
   }
 
   selectBillingChoice(choice: 'bill' | 'free'): void {
     this.billingChoice.set(choice);
+    void this.persistBillingChoice();
     if (choice === 'bill') {
       if (this.paymentSplits().length === 0) this.addPaymentSplit();
     } else {
@@ -1673,6 +1687,8 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     if (persisted) {
       this.billingState.set(persisted);
       this.billingChoice.set('bill');
+    } else if (consultation.notBillable) {
+      this.billingChoice.set('free');
     }
   }
 
@@ -1705,6 +1721,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
       this.cancelSafetySave();
       this.restoredDraftAt.set(null);
       this.consultationId.set(created.id);
+      if (this.billingChoice() === 'free') await this.persistBillingChoice();
       this.markSaved();
       // L'onglet affiché (?onglet=…) reste dans l'adresse ; « premiere » n'a plus lieu d'être.
       this.location.replaceState(`/patients/${patientId}/consultations/${created.id}`, this.tabQuery());

@@ -69,7 +69,10 @@ function buildWebosteoBase64() {
            INSERT INTO type_motif VALUES ('1', 'Adulte', 1), ('3', 'Nourrisson', 2);
            INSERT INTO motif VALUES ('m1', 'Lombalgie WebOsteo', 1, '1'), ('m2', 'Coliques', 1, '3'), ('m3', 'Sommeil', 2, '3');
            INSERT INTO motif_consultation VALUES (1, 'm2', 'depuis la naissance', '1'), (1, 'm3', '', '');
-           UPDATE consultation SET type_motifs = '3' WHERE id = 1;`);
+           UPDATE consultation SET type_motifs = '3' WHERE id = 1;
+           ALTER TABLE consultation ADD COLUMN etat_facturation TEXT;
+           UPDATE consultation SET etat_facturation = 'facturee' WHERE id = 1;
+           UPDATE consultation SET etat_facturation = 'non_facturable' WHERE id = 2;`);
   db.prepare('INSERT INTO personne VALUES (?,?,?)').run(1, 'patient', 1);
   db.prepare('INSERT INTO facture VALUES (?,?,?,?,?,?,?,?)').run(1, 1, '20240115', 50.0, 'paye', 'WEO-0001', 'EUR', 1);
   db.prepare('INSERT INTO facture_ligne VALUES (?,?,?,?,?,?)').run(1, 'Consultation', 1, 50.0, 0, 0);
@@ -211,6 +214,24 @@ describe('Import WebOsteo', () => {
     // La précision du motif coché est relue en clair par l'API.
     const r = await admin.get(`/api/patients/${consultations[0].patient_id}/consultations`);
     assert.match(JSON.stringify(r.body), /depuis la naissance/);
+  });
+
+  test('une consultation non facturable n est pas listée parmi les paiements en attente', async () => {
+    const db = openTestDb(server);
+    const rows = db.prepare('SELECT id, patient_id, not_billable FROM consultations ORDER BY started_at').all();
+    db.close();
+    assert.deepEqual(rows.map((r) => r.not_billable), [0, 1]);
+    const free = rows[1];
+    const pending = async () => (await admin.get('/api/dashboard')).body.pendingPayments.map((p) => p.invoiceNumber);
+    assert.ok(!(await pending()).includes(`CONS-${free.id}`));
+    const list = await admin.get(`/api/patients/${free.patient_id}/consultations`);
+    assert.equal(list.body.consultations.find((c) => c.id === free.id).notBillable, true);
+    // La case de l'écran de consultation : remise « à facturer », puis de nouveau gratuite.
+    assert.equal((await admin.put(`/api/consultations/${free.id}/billable`, { notBillable: false })).status, 200);
+    assert.ok((await pending()).includes(`CONS-${free.id}`));
+    assert.equal((await admin.put(`/api/consultations/${free.id}/billable`, { notBillable: true })).status, 200);
+    assert.ok(!(await pending()).includes(`CONS-${free.id}`));
+    assert.equal((await admin.put(`/api/consultations/${free.id}/billable`, { notBillable: 'oui' })).status, 400);
   });
 
   test('les consultations sont rattachées à l agenda, ou y reçoivent un rendez-vous', () => {

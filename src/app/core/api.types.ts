@@ -1091,6 +1091,8 @@ export type ConsultationRecord = {
   remarksHtml: string;
   status: string;
   billingInvoiceId?: number | null;
+  // Consultation gratuite ou non facturable : exclue des paiements en attente.
+  notBillable?: boolean;
 };
 
 export type ConsultationUpdatePayload = {

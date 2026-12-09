@@ -738,6 +738,8 @@
                           <span class="pd-billing-pill pd-billing-pill--{{ billing.paymentStatus }}">
                             {{ billing.paymentStatus === 'paid' ? 'Réglé' : billing.paymentStatus === 'partial' ? 'Partiel' : 'En attente' }}
                           </span>
+                        } @else if (consultation.notBillable) {
+                          <span class="pd-billing-pill pd-billing-pill--free">Gratuite</span>
                         }
                         <i class="fa-solid fa-chevron-down pd-consult-chevron" aria-hidden="true"></i>
                       </button>
