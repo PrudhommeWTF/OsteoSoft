@@ -17,8 +17,7 @@
 
 .page-head-link:hover,
 .page-head-link:focus-visible {
-  background: rgb(77 146 209 / 8%);
-  outline: none;
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
 }
 
 .panel {

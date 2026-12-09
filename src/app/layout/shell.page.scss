@@ -10,7 +10,8 @@
   height: 100dvh;
   min-height: 100dvh;
   display: grid;
-  grid-template-columns: 266px 1fr;
+  /* minmax(0, …) : la zone de contenu ne s'élargit jamais au-delà de l'écran */
+  grid-template-columns: 266px minmax(0, 1fr);
   overflow: hidden;
   background: var(--bg);
 }
@@ -458,8 +459,10 @@
 /* ═══════════════════════════════════════════ CONTENT ZONE ══════════════════════════════════════════ */
 .content-zone {
   display: grid;
-  grid-template-rows: 70px 1fr;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 70px minmax(0, 1fr);
   min-height: 0;
+  min-width: 0;
   overflow: hidden;
   background: var(--bg);
 }
@@ -552,7 +555,6 @@
   font-size: 13.5px;
   color: var(--text);
   font-family: inherit;
-  outline: none;
   transition: border-color 0.15s;
 
   &::placeholder {
@@ -763,14 +765,41 @@
   margin: 0 auto;
 }
 
+/* Fond cliquable derrière le menu : visible seulement sur téléphone */
+.sidebar-backdrop { display: none; }
+
 /* ════════════════════════════════════ MOBILE ════════════════════════════════════ */
 @media (max-width: 900px) {
   .shell {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .content-zone {
-    grid-template-rows: 70px 1fr;
+    grid-template-rows: 60px minmax(0, 1fr);
+  }
+
+  .topbar {
+    height: 60px;
+    padding: 0 12px;
+    gap: 8px;
+  }
+
+  .topbar-actions {
+    gap: 6px;
+    flex-shrink: 0;
+  }
+
+  /* Sur téléphone, les deux actions principales restent accessibles, réduites à leur icône */
+  .topbar-btn-label {
+    display: none;
+  }
+
+  .topbar-btn-outline,
+  .topbar-btn-primary {
+    width: 40px;
+    height: 40px;
+    padding: 0;
+    justify-content: center;
   }
 
   .sidebar {
@@ -778,13 +807,29 @@
     inset: 0 auto 0 0;
     width: min(266px, 90vw);
     transform: translateX(-102%);
-    transition: transform 0.18s ease;
+    /* Menu fermé : hors écran ET hors du parcours clavier */
+    visibility: hidden;
+    transition: transform 0.18s ease, visibility 0s linear 0.18s;
+    overscroll-behavior: contain;
+    padding-bottom: env(safe-area-inset-bottom);
     z-index: 20;
     overflow-y: auto;
   }
 
+  .sidebar-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 19;
+    border: none;
+    padding: 0;
+    background: rgba(0 0 0 / 0.35);
+  }
+
   .shell-mobile-open .sidebar {
     transform: translateX(0);
+    visibility: visible;
+    transition: transform 0.18s ease, visibility 0s;
   }
 
   .menu-btn {
@@ -793,12 +838,16 @@
 
   .topbar-title {
     flex: 1;
+    min-width: 0;
     max-width: none;
   }
 
   .page-title {
     max-width: none;
     font-size: 17px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .page-subtitle {
@@ -809,11 +858,17 @@
     display: none;
   }
 
-  .topbar-btn-outline {
-    display: none;
-  }
-
   .page-content {
     padding: 16px 16px 32px;
   }
+}
+
+/* Le contenu reçoit le focus par le lien « Aller au contenu » : pas d'anneau autour de toute la page. */
+.page-content:focus { outline: none; }
+
+/* Suggestion choisie au clavier dans la recherche de patient */
+.search-result-item.search-result-item--active {
+  background: var(--accent-soft);
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
 }

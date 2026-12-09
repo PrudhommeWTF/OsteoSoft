@@ -6,6 +6,7 @@
         <select
           id="agenda-office-filter"
           class="ag-filter-select"
+          name="agenda-office-filter"
           [value]="selectedOfficeId() ?? ''"
           (change)="onSelectedOfficeChange($any($event.target).value)">
           <option value="">Tous les cabinets</option>
@@ -44,12 +45,12 @@
 <!-- Modal Export -->
 @if (isExportModalOpen()) {
   <div class="ag-modal-backdrop" (click)="closeExportModal()" aria-hidden="true"></div>
-  <div class="ag-modal-wrap" role="dialog" aria-modal="true" aria-labelledby="export-agenda-modal-title">
+  <div class="ag-modal-wrap" role="dialog" aria-modal="true" aria-labelledby="export-agenda-modal-title" appDialogFocus (dialogEscape)="isExportingAgenda() || closeExportModal()">
     <div class="ag-modal">
       <div class="ag-modal-header">
-        <h3 id="export-agenda-modal-title" class="ag-modal-title">
+        <h2 id="export-agenda-modal-title" class="ag-modal-title">
           <i class="fa-solid fa-file-export" aria-hidden="true"></i>Exporter l'agenda
-        </h3>
+        </h2>
         <button type="button" class="ag-modal-close" aria-label="Fermer" (click)="closeExportModal()" [disabled]="isExportingAgenda()">
           <i class="fa-solid fa-xmark" aria-hidden="true"></i>
         </button>
@@ -67,10 +68,10 @@
           Annuler
         </button>
         <div class="ag-modal-footer-actions">
-          <button type="button" class="ag-modal-btn-outline" (click)="exportAgenda('json')" [disabled]="isExportingAgenda()">
+          <button type="button" class="ag-modal-btn-outline" (click)="exportAgenda('json')" [disabled]="isExportingAgenda()" [attr.aria-busy]="isExportingAgenda()">
             <i class="fa-solid fa-file-code" aria-hidden="true"></i>JSON
           </button>
-          <button type="button" class="ag-modal-btn-primary" (click)="exportAgenda('excel')" [disabled]="isExportingAgenda()">
+          <button type="button" class="ag-modal-btn-primary" (click)="exportAgenda('excel')" [disabled]="isExportingAgenda()" [attr.aria-busy]="isExportingAgenda()">
             <i class="fa-solid fa-file-excel" aria-hidden="true"></i>Excel
           </button>
         </div>
@@ -82,110 +83,77 @@
 <!-- Modal Créer Rendez-vous -->
 @if (isCreateModalOpen()) {
   <div class="ag-modal-backdrop" (click)="closeCreateModal()" aria-hidden="true"></div>
-  <div class="ag-modal-wrap" role="dialog" aria-modal="true" aria-labelledby="create-appointment-modal-title">
+  <div class="ag-modal-wrap" role="dialog" aria-modal="true" aria-labelledby="create-appointment-modal-title" appDialogFocus (dialogEscape)="isCreatingAppointment() || closeCreateModal()">
     <div class="ag-modal ag-modal--lg">
       <div class="ag-modal-header">
-        <h3 id="create-appointment-modal-title" class="ag-modal-title">
+        <h2 id="create-appointment-modal-title" class="ag-modal-title">
           <i class="fa-solid fa-calendar-plus" aria-hidden="true"></i>Nouveau rendez-vous
-        </h3>
+        </h2>
         <button type="button" class="ag-modal-close" aria-label="Fermer" (click)="closeCreateModal()" [disabled]="isCreatingAppointment()">
           <i class="fa-solid fa-xmark" aria-hidden="true"></i>
         </button>
       </div>
 
       <div class="ag-modal-body ag-modal-body--scroll">
-        @if (createAppointmentError()) {
-          <div class="ag-modal-alert" role="alert">{{ createAppointmentError() }}</div>
-        }
-        @if (createAppointmentSuccess()) {
-          <div class="ag-modal-alert ag-modal-alert--ok" role="status">{{ createAppointmentSuccess() }}</div>
-        }
-
-        <form [formGroup]="createAppointmentForm" (ngSubmit)="createAppointment()" novalidate>
+        <!-- Entrée dans un champ = bouton « Créer le rendez-vous » (relié par l'attribut form). -->
+        <form id="create-appointment-form" [formGroup]="createAppointmentForm" (ngSubmit)="createAppointment()" novalidate>
           <div class="ag-form-fields">
 
-            <!-- Cabinet + Praticien -->
-            <div class="ag-form-grid-2">
-              <div class="ag-form-field">
-                <label class="ag-form-label" for="create-office">Cabinet <span class="ag-form-required">*</span></label>
-                <select
-                  id="create-office"
-                  class="ag-form-select"
-                  [value]="selectedOfficeId() ?? ''"
-                  [disabled]="isCreatingAppointment()"
-                  (change)="onCreateOfficeChange($any($event.target).value)"
-                >
-                  @for (office of officeOptions(); track office.id) {
-                    <option [value]="office.id">{{ office.name }}</option>
-                  }
-                </select>
-              </div>
-              <div class="ag-form-field">
-                <label class="ag-form-label" for="create-practitioner">Praticien <span class="ag-form-required">*</span></label>
-                <select
-                  id="create-practitioner"
-                  class="ag-form-select"
-                  formControlName="practitioner"
-                  [disabled]="isCreatingAppointment()"
-                >
-                  <option value="">— Sélectionner —</option>
-                  @for (p of practitioners(); track p.id) {
-                    <option [value]="p.displayName || p.username">{{ p.displayName || p.username }}</option>
-                  }
-                </select>
-              </div>
-            </div>
-
-            <!-- Rendez-vous privé -->
-            <div class="ag-form-check">
-              <input
-                id="create-private"
-                class="ag-form-check-input"
-                type="checkbox"
-                [checked]="createAppointmentForm.controls.isPrivate.value"
+            <!-- Type de créneau -->
+            <div class="ag-patient-toggle" role="group" aria-label="Type de rendez-vous">
+              <button
+                type="button"
+                class="ag-patient-toggle-btn"
+                [class.ag-patient-toggle-btn--active]="!createAppointmentForm.controls.isPrivate.value"
+                [attr.aria-pressed]="!createAppointmentForm.controls.isPrivate.value"
                 [disabled]="isCreatingAppointment()"
-                (change)="onCreatePrivateToggle($any($event.target).checked)"
-              />
-              <label class="ag-form-check-label" for="create-private">
-                <i class="fa-solid fa-lock" aria-hidden="true"></i>
-                <span>
-                  <strong>Rendez-vous privé</strong>
-                  <span class="ag-form-check-hint">Créneau bloqué, sans patient (congé, réunion, déjeuner…)</span>
-                </span>
-              </label>
+                (click)="onCreatePrivateToggle(false)"
+              >
+                <i class="fa-solid fa-user" aria-hidden="true"></i>Avec un patient
+              </button>
+              <button
+                type="button"
+                class="ag-patient-toggle-btn"
+                [class.ag-patient-toggle-btn--active]="createAppointmentForm.controls.isPrivate.value"
+                [attr.aria-pressed]="createAppointmentForm.controls.isPrivate.value"
+                [disabled]="isCreatingAppointment()"
+                title="Congé, réunion, déjeuner… un créneau bloqué sans patient"
+                (click)="onCreatePrivateToggle(true)"
+              >
+                <i class="fa-solid fa-lock" aria-hidden="true"></i>Créneau personnel
+              </button>
             </div>
 
-            @if (!createAppointmentForm.controls.isPrivate.value) {
-              <!-- Patient -->
-              <div class="ag-form-field">
-                <label class="ag-form-label">Patient</label>
-                <div class="ag-patient-toggle">
-                  <button
-                    type="button"
-                    class="ag-patient-toggle-btn"
-                    [class.ag-patient-toggle-btn--active]="createPatientMode() === 'existing'"
-                    [disabled]="isCreatingAppointment()"
-                    (click)="setCreatePatientMode('existing')"
-                  >
-                    <i class="fa-solid fa-user" aria-hidden="true"></i>Patient existant
-                  </button>
-                  <button
-                    type="button"
-                    class="ag-patient-toggle-btn"
-                    [class.ag-patient-toggle-btn--active]="createPatientMode() === 'new'"
-                    [disabled]="isCreatingAppointment()"
-                    (click)="setCreatePatientMode('new')"
-                  >
-                    <i class="fa-solid fa-user-plus" aria-hidden="true"></i>Nouveau patient
-                  </button>
-                </div>
+            <!-- 1 · Pour qui ? -->
+            <section class="ag-step">
+              <h3 class="ag-step-title"><span class="ag-step-num" aria-hidden="true">1</span>{{ createAppointmentForm.controls.isPrivate.value ? 'Quel créneau\u00a0?' : 'Pour qui\u00a0?' }}</h3>
 
-                @if (createPatientMode() === 'existing') {
+              @if (!createAppointmentForm.controls.isPrivate.value) {
+                @if (selectedCreatePatient(); as selectedPatient) {
+                  <div class="ag-patient-selected">
+                    <span class="ag-patient-selected-avatar" aria-hidden="true">{{ getInitials(selectedPatient.fullName) }}</span>
+                    <span class="ag-patient-selected-text">
+                      <strong [attr.title]="selectedPatient.fullName">{{ selectedPatient.fullName }}</strong>
+                      @if (selectedPatient.phone && selectedPatient.phone !== 'Non renseigne') {
+                        <span class="ag-patient-result-phone tabular-nums">{{ selectedPatient.phone }}</span>
+                      }
+                    </span>
+                    <button type="button" class="ag-patient-change" (click)="clearSelectedCreatePatient()">Changer</button>
+                  </div>
+                } @else if (createPatientMode() === 'existing') {
                   <div class="ag-patient-search-wrap">
+                    <label class="visually-hidden" for="create-patient-search">Rechercher un patient</label>
                     <input
+                      id="create-patient-search"
                       type="search"
+                      name="create-patient-search"
                       class="ag-form-input"
-                      placeholder="Tapez nom ou prénom du patient"
+                      placeholder="Ex. : Lefèvre Camille…"
+                      autocomplete="off"
+                      spellcheck="false"
+                      appAutofocus
+                      [attr.aria-invalid]="createAppointmentError() && createErrorField() === 'create-patient-search' ? 'true' : null"
+                      [attr.aria-describedby]="createAppointmentError() && createErrorField() === 'create-patient-search' ? 'create-appointment-field-error' : null"
                       [value]="createPatientSearch()"
                       [disabled]="isCreatingAppointment()"
                       (input)="onCreatePatientSearchChange($any($event.target).value || '')"
@@ -194,113 +162,223 @@
                       <div class="ag-patient-results">
                         @for (result of createPatientResults(); track result.id) {
                           <button type="button" class="ag-patient-result" (click)="selectCreatePatient(result)">
-                            <span>{{ result.fullName }}</span>
-                            <span class="ag-patient-result-phone">{{ result.phone || 'Tel. non renseigné' }}</span>
+                            <span class="ag-patient-result-name">{{ result.fullName }}</span>
+                            <span class="ag-patient-result-phone tabular-nums">{{ result.phone && result.phone !== 'Non renseigne' ? result.phone : 'Téléphone non renseigné' }}</span>
                           </button>
                         }
                       </div>
                     }
                   </div>
-                  @if (isSearchingCreatePatient()) {
-                    <div class="ag-form-hint">Recherche en cours…</div>
-                  } @else if (createPatientSearch().trim().length >= 2 && createPatientResults().length === 0 && !selectedCreatePatient()) {
-                    <div class="ag-form-hint">Aucun patient trouvé.</div>
-                  }
-                  @if (selectedCreatePatient(); as selectedPatient) {
-                    <div class="ag-patient-selected">
-                      <span>Patient sélectionné : <strong>{{ selectedPatient.fullName }}</strong></span>
-                      <button type="button" class="ag-patient-change" (click)="clearSelectedCreatePatient()">Changer</button>
+                  <div class="ag-form-hint" role="status" aria-live="polite">
+                    @if (isSearchingCreatePatient()) {
+                      Recherche en cours…
+                    } @else if (createPatientSearch().trim().length >= 2 && createPatientResults().length === 0) {
+                      Aucun patient à ce nom.
+                    }
+                  </div>
+                  @if (createAppointmentError() && createErrorField() === 'create-patient-search') {
+                    <div id="create-appointment-field-error" class="ag-field-error" role="alert">
+                      <i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i>{{ createAppointmentError() }}
                     </div>
                   }
+                  <button type="button" class="ag-link-btn" (click)="setCreatePatientMode('new')">
+                    <i class="fa-solid fa-user-plus" aria-hidden="true"></i>C'est un nouveau patient
+                  </button>
                 } @else {
                   <div class="ag-form-grid-2">
                     <div class="ag-form-field">
                       <label class="ag-form-label" for="create-patient-lastname">Nom</label>
-                      <input id="create-patient-lastname" type="text" class="ag-form-input" formControlName="patientLastName" [disabled]="isCreatingAppointment()" />
+                      <input id="create-patient-lastname" type="text" name="create-patient-lastname" class="ag-form-input" formControlName="patientLastName" autocomplete="off" spellcheck="false" appAutofocus
+                        [attr.aria-invalid]="createAppointmentError() && createErrorField() === 'create-patient-lastname' ? 'true' : null"
+                        [attr.aria-describedby]="createAppointmentError() && createErrorField() === 'create-patient-lastname' ? 'create-appointment-field-error' : null" />
                     </div>
                     <div class="ag-form-field">
                       <label class="ag-form-label" for="create-patient-firstname">Prénom</label>
-                      <input id="create-patient-firstname" type="text" class="ag-form-input" formControlName="patientFirstName" [disabled]="isCreatingAppointment()" />
+                      <input id="create-patient-firstname" type="text" name="create-patient-firstname" class="ag-form-input" formControlName="patientFirstName" autocomplete="off" spellcheck="false"
+                        [attr.aria-invalid]="createAppointmentError() && createErrorField() === 'create-patient-firstname' ? 'true' : null"
+                        [attr.aria-describedby]="createAppointmentError() && createErrorField() === 'create-patient-firstname' ? 'create-appointment-field-error' : null" />
                     </div>
                   </div>
+                  @if (createAppointmentError() && createErrorField() === 'create-patient-lastname') {
+                    <div id="create-appointment-field-error" class="ag-field-error" role="alert">
+                      <i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i>{{ createAppointmentError() }}
+                    </div>
+                  }
+                  @if (createAppointmentError() && createErrorField() === 'create-patient-firstname') {
+                    <div id="create-appointment-field-error" class="ag-field-error" role="alert">
+                      <i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i>{{ createAppointmentError() }}
+                    </div>
+                  }
+                  <div class="ag-form-hint">Le nom suffit pour réserver. Sa fiche complète se crée le jour de sa venue.</div>
+                  <button type="button" class="ag-link-btn" (click)="setCreatePatientMode('existing')">
+                    <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>Chercher un patient déjà enregistré
+                  </button>
                 }
-              </div>
-            } @else {
-              <div class="ag-form-field">
-                <label class="ag-form-label" for="create-private-reason">Intitulé du créneau</label>
-                <input
-                  id="create-private-reason"
-                  type="text"
-                  class="ag-form-input"
-                  formControlName="privateReason"
-                  placeholder="Ex: Administration, pause, déplacement"
-                  [disabled]="isCreatingAppointment()"
-                />
-              </div>
-            }
+              } @else {
+                <div class="ag-form-field">
+                  <label class="ag-form-label" for="create-private-reason">Intitulé du créneau</label>
+                  <input
+                    id="create-private-reason"
+                    type="text"
+                    name="create-private-reason"
+                    class="ag-form-input"
+                    formControlName="privateReason"
+                    placeholder="Ex.&nbsp;: congé, réunion, déjeuner…"
+                    autocomplete="off"
+                    appAutofocus
+                    [attr.aria-invalid]="createAppointmentError() && createErrorField() === 'create-private-reason' ? 'true' : null"
+                    [attr.aria-describedby]="createAppointmentError() && createErrorField() === 'create-private-reason' ? 'create-appointment-field-error' : null"
+                  />
+                  @if (createAppointmentError() && createErrorField() === 'create-private-reason') {
+                    <div id="create-appointment-field-error" class="ag-field-error" role="alert">
+                      <i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i>{{ createAppointmentError() }}
+                    </div>
+                  }
+                </div>
+              }
+            </section>
 
-            <!-- Date + Heure + Durée -->
-            <div class="ag-form-grid-3">
-              <div class="ag-form-field">
-                <label class="ag-form-label" for="create-slot-date">Date</label>
-                <app-date-picker id="create-slot-date" mode="date" formControlName="slotDate" />
+            <!-- 2 · Quand ? -->
+            <section class="ag-step">
+              <h3 class="ag-step-title"><span class="ag-step-num" aria-hidden="true">2</span>Quand&nbsp;?</h3>
+              <div class="ag-form-grid-2">
+                <div class="ag-form-field">
+                  <label class="ag-form-label" for="create-slot-date">Date</label>
+                  <app-date-picker id="create-slot-date" mode="date" formControlName="slotDate" />
+                  @if (createAppointmentError() && createErrorField() === 'create-slot-date') {
+                    <div id="create-appointment-field-error" class="ag-field-error" role="alert">
+                      <i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i>{{ createAppointmentError() }}
+                    </div>
+                  }
+                </div>
+                <div class="ag-form-field">
+                  <label class="ag-form-label" for="create-slot-time">Heure</label>
+                  <input
+                    id="create-slot-time"
+                    type="time"
+                    name="create-slot-time"
+                    class="ag-form-input tabular-nums"
+                    step="900"
+                    autocomplete="off"
+                    [value]="selectedSlotTime()"
+                    (input)="selectTimeSlot($any($event.target).value)"
+                    [disabled]="isCreatingAppointment()"
+                    [attr.aria-invalid]="createAppointmentError() && createErrorField() === 'create-slot-time' ? 'true' : null"
+                    [attr.aria-describedby]="createAppointmentError() && createErrorField() === 'create-slot-time' ? 'create-appointment-field-error' : null"
+                  />
+                  @if (createAppointmentError() && createErrorField() === 'create-slot-time') {
+                    <div id="create-appointment-field-error" class="ag-field-error" role="alert">
+                      <i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i>{{ createAppointmentError() }}
+                    </div>
+                  }
+                </div>
               </div>
-              <div class="ag-form-field">
-                <label class="ag-form-label" for="create-slot-time">Heure</label>
-                <input
-                  id="create-slot-time"
-                  type="time"
-                  class="ag-form-input"
-                  step="900"
-                  [value]="selectedSlotTime()"
-                  (input)="selectTimeSlot($any($event.target).value)"
-                  [disabled]="isCreatingAppointment()"
-                />
-              </div>
-              <div class="ag-form-field">
-                <label class="ag-form-label" for="create-duration">Durée</label>
-                <select
-                  id="create-duration"
-                  class="ag-form-select"
-                  formControlName="durationMinutes"
-                  [disabled]="isCreatingAppointment()"
-                >
-                  <option value="30">30 min</option>
-                  <option value="45">45 min</option>
-                  <option value="60">1 h</option>
-                  <option value="90">1 h 30</option>
-                </select>
-              </div>
-            </div>
 
-            <!-- Motif -->
-            <div class="ag-form-field">
-              <label class="ag-form-label" for="create-reason">Motif <span class="ag-form-optional">(facultatif)</span></label>
+              @if (availableTimeSlots().length > 0) {
+                <div class="ag-slot-block">
+                  <span id="create-slot-grid-label" class="ag-form-label">Horaires de la journée <span class="ag-form-optional">· cliquez pour choisir</span></span>
+                  <div class="ag-slot-grid tabular-nums" role="group" aria-labelledby="create-slot-grid-label">
+                    @for (slot of availableTimeSlots(); track slot.time) {
+                      <button
+                        type="button"
+                        class="ag-slot-btn"
+                        [class.ag-slot-btn--selected]="selectedSlotTime() === slot.time"
+                        [class.ag-slot-btn--occupied]="slot.occupied"
+                        [disabled]="slot.occupied || isCreatingAppointment()"
+                        [attr.aria-pressed]="selectedSlotTime() === slot.time"
+                        [attr.aria-label]="slot.label + (slot.occupied ? ' — déjà pris' : ' — libre')"
+                        (click)="selectTimeSlot(slot.time)"
+                      >{{ slot.label }}</button>
+                    }
+                  </div>
+                  <span class="ag-form-hint">Les horaires barrés sont déjà pris. Durée d'une séance&nbsp;: {{ sessionDurationLabel() }}.</span>
+                </div>
+              }
+            </section>
+
+            <!-- 3 · Motif -->
+            <section class="ag-step">
+              <h3 class="ag-step-title">
+                <span class="ag-step-num" aria-hidden="true">3</span>
+                <label for="create-reason">Motif</label>
+                <span class="ag-form-optional">facultatif</span>
+              </h3>
               <input
                 id="create-reason"
                 type="text"
+                name="create-reason"
                 class="ag-form-input"
                 formControlName="reason"
-                placeholder="Ex: Suivi, bilan, traitement…"
-                [disabled]="isCreatingAppointment()"
+                autocomplete="off"
+                placeholder="Ex.&nbsp;: mal de dos, suivi, bilan…"
               />
-            </div>
+            </section>
+
+            <!-- Cabinet + Praticien : affichés seulement s'il y a un choix à faire -->
+            @if (officeOptions().length > 1 || practitioners().length > 1) {
+              <div class="ag-form-grid-2">
+                @if (officeOptions().length > 1) {
+                  <div class="ag-form-field">
+                    <label class="ag-form-label" for="create-office">Cabinet</label>
+                    <select
+                      id="create-office"
+                      class="ag-form-select"
+                      name="create-office"
+                      [value]="selectedOfficeId() ?? ''"
+                      [disabled]="isCreatingAppointment()"
+                      (change)="onCreateOfficeChange($any($event.target).value)"
+                    >
+                      @for (office of officeOptions(); track office.id) {
+                        <option [value]="office.id">{{ office.name }}</option>
+                      }
+                    </select>
+                  </div>
+                }
+                @if (practitioners().length > 1) {
+                  <div class="ag-form-field">
+                    <label class="ag-form-label" for="create-practitioner">Praticien</label>
+                    <select id="create-practitioner" name="create-practitioner" class="ag-form-select" formControlName="practitioner">
+                      @for (p of practitioners(); track p.id) {
+                        <option [value]="p.displayName || p.username">{{ p.displayName || p.username }}</option>
+                      }
+                    </select>
+                  </div>
+                }
+              </div>
+            }
 
           </div>
         </form>
       </div>
 
+      @if (createAppointmentError() && !createErrorField()) {
+        <div class="ag-modal-alert ag-modal-alert--footer" role="alert">
+          <i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i>{{ createAppointmentError() }}
+        </div>
+      }
+      @if (createAppointmentSuccess()) {
+        <div class="ag-modal-alert ag-modal-alert--ok ag-modal-alert--footer" role="status">
+          <i class="fa-solid fa-circle-check" aria-hidden="true"></i>{{ createAppointmentSuccess() }}
+        </div>
+      }
+
       <div class="ag-modal-footer">
         <button type="button" class="ag-modal-btn-ghost" (click)="closeCreateModal()" [disabled]="isCreatingAppointment()">
           Annuler
         </button>
-        <button type="button" class="ag-modal-btn-primary" (click)="createAppointment()" [disabled]="isCreatingAppointment()">
-          @if (isCreatingAppointment()) {
-            <i class="fa-solid fa-circle-notch fa-spin" aria-hidden="true"></i>Création…
-          } @else {
-            <i class="fa-solid fa-check" aria-hidden="true"></i>Créer le rendez-vous
+        <div class="ag-modal-footer-actions">
+          @if (createSummary()) {
+            <span class="ag-modal-summary tabular-nums">{{ createSummary() }}</span>
           }
-        </button>
+          <button type="submit" form="create-appointment-form" class="ag-modal-btn-primary" [disabled]="isCreatingAppointment()" [attr.aria-busy]="isCreatingAppointment()">
+            @if (isCreatingAppointment()) {
+              <i class="fa-solid fa-circle-notch fa-spin" aria-hidden="true"></i>
+            } @else {
+              <i class="fa-solid fa-check" aria-hidden="true"></i>
+            }
+            Créer le rendez-vous
+          </button>
+        </div>
       </div>
     </div>
   </div>

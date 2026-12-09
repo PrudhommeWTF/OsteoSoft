@@ -1,14 +1,15 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal } from '@angular/core';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
 import { ApiService } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
 import { OfficeOption, Patient } from '../../core/api.types';
 import { sanitizeCellValue } from '../../core/xlsx-export.utils';
+import { DialogFocusDirective } from '../../core/dialog-focus.directive';
 
 @Component({
   selector: 'app-patients-page',
-  imports: [RouterLink],
+  imports: [RouterLink, DialogFocusDirective],
   templateUrl: './patients.page.html',
   styleUrl: './patients.page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush
@@ -16,9 +17,17 @@ import { sanitizeCellValue } from '../../core/xlsx-export.utils';
 export class PatientsPage {
   private readonly api = inject(ApiService);
   private readonly authService = inject(AuthService);
+  private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+  private searchUrlTimer: ReturnType<typeof setTimeout> | null = null;
 
   readonly search = signal('');
+  readonly pageSizeOptions = [10, 25, 50, 100];
+  readonly pageSize = signal(25);
+  readonly currentPage = signal(1);
   readonly patients = signal<Patient[]>([]);
+  // Affichage uniquement : évite de montrer « aucun patient » pendant le chargement
+  readonly isLoading = signal(true);
   readonly selectedOfficeId = signal<number | null>(this.authService.activeOfficeId());
   readonly isAllOfficesOverride = signal(false);
   readonly officeOptions = computed<OfficeOption[]>(() => this.authService.offices());
@@ -42,7 +51,55 @@ export class PatientsPage {
   });
 
   constructor() {
+    this.restoreFromUrl();
+    inject(DestroyRef).onDestroy(() => {
+      if (this.searchUrlTimer) clearTimeout(this.searchUrlTimer);
+    });
     void this.load();
+  }
+
+  /**
+   * État partageable dans l'adresse de la page : recherche (q), page, nombre de
+   * lignes (parPage) et « tous les cabinets » (cabinet=tous). Un lien copié ou
+   * le bouton Retour du navigateur retrouve ainsi la même liste.
+   */
+  private restoreFromUrl(): void {
+    const params = this.route.snapshot.queryParamMap;
+    this.search.set(params.get('q') ?? '');
+
+    const size = Number(params.get('parPage'));
+    if (this.pageSizeOptions.includes(size)) {
+      this.pageSize.set(size);
+    }
+
+    const page = Number(params.get('page'));
+    if (Number.isInteger(page) && page > 1) {
+      this.currentPage.set(page);
+    }
+
+    if (params.get('cabinet') === 'tous' && this.authService.offices().length > 1) {
+      this.isAllOfficesOverride.set(true);
+      this.selectedOfficeId.set(null);
+    }
+  }
+
+  private syncUrl(): void {
+    // Ne jamais interrompre une navigation déjà lancée (clic sur un patient).
+    if (this.router.currentNavigation()) {
+      return;
+    }
+
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: {
+        q: this.search().trim() || null,
+        page: this.currentPage() > 1 ? this.currentPage() : null,
+        parPage: this.pageSize() !== 25 ? this.pageSize() : null,
+        cabinet: this.isAllOfficesOverride() ? 'tous' : null
+      },
+      queryParamsHandling: 'merge',
+      replaceUrl: true
+    });
   }
 
   readonly filteredPatients = computed(() => {
@@ -54,8 +111,6 @@ export class PatientsPage {
     return this.patients().filter((patient) => patient.fullName.toLowerCase().includes(query));
   });
 
-  readonly pageSize = signal(25);
-  readonly currentPage = signal(1);
 
   readonly totalPages = computed(() => Math.max(1, Math.ceil(this.filteredPatients().length / this.pageSize())));
   readonly safeCurrentPage = computed(() => Math.min(this.currentPage(), this.totalPages()));
@@ -75,17 +130,17 @@ export class PatientsPage {
     return this.filteredPatients().slice((page - 1) * size, page * size);
   });
 
-  readonly pageSizeOptions = [10, 25, 50, 100];
-
   setPageSize(size: number): void {
     this.pageSize.set(size);
     this.currentPage.set(1);
+    this.syncUrl();
   }
 
   goToPrevPage(): void {
     const page = this.safeCurrentPage();
     if (page > 1) {
       this.currentPage.set(page - 1);
+      this.syncUrl();
     }
   }
 
@@ -93,6 +148,7 @@ export class PatientsPage {
     const page = this.safeCurrentPage();
     if (page < this.totalPages()) {
       this.currentPage.set(page + 1);
+      this.syncUrl();
     }
   }
 
@@ -101,6 +157,9 @@ export class PatientsPage {
     const query = target?.value ?? '';
     this.search.set(query);
     this.currentPage.set(1);
+    // Adresse mise à jour après une courte pause, pas à chaque lettre tapée.
+    if (this.searchUrlTimer) clearTimeout(this.searchUrlTimer);
+    this.searchUrlTimer = setTimeout(() => this.syncUrl(), 300);
   }
 
   async onOfficeChange(value: string): Promise<void> {
@@ -114,11 +173,13 @@ export class PatientsPage {
       this.isAllOfficesOverride.set(true);
       this.selectedOfficeId.set(null);
       this.currentPage.set(1);
+      this.syncUrl();
       await this.load();
       return;
     }
 
     this.isAllOfficesOverride.set(false);
+    this.syncUrl();
     if (nextOfficeId === this.selectedOfficeId() && this.authService.activeOfficeId() === nextOfficeId) {
       return;
     }
@@ -225,7 +286,7 @@ export class PatientsPage {
 
       this.closeExportModal();
     } catch {
-      this.exportPatientsError.set('Impossible d\'exporter la liste des patients pour le moment.');
+      this.exportPatientsError.set('La liste n’a pas pu être téléchargée. Réessayez dans un instant.');
     } finally {
       this.isExportingPatients.set(false);
     }
@@ -241,7 +302,7 @@ export class PatientsPage {
     today.setHours(0, 0, 0, 0);
     const tomorrow = new Date(today);
     tomorrow.setDate(today.getDate() + 1);
-    if (appt.getTime() === today.getTime()) return "Aujourd'hui";
+    if (appt.getTime() === today.getTime()) return 'Aujourd’hui';
     if (appt.getTime() === tomorrow.getTime()) return 'Demain';
     return `${this.DAY_NAMES[appt.getDay()]} ${appt.getDate()} ${this.MONTH_NAMES[appt.getMonth()]}`;
   }
@@ -256,6 +317,11 @@ export class PatientsPage {
   }
 
   private async load(search = ''): Promise<void> {
-    this.patients.set(await this.api.getPatients(search, this.selectedOfficeId()));
+    this.isLoading.set(true);
+    try {
+      this.patients.set(await this.api.getPatients(search, this.selectedOfficeId()));
+    } finally {
+      this.isLoading.set(false);
+    }
   }
 }

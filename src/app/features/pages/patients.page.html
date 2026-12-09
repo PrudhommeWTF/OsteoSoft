@@ -1,26 +1,27 @@
 <!-- ── Export modal (Bootstrap) ── -->
 @if (isExportModalOpen()) {
-  <div class="modal fade show d-block" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="export-patients-modal-title">
+  <div class="modal fade show d-block" role="dialog" aria-modal="true" aria-labelledby="export-patients-modal-title" appDialogFocus (dialogEscape)="closeExportModal()">
     <div class="modal-dialog modal-dialog-centered">
       <div class="modal-content">
         <div class="modal-header">
-          <h3 id="export-patients-modal-title" class="modal-title h5 mb-0">Exporter la liste des patients</h3>
+          <h2 id="export-patients-modal-title" class="modal-title h5 mb-0">Exporter la liste des patients</h2>
           <button type="button" class="btn-close" aria-label="Fermer" (click)="closeExportModal()" [disabled]="isExportingPatients()"></button>
         </div>
         <div class="modal-body">
-          <p class="mb-3 text-secondary">Choisissez le format d'export pour la liste des patients actuellement affichée.</p>
+          <p class="mb-3 text-secondary">La liste des patients affichée à l’écran sera téléchargée sur votre ordinateur, dans un fichier Excel.</p>
           @if (exportPatientsError()) {
-            <div class="alert alert-danger mb-0">{{ exportPatientsError() }}</div>
+            <div class="alert alert-danger mb-0" role="alert">{{ exportPatientsError() }}</div>
           }
         </div>
         <div class="modal-footer gap-2">
           <button type="button" class="btn btn-secondary" (click)="closeExportModal()" [disabled]="isExportingPatients()">Annuler</button>
-          <button type="button" class="btn btn-outline-primary" (click)="exportPatients('json')" [disabled]="isExportingPatients()">
-            <i class="fa-solid fa-file-code me-2"></i>JSON
+          <button type="button" class="btn btn-outline-secondary" title="Format technique, utile pour un informaticien" (click)="exportPatients('json')" [disabled]="isExportingPatients()">
+            <i class="fa-solid fa-file-code me-2" aria-hidden="true"></i>Format technique (JSON)
           </button>
           <button type="button" class="btn btn-primary" (click)="exportPatients('excel')" [disabled]="isExportingPatients()">
-            <i class="fa-solid fa-file-excel me-2"></i>Excel
+            <i class="fa-solid fa-file-excel me-2" aria-hidden="true"></i>{{ isExportingPatients() ? 'Téléchargement…' : 'Télécharger en Excel' }}
           </button>
+          <span class="visually-hidden" role="status">{{ isExportingPatients() ? 'Téléchargement en cours…' : '' }}</span>
         </div>
       </div>
     </div>
@@ -31,19 +32,25 @@
 <!-- ── Page header ── -->
 <div class="pat-header">
   <div class="pat-header-left">
-    <label class="pat-filter-label" for="patients-office-select">Cabinet</label>
-    <select
-      id="patients-office-select"
-      class="pat-filter-select"
-      [value]="selectedOfficeId() ?? ''"
-      (change)="onOfficeChange($any($event.target).value)"
-    >
-      <option value="">Tous les cabinets</option>
-      @for (office of officeOptions(); track office.id) {
-        <option [value]="office.id">{{ office.name }}</option>
-      }
-    </select>
-    <span class="pat-count">{{ paginationInfo().total }} dossiers</span>
+    <!-- Le choix du cabinet n'est proposé que s'il y en a plusieurs -->
+    @if (officeOptions().length > 1) {
+      <label class="pat-filter-label" for="patients-office-select">Cabinet</label>
+      <select
+        id="patients-office-select"
+        class="pat-filter-select"
+        name="cabinet"
+        [value]="selectedOfficeId() ?? ''"
+        (change)="onOfficeChange($any($event.target).value)"
+      >
+        <option value="">Tous les cabinets</option>
+        @for (office of officeOptions(); track office.id) {
+          <option [value]="office.id">{{ office.name }}</option>
+        }
+      </select>
+    }
+    <span class="pat-count tabular-nums" [class.pat-count--alone]="officeOptions().length <= 1" role="status">
+      {{ paginationInfo().total }} {{ paginationInfo().total > 1 ? 'patients' : 'patient' }}
+    </span>
   </div>
   <div class="pat-header-right">
     <div class="pat-search-wrap">
@@ -51,20 +58,23 @@
       <input
         type="search"
         class="pat-search-input"
-        placeholder="Rechercher…"
+        name="recherche-patient"
+        autocomplete="off"
+        spellcheck="false"
+        placeholder="Rechercher par nom ou prénom…"
         [value]="search()"
         (input)="onSearch($event)"
-        aria-label="Rechercher un patient"
+        aria-label="Rechercher un patient par nom ou prénom"
       />
     </div>
     @if (canExportPatients()) {
       <button type="button" class="pat-btn-outline" (click)="openExportModal()">
         <i class="fa-solid fa-file-export" aria-hidden="true"></i>
-        Exporter
+        Exporter la liste
       </button>
     }
     @if (canCreatePatient()) {
-      <a class="pat-btn-primary" routerLink="/patients/nouveau" aria-label="Créer un nouveau patient">
+      <a class="pat-btn-primary" routerLink="/patients/nouveau">
         <i class="fa-solid fa-plus" aria-hidden="true"></i>
         Nouveau patient
       </a>
@@ -81,15 +91,32 @@
     <span class="pat-col-age">Âge</span>
     <span class="pat-col-phone">Téléphone</span>
     <span class="pat-col-visit">Dernière visite</span>
-    <span class="pat-col-next">Prochain RDV</span>
+    <span class="pat-col-next">Prochain rendez-vous</span>
     <span class="pat-col-arrow"></span>
   </div>
 
   <!-- Rows -->
-  @if (pagedPatients().length === 0) {
+  @if (isLoading() && patients().length === 0) {
+    <div class="pat-empty" role="status">
+      <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+      <span>Chargement des patients…</span>
+    </div>
+  } @else if (pagedPatients().length === 0) {
     <div class="pat-empty">
       <i class="fa-solid fa-user-group" aria-hidden="true"></i>
-      <span>Aucun patient trouvé</span>
+      @if (search().trim()) {
+        <strong class="pat-empty-title">Aucun patient à ce nom</strong>
+        <span>Vérifiez l’orthographe, ou créez sa fiche s’il s’agit d’un nouveau patient.</span>
+      } @else {
+        <strong class="pat-empty-title">Aucun patient pour l’instant</strong>
+        <span>Cette page affiche la liste de vos patients. Cliquez sur un patient pour ouvrir sa fiche.</span>
+      }
+      @if (canCreatePatient()) {
+        <a class="pat-btn-primary" routerLink="/patients/nouveau">
+          <i class="fa-solid fa-plus" aria-hidden="true"></i>
+          Créer un patient
+        </a>
+      }
     </div>
   } @else {
     @for (patient of pagedPatients(); track patient.id) {
@@ -99,7 +126,7 @@
             {{ getPatientInitials(patient.fullName) }}
           </span>
           <span class="pat-name-block">
-            <span class="pat-name">
+            <span class="pat-name" [title]="patient.fullName">
               @if (sexIcon(patient.sex); as icon) {
                 <i [class]="icon + ' pat-sex-icon ' + sexColorClass(patient.sex)" aria-hidden="true"></i>
               }
@@ -107,9 +134,9 @@
             </span>
           </span>
         </div>
-        <span class="pat-col-age">{{ patient.age != null ? patient.age + ' ans' : '—' }}</span>
-        <span class="pat-col-phone">{{ patient.phone || '—' }}</span>
-        <span class="pat-col-visit">{{ patient.lastVisit || '—' }}</span>
+        <span class="pat-col-age tabular-nums">{{ patient.age != null ? patient.age + '\u00a0ans' : '—' }}</span>
+        <span class="pat-col-phone tabular-nums">{{ patient.phone || '—' }}</span>
+        <span class="pat-col-visit tabular-nums">{{ patient.lastVisit || '—' }}</span>
         <span class="pat-col-next">
           @if (patient.nextAppointment) {
             <span class="pat-next-badge">
@@ -128,19 +155,20 @@
 
 <!-- ── Pagination ── -->
 <div class="pat-pagination">
-  <span class="pat-pag-info">
+  <span class="pat-pag-info tabular-nums">
     @if (paginationInfo().total === 0) {
-      Aucun résultat
+      Aucun patient à afficher
     } @else {
       {{ paginationInfo().from }}–{{ paginationInfo().to }} sur {{ paginationInfo().total }} patients
     }
   </span>
 
   <div class="pat-pag-controls">
-    <label class="pat-pag-size-label" for="patients-page-size">Par page</label>
+    <label class="pat-pag-size-label" for="patients-page-size">Patients par page</label>
     <select
       id="patients-page-size"
-      class="pat-pag-size-select"
+      class="pat-pag-size-select tabular-nums"
+      name="patients-par-page"
       [value]="pageSize()"
       (change)="setPageSize(+$any($event.target).value)"
     >
@@ -155,16 +183,18 @@
       [disabled]="safeCurrentPage() === 1"
       (click)="goToPrevPage()"
       aria-label="Page précédente"
+      title="Page précédente"
     >
       <i class="fa-solid fa-chevron-left" aria-hidden="true"></i>
     </button>
-    <span class="pat-pag-pages">{{ safeCurrentPage() }} / {{ totalPages() }}</span>
+    <span class="pat-pag-pages tabular-nums">Page {{ safeCurrentPage() }} sur {{ totalPages() }}</span>
     <button
       type="button"
       class="pat-pag-btn"
       [disabled]="safeCurrentPage() === totalPages()"
       (click)="goToNextPage()"
       aria-label="Page suivante"
+      title="Page suivante"
     >
       <i class="fa-solid fa-chevron-right" aria-hidden="true"></i>
     </button>

@@ -1,7 +1,7 @@
-import { ChangeDetectionStrategy, Component, OnDestroy, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, OnDestroy, computed, effect, inject, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { ActivatedRoute } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
 import { ApiService } from '../../core/api.service';
@@ -165,13 +165,18 @@ Je vous remercie par avance, et vous prie d'agréer mes sincères salutations.`;
   imports: [ReactiveFormsModule, BsTooltipDirective, UpdatePanelComponent],
   templateUrl: './settings.page.html',
   styleUrl: './settings.page.scss',
-  changeDetection: ChangeDetectionStrategy.OnPush
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  host: {
+    '(document:keydown.escape)': 'onEscapeKey($event)'
+  }
 })
 export class SettingsPage implements OnDestroy {
   private readonly fb = inject(FormBuilder);
   private readonly api = inject(ApiService);
   private readonly auth = inject(AuthService);
   private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  private readonly hostElement = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly eurFormatter = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' });
 
   readonly accessDomains: AccessDomain[] = [
@@ -197,7 +202,7 @@ export class SettingsPage implements OnDestroy {
     },
     {
       id: 'patients-list',
-      label: 'Listing Patients',
+      label: 'Liste des patients',
       icon: 'fa-solid fa-list-ul',
       description: 'Visibilité de la liste des patients, recherche rapide et navigation vers les dossiers individuels.',
       permissions: [
@@ -229,7 +234,7 @@ export class SettingsPage implements OnDestroy {
       permissions: [
         { id: 'read-billing-kpis', label: 'Voir les indicateurs financiers' },
         { id: 'create-invoice', label: 'Créer une facture' },
-        { id: 'customize-invoice-template', label: 'Personnaliser le template de facture' },
+        { id: 'customize-invoice-template', label: 'Personnaliser la mise en page des factures' },
         { id: 'mark-payment', label: 'Enregistrer un paiement' },
         { id: 'export-billing', label: 'Exporter les données comptables' }
       ],
@@ -264,7 +269,7 @@ export class SettingsPage implements OnDestroy {
     },
     {
       id: 'office-management',
-      label: 'Gestion cabinet',
+      label: 'Gestion des cabinets',
       icon: 'fa-solid fa-building',
       description: 'Administration des cabinets, paramètres organisationnels, délégations et organisation multi-cabinets.',
       permissions: [
@@ -273,7 +278,7 @@ export class SettingsPage implements OnDestroy {
         { id: 'update-office-settings', label: 'Modifier les paramètres d\'un cabinet' },
         { id: 'delete-office', label: 'Supprimer un cabinet' },
         { id: 'reorder-offices', label: 'Réorganiser l\'ordre des cabinets' },
-        { id: 'manage-data-backup-restore', label: 'Gérer la sauvegarde/restauration des données' },
+        { id: 'manage-data-backup-restore', label: 'Sauvegarder et restaurer les données' },
         { id: 'manage-data-rgpd', label: 'Gérer les exports RGPD' },
         { id: 'manage-data-import', label: 'Gérer les imports de données' },
         { id: 'manage-data-cleanup', label: 'Gérer le nettoyage des données' }
@@ -391,6 +396,8 @@ export class SettingsPage implements OnDestroy {
   readonly isProfilesLoading = signal(false);
   readonly isCreatingProfile = signal(false);
   readonly isCreateProfileModalOpen = signal(false);
+  /** Vrai après un envoi refusé (phrase de passe trop courte) : affiche l'erreur à côté du champ. */
+  readonly encryptedBackupPassphraseRejected = signal(false);
   readonly isSavingRights = signal(false);
   readonly isSavingCurrentUserProfile = signal(false);
   readonly isDownloadingBackup = signal(false);
@@ -478,10 +485,10 @@ export class SettingsPage implements OnDestroy {
   readonly restoreTimeline: Array<{ id: RestoreProgressStep; label: string }> = [
     { id: 'reading', label: 'Lecture du fichier' },
     { id: 'validating', label: 'Validation de la structure' },
-    { id: 'checksum', label: 'Vérification du checksum' },
-    { id: 'ready', label: 'Sauvegarde prete' },
+    { id: 'checksum', label: 'Vérification que le fichier est intact' },
+    { id: 'ready', label: 'Sauvegarde prête' },
     { id: 'uploading', label: 'Envoi vers le serveur' },
-    { id: 'applying', label: 'Application des données' },
+    { id: 'applying', label: 'Remplacement des données' },
     { id: 'done', label: 'Restauration terminée' }
   ];
   readonly selectedAuditLogLimit = signal(100);
@@ -521,6 +528,7 @@ export class SettingsPage implements OnDestroy {
   readonly invoiceTemplateLayout = signal<InvoiceTemplateLayout>(this.createDefaultInvoiceTemplateLayout());
   readonly draggedInvoiceTemplateBlockId = signal<InvoiceTemplateBlockId | null>(null);
   readonly selectedInvoiceTemplateBlockId = signal<InvoiceTemplateBlockId | null>(null);
+  readonly invoiceTemplateMoveAnnouncement = signal('');
   readonly invoiceTemplatePreviewMode = signal<'labels' | 'sample-data'>('labels');
   readonly invoiceTemplateBlockOptions: Array<{ key: InvoiceTemplateBlockId; label: string }> = [
     { key: 'logo', label: 'Logo' },
@@ -576,24 +584,24 @@ export class SettingsPage implements OnDestroy {
   readonly countryOptions = ['France', 'Belgique', 'Suisse', 'Luxembourg', 'Canada'];
   readonly userModalTabs: UserModalTabDefinition[] = [
     { id: 'identity', label: 'Identité' },
-    { id: 'professional', label: 'Informations pro' },
+    { id: 'professional', label: 'Informations professionnelles' },
     { id: 'billing', label: 'Facturation' },
     { id: 'preferences', label: 'Préférences' },
-    { id: 'cabinet-rights', label: 'Droits Cabinets' },
-    { id: 'application-rights', label: 'Droits Application' }
+    { id: 'cabinet-rights', label: 'Droits dans les cabinets' },
+    { id: 'application-rights', label: 'Compte et profil d\'accès' }
   ];
   readonly auditLogLimitOptions = [50, 100, 200, 500];
   readonly setupSecurityEventOptions: Array<{ value: SetupSecurityEventFilter; label: string }> = [
     { value: 'all', label: 'Tous les incidents' },
-    { value: 'setup_guard_blocked', label: 'Acces setup bloque' },
-    { value: 'setup_rate_limit_blocked', label: 'Rate-limit setup' },
-    { value: 'setup_restore_blocked', label: 'Restore setup non autorise' },
-    { value: 'setup_restore_rejected', label: 'Restore setup invalide' }
+    { value: 'setup_guard_blocked', label: 'Accès à l\'installation bloqué' },
+    { value: 'setup_rate_limit_blocked', label: 'Trop de tentatives sur l\'installation' },
+    { value: 'setup_restore_blocked', label: 'Restauration non autorisée pendant l\'installation' },
+    { value: 'setup_restore_rejected', label: 'Restauration refusée (fichier invalide)' }
   ];
   readonly generalDeviseOptions = ['EUR', 'USD', 'CHF', 'GBP', 'CAD'];
   readonly backupReminderOptions = ['Toutes les semaines', 'Tous les mois', 'Tous les 3 mois'] as const;
   readonly dataImportFormatOptions: Array<{ value: DataImportFormat; label: string }> = [
-    { value: 'csv', label: 'CSV (une table)' },
+    { value: 'csv', label: 'CSV (un seul type de données)' },
     { value: 'xlsx', label: 'Excel XLSX (plusieurs feuilles)' }
   ];
   readonly dataImportDatasetOptions: Array<{ value: DataImportDataset; label: string }> = [
@@ -605,28 +613,28 @@ export class SettingsPage implements OnDestroy {
     { value: 'AAAA-XXXXXX', label: 'Compteur continu annuel (AAAA-XXXXXX)' },
     { value: 'AAAAMM-XXXXXX', label: 'Compteur continu mensuel (AAAAMM-XXXXXX)' },
     { value: 'AAAAMMJJ-XXXXXX', label: 'Compteur continu journalier (AAAAMMJJ-XXXXXX)' },
-    { value: 'AAAAMM-XXXX : RAZ mensuelle (déconseillé)', label: 'Remise a zero mensuelle (AAAAMM-XXXX)' },
-    { value: 'AAAA-XXXX : RAZ annuel', label: 'Remise a zero annuelle (AAAA-XXXX)' }
+    { value: 'AAAAMM-XXXX : RAZ mensuelle (déconseillé)', label: 'Remise à zéro mensuelle (AAAAMM-XXXX)' },
+    { value: 'AAAA-XXXX : RAZ annuel', label: 'Remise à zéro annuelle (AAAA-XXXX)' }
   ];
   readonly numberingConfigurationOptions = ['Numérotation globale au cabinet', 'Numérotation par praticien'] as const;
   readonly vatRateOptions = [0, 5.5, 10, 20];
   readonly officeLetterCommonVariables: Array<{ token: string; description: string }> = [
     { token: '{$DATE}', description: 'Date du jour' },
-    { token: '{$CIVILITE}', description: 'Civilite du patient (Monsieur ou Madame)' },
+    { token: '{$CIVILITE}', description: 'Civilité du patient (Monsieur ou Madame)' },
     { token: '{$NOM}', description: 'Nom du patient' },
     { token: '{$PRENOM}', description: 'Prénom du patient' },
-    { token: '{$AGE}', description: 'Age du patient' },
+    { token: '{$AGE}', description: 'Âge du patient' },
     { token: '{$DATE_NAISSANCE}', description: 'Date de naissance du patient' },
-    { token: '{$DATE_DERNIERE_CONSULTATION}', description: 'Date de la derniere consultation enregistree' },
-    { token: '{$NOMPRATICIEN}', description: 'Nom du praticien connecte' },
+    { token: '{$DATE_DERNIERE_CONSULTATION}', description: 'Date de la dernière consultation enregistrée' },
+    { token: '{$NOMPRATICIEN}', description: 'Nom du praticien connecté' },
     { token: '{$PRENOMPRATICIEN}', description: 'Prénom du praticien connecté' }
   ];
   readonly officeLetterConsultationVariables: Array<{ token: string; description: string }> = [
     { token: '{$DATECONSULTATION}', description: 'Date de la consultation' },
     { token: '{$MOTIFSCONSULTATION}', description: 'Motifs de la consultation' },
-    { token: '{$TESTCONSULTATION}', description: 'Tests effectues lors de la consultation' },
-    { token: '{$SCHEMADYSFONCTIONNEL}', description: 'Schema dysfonctionnel de la consultation' },
-    { token: '{$TRAITEMENTCONSULTATION}', description: 'Traitement effectue lors de la consultation' },
+    { token: '{$TESTCONSULTATION}', description: 'Tests effectués lors de la consultation' },
+    { token: '{$SCHEMADYSFONCTIONNEL}', description: 'Schéma dysfonctionnel de la consultation' },
+    { token: '{$TRAITEMENTCONSULTATION}', description: 'Traitement effectué lors de la consultation' },
     { token: '{$REMARQUECONSULTATION}', description: 'Remarques et conseils sur la consultation' }
   ];
   readonly officeWeekDays: OfficeWeekDay[] = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
@@ -639,32 +647,32 @@ export class SettingsPage implements OnDestroy {
 
     const state = this.officeDraftSaveState();
     if (state === 'saving') {
-      return 'Sauvegarde du brouillon en cours...';
+      return 'Enregistrement du brouillon en cours…';
     }
     if (state === 'error') {
-      return 'Echec de la sauvegarde automatique du brouillon';
+      return 'Le brouillon n\'a pas pu être enregistré automatiquement. Vérifiez votre connexion.';
     }
 
     const savedAt = this.lastOfficeDraftSavedAt();
     if (!savedAt) {
-      return 'Aucun brouillon enregistre';
+      return 'Votre saisie sera enregistrée automatiquement en brouillon';
     }
 
     const elapsedSeconds = Math.max(0, Math.floor((Date.now() - savedAt) / 1000));
     if (elapsedSeconds < 5) {
-      return 'Brouillon enregistre a l\'instant';
+      return 'Brouillon enregistré à l\'instant';
     }
     if (elapsedSeconds < 60) {
-      return `Brouillon enregistre il y a ${elapsedSeconds}s`;
+      return `Brouillon enregistré il y a ${elapsedSeconds} s`;
     }
 
     const elapsedMinutes = Math.floor(elapsedSeconds / 60);
     if (elapsedMinutes < 60) {
-      return `Brouillon enregistre il y a ${elapsedMinutes} min`;
+      return `Brouillon enregistré il y a ${elapsedMinutes} min`;
     }
 
     const elapsedHours = Math.floor(elapsedMinutes / 60);
-    return `Brouillon enregistre il y a ${elapsedHours} h`;
+    return `Brouillon enregistré il y a ${elapsedHours} h`;
   });
 
   readonly setupSecurityIncidentSummary = computed(() => {
@@ -715,6 +723,8 @@ export class SettingsPage implements OnDestroy {
   private officeDraftAutosaveTimer: ReturnType<typeof setInterval> | null = null;
   private officeDraftStatusTimer: ReturnType<typeof setInterval> | null = null;
   private isPersistingOfficeDraft = false;
+  /** État de la fenêtre du cabinet à son ouverture (modification uniquement). */
+  private officeFormBaseline: string | null = null;
   private pendingOfficeDraftSave = false;
 
   readonly profiles = signal<AccessProfile[]>([
@@ -742,8 +752,8 @@ export class SettingsPage implements OnDestroy {
   readonly pageTitle = computed(() => this.isOfficeAdminOnlyMode() ? 'Administration des cabinets' : 'Paramètres');
   readonly pageDescription = computed(() =>
     this.isOfficeAdminOnlyMode()
-      ? 'Gestion operationnelle des cabinets accessibles selon vos delegations.'
-      : 'Configuration fonctionnelle et technique de l\'application.'
+      ? 'Réglages des cabinets auxquels vous avez accès\u00a0: coordonnées, horaires, tarifs et utilisateurs.'
+      : 'Réglez ici vos cabinets, les comptes utilisateurs, les sauvegardes et les mises à jour.'
   );
 
   readonly canReadOfficeSettings = computed(() => this.auth.hasPermission('read-office-settings'));
@@ -780,7 +790,109 @@ export class SettingsPage implements OnDestroy {
     return this.sections;
   });
 
+  /**
+   * Fenêtres ouvertes, de la plus basse à la plus haute (identifiées par l'id de
+   * leur titre). Sert à la touche Échap et au déplacement du focus clavier.
+   */
+  private readonly openModalTitleIds = computed(() => {
+    const ids: string[] = [];
+    if (this.isOfficeModalOpen()) ids.push('office-modal-title');
+    if (this.isUserModalOpen()) ids.push('user-account-modal-title');
+    if (this.isCreateProfileModalOpen()) ids.push('create-access-profile-modal-title');
+    if (this.isOfficeDelegationModalOpen()) ids.push('office-delegation-modal-title');
+    if (this.isServiceTypeModalOpen()) ids.push('service-type-modal-title');
+    if (this.webosteoImportConfirmOpen()) ids.push('webosteo-confirm-modal-title');
+    return ids;
+  });
+  private trackedModalTitleIds: string[] = [];
+  private readonly modalReturnFocusTargets: Array<HTMLElement | null> = [];
+
+  /** Échap ferme la fenêtre du dessus (les confirmations « modifications non enregistrées » restent en place). */
+  onEscapeKey(event: Event): void {
+    if (event.defaultPrevented) {
+      return;
+    }
+    const target = event.target instanceof Element ? event.target : null;
+    if (target?.closest('.os-dp-popup, .dropdown-menu.show')) {
+      // Un calendrier ou une liste déroulante ouverte se ferme d'abord.
+      return;
+    }
+
+    const topModal = this.openModalTitleIds().at(-1);
+    switch (topModal) {
+      case 'webosteo-confirm-modal-title':
+        if (this.isImportingWebosteo()) {
+          // Même règle que le bouton Annuler, désactivé pendant l'import.
+          return;
+        }
+        this.closeWebosteoImportConfirm();
+        break;
+      case 'service-type-modal-title':
+        this.closeServiceTypeModal();
+        break;
+      case 'office-delegation-modal-title':
+        this.closeOfficeDelegationModal();
+        break;
+      case 'create-access-profile-modal-title':
+        this.closeCreateProfileModal();
+        break;
+      case 'user-account-modal-title':
+        this.closeUserModal();
+        break;
+      case 'office-modal-title':
+        this.closeOfficeModal();
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+  }
+
+  /**
+   * Après un enregistrement refusé : place le curseur sur le premier champ en
+   * erreur de la fenêtre du dessus (ou de la page), une fois l'affichage à jour.
+   */
+  private focusFirstInvalidField(): void {
+    setTimeout(() => {
+      const host = this.hostElement.nativeElement;
+      const dialogs = host.querySelectorAll<HTMLElement>('[role="dialog"]');
+      const scope = dialogs.length > 0 ? dialogs[dialogs.length - 1] : host;
+      scope.querySelector<HTMLElement>('input.ng-invalid, select.ng-invalid, textarea.ng-invalid')?.focus();
+    });
+  }
+
+  /** Champ refusé hors formulaire Angular : on y ramène le curseur. */
+  private focusFieldById(id: string): void {
+    setTimeout(() => this.hostElement.nativeElement.querySelector<HTMLElement>(`#${id}`)?.focus());
+  }
+
   constructor() {
+    // Focus clavier : il entre dans la fenêtre à l'ouverture et revient sur le
+    // bouton d'origine à la fermeture.
+    effect(() => {
+      const ids = this.openModalTitleIds();
+      const previous = this.trackedModalTitleIds;
+      this.trackedModalTitleIds = ids;
+
+      if (ids.length > previous.length) {
+        const active = document.activeElement;
+        this.modalReturnFocusTargets.push(active instanceof HTMLElement ? active : null);
+        const titleId = ids.at(-1);
+        setTimeout(() => {
+          this.hostElement.nativeElement
+            .querySelector<HTMLElement>(`[role="dialog"][aria-labelledby="${titleId}"]`)
+            ?.focus();
+        });
+      } else if (ids.length < previous.length) {
+        const target = this.modalReturnFocusTargets.pop();
+        setTimeout(() => {
+          if (target?.isConnected) {
+            target.focus();
+          }
+        });
+      }
+    });
+
     if (this.isOfficeAdminOnlyMode()) {
       this.activeSectionId.set('offices');
       void this.loadCurrentUser();
@@ -789,10 +901,7 @@ export class SettingsPage implements OnDestroy {
     }
 
     this.route.queryParamMap.pipe(takeUntilDestroyed()).subscribe((params) => {
-      const target = SECTION_QUERY_ALIASES[params.get('section') ?? ''];
-      if (target) {
-        this.selectSection(target);
-      }
+      this.restoreStateFromUrl(params.get('section') ?? '', params.get('onglet') ?? '', params.get('correction') ?? '');
     });
 
     void this.loadAccessProfiles();
@@ -830,25 +939,26 @@ export class SettingsPage implements OnDestroy {
     this.officeCreateStep.set((current + 1) as OfficeCreateStep);
   }
 
+  // Ordre du menu : les réglages du quotidien d'abord, l'administration technique ensuite.
   readonly sections: SettingsSection[] = [
     {
-      id: 'data-management',
-      label: 'Gestion des données',
-      icon: 'fa-solid fa-database',
-      summary: 'Sauvegardes, exports, imports et conservation des données applicatives.',
-      description: 'Centralisez ici tous les outils liés au cycle de vie des données du cabinet.',
+      id: 'offices',
+      label: 'Cabinets',
+      icon: 'fa-solid fa-building',
+      summary: 'Coordonnées, horaires, tarifs, agenda.',
+      description: 'Coordonnées, horaires d\'ouverture, durée des séances, tarifs, moyens de paiement, agenda et lettres types de chaque cabinet.',
       items: [
-        'Sauvegarde et restauration de la base',
-        'Export RGPD et archivage',
-        'Import de données de test ou de reprise'
+        'Liste des cabinets',
+        'Coordonnées et contacts',
+        'Logo et identité visuelle'
       ]
     },
     {
       id: 'user-management',
-      label: 'Gestion des utilisateurs',
+      label: 'Utilisateurs',
       icon: 'fa-solid fa-users-gear',
-      summary: 'Création, activation, désactivation et suivi des comptes praticiens.',
-      description: 'Cette section pilotera les comptes de connexion et leur état dans l’application.',
+      summary: 'Comptes de connexion et mots de passe.',
+      description: 'Créez, modifiez ou désactivez les comptes des personnes qui se connectent au logiciel (praticiens, secrétariat).',
       items: [
         'Liste des utilisateurs actifs',
         'Création et suspension de comptes',
@@ -857,10 +967,10 @@ export class SettingsPage implements OnDestroy {
     },
     {
       id: 'roles-and-access',
-      label: 'Gestion des profils et des droits d\'accès',
+      label: 'Droits d\'accès',
       icon: 'fa-solid fa-user-shield',
-      summary: 'Définition des rôles, habilitations et droits par module.',
-      description: 'Préparez ici la matrice d’autorisations pour les écrans et actions sensibles.',
+      summary: 'Ce que chaque profil peut voir et faire.',
+      description: 'Choisissez ce que chaque profil d\'utilisateur (praticien, secrétariat…) a le droit de voir et de faire dans le logiciel.',
       items: [
         'Profils standards et personnalisés',
         'Droits de lecture, modification et export',
@@ -868,42 +978,42 @@ export class SettingsPage implements OnDestroy {
       ]
     },
     {
-      id: 'offices',
-      label: 'Gestion des cabinets',
-      icon: 'fa-solid fa-building',
-      summary: 'Lieux de soins où travaillent les praticiens et consultent les patients.',
-      description: 'Gérez ici les cabinets et leurs coordonnées pour la facturation et correspondance.',
+      id: 'data-management',
+      label: 'Sauvegardes et données',
+      icon: 'fa-solid fa-database',
+      summary: 'Sauvegarder, restaurer, importer, corriger.',
+      description: 'Mettez vos données à l\'abri avec une sauvegarde, récupérez-les après une panne, importez-les depuis un autre logiciel ou corrigez-les.',
       items: [
-        'Liste des cabinets',
-        'Coordonnées et contacts',
-        'Logo et identité visuelle'
+        'Sauvegarde et restauration de la base',
+        'Export RGPD et archivage',
+        'Import de données de test ou de reprise'
       ]
     },
     {
       id: 'updates',
       label: 'Mises à jour',
       icon: 'fa-solid fa-cloud-arrow-down',
-      summary: 'Version en service, nouvelles versions et installation.',
-      description: 'Vérifiez les nouvelles versions publiées et installez-les en un clic, sans ligne de commande.',
+      summary: 'Version installée et nouvelles versions.',
+      description: 'Vérifiez si une nouvelle version du logiciel est disponible et installez-la en un clic. À faire en dehors des consultations.',
       items: ['Canal stable ou préversions', 'Notes de version', 'Installation avec sauvegarde et retour arrière automatique']
     },
     {
       id: 'audit-logs',
-      label: 'Traçabilité',
+      label: 'Historique des actions',
       icon: 'fa-solid fa-clipboard-list',
-      summary: 'Journal des actions sensibles réalisées dans l’application.',
-      description: 'Consultez ici les événements d’audit pour suivre les créations, modifications et suppressions.',
+      summary: 'Qui a fait quoi, et quand.',
+      description: 'Le journal d\'audit\u00a0: la liste de qui a fait quoi et quand dans le logiciel. À consulter en cas de doute ou de contrôle.',
       items: ['Historique des actions', 'Filtrage des derniers événements', 'Suivi des opérations sensibles']
     }
   ];
 
-  readonly activeSectionId = signal<SettingsSectionId>('data-management');
+  readonly activeSectionId = signal<SettingsSectionId>('offices');
   readonly activeDataManagementTabId = signal<DataManagementTabId>('backup-restore');
   readonly dataManagementTabs: Array<{ id: DataManagementTabId; label: string }> = [
-    { id: 'backup-restore', label: 'Sauvegarde / Restauration' },
-    { id: 'rgpd', label: 'RGPD' },
-    { id: 'import', label: 'Import de données' },
-    { id: 'cleanup', label: 'Nettoyage des données' }
+    { id: 'backup-restore', label: 'Sauvegarde et restauration' },
+    { id: 'rgpd', label: 'Données personnelles (RGPD)' },
+    { id: 'import', label: 'Importer des données' },
+    { id: 'cleanup', label: 'Corriger les données' }
   ];
   readonly visibleDataManagementTabs = computed(() =>
     this.dataManagementTabs.filter((tab) => {
@@ -1091,7 +1201,7 @@ export class SettingsPage implements OnDestroy {
             officeId,
             officeName,
             profileId: null,
-            profileLabel: 'Aucun profil cabinet defini',
+            profileLabel: 'Aucun profil défini pour ce cabinet',
             isConfigured: false
           };
         }
@@ -1106,6 +1216,81 @@ export class SettingsPage implements OnDestroy {
       })
       .sort((a, b) => a.officeName.localeCompare(b.officeName, 'fr'));
   });
+
+  /**
+   * Etat partageable dans l'URL : ?section=…&onglet=…&correction=…
+   * (section = rubrique, onglet = onglet de « Gestion des données », correction =
+   * liste à corriger). Restauré au chargement et au bouton Précédent du navigateur.
+   * La valeur historique « mises-a-jour » est conservée telle quelle.
+   */
+  private isRestoringStateFromUrl = false;
+
+  private restoreStateFromUrl(sectionParam: string, tabParam: string, cleanupParam: string): void {
+    // Pendant la restauration, on ne réécrit pas l'URL à chaque étape : une seule fois à la fin.
+    this.isRestoringStateFromUrl = true;
+    try {
+      this.applyStateFromUrl(sectionParam, tabParam, cleanupParam);
+    } finally {
+      this.isRestoringStateFromUrl = false;
+    }
+    this.syncStateToUrl();
+  }
+
+  private applyStateFromUrl(sectionParam: string, tabParam: string, cleanupParam: string): void {
+    const sectionId = SECTION_QUERY_ALIASES[sectionParam]
+      ?? this.sections.find((section) => section.id === sectionParam)?.id
+      ?? 'offices';
+    if (sectionId !== this.activeSectionId()) {
+      this.selectSection(sectionId);
+    }
+
+    if (this.activeSectionId() !== 'data-management') {
+      return;
+    }
+
+    const tab = this.visibleDataManagementTabs().find((item) => item.id === tabParam);
+    const cleanupTab = this.cleanupTabs.find((item) => item.id === cleanupParam);
+    if (cleanupTab && cleanupTab.id !== this.activeCleanupTabId() && (tab?.id ?? this.activeDataManagementTabId()) === 'cleanup') {
+      // La liste à corriger est positionnée avant l'onglet : un seul chargement.
+      this.activeCleanupTabId.set(cleanupTab.id);
+      this.cleanupDoctorSuggestions.set([]);
+      if (!tab || tab.id === this.activeDataManagementTabId()) {
+        void this.loadCleanupRows();
+      }
+    }
+    if (tab && tab.id !== this.activeDataManagementTabId()) {
+      this.selectDataManagementTab(tab.id);
+    }
+  }
+
+  /** Recopie la rubrique et les onglets actifs dans l'URL, sans créer d'entrée d'historique. */
+  private syncStateToUrl(): void {
+    if (this.isOfficeAdminOnlyMode() || this.isRestoringStateFromUrl) {
+      return;
+    }
+
+    const sectionId = this.activeSectionId();
+    const alias = Object.keys(SECTION_QUERY_ALIASES).find((key) => SECTION_QUERY_ALIASES[key] === sectionId);
+    const isDataManagement = sectionId === 'data-management';
+    const tabId = isDataManagement ? this.activeDataManagementTabId() : null;
+
+    const queryParams: Record<string, string | null> = {
+      section: sectionId === 'offices' ? null : (alias ?? sectionId),
+      onglet: tabId,
+      correction: tabId === 'cleanup' ? this.activeCleanupTabId() : null
+    };
+    const current = this.route.snapshot.queryParamMap;
+    if (Object.keys(queryParams).every((key) => current.get(key) === queryParams[key])) {
+      return;
+    }
+
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams,
+      queryParamsHandling: 'merge',
+      replaceUrl: true
+    });
+  }
 
   selectSection(sectionId: SettingsSectionId): void {
     const allowedSectionIds = new Set(this.visibleSections().map((section) => section.id));
@@ -1152,12 +1337,14 @@ export class SettingsPage implements OnDestroy {
     if (sectionId === 'audit-logs' && this.setupSecurityLogs().length === 0 && !this.isSetupSecurityLogsLoading()) {
       void this.loadSetupSecurityLogs();
     }
+
+    this.syncStateToUrl();
   }
 
   selectDataManagementTab(tabId: DataManagementTabId): void {
     const isAllowed = this.visibleDataManagementTabs().some((tab) => tab.id === tabId);
     if (!isAllowed) {
-      this.dataManagementError.set('Droit insuffisant pour cet onglet de gestion des données.');
+      this.dataManagementError.set('Vous n\'avez pas le droit d\'ouvrir cet onglet. Demandez à l\'administrateur du logiciel.');
       return;
     }
 
@@ -1165,6 +1352,7 @@ export class SettingsPage implements OnDestroy {
     if (tabId === 'cleanup') {
       void this.loadCleanupRows();
     }
+    this.syncStateToUrl();
   }
 
   selectCleanupTab(tabId: DataCleanupKind): void {
@@ -1173,6 +1361,7 @@ export class SettingsPage implements OnDestroy {
     this.dataManagementError.set('');
     this.dataManagementSuccess.set('');
     void this.loadCleanupRows();
+    this.syncStateToUrl();
   }
 
   updateCleanupValue(rowKey: string, value: string): void {
@@ -1270,7 +1459,7 @@ export class SettingsPage implements OnDestroy {
         }));
 
     if (changes.length === 0) {
-      this.dataManagementError.set('Aucune modification à enregistrer.');
+      this.dataManagementError.set('Aucune correction à enregistrer\u00a0: modifiez d\'abord une valeur dans la colonne de droite.');
       return;
     }
 
@@ -1280,7 +1469,7 @@ export class SettingsPage implements OnDestroy {
 
     try {
       const result = await this.api.applyDataCleanup({ kind, changes });
-      this.dataManagementSuccess.set(`Nettoyage enregistré: ${result.updatedCount} élément(s) mis à jour.`);
+      this.dataManagementSuccess.set(`Corrections enregistrées\u00a0: ${result.updatedCount} fiche(s) mise(s) à jour.`);
       await this.loadCleanupRows();
     } catch {
       this.dataManagementError.set('Impossible d\'enregistrer les corrections pour le moment.');
@@ -1333,13 +1522,18 @@ export class SettingsPage implements OnDestroy {
     this.isServiceTypeModalOpen.set(true);
   }
 
-  closeServiceTypeModal(): void {
+  closeServiceTypeModal(forceClose = false): void {
+    if (!forceClose && this.serviceTypeForm.dirty && !globalThis.confirm('Fermer sans enregistrer\u00a0?\n\nCe que vous avez saisi sera perdu.')) {
+      return;
+    }
+
     this.isServiceTypeModalOpen.set(false);
   }
 
   addServiceType(): void {
     if (this.serviceTypeForm.invalid) {
       this.serviceTypeForm.markAllAsTouched();
+      this.focusFirstInvalidField();
       return;
     }
 
@@ -1361,14 +1555,42 @@ export class SettingsPage implements OnDestroy {
       }
     ]);
 
-    this.closeServiceTypeModal();
+    this.closeServiceTypeModal(true);
   }
 
   removeServiceType(tempKey: string): void {
+    const target = this.serviceTypes().find((item) => item.tempKey === tempKey);
+    const targetLabel = String(target?.label ?? '').trim();
+    if (target && ((target.id ?? 0) > 0 || targetLabel)) {
+      const confirmation = globalThis.confirm(
+        `Supprimer le tarif « ${targetLabel || 'sans nom'} »\u00a0?\n\n`
+        + 'Il ne sera plus proposé pour ce cabinet une fois le cabinet enregistré. '
+        + 'Tant que vous n\'enregistrez pas, rien n\'est supprimé.'
+      );
+      if (!confirmation) {
+        return;
+      }
+    }
+
     this.serviceTypes.update((items) => items.filter((item) => item.tempKey !== tempKey));
   }
 
   removePaymentMethod(tempKey: string): void {
+    // Une ligne tout juste ajoutée et jamais renommée se retire sans question.
+    const target = this.paymentMethods().find((item) => item.tempKey === tempKey);
+    const targetLabel = String(target?.label ?? '').trim();
+    const isUntouchedNewLine = !!target && !target.id && (!targetLabel || /^Nouveau moyen \d+$/.test(targetLabel));
+    if (target && !target.isSystem && !isUntouchedNewLine) {
+      const confirmation = globalThis.confirm(
+        `Supprimer le moyen de paiement « ${targetLabel || 'sans nom'} »\u00a0?\n\n`
+        + 'Il ne sera plus proposé pour ce cabinet une fois le cabinet enregistré. '
+        + 'Tant que vous n\'enregistrez pas, rien n\'est supprimé.'
+      );
+      if (!confirmation) {
+        return;
+      }
+    }
+
     this.paymentMethods.update((items) => {
       const target = items.find((item) => item.tempKey === tempKey);
       if (target?.isSystem) {
@@ -1567,7 +1789,8 @@ export class SettingsPage implements OnDestroy {
   async saveLocalCalendarModal(): Promise<void> {
     if (this.localCalendarForm.invalid) {
       this.localCalendarForm.markAllAsTouched();
-      this.agendaSettingsError.set('Veuillez corriger les erreurs dans le formulaire calendrier.');
+      this.agendaSettingsError.set('L\'agenda n\'a pas été enregistré\u00a0: vérifiez son nom et sa couleur.');
+      this.focusFirstInvalidField();
       return;
     }
 
@@ -1577,7 +1800,7 @@ export class SettingsPage implements OnDestroy {
     // Validate required fields
     const nameValue = (raw.name || '').trim();
     if (!nameValue) {
-      this.agendaSettingsError.set('Le nom du calendrier est obligatoire.');
+      this.agendaSettingsError.set('Le nom de l\'agenda est obligatoire.');
       return;
     }
 
@@ -1618,6 +1841,7 @@ export class SettingsPage implements OnDestroy {
 
     const saved = await this.persistAgendaSettings('Calendrier enregistré.', previousCalendars);
     if (saved) {
+      this.localCalendarForm.markAsPristine();
       this.closeLocalCalendarModal();
     }
   }
@@ -1637,7 +1861,7 @@ export class SettingsPage implements OnDestroy {
   private async persistAgendaSettings(successMessage: string, rollbackCalendars?: EditableLocalCalendar[]): Promise<boolean> {
     if (this.agendaSettingsForm.invalid) {
       this.agendaSettingsForm.markAllAsTouched();
-      this.agendaSettingsError.set('Veuillez corriger les champs agenda invalides.');
+      this.agendaSettingsError.set('L\'agenda n\'a pas été enregistré\u00a0: vérifiez son nom et sa couleur.');
       if (rollbackCalendars) {
         this.localCalendars.set(rollbackCalendars);
       }
@@ -1645,7 +1869,7 @@ export class SettingsPage implements OnDestroy {
     }
 
     if (this.localCalendars().length === 0) {
-      this.agendaSettingsError.set('Au moins un calendrier local est requis.');
+      this.agendaSettingsError.set('Le cabinet doit avoir un agenda.');
       if (rollbackCalendars) {
         this.localCalendars.set(rollbackCalendars);
       }
@@ -1654,7 +1878,7 @@ export class SettingsPage implements OnDestroy {
 
     const hasInvalidCalendar = this.localCalendars().some((calendar) => !calendar.name.trim());
     if (hasInvalidCalendar) {
-      this.agendaSettingsError.set('Le nom de chaque calendrier est obligatoire.');
+      this.agendaSettingsError.set('Le nom de l\'agenda est obligatoire.');
       if (rollbackCalendars) {
         this.localCalendars.set(rollbackCalendars);
       }
@@ -1835,7 +2059,7 @@ export class SettingsPage implements OnDestroy {
 
   closeUserModal(forceClose = false): void {
     if (!forceClose && this.hasUserFormUnsavedChanges()) {
-      const confirmed = globalThis.confirm('Des modifications non sauvegardées seront perdues. Fermer quand même ?');
+      const confirmed = globalThis.confirm('Vos modifications ne sont pas enregistrées et seront perdues. Fermer quand même\u00a0?');
       if (!confirmed) {
         return;
       }
@@ -1856,6 +2080,14 @@ export class SettingsPage implements OnDestroy {
   resetCurrentUserModalTab(): void {
     const baseline = this.userModalBaselinePayload();
     if (!baseline) {
+      return;
+    }
+
+    const confirmation = globalThis.confirm(
+      'Annuler les modifications de cet onglet\u00a0?\n\n'
+      + 'Ce que vous venez de modifier dans cet onglet sera effacé et les champs reprendront leurs valeurs enregistrées.'
+    );
+    if (!confirmation) {
       return;
     }
 
@@ -1955,6 +2187,20 @@ export class SettingsPage implements OnDestroy {
   }
 
   clearUserSignature(): void {
+    const hasSignature = !!this.userSignatureValue()
+      || !!this.selectedUserSignatureFileName()
+      || String(this.userForm.controls.signatureText.value ?? '').trim() !== '';
+    if (hasSignature) {
+      const confirmation = globalThis.confirm(
+        'Effacer la signature\u00a0?\n\n'
+        + 'Elle sera retirée une fois la fiche enregistrée. '
+        + 'Pour la remettre, il faudra choisir à nouveau le fichier de signature.'
+      );
+      if (!confirmation) {
+        return;
+      }
+    }
+
     this.userForm.controls.signatureText.setValue('');
     this.selectedUserSignatureFileName.set('');
     this.userSignatureValue.set('');
@@ -1992,10 +2238,10 @@ export class SettingsPage implements OnDestroy {
       anchor.remove();
       URL.revokeObjectURL(url);
 
-      this.dataManagementSuccess.set('Sauvegarde téléchargée avec succès.');
+      this.dataManagementSuccess.set('Sauvegarde téléchargée. Rangez le fichier en lieu sûr, ailleurs que sur cet ordinateur.');
       this.lastBackupAt.set(new Date().toISOString());
     } catch {
-      this.dataManagementError.set('Impossible de télécharger la sauvegarde pour le moment.');
+      this.dataManagementError.set('La sauvegarde n\'a pas pu être téléchargée. Vérifiez votre connexion puis réessayez.');
     } finally {
       this.isDownloadingBackup.set(false);
     }
@@ -2007,6 +2253,8 @@ export class SettingsPage implements OnDestroy {
     this.dataManagementSuccess.set('');
     if (passphrase.length < 12) {
       this.dataManagementError.set('La phrase de passe doit contenir au moins 12 caractères.');
+      this.encryptedBackupPassphraseRejected.set(true);
+      this.focusFieldById('backup-passphrase');
       return;
     }
 
@@ -2024,10 +2272,10 @@ export class SettingsPage implements OnDestroy {
       URL.revokeObjectURL(url);
 
       this.encryptedBackupPassphrase.set('');
-      this.dataManagementSuccess.set('Sauvegarde chiffrée téléchargée. Conservez la phrase de passe en lieu sûr : elle est indispensable pour restaurer.');
+      this.dataManagementSuccess.set('Sauvegarde chiffrée téléchargée. Conservez la phrase de passe en lieu sûr\u00a0: elle est indispensable pour restaurer.');
       this.lastBackupAt.set(new Date().toISOString());
     } catch {
-      this.dataManagementError.set('Impossible de générer la sauvegarde chiffrée pour le moment.');
+      this.dataManagementError.set('La sauvegarde chiffrée n\'a pas pu être créée. Vérifiez votre connexion puis réessayez.');
     } finally {
       this.isDownloadingBackup.set(false);
     }
@@ -2049,27 +2297,33 @@ export class SettingsPage implements OnDestroy {
     this.dataManagementSuccess.set('');
     this.restoreTempPasswords.set([]);
     if (!file) {
-      this.dataManagementError.set('Veuillez sélectionner une sauvegarde chiffrée.');
+      this.dataManagementError.set('Choisissez d\'abord un fichier de sauvegarde chiffrée (.osteobackup).');
+      this.focusFieldById('encrypted-backup-file');
       return;
     }
     if (!passphrase) {
       this.dataManagementError.set('Veuillez saisir la phrase de passe de la sauvegarde.');
+      this.focusFieldById('encrypted-restore-passphrase');
       return;
     }
 
-    const confirmation = globalThis.confirm('Cette opération remplacera toutes les données actuelles. Continuer ?');
+    const confirmation = globalThis.confirm(
+      'Restaurer cette sauvegarde\u00a0?\n\n'
+      + 'Toutes les données actuelles du logiciel (patients, consultations, rendez-vous, factures, comptes utilisateurs) '
+      + 'seront effacées et remplacées par celles du fichier. Cette action est irréversible.'
+    );
     if (!confirmation) {
       return;
     }
 
     this.isRestoringBackup.set(true);
-    this.setRestoreProgress('uploading', 'Envoi de la sauvegarde chiffrée au serveur...', 30);
+    this.setRestoreProgress('uploading', 'Envoi de la sauvegarde chiffrée au serveur…', 30);
     try {
       const archiveBase64 = await this.readFileAsBase64(file);
-      this.setRestoreProgress('applying', 'Déchiffrement et application des données...', 70);
+      this.setRestoreProgress('applying', 'Déchiffrement et application des données…', 70);
       const result = await this.api.restoreEncryptedDataBackup(archiveBase64, passphrase);
       this.setRestoreProgress('done', 'Restauration terminée avec succes.', 100);
-      this.dataManagementSuccess.set('Restauration terminée avec succès.');
+      this.dataManagementSuccess.set('Restauration terminée\u00a0: vos données ont été remplacées par celles de la sauvegarde.');
       this.restoreTempPasswords.set(result?.tempPasswords ?? []);
       this.encryptedRestorePassphrase.set('');
       await this.loadAccessProfiles();
@@ -2111,8 +2365,8 @@ export class SettingsPage implements OnDestroy {
     const count = eligible.length;
     const confirmation = globalThis.confirm(
       `Anonymisation définitive de ${count} dossier(s) dont la durée légale de conservation est échue. `
-      + 'Cette opération est irréversible : les données personnelles et les consultations seront supprimées, '
-      + 'seule la trace d\'audit sera conservée. Confirmer ?'
+      + 'Cette opération est irréversible\u00a0: les données personnelles et les consultations seront supprimées, '
+      + 'seule la trace d\'audit sera conservée. Confirmer\u00a0?'
     );
     if (!confirmation) {
       return;
@@ -2147,7 +2401,7 @@ export class SettingsPage implements OnDestroy {
       this.selectedBackupReminderFrequency.set(frequency);
       this.lastBackupAt.set(settings.lastBackupAt ?? null);
     } catch {
-      this.backupReminderError.set('Impossible de charger les paramètres de rappel.');
+      this.backupReminderError.set('Le rappel de sauvegarde n\'a pas pu être chargé. Rechargez la page.');
     } finally {
       this.isLoadingGeneralSettings.set(false);
     }
@@ -2159,7 +2413,7 @@ export class SettingsPage implements OnDestroy {
     this.isSavingBackupReminder.set(true);
     try {
       await this.api.updateGeneralSettings({ backupReminderFrequency: this.selectedBackupReminderFrequency() });
-      this.backupReminderSuccess.set('Fréquence de rappel enregistrée.');
+      this.backupReminderSuccess.set('Rappel de sauvegarde enregistré.');
     } catch {
       this.backupReminderError.set('Impossible d\'enregistrer la fréquence de rappel.');
     } finally {
@@ -2211,7 +2465,7 @@ export class SettingsPage implements OnDestroy {
     const format = this.dataImportFormat();
     const dataset = this.dataImportDataset();
     if (format === 'csv' && dataset === 'mixed') {
-      this.dataManagementError.set('Le template mixte nécessite le format XLSX.');
+      this.dataManagementError.set('Le modèle « Patients + Consultations + Contacts » n\'existe qu\'au format Excel (XLSX). Changez le format du fichier.');
       return;
     }
 
@@ -2229,9 +2483,9 @@ export class SettingsPage implements OnDestroy {
       anchor.click();
       anchor.remove();
       URL.revokeObjectURL(url);
-      this.dataManagementSuccess.set('Template téléchargé avec succès.');
+      this.dataManagementSuccess.set('Modèle téléchargé. Remplissez-le, puis importez-le ici.');
     } catch {
-      this.dataManagementError.set('Impossible de télécharger le template d\'import.');
+      this.dataManagementError.set('Le modèle n\'a pas pu être téléchargé. Vérifiez votre connexion puis réessayez.');
     } finally {
       this.isDownloadingImportTemplate.set(false);
     }
@@ -2254,7 +2508,7 @@ export class SettingsPage implements OnDestroy {
 
     const extension = file.name.toLowerCase();
     if (!(extension.endsWith('.csv') || extension.endsWith('.xlsx'))) {
-      this.dataManagementError.set('Format invalide. Utilisez un fichier .csv ou .xlsx.');
+      this.dataManagementError.set('Ce fichier ne peut pas être importé. Choisissez un fichier .csv ou .xlsx.');
       this.selectedDataImportFileName.set('');
       this.selectedDataImportFileBase64.set('');
       this.selectedDataImportFileMimeType.set('');
@@ -2270,7 +2524,7 @@ export class SettingsPage implements OnDestroy {
     try {
       const contentBase64 = await this.readFileAsBase64(file);
       this.selectedDataImportFileBase64.set(contentBase64);
-      this.dataManagementSuccess.set('Fichier prêt pour import.');
+      this.dataManagementSuccess.set('Fichier prêt. Cliquez sur « Importer le fichier » pour lancer l\'import.');
     } catch {
       this.selectedDataImportFileBase64.set('');
       this.dataManagementError.set('Impossible de lire le fichier sélectionné.');
@@ -2287,7 +2541,7 @@ export class SettingsPage implements OnDestroy {
     const fileName = this.selectedDataImportFileName();
     const contentBase64 = this.selectedDataImportFileBase64();
     if (!fileName || !contentBase64) {
-      this.dataManagementError.set('Sélectionnez un fichier CSV/XLSX à importer.');
+      this.dataManagementError.set('Choisissez d\'abord le fichier à importer (.csv ou .xlsx).');
       return;
     }
 
@@ -2298,7 +2552,7 @@ export class SettingsPage implements OnDestroy {
     const format: DataImportFormat = fileName.toLowerCase().endsWith('.xlsx') ? 'xlsx' : 'csv';
     const dataset = this.dataImportDataset();
     if (format === 'csv' && dataset === 'mixed') {
-      this.dataManagementError.set('Le mode mixte requiert un fichier XLSX.');
+      this.dataManagementError.set('L\'import « Patients + Consultations + Contacts » demande un fichier Excel (.xlsx).');
       return;
     }
 
@@ -2344,18 +2598,18 @@ export class SettingsPage implements OnDestroy {
     this.selectedBackupFileName.set(file.name);
 
     try {
-      this.setRestoreProgress('reading', 'Lecture du fichier de sauvegarde...', 15);
+      this.setRestoreProgress('reading', 'Lecture du fichier de sauvegarde…', 15);
       const payload = await this.readBackupPayloadFromFile(file);
 
-      this.setRestoreProgress('validating', 'Validation de la structure de sauvegarde...', 45);
+      this.setRestoreProgress('validating', 'Validation de la structure de sauvegarde…', 45);
       if (this.hasBackupManifest(payload)) {
-        this.setRestoreProgress('checksum', 'Vérification du checksum SHA-256...', 70);
+        this.setRestoreProgress('checksum', 'Vérification du checksum SHA-256…', 70);
         await this.verifyBackupChecksum(payload);
       }
 
       this.selectedBackupPayload.set(payload);
       this.setRestoreProgress('ready', 'Sauvegarde validée. Prête pour restauration.', 100);
-      this.dataManagementSuccess.set('Fichier de sauvegarde chargé, vous pouvez lancer la restauration.');
+      this.dataManagementSuccess.set('Fichier de sauvegarde prêt. Cliquez sur « Restaurer la sauvegarde » pour lancer la restauration.');
     } catch {
       this.selectedBackupPayload.set(null);
       this.setRestoreProgress('error', 'Échec de validation de la sauvegarde.', 100);
@@ -2365,11 +2619,15 @@ export class SettingsPage implements OnDestroy {
 
   async restoreBackup(): Promise<void> {
     if (!this.selectedBackupPayload()) {
-      this.dataManagementError.set('Veuillez sélectionner un fichier de sauvegarde valide.');
+      this.dataManagementError.set('Choisissez d\'abord un fichier de sauvegarde valide (.zip ou .json).');
       return;
     }
 
-    const confirmation = globalThis.confirm('Cette opération remplacera toutes les données actuelles. Continuer ?');
+    const confirmation = globalThis.confirm(
+      'Restaurer cette sauvegarde\u00a0?\n\n'
+      + 'Toutes les données actuelles du logiciel (patients, consultations, rendez-vous, factures, comptes utilisateurs) '
+      + 'seront effacées et remplacées par celles du fichier. Cette action est irréversible.'
+    );
     if (!confirmation) {
       return;
     }
@@ -2378,20 +2636,20 @@ export class SettingsPage implements OnDestroy {
     this.dataManagementSuccess.set('');
     this.restoreTempPasswords.set([]);
     this.isRestoringBackup.set(true);
-    this.setRestoreProgress('uploading', 'Envoi de la sauvegarde au serveur...', 20);
+    this.setRestoreProgress('uploading', 'Envoi de la sauvegarde au serveur…', 20);
 
     try {
-      this.setRestoreProgress('applying', 'Application des données sur la base...', 65);
+      this.setRestoreProgress('applying', 'Application des données sur la base…', 65);
       const result = await this.api.restoreDataBackup(this.selectedBackupPayload());
       this.setRestoreProgress('done', 'Restauration terminée avec succes.', 100);
-      this.dataManagementSuccess.set('Restauration terminée avec succès.');
+      this.dataManagementSuccess.set('Restauration terminée\u00a0: vos données ont été remplacées par celles de la sauvegarde.');
       this.restoreTempPasswords.set(result?.tempPasswords ?? []);
       await this.loadAccessProfiles();
       await this.loadUsers();
       await this.loadCurrentUser();
     } catch {
       this.setRestoreProgress('error', 'La restauration a échoué.', 100);
-      this.dataManagementError.set('La restauration a échoué. Vérifiez le fichier de sauvegarde.');
+      this.dataManagementError.set('La restauration a échoué. Vérifiez que le fichier est bien une sauvegarde OsteoSoft, puis réessayez.');
     } finally {
       this.isRestoringBackup.set(false);
     }
@@ -2399,12 +2657,12 @@ export class SettingsPage implements OnDestroy {
 
   async resetDemoInstance(): Promise<void> {
     if (!this.canResetDemoInstance()) {
-      this.dataManagementError.set('Acces reserve aux super administrateurs application.');
+      this.dataManagementError.set('Action réservée aux super administrateurs du logiciel.');
       return;
     }
 
     const confirmation = globalThis.confirm(
-      'Cette opération remplacera les données actuelles par une instance de démonstration complète. Continuer ?'
+      'Réinitialiser la démonstration\u00a0?\n\nToutes les données actuelles seront effacées et remplacées par des données fictives de démonstration. Cette action est irréversible.'
     );
     if (!confirmation || this.isResettingDemo()) {
       return;
@@ -2416,7 +2674,7 @@ export class SettingsPage implements OnDestroy {
 
     try {
       await this.api.resetDemoInstance();
-      this.dataManagementSuccess.set('Instance de demonstration reinitialisee avec succes.');
+      this.dataManagementSuccess.set('La démonstration a été réinitialisée.');
       await this.loadOffices();
       await this.loadUsers();
       await this.loadAccessProfiles();
@@ -2682,7 +2940,7 @@ export class SettingsPage implements OnDestroy {
       anchor.remove();
       URL.revokeObjectURL(url);
 
-      this.dataManagementSuccess.set('Export RGPD généré avec succès.');
+      this.dataManagementSuccess.set('Les données du patient ont été téléchargées.');
     } catch {
       this.dataManagementError.set('Impossible de générer l\'export RGPD pour ce patient.');
     } finally {
@@ -2764,7 +3022,7 @@ export class SettingsPage implements OnDestroy {
     const changeFields = this.extractChangedFields(metadata);
     if (changeFields.length) {
       const visibleFields = changeFields.slice(0, 3).join(', ');
-      const suffix = changeFields.length > 3 ? ', ...' : '';
+      const suffix = changeFields.length > 3 ? ', …' : '';
       return `Champs modifies: ${visibleFields}${suffix}`;
     }
 
@@ -2782,7 +3040,7 @@ export class SettingsPage implements OnDestroy {
   getSetupSecurityEventLabel(metadata: Record<string, unknown> | null): string {
     const raw = String(metadata?.['event'] ?? '').trim();
     if (!raw) {
-      return 'Evenement inconnu';
+      return 'Événement inconnu';
     }
 
     const found = this.setupSecurityEventOptions.find((option) => option.value === raw);
@@ -2792,7 +3050,7 @@ export class SettingsPage implements OnDestroy {
   getSetupSecurityEventLabelByKey(eventKey: string): string {
     const raw = String(eventKey ?? '').trim();
     if (!raw) {
-      return 'Evenement inconnu';
+      return 'Événement inconnu';
     }
 
     const found = this.setupSecurityEventOptions.find((option) => option.value === raw);
@@ -2843,7 +3101,7 @@ export class SettingsPage implements OnDestroy {
     }
 
     const confirmation = globalThis.confirm(
-      `Réinitialiser le mot de passe de ${user.username} ?\n\nUn mot de passe temporaire sera généré et affiché une seule fois.`
+      `Réinitialiser le mot de passe de ${user.username}\u00a0?\n\nUn mot de passe temporaire sera généré et affiché une seule fois.`
     );
     if (!confirmation) {
       return;
@@ -2858,7 +3116,7 @@ export class SettingsPage implements OnDestroy {
       const tempPassword = await this.api.resetUserPassword(user.id);
       this.resetPasswordTempResult.set({ userId: user.id, tempPassword });
     } catch {
-      this.userProfileLinkError.set('Impossible de réinitialiser le mot de passe de ce compte.');
+      this.userProfileLinkError.set('Le mot de passe n\'a pas pu être réinitialisé. Vérifiez votre connexion puis réessayez.');
     } finally {
       this.resettingPasswordUserId.set(null);
     }
@@ -2866,11 +3124,13 @@ export class SettingsPage implements OnDestroy {
 
   async deleteUser(user: AccessManagedUser): Promise<void> {
     if (!this.canDeleteUser(user)) {
-      this.userProfileLinkError.set('Le compte admin ne peut pas être supprimé.');
+      this.userProfileLinkError.set('Le compte administrateur principal ne peut pas être supprimé.');
       return;
     }
 
-    const confirmation = globalThis.confirm(`Supprimer le compte ${user.username} ?`);
+    const confirmation = globalThis.confirm(
+      `Supprimer le compte ${user.username}\u00a0?\n\nCette personne ne pourra plus se connecter au logiciel. Cette action est définitive.`
+    );
     if (!confirmation) {
       return;
     }
@@ -2889,7 +3149,7 @@ export class SettingsPage implements OnDestroy {
 
       this.userProfileLinkSuccess.set('Compte utilisateur supprimé.');
     } catch {
-      this.userProfileLinkError.set('Impossible de supprimer ce compte utilisateur.');
+      this.userProfileLinkError.set('Ce compte n\'a pas pu être supprimé. Vérifiez votre connexion puis réessayez.');
     } finally {
       this.deletingUserId.set(null);
     }
@@ -2898,7 +3158,15 @@ export class SettingsPage implements OnDestroy {
   async saveUserAccount(): Promise<void> {
     if (this.userForm.invalid) {
       this.userForm.markAllAsTouched();
-      this.userProfileLinkError.set('Veuillez corriger les champs invalides.');
+      this.userProfileLinkError.set('Un champ est vide ou incorrect. Vérifiez l\'identifiant de connexion, l\'adresse email et le nombre d\'années des statistiques.');
+      // On ouvre l'onglet qui contient le premier champ en erreur avant d'y placer le curseur.
+      const invalidUserTab = this.userModalTabs.find((tab) =>
+        this.getUserModalTabFields(tab.id).some((field) => this.userForm.get(field)?.invalid)
+      );
+      if (invalidUserTab) {
+        this.selectUserModalTab(invalidUserTab.id);
+      }
+      this.focusFirstInvalidField();
       return;
     }
 
@@ -2930,12 +3198,12 @@ export class SettingsPage implements OnDestroy {
 
     if (password || confirmPassword) {
       if (!password || !confirmPassword) {
-        this.userProfileLinkError.set('Veuillez renseigner le mot de passe et sa confirmation.');
+        this.userProfileLinkError.set('Pour changer le mot de passe, saisissez-le deux fois\u00a0: mot de passe et confirmation.');
         return;
       }
 
       if (password !== confirmPassword) {
-        this.userProfileLinkError.set('La confirmation du mot de passe ne correspond pas.');
+        this.userProfileLinkError.set('Les deux mots de passe saisis ne sont pas identiques.');
         return;
       }
     }
@@ -2984,7 +3252,7 @@ export class SettingsPage implements OnDestroy {
         this.closeUserModal(true);
       }
     } catch {
-      this.userProfileLinkError.set('Impossible d’enregistrer le compte utilisateur.');
+      this.userProfileLinkError.set('Le compte n\'a pas pu être enregistré. Vérifiez votre connexion puis réessayez.');
     } finally {
       this.isCreatingUserAccount.set(false);
       this.isSavingUserAccount.set(false);
@@ -2994,6 +3262,7 @@ export class SettingsPage implements OnDestroy {
   async createProfile(): Promise<void> {
     if (this.profileForm.invalid) {
       this.profileForm.markAllAsTouched();
+      this.focusFirstInvalidField();
       return;
     }
 
@@ -3023,7 +3292,7 @@ export class SettingsPage implements OnDestroy {
       this.profileForm.reset({ label: '', description: '' });
       this.isCreateProfileModalOpen.set(false);
     } catch {
-      this.profileFormError.set('Impossible de créer le profil pour le moment.');
+      this.profileFormError.set('Le profil n\'a pas pu être créé. Vérifiez votre connexion puis réessayez.');
     } finally {
       this.isCreatingProfile.set(false);
     }
@@ -3037,6 +3306,10 @@ export class SettingsPage implements OnDestroy {
 
   closeCreateProfileModal(): void {
     if (this.isCreatingProfile()) {
+      return;
+    }
+
+    if (this.profileForm.dirty && !globalThis.confirm('Fermer sans enregistrer\u00a0?\n\nCe que vous avez saisi sera perdu.')) {
       return;
     }
 
@@ -3210,7 +3483,7 @@ export class SettingsPage implements OnDestroy {
     try {
       await this.api.updateAccessProfileRights(profile.id, { rights: profile.rights });
     } catch {
-      this.rightsSaveError.set('La sauvegarde des droits a échoué.');
+      this.rightsSaveError.set('Ce changement de droit n\'a pas pu être enregistré. Vérifiez votre connexion puis réessayez.');
     } finally {
       this.isSavingRights.set(false);
     }
@@ -3298,7 +3571,7 @@ export class SettingsPage implements OnDestroy {
       );
       this.setupSecurityLogs.set(logs);
     } catch {
-      this.setupSecurityLogsError.set('Impossible de charger les incidents de sécurité setup.');
+      this.setupSecurityLogsError.set('Les incidents de sécurité n\'ont pas pu être chargés. Cliquez sur « Actualiser les incidents ».');
     } finally {
       this.isSetupSecurityLogsLoading.set(false);
     }
@@ -3312,7 +3585,7 @@ export class SettingsPage implements OnDestroy {
       const payload = await this.api.getAgendaSettings();
       this.applyAgendaSettings(payload);
     } catch {
-      this.agendaSettingsError.set('Impossible de charger les paramètres agenda.');
+      this.agendaSettingsError.set('Les réglages de l\'agenda n\'ont pas pu être chargés. Rechargez la page.');
     } finally {
       this.isAgendaSettingsLoading.set(false);
     }
@@ -3534,6 +3807,56 @@ export class SettingsPage implements OnDestroy {
     return String(value);
   }
 
+  readonly reorderAnnouncement = signal('');
+
+  /**
+   * Alternative clavier au glisser-déposer des listes (tarifs, moyens de paiement,
+   * motifs) : Alt + flèche haut/bas déplace la ligne où se trouve le curseur.
+   */
+  moveRowWithKeyboard(
+    event: Event,
+    list: 'service-types' | 'payment-methods' | 'reasons',
+    tempKey: string,
+    direction: -1 | 1,
+    profileTempKey?: string
+  ): void {
+    event.preventDefault();
+
+    let position = 0;
+    let total = 0;
+    const move = <T extends { tempKey: string }>(items: T[]): T[] => {
+      const index = items.findIndex((item) => item.tempKey === tempKey);
+      const neighbour = items[index + direction];
+      total = items.length;
+      position = index + 1;
+      if (index < 0 || !neighbour) {
+        return items;
+      }
+      position = index + direction + 1;
+      return this.moveByTempKey(items, tempKey, neighbour.tempKey);
+    };
+
+    if (list === 'service-types') {
+      this.serviceTypes.update((items) => move(items));
+    } else if (list === 'payment-methods') {
+      this.paymentMethods.update((items) => move(items));
+    } else {
+      this.consultationProfiles.update((profiles) =>
+        profiles.map((profile) =>
+          profile.tempKey === profileTempKey ? { ...profile, reasons: move(profile.reasons) } : profile
+        )
+      );
+    }
+
+    this.reorderAnnouncement.set(`Ligne déplacée\u00a0: position ${position} sur ${total}.`);
+
+    // La ligne change de place dans la page : on rend le curseur au champ en cours.
+    const target = event.target;
+    if (target instanceof HTMLElement) {
+      setTimeout(() => target.focus());
+    }
+  }
+
   private moveByTempKey<T extends { tempKey: string }>(items: T[], draggedTempKey: string, targetTempKey: string): T[] {
     const sourceIndex = items.findIndex((item) => item.tempKey === draggedTempKey);
     const targetIndex = items.findIndex((item) => item.tempKey === targetTempKey);
@@ -3558,7 +3881,7 @@ export class SettingsPage implements OnDestroy {
   async loadOffices(): Promise<void> {
     if (!this.canReadOfficeSettings()) {
       this.offices.set([]);
-      this.officesError.set('Accès refusé aux paramètres des cabinets.');
+      this.officesError.set('Vous n\'avez pas le droit de consulter les réglages des cabinets.');
       return;
     }
 
@@ -3592,7 +3915,7 @@ export class SettingsPage implements OnDestroy {
         );
       }
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Erreur lors du chargement des cabinets';
+      const message = err instanceof Error ? err.message : 'Les cabinets n\'ont pas pu être chargés. Rechargez la page.';
       this.officesError.set(message);
       console.error('Error loading offices:', err);
     } finally {
@@ -3714,6 +4037,8 @@ export class SettingsPage implements OnDestroy {
       this.startOfficeDraftAutosave();
     }
 
+    this.localCalendarForm.markAsPristine();
+    this.officeFormBaseline = officeId ? this.buildOfficeFormSnapshot() : null;
     this.isOfficeModalOpen.set(true);
   }
 
@@ -3734,10 +4059,24 @@ export class SettingsPage implements OnDestroy {
     this.selectOfficeModalTab(tabId);
   }
 
-  closeOfficeModal(): void {
+  closeOfficeModal(forceClose = false): void {
+    // En création, la saisie est gardée en brouillon et retrouvée à la réouverture : rien n'est perdu.
+    // En modification, on compare avec l'état à l'ouverture avant de fermer.
+    if (!forceClose && this.editingOfficeId() && this.hasOfficeFormUnsavedChanges()) {
+      const confirmed = globalThis.confirm('Fermer sans enregistrer\u00a0?\n\nLes modifications de ce cabinet seront perdues.');
+      if (!confirmed) {
+        return;
+      }
+    }
+
     if (!this.editingOfficeId()) {
       void this.persistOfficeDraft();
     }
+
+    this.officeFormBaseline = null;
+    this.localCalendarForm.markAsPristine();
+    this.officeDelegationForm.markAsPristine();
+    this.serviceTypeForm.markAsPristine();
 
     this.stopOfficeDraftAutosave();
     this.isOfficeModalOpen.set(false);
@@ -3799,7 +4138,11 @@ export class SettingsPage implements OnDestroy {
     this.isOfficeDelegationModalOpen.set(true);
   }
 
-  closeOfficeDelegationModal(): void {
+  closeOfficeDelegationModal(forceClose = false): void {
+    if (!forceClose && this.officeDelegationForm.dirty && !globalThis.confirm('Fermer sans enregistrer\u00a0?\n\nCe que vous avez saisi sera perdu.')) {
+      return;
+    }
+
     this.isOfficeDelegationModalOpen.set(false);
     this.officeDelegationModalError.set('');
     this.editingOfficeDelegationTempKey.set(null);
@@ -3823,7 +4166,8 @@ export class SettingsPage implements OnDestroy {
   saveOfficeDelegationFromModal(): void {
     if (this.officeDelegationForm.invalid) {
       this.officeDelegationForm.markAllAsTouched();
-      this.officeDelegationModalError.set('Veuillez sélectionner un utilisateur et un profil.');
+      this.officeDelegationModalError.set('Choisissez un utilisateur et un profil d\'accès.');
+      this.focusFirstInvalidField();
       return;
     }
 
@@ -3832,7 +4176,7 @@ export class SettingsPage implements OnDestroy {
     const profileId = String(raw.profileId ?? '').trim();
 
     if (!Number.isInteger(userId) || userId <= 0 || !profileId) {
-      this.officeDelegationModalError.set('Veuillez sélectionner un utilisateur et un profil valides.');
+      this.officeDelegationModalError.set('Choisissez un utilisateur et un profil d\'accès dans les listes.');
       return;
     }
 
@@ -3846,13 +4190,13 @@ export class SettingsPage implements OnDestroy {
         )
       );
 
-      this.closeOfficeDelegationModal();
+      this.closeOfficeDelegationModal(true);
       return;
     }
 
     const alreadyExists = this.officeUserDelegations().some((item) => Number(item.userId) === userId);
     if (alreadyExists) {
-      this.officeDelegationModalError.set('Cet utilisateur possède déjà une délégation dans ce cabinet.');
+      this.officeDelegationModalError.set('Cet utilisateur a déjà des droits dans ce cabinet. Modifiez sa ligne dans la liste.');
       return;
     }
 
@@ -3865,10 +4209,22 @@ export class SettingsPage implements OnDestroy {
       }
     ]);
 
-    this.closeOfficeDelegationModal();
+    this.closeOfficeDelegationModal(true);
   }
 
   removeOfficeUserDelegation(tempKey: string): void {
+    const target = this.officeUserDelegations().find((item) => item.tempKey === tempKey);
+    if (target) {
+      const confirmation = globalThis.confirm(
+        `Retirer ${this.getOfficeDelegationUserLabel(target)} de ce cabinet\u00a0?\n\n`
+        + 'Cette personne n\'aura plus accès à ce cabinet une fois le cabinet enregistré. '
+        + 'Son compte n\'est pas supprimé et vous pourrez la rajouter.'
+      );
+      if (!confirmation) {
+        return;
+      }
+    }
+
     this.officeUserDelegations.update((items) => items.filter((item) => item.tempKey !== tempKey));
   }
 
@@ -3918,6 +4274,16 @@ export class SettingsPage implements OnDestroy {
   }
 
   removeConsultationProfile(profileTempKey: string): void {
+    const target = this.consultationProfiles().find((profile) => profile.tempKey === profileTempKey);
+    if (target && target.reasons.length > 0) {
+      const confirmation = globalThis.confirm(
+        `Supprimer le profil « ${target.name || 'sans nom'} » et ses ${target.reasons.length} motif(s) de consultation\u00a0?`
+      );
+      if (!confirmation) {
+        return;
+      }
+    }
+
     this.consultationProfiles.update((profiles) => profiles.filter((profile) => profile.tempKey !== profileTempKey));
   }
 
@@ -3953,6 +4319,22 @@ export class SettingsPage implements OnDestroy {
   }
 
   removeConsultationReason(profileTempKey: string, reasonTempKey: string): void {
+    // Un motif tout juste ajouté et jamais renommé se retire sans question.
+    const target = this.consultationProfiles()
+      .find((profile) => profile.tempKey === profileTempKey)
+      ?.reasons.find((reason) => reason.tempKey === reasonTempKey);
+    const targetLabel = String(target?.label ?? '').trim();
+    if (target && targetLabel && !/^Motif \d+$/.test(targetLabel)) {
+      const confirmation = globalThis.confirm(
+        `Supprimer le motif de consultation « ${targetLabel} »\u00a0?\n\n`
+        + 'Il ne sera plus proposé dans les consultations une fois le cabinet enregistré. '
+        + 'Les consultations déjà enregistrées ne sont pas modifiées.'
+      );
+      if (!confirmation) {
+        return;
+      }
+    }
+
     this.consultationProfiles.update((profiles) =>
       profiles.map((profile) => {
         if (profile.tempKey !== profileTempKey) {
@@ -4136,6 +4518,41 @@ export class SettingsPage implements OnDestroy {
     this.onInvoiceTemplateDragEnd();
   }
 
+  /**
+   * Alternative clavier au glisser-déposer : les flèches déplacent le bloc de
+   * 1 % (5 % avec Maj). La nouvelle position est annoncée aux lecteurs d'écran.
+   */
+  onInvoiceTemplateBlockKeydown(event: KeyboardEvent, blockId: InvoiceTemplateBlockId): void {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      this.selectInvoiceTemplateBlock(blockId);
+      return;
+    }
+
+    const step = event.shiftKey ? 5 : 1;
+    const moves: Record<string, [number, number]> = {
+      ArrowLeft: [-step, 0],
+      ArrowRight: [step, 0],
+      ArrowUp: [0, -step],
+      ArrowDown: [0, step]
+    };
+    const move = moves[event.key];
+    if (!move || event.altKey || event.ctrlKey || event.metaKey) {
+      return;
+    }
+
+    event.preventDefault();
+    this.selectInvoiceTemplateBlock(blockId);
+    const current = this.invoiceTemplateLayout()[blockId];
+    this.setInvoiceTemplateBlockPosition(blockId, current.x + move[0], current.y + move[1]);
+
+    const moved = this.invoiceTemplateLayout()[blockId];
+    const label = moved.customLabel || this.invoiceTemplateBlockOptions.find((item) => item.key === blockId)?.label || blockId;
+    this.invoiceTemplateMoveAnnouncement.set(
+      `Bloc ${label}\u00a0: ${moved.x}\u00a0% depuis la gauche, ${moved.y}\u00a0% depuis le haut.`
+    );
+  }
+
   selectInvoiceTemplateBlock(blockId: InvoiceTemplateBlockId | null): void {
     this.selectedInvoiceTemplateBlockId.set(blockId);
   }
@@ -4187,6 +4604,15 @@ export class SettingsPage implements OnDestroy {
   }
 
   resetInvoiceTemplateLayout(): void {
+    const confirmation = globalThis.confirm(
+      'Remettre la mise en page de facture d\'origine\u00a0?\n\n'
+      + 'Tous les blocs reprendront leur place de départ et vos réglages actuels seront perdus. '
+      + 'Vos factures ne changent pas tant que le cabinet n\'est pas enregistré.'
+    );
+    if (!confirmation) {
+      return;
+    }
+
     const def = this.createDefaultInvoiceTemplateLayout();
     this.invoiceTemplateLayout.set(def);
     this.selectedInvoiceTemplateBlockId.set(null);
@@ -4238,17 +4664,36 @@ export class SettingsPage implements OnDestroy {
   async saveOffice(): Promise<void> {
     const editId = this.editingOfficeId();
     if (editId && !this.canUpdateOfficeSettings()) {
-      this.officesError.set('Vous ne disposez pas du droit de modification du cabinet.');
+      this.officesError.set('Vous n\'avez pas le droit de modifier ce cabinet.');
       return;
     }
 
     if (!editId && !this.canCreateOffice()) {
-      this.officesError.set('Vous ne disposez pas du droit de creation de cabinet.');
+      this.officesError.set('Vous n\'avez pas le droit de créer un cabinet.');
       return;
     }
 
     if (this.officeForm.invalid) {
       this.officeForm.markAllAsTouched();
+      // Le bouton reste actif : on explique ce qui bloque et on mène au champ concerné.
+      const controls = this.officeForm.controls;
+      const invalidTab: OfficeModalTabId | null =
+        controls.name.invalid || controls.defaultSessionDurationMinutes.invalid || controls.country.invalid || controls.devise.invalid
+          ? 'general'
+          : controls.addressLine1.invalid || controls.addressLine2.invalid || controls.postalCode.invalid || controls.city.invalid
+            || controls.phoneMobile.invalid || controls.phoneLandline.invalid || controls.phoneFax.invalid
+            || controls.email.invalid || controls.website.invalid
+            ? 'contact-details'
+            : controls.invoiceNumberFormat.invalid || controls.numberingConfiguration.invalid || controls.vatNumber.invalid
+              ? 'billing'
+              : controls.paymentReminderLetterTitle.invalid || controls.paymentReminderLetterContent.invalid
+                ? 'patient-letters'
+                : null;
+      if (editId && invalidTab) {
+        this.selectOfficeModalTab(invalidTab);
+      }
+      this.officesError.set('Le cabinet n\'a pas été enregistré\u00a0: un champ est vide ou incorrect (nom du cabinet, adresse email…). Corrigez-le puis réessayez.');
+      this.focusFirstInvalidField();
       return;
     }
 
@@ -4264,7 +4709,7 @@ export class SettingsPage implements OnDestroy {
     const hasInvalidServiceType = normalizedPayload.serviceTypes.some((item) => !item.label.trim());
     const hasInvalidPaymentMethod = normalizedPayload.paymentMethods.some((item) => !item.label.trim());
     if (hasInvalidServiceType || hasInvalidPaymentMethod) {
-      this.officesError.set('Les libellés des prestations et moyens de paiement sont obligatoires.');
+      this.officesError.set('Chaque prestation et chaque moyen de paiement doit avoir un nom (onglet « Tarifs et facturation »).');
       return;
     }
 
@@ -4294,14 +4739,14 @@ export class SettingsPage implements OnDestroy {
         this.lastOfficeDraftSavedAt.set(null);
       }
 
-      this.officesSuccess.set(editId ? 'Cabinet mis à jour avec succès' : 'Cabinet créé avec succès');
-      this.closeOfficeModal();
+      this.officesSuccess.set(editId ? 'Cabinet enregistré.' : 'Cabinet créé. Cliquez dessus pour régler son agenda et ses utilisateurs.');
+      this.closeOfficeModal(true);
 
       setTimeout(() => {
         this.officesSuccess.set('');
       }, 3000);
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Erreur lors de l\'enregistrement';
+      const message = err instanceof Error ? err.message : 'Le cabinet n\'a pas pu être enregistré. Vérifiez votre connexion puis réessayez.';
       this.officesError.set(message);
       console.error('Error saving office:', err);
     } finally {
@@ -4381,7 +4826,7 @@ export class SettingsPage implements OnDestroy {
 
       this.applyOfficeDraft(draft);
 
-      const updatedAtMs = Number(new Date(draft.updatedAt));
+      const updatedAtMs = Number(new Date(String(draft.updatedAt ?? '').replace(/^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2})$/, '$1T$2Z')));
       if (Number.isFinite(updatedAtMs) && updatedAtMs > 0) {
         this.lastOfficeDraftSavedAt.set(updatedAtMs);
       }
@@ -4498,11 +4943,16 @@ export class SettingsPage implements OnDestroy {
 
   async deleteOffice(officeId: number): Promise<void> {
     if (!this.canDeleteOffice()) {
-      this.officesError.set('Vous ne disposez pas du droit de suppression de cabinet.');
+      this.officesError.set('Vous n\'avez pas le droit de supprimer un cabinet.');
       return;
     }
 
-    if (!confirm('Êtes-vous sûr de vouloir supprimer ce cabinet ?')) {
+    const officeName = this.offices().find((office) => office.id === officeId)?.name ?? '';
+    const confirmation = globalThis.confirm(
+      `Supprimer le cabinet ${officeName ? `« ${officeName} » ` : ''}?\n\n`
+      + 'Le cabinet et ses réglages (horaires, tarifs, agenda, lettres types) seront supprimés. Cette action est définitive.'
+    );
+    if (!confirmation) {
       return;
     }
 
@@ -4513,13 +4963,13 @@ export class SettingsPage implements OnDestroy {
     try {
       await this.api.deleteOffice(officeId);
       this.offices.set(this.offices().filter((o) => o.id !== officeId));
-      this.officesSuccess.set('Cabinet supprimé avec succès');
+      this.officesSuccess.set('Cabinet supprimé.');
 
       setTimeout(() => {
         this.officesSuccess.set('');
       }, 3000);
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Erreur lors de la suppression';
+      const message = err instanceof Error ? err.message : 'Le cabinet n\'a pas pu être supprimé. Vérifiez votre connexion puis réessayez.';
       this.officesError.set(message);
       console.error('Error deleting office:', err);
     } finally {
@@ -4529,7 +4979,7 @@ export class SettingsPage implements OnDestroy {
 
   async reorderOffices(officeIds: number[]): Promise<void> {
     if (!this.canReorderOffices()) {
-      this.officesError.set('Vous ne disposez pas du droit de reorganisation des cabinets.');
+      this.officesError.set('Vous n\'avez pas le droit de changer l\'ordre des cabinets.');
       return;
     }
 
@@ -4537,7 +4987,7 @@ export class SettingsPage implements OnDestroy {
       const offices = await this.api.reorderOffices(officeIds);
       this.offices.set(offices);
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Erreur lors de la réorganisation';
+      const message = err instanceof Error ? err.message : 'L\'ordre des cabinets n\'a pas pu être enregistré. Réessayez.';
       this.officesError.set(message);
       console.error('Error reordering offices:', err);
     }
@@ -4553,7 +5003,7 @@ export class SettingsPage implements OnDestroy {
 
     // Max 2MB
     if (file.size > 2 * 1024 * 1024) {
-      this.officesError.set('Le fichier dépasse 2MB');
+      this.officesError.set('Ce logo est trop lourd (2 Mo maximum). Choisissez une image plus légère.');
       return;
     }
 
@@ -4597,6 +5047,22 @@ export class SettingsPage implements OnDestroy {
 
     if (index < 0 || index >= dayRanges.length) {
       return;
+    }
+
+    // Une plage déjà enregistrée pour ce cabinet demande confirmation ; une plage tout juste ajoutée, non.
+    const range = dayRanges[index];
+    const editingOfficeId = this.editingOfficeId();
+    const savedRanges = editingOfficeId
+      ? this.offices().find((office) => office.id === editingOfficeId)?.openingHours?.[day] ?? []
+      : [];
+    if (savedRanges.some((saved) => saved.start === range.start && saved.end === range.end)) {
+      const confirmation = globalThis.confirm(
+        `Supprimer la plage d'ouverture du ${this.officeDayLabel(day).toLowerCase()}, de ${range.start} à ${range.end}\u00a0?\n\n`
+        + 'Elle disparaîtra des horaires du cabinet une fois le cabinet enregistré. Vous pourrez la recréer ensuite.'
+      );
+      if (!confirmation) {
+        return;
+      }
     }
 
     const nextRanges = dayRanges.filter((_, rangeIndex) => rangeIndex !== index);
@@ -4698,6 +5164,16 @@ export class SettingsPage implements OnDestroy {
   }
 
   removePatientLetterTemplate(index: number): void {
+    const letter = this.patientLetterTemplates()[index];
+    if (letter && (letter.title || letter.content)) {
+      const confirmation = globalThis.confirm(
+        `Supprimer la lettre « ${letter.title || 'sans titre'} »\u00a0?\n\nSon texte sera perdu une fois le cabinet enregistré.`
+      );
+      if (!confirmation) {
+        return;
+      }
+    }
+
     const templates = this.patientLetterTemplates().slice();
     templates.splice(index, 1);
     this.patientLetterTemplates.set(templates);
@@ -4721,6 +5197,31 @@ export class SettingsPage implements OnDestroy {
         return `${this.officeDayLabel(day)}: ${ranges}`;
       })
       .join(' | ');
+  }
+
+  /**
+   * Photographie de tout ce que la fenêtre du cabinet permet de modifier.
+   * Toutes les sources sont listées ici, et seulement ici.
+   */
+  private buildOfficeFormSnapshot(): string {
+    return JSON.stringify({
+      form: this.officeForm.getRawValue(),
+      openingHours: this.officeOpeningHoursDraft(),
+      serviceTypes: this.serviceTypes(),
+      paymentMethods: this.paymentMethods(),
+      consultationProfiles: this.consultationProfiles(),
+      officeUserDelegations: this.officeUserDelegations(),
+      patientLetterTemplates: this.patientLetterTemplates(),
+      invoiceTemplateLayout: this.invoiceTemplateLayout()
+    });
+  }
+
+  private hasOfficeFormUnsavedChanges(): boolean {
+    if (this.officeFormBaseline !== null && this.officeFormBaseline !== this.buildOfficeFormSnapshot()) {
+      return true;
+    }
+    // L'onglet « Agenda » a son propre bouton d'enregistrement.
+    return this.localCalendarForm.dirty;
   }
 
   private buildOfficePayload(): CreateOfficePayload {
@@ -5126,7 +5627,7 @@ export class SettingsPage implements OnDestroy {
       return;
     }
     if (!this.selectedWebosteoFileBase64()) {
-      this.dataManagementError.set('Sélectionnez un fichier WebOsteo à importer.');
+      this.dataManagementError.set('Choisissez d\'abord la sauvegarde WebOsteo à importer (.bck ou .data).');
       return;
     }
     this.dataManagementError.set('');
@@ -5163,7 +5664,7 @@ export class SettingsPage implements OnDestroy {
 
     const MAX_WEBOSTEO_FILE_BYTES = 150 * 1024 * 1024;
     if (file.size > MAX_WEBOSTEO_FILE_BYTES) {
-      this.dataManagementError.set(`Fichier trop volumineux (${(file.size / 1024 / 1024).toFixed(1)} Mo). La taille maximale est de 150 Mo.`);
+      this.dataManagementError.set(`Fichier trop volumineux (${(file.size / 1024 / 1024).toLocaleString('fr-FR', { maximumFractionDigits: 1 })}\u00a0Mo). La taille maximale est de 150\u00a0Mo.`);
       this.selectedWebosteoFileName.set('');
       this.selectedWebosteoFileBase64.set('');
       if (input) input.value = '';
@@ -5204,7 +5705,7 @@ export class SettingsPage implements OnDestroy {
 
     const MAX_LISTING_BYTES = 50 * 1024 * 1024;
     if (file.size > MAX_LISTING_BYTES) {
-      this.dataManagementError.set(`Export trop volumineux (${(file.size / 1024 / 1024).toFixed(1)} Mo). La taille maximale est de 50 Mo.`);
+      this.dataManagementError.set(`Export trop volumineux (${(file.size / 1024 / 1024).toLocaleString('fr-FR', { maximumFractionDigits: 1 })}\u00a0Mo). La taille maximale est de 50\u00a0Mo.`);
       this.selectedListingFileName.set('');
       this.selectedListingFileBase64.set('');
       if (input) input.value = '';
@@ -5233,7 +5734,7 @@ export class SettingsPage implements OnDestroy {
     const fileName = this.selectedWebosteoFileName();
     const contentBase64 = this.selectedWebosteoFileBase64();
     if (!fileName || !contentBase64) {
-      this.dataManagementError.set('Sélectionnez un fichier WebOsteo à importer.');
+      this.dataManagementError.set('Choisissez d\'abord la sauvegarde WebOsteo à importer (.bck ou .data).');
       return;
     }
 
@@ -5249,7 +5750,9 @@ export class SettingsPage implements OnDestroy {
     try {
       const listingBase64 = this.selectedListingFileBase64() || undefined;
       const listingFileName = listingBase64 ? this.selectedListingFileName() : undefined;
-      const result = await this.api.importWebosteoData({ officeId, fileName, contentBase64, listingBase64, listingFileName });
+      // La modale de confirmation vient de s'afficher et l'utilisateur a validé :
+      // on confirme le remplacement, sinon le serveur refuse un cabinet peuplé (409).
+      const result = await this.api.importWebosteoData({ officeId, fileName, contentBase64, listingBase64, listingFileName, confirmReplace: true });
       this.webosteoImportResult.set(result);
       const listingNote = result.listing
         ? ` Identité en clair posée sur ${result.listing.matched}/${result.listing.total} fiche(s) via l'export.`

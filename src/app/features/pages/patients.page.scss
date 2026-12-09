@@ -24,6 +24,12 @@
   color: var(--text-soft);
   padding-left: 6px;
   border-left: 1px solid var(--border);
+
+  /* Sans sélecteur de cabinet à gauche, pas de séparateur */
+  &--alone {
+    padding-left: 0;
+    border-left: none;
+  }
 }
 
 /* ── Next appointment badge ── */
@@ -60,7 +66,7 @@
   position: relative;
   display: flex;
   align-items: center;
-  width: 240px;
+  width: 280px;
 }
 
 .pat-search-icon {
@@ -80,7 +86,6 @@
   font-size: 13px;
   color: var(--text);
   font-family: inherit;
-  outline: none;
   appearance: none;
   transition: border-color 0.15s, box-shadow 0.15s;
 
@@ -153,7 +158,6 @@
   font-size: 13px;
   color: var(--text);
   font-family: inherit;
-  outline: none;
   cursor: pointer;
   min-width: 180px;
   transition: border-color 0.15s;
@@ -255,7 +259,7 @@ $pat-cols: 2.4fr 1fr 1.4fr 1.3fr 1.1fr 34px;
   font-size: 11px;
   flex-shrink: 0;
 
-  &.text-danger { color: #e07a85 !important; }
+  &.text-danger { color: var(--danger) !important; }
   &.text-primary { color: var(--accent) !important; }
 }
 
@@ -269,10 +273,27 @@ $pat-cols: 2.4fr 1fr 1.4fr 1.3fr 1.1fr 34px;
   color: var(--text-soft);
   font-size: 13.5px;
 
+  text-align: center;
+
   i {
     font-size: 24px;
     opacity: 0.5;
   }
+
+  .pat-btn-primary {
+    margin-top: 6px;
+
+    i {
+      font-size: 12px;
+      opacity: 1;
+    }
+  }
+}
+
+.pat-empty-title {
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--text);
 }
 
 /* ── Pagination ── */
@@ -310,7 +331,6 @@ $pat-cols: 2.4fr 1fr 1.4fr 1.3fr 1.1fr 34px;
   font-size: 12.5px;
   color: var(--text);
   font-family: inherit;
-  outline: none;
   cursor: pointer;
 
   &:focus { border-color: var(--accent); }
@@ -348,6 +368,7 @@ $pat-cols: 2.4fr 1fr 1.4fr 1.3fr 1.1fr 34px;
   font-variant-numeric: tabular-nums;
   min-width: 40px;
   text-align: center;
+  white-space: nowrap;
 }
 
 /* ── Responsive ── */
@@ -372,6 +393,37 @@ $pat-cols: 2.4fr 1fr 1.4fr 1.3fr 1.1fr 34px;
     width: 100%;
   }
 
+  .pat-header-left {
+    width: 100%;
+  }
+
+  .pat-filter-select {
+    flex: 1;
+    min-width: 0;
+  }
+
+  /* Boutons d'action côte à côte sur toute la largeur */
+  .pat-btn-outline,
+  .pat-btn-primary {
+    flex: 1;
+    justify-content: center;
+  }
+
+  .pat-table-head,
+  .pat-row {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+
+  .pat-empty .pat-btn-primary {
+    flex: none;
+  }
+
+  .pat-pagination,
+  .pat-pag-controls {
+    flex-wrap: wrap;
+  }
+
   .pat-table-head,
   .pat-row {
     grid-template-columns: 1fr 1.1fr 28px;
@@ -386,4 +438,10 @@ $pat-cols: 2.4fr 1fr 1.4fr 1.3fr 1.1fr 34px;
   .pat-col-visit {
     font-size: 12px;
   }
+}
+
+/* ── Fenêtre modale : le défilement ne se propage pas à la page ── */
+.modal,
+.modal-body {
+  overscroll-behavior: contain;
 }

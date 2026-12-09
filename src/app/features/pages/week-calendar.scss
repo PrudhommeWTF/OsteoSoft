@@ -186,7 +186,7 @@
     height: 34px;
     border-radius: 50%;
     background: var(--wc-today-color);
-    color: #fff;
+    color: var(--accent-contrast);
     font-weight: 700;
     font-size: 0.95rem;
   }
@@ -244,9 +244,27 @@
 }
 
 .wc-slot {
+  // Vrai <button> : remise à zéro de l'apparence native.
+  display: block;
+  width: 100%;
+  padding: 0;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font: inherit;
+  color: inherit;
+  appearance: none;
   border-bottom: 1px solid var(--wc-border-light);
   box-sizing: border-box;
   cursor: pointer;
+
+  &:focus-visible {
+    position: relative;
+    z-index: 5;
+    outline-offset: -2px;
+    background: var(--accent-soft);
+  }
 
   &:hover {
     background: var(--accent-soft);
@@ -272,8 +290,8 @@
   left: 0;
   right: 0;
   height: 1px;
-  background: #dc3545;
-  box-shadow: 0 0 0 1px rgba(220, 53, 69, 0.12);
+  background: var(--danger);
+  box-shadow: 0 0 0 1px var(--danger-soft);
   pointer-events: none;
   z-index: 4;
 }
@@ -291,14 +309,26 @@
   border-radius: 4px;
   padding: 3px 6px;
   overflow: hidden;
-  cursor: default;
+  cursor: pointer;
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
   z-index: 1;
   transition: filter 0.1s ease, z-index 0s;
+  // Vrai <button> : remise à zéro de l'apparence native (la bordure gauche colorée est conservée).
+  border-top: 0;
+  border-right: 0;
+  border-bottom: 0;
+  margin: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  align-items: stretch;
+  appearance: none;
+  min-width: 0;
 
-  &:hover {
+  &:hover,
+  &:focus-visible {
     filter: brightness(0.88);
     z-index: 3;
     overflow: visible;
@@ -329,13 +359,13 @@
 .wc-event-label--patient .text-danger,
 .wc-month-event-label.text-danger,
 .wc-modal-patient-name .text-danger {
-  color: #b02a37 !important;
+  color: var(--danger-text) !important;
 }
 
 .wc-event-label--patient .text-primary,
 .wc-month-event-label.text-primary,
 .wc-modal-patient-name .text-primary {
-  color: #0a58ca !important;
+  color: var(--accent) !important;
 }
 
 .wc-event-sex,
@@ -400,7 +430,10 @@
   flex-direction: column;
   gap: 6px;
   cursor: pointer;
-  transition: background 0.12s;
+  transition: background-color 0.12s;
+  // Le bouton du jour s'étire sur toute la case (voir .wc-month-daynum::after).
+  position: relative;
+  min-width: 0;
 
   &:hover {
     background: var(--accent-soft);
@@ -429,11 +462,37 @@
   min-width: 1.75rem;
   text-align: center;
   border-radius: 999px;
+  // Vrai <button> : remise à zéro de l'apparence native.
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-family: inherit;
+  line-height: 1.5;
+  cursor: pointer;
+  appearance: none;
+
+  // Zone de clic étendue à toute la case : cliquer dans le vide crée un rendez-vous ce jour-là.
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+  }
+
+  &:focus-visible::after {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+  }
 
   &--today {
     background: var(--wc-today-color);
-    color: #fff;
+    color: var(--accent-contrast);
   }
+}
+
+// Semaines du mois : le navigateur ne calcule le rendu que des lignes visibles.
+.wc-month-row {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 110px;
 }
 
 .wc-month-events {
@@ -441,6 +500,14 @@
   flex-direction: column;
   gap: 4px;
   min-height: 0;
+  min-width: 0;
+}
+
+// Au-dessus du bouton étiré de la case.
+.wc-month-event,
+.wc-month-more {
+  position: relative;
+  z-index: 1;
 }
 
 .wc-month-event {
@@ -452,6 +519,22 @@
   align-items: baseline;
   overflow: hidden;
   cursor: pointer;
+  // Vrai <button> : remise à zéro de l'apparence native (la bordure gauche colorée est conservée).
+  width: 100%;
+  min-width: 0;
+  border-top: 0;
+  border-right: 0;
+  border-bottom: 0;
+  margin: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  appearance: none;
+
+  &:hover,
+  &:focus-visible {
+    filter: brightness(0.92);
+  }
 }
 
 .wc-month-event-time {
@@ -510,7 +593,7 @@
 // ── Modal RDV ────────────────────────────────────────────────────────────────
 
 .wc-modal-patient {
-  border-left: 4px solid #4d92d1;
+  border-left: 4px solid var(--accent);
   border-radius: 0.5rem;
   background: var(--surface-2);
   padding: 0.75rem;
@@ -525,15 +608,15 @@
 }
 
 .wc-save-btn {
-  color: #fff !important;
-  background-color: #198754;
-  border-color: #198754;
+  color: var(--accent-contrast) !important;
+  background-color: var(--ok-text);
+  border-color: var(--ok-text);
   font-weight: 600;
   min-width: 15.5rem;
 }
 
 .wc-save-btn-label {
-  color: #fff !important;
+  color: var(--accent-contrast) !important;
   opacity: 1 !important;
   visibility: visible !important;
 }
@@ -594,6 +677,12 @@
   }
 }
 
+.wc-day-pill-dow,
+.wc-day-pill-num,
+.wc-day-pill-count {
+  display: block;
+}
+
 .wc-day-pill-dow {
   font-size: 11px;
   font-weight: 600;
@@ -646,8 +735,8 @@
   left: 0;
   right: 0;
   height: 2px;
-  background: #dc3545;
-  box-shadow: 0 0 0 1px rgba(220, 53, 69, 0.15);
+  background: var(--danger);
+  box-shadow: 0 0 0 1px var(--danger-soft);
   pointer-events: none;
   z-index: 4;
   transform: translateY(-1px);
@@ -661,7 +750,7 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #dc3545;
+  background: var(--danger);
 }
 
 .wc-day-slot-row {
@@ -927,6 +1016,13 @@
   pointer-events: all;
   animation: wc-modal-rise 220ms cubic-bezier(0.34, 1.3, 0.64, 1) both;
   overflow: hidden;
+  margin: 0;
+}
+
+// Fenêtres au gabarit Bootstrap (liste du jour, conflit) : le défilement reste dans la fenêtre.
+.wc-bs-modal,
+.wc-bs-modal .modal-body {
+  overscroll-behavior: contain;
 }
 
 .wc-rdv-header {
@@ -965,6 +1061,8 @@
 }
 
 .wc-rdv-patient-name {
+  margin: 0;
+  line-height: 1.5;
   font-size: 15px;
   font-weight: 700;
   color: var(--text);
@@ -1056,6 +1154,8 @@
 }
 
 .wc-cancel-title {
+  margin: 0;
+  line-height: 1.5;
   font-size: 15px;
   font-weight: 700;
   color: var(--danger);
@@ -1064,6 +1164,9 @@
 .wc-rdv-body {
   padding: 18px;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  // Le pied de fenêtre ne recouvre jamais le champ qui reçoit le focus.
+  scroll-padding-block: 12px;
   flex: 1;
   display: flex;
   flex-direction: column;
@@ -1161,9 +1264,11 @@
   font-weight: 600;
   font-size: 13px;
   cursor: pointer;
+  text-decoration: none;
 
   &:hover {
     background: var(--surface-2);
+    color: var(--text);
   }
 
   &:disabled {
@@ -1185,9 +1290,11 @@
   font-size: 13.5px;
   font-weight: 650;
   cursor: pointer;
+  text-decoration: none;
 
   &:hover {
     filter: brightness(1.06);
+    color: var(--accent-contrast);
   }
 
   &:disabled {
@@ -1223,7 +1330,7 @@
   gap: 7px;
   padding: 9px 16px;
   background: var(--danger);
-  color: #fff;
+  color: var(--accent-contrast);
   border: none;
   border-radius: var(--radius-sm);
   font-size: 13.5px;
@@ -1311,12 +1418,11 @@
   font-size: 13.5px;
   font-family: inherit;
   color: var(--text);
-  outline: none;
   resize: vertical;
 
+  // L'anneau de focus global (:focus-visible) reste visible ; la bordure le renforce.
   &:focus {
     border-color: var(--accent);
-    box-shadow: 0 0 0 3px var(--accent-soft);
   }
 }
 

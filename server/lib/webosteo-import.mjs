@@ -84,6 +84,49 @@ export function mapSex(raw) {
 }
 
 /**
+ * Sépare un libellé « NOM [NOM2…] Prénom » (agenda ou nom de payeur) en nom et
+ * prénom. Le nom est la suite de mots EN MAJUSCULES de tête ; le reste est le
+ * prénom. Renvoie null si le format ne permet pas de distinguer les deux.
+ * @param {any} raw
+ * @returns {{ nom: string, prenom: string } | null}
+ */
+export function splitWeoDisplayName(raw) {
+  const mainPart = str(raw).split(' - ')[0].trim();
+  const tokens = mainPart.split(/\s+/).filter(Boolean);
+  if (tokens.length < 2) return null;
+  const nomTokens = [];
+  let i = 0;
+  while (i < tokens.length && /^[A-ZÀÂÄÉÈÊËÎÏÔÖÙÛÜÆŒÇ\-']+$/.test(tokens[i])) {
+    nomTokens.push(tokens[i]);
+    i++;
+  }
+  if (nomTokens.length === 0 || i >= tokens.length) return null;
+  const nom = nomTokens.join(' ');
+  const prenom = tokens.slice(i).join(' ');
+  if (!nom || !prenom) return null;
+  return { nom, prenom };
+}
+
+/**
+ * Décompose une adresse postale française libre (instantané paiement WebOsteo)
+ * en rue / code postal / ville. Cherche un code postal à 5 chiffres : ce qui
+ * précède est la rue, ce qui suit est la ville. Sans code postal, tout va dans
+ * la rue. Les retours à la ligne sont aplatis.
+ * @param {any} raw
+ * @returns {{ address1: string, postalCode: string, city: string }}
+ */
+export function parseWeoAddress(raw) {
+  const flat = str(raw).replace(/\s*\n\s*/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!flat) return { address1: '', postalCode: '', city: '' };
+  const m = flat.match(/\b(\d{5})\b/);
+  if (!m) return { address1: flat, postalCode: '', city: '' };
+  const postalCode = m[1];
+  const before = flat.slice(0, m.index).replace(/[,\s]+$/, '').trim();
+  const after = flat.slice((m.index ?? 0) + postalCode.length).replace(/^[,\s]+/, '').trim();
+  return { address1: before, postalCode, city: after };
+}
+
+/**
  * Crée l'opération d'import WebOsteo liée à la base OsteoSoft.
  * @param {Db} db
  * @param {{
@@ -139,31 +182,49 @@ export function createWebOsteoImport(db, {
         for (const row of agendaRows) {
           const pid = str(row.patient);
           if (!pid || map.has(pid)) continue;
-          const libelle = str(row.libelle);
           // Pattern: "NOM [NOM2...] Prenom [- comment]" where NOM is all-uppercase
-          // Strip comment after " - "
-          const mainPart = libelle.split(' - ')[0].split('PATIENT SUPPRIME')[0].trim();
-          const tokens = mainPart.split(/\s+/).filter(Boolean);
-          if (tokens.length < 2) continue;
-          // Collect leading uppercase tokens as nom
-          const nomTokens = [];
-          let i = 0;
-          while (i < tokens.length && /^[A-ZÀÂÄÉÈÊËÎÏÔÖÙÛÜÆŒÇ\-']+$/.test(tokens[i])) {
-            nomTokens.push(tokens[i]);
-            i++;
-          }
-          if (nomTokens.length === 0 || i >= tokens.length) continue;
-          const nom = nomTokens.join(' ');
-          const prenom = tokens.slice(i).join(' ');
-          if (nom && prenom) {
-            map.set(pid, { nom, prenom });
-          }
+          const parsed = splitWeoDisplayName(str(row.libelle).split('PATIENT SUPPRIME')[0]);
+          if (parsed) map.set(pid, parsed);
         }
       } catch { /* ignore */ }
       return map;
     }
 
     const nameRecovery = buildNameRecoveryMap();
+
+    // Build a recovery map from the payment snapshots stored IN CLEAR on each
+    // consultation (paiement_nom / paiement_adresse / paiement_secu). WebOsteo
+    // ciphers the patient table's identity columns, but copies the name, address
+    // and social-security number in clear onto the consultation at billing time.
+    // These snapshots are a fallback source when the « liste patients » export is
+    // missing or does not match, so fewer patients import as « [Non dechiffre] »
+    // or with an empty address. The most recent non-empty value wins.
+    function buildPaymentRecoveryMap() {
+      const map = new Map(); // patientId -> { nom?, prenom?, adresse?, secu? }
+      try {
+        const rows = weoDb.prepare(
+          "SELECT patient, paiement_nom, paiement_adresse, paiement_secu, COALESCE(NULLIF(date_consult,''), NULLIF(created,''), '') AS ordre "
+          + "FROM consultation WHERE patient IS NOT NULL AND patient != '' "
+          + "AND (paiement_nom != '' OR paiement_adresse != '' OR paiement_secu != '') "
+          + 'ORDER BY ordre ASC'
+        ).all();
+        for (const row of rows) {
+          const pid = str(row.patient);
+          if (!pid) continue;
+          const entry = map.get(pid) || {};
+          const nom = splitWeoDisplayName(str(row.paiement_nom));
+          if (nom) { entry.nom = nom.nom; entry.prenom = nom.prenom; }
+          const adresse = str(row.paiement_adresse);
+          if (adresse) entry.adresse = adresse;
+          const secu = str(row.paiement_secu);
+          if (secu) entry.secu = secu;
+          map.set(pid, entry);
+        }
+      } catch { /* ignore */ }
+      return map;
+    }
+
+    const paymentRecovery = buildPaymentRecoveryMap();
 
     /** @type {Array<{ entity: string, message: string }>} */
     const errors = [];
@@ -326,11 +387,20 @@ export function createWebOsteoImport(db, {
           }
         }) : null;
         const recovered = nameRecovery.get(pid);
+        const paid = paymentRecovery.get(pid);
+        // Nom : export « liste patients » (clair), puis agenda, puis instantané de
+        // paiement (clair). Le champ brut wp.nom est CHIFFRE : jamais stocké tel
+        // quel, on tombe sur la sentinelle à la place.
         const lastName = (listed && listed.nom)
-          ? listed.nom
-          : (recovered ? recovered.nom : (str(wp.nom) || '[Non dechiffre]'));
-        // Le prenom est en clair dans la base WebOsteo ; l'export sert de secours.
-        const firstName = str(wp.prenom) || (listed && listed.prenom) || (recovered ? recovered.prenom : '') || '[Non dechiffre]';
+          || (recovered && recovered.nom)
+          || (paid && paid.nom)
+          || '[Non dechiffre]';
+        // Le prenom est en clair dans la base WebOsteo ; les autres sources servent de secours.
+        const firstName = str(wp.prenom)
+          || (listed && listed.prenom)
+          || (recovered && recovered.prenom)
+          || (paid && paid.prenom)
+          || '[Non dechiffre]';
         const fullName = `${lastName} ${firstName}`.trim();
         const birthDate = parseWeoDate(wp.date_naissance);
         const retentionUntil = computePatientRetentionDateIso(birthDate || null);
@@ -357,9 +427,20 @@ export function createWebOsteoImport(db, {
         const maritalStatus = mapMaritalStatus(wp.statut_marital);
         const childrenCount = Math.max(0, num(wp.nombre_enfant));
 
-        // Coordonnees : clair de l'export si disponible, sinon champs bruts.
-        const mobilePhone = listed ? str(listed.telephone1) : (str(wp.telephone1) || str(wp.portable) || '');
-        const landlinePhone = listed ? str(listed.telephone2) : str(wp.telephone2);
+        // Coordonnees : l'export « liste patients » (clair) est la seule source de
+        // téléphone/email. Les champs bruts wp.telephone*/email/adresse sont
+        // CHIFFRES : les stocker tels quels donnerait du charabia, donc on ne les
+        // utilise pas. L'adresse et le n. de securite sociale ont un secours en
+        // clair : l'instantané de paiement de la consultation.
+        const mobilePhone = listed ? str(listed.telephone1) : '';
+        const landlinePhone = listed ? str(listed.telephone2) : '';
+        // Adresse : export, sinon instantané de paiement (texte libre à découper).
+        const paidAddress = paid && paid.adresse ? parseWeoAddress(paid.adresse) : null;
+        const address1 = listed ? str(listed.adresse1) : (paidAddress ? paidAddress.address1 : '');
+        const address2 = listed ? str(listed.adresse2) : '';
+        const postalCode = listed ? str(listed.code_postal) : (paidAddress ? paidAddress.postalCode : '');
+        const city = listed ? str(listed.ville) : (paidAddress ? paidAddress.city : '');
+        const socialSecurityNumber = listed ? str(listed.secu) : (paid && paid.secu ? str(paid.secu) : '');
 
         const medicalRecord = {
           generalRemarks: [str(wp.remarques_antecedents), str(wp.remarques)].filter(Boolean).join('\n').trim(),
@@ -368,18 +449,18 @@ export function createWebOsteoImport(db, {
           relatedPeople: '',
           mobilePhone,
           landlinePhone,
-          email: listed ? str(listed.email) : str(wp.email),
-          address1: listed ? str(listed.adresse1) : str(wp.adresse1),
-          address2: listed ? str(listed.adresse2) : str(wp.adresse2),
-          postalCode: listed ? str(listed.code_postal) : str(wp.code_postal),
-          city: listed ? str(listed.ville) : str(wp.ville),
+          email: listed ? str(listed.email) : '',
+          address1,
+          address2,
+          postalCode,
+          city,
           country: str(wp.pays) || 'France',
           maritalStatus,
           childrenCount,
           occupationOrSchool: str(wp.profession),
           hobbies: str(wp.activites),
           primaryDoctor: str(wp.medecin),
-          socialSecurityNumber: listed ? str(listed.secu) : str(wp.secu),
+          socialSecurityNumber,
           referredBy: str(wp.envoye_par),
           manualPreference: 'Non renseigne',
           isDeceased: Number(wp.decede) === 1

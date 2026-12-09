@@ -52,15 +52,10 @@
               }
             ],
             "styles": [
-              "src/styles.scss",
-              "bootstrap-datepicker/dist/css/bootstrap-datepicker.min.css"
+              "src/styles.scss"
             ],
             "scripts": [
-              "bootstrap/dist/js/bootstrap.bundle.min.js",
-              "jquery/dist/jquery.min.js",
-              "moment/min/moment.min.js",
-              "bootstrap-datepicker/dist/js/bootstrap-datepicker.min.js",
-              "bootstrap-datepicker/dist/locales/bootstrap-datepicker.fr.min.js"
+              "bootstrap/dist/js/bootstrap.bundle.min.js"
             ]
           },
           "configurations": {
@@ -130,15 +125,10 @@
               }
             ],
             "styles": [
-              "src/styles.scss",
-              "bootstrap-datepicker/dist/css/bootstrap-datepicker.min.css"
+              "src/styles.scss"
             ],
             "scripts": [
-              "bootstrap/dist/js/bootstrap.bundle.min.js",
-              "jquery/dist/jquery.min.js",
-              "moment/min/moment.min.js",
-              "bootstrap-datepicker/dist/js/bootstrap-datepicker.min.js",
-              "bootstrap-datepicker/dist/locales/bootstrap-datepicker.fr.min.js"
+              "bootstrap/dist/js/bootstrap.bundle.min.js"
             ]
           }
         }

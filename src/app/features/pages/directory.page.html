@@ -1,26 +1,27 @@
 <!-- ── Export modal (Bootstrap) ── -->
 @if (isExportModalOpen()) {
-  <div class="modal fade show d-block" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="export-directory-modal-title">
+  <div class="modal fade show d-block" role="dialog" aria-modal="true" aria-labelledby="export-directory-modal-title" appDialogFocus (dialogEscape)="closeExportModal()">
     <div class="modal-dialog modal-dialog-centered">
       <div class="modal-content">
         <div class="modal-header">
-          <h3 id="export-directory-modal-title" class="modal-title h5 mb-0">Exporter le répertoire</h3>
+          <h2 id="export-directory-modal-title" class="modal-title h5 mb-0">Exporter le répertoire</h2>
           <button type="button" class="btn-close" aria-label="Fermer" (click)="closeExportModal()" [disabled]="isExporting()"></button>
         </div>
         <div class="modal-body">
-          <p class="mb-3 text-secondary">Choisissez le format d'export pour les contacts actuellement affichés.</p>
+          <p class="mb-3 text-secondary">Les contacts affichés à l’écran seront téléchargés sur votre ordinateur, dans un fichier Excel.</p>
           @if (exportError()) {
-            <div class="alert alert-danger mb-0">{{ exportError() }}</div>
+            <div class="alert alert-danger mb-0" role="alert">{{ exportError() }}</div>
           }
         </div>
         <div class="modal-footer gap-2">
           <button type="button" class="btn btn-secondary" (click)="closeExportModal()" [disabled]="isExporting()">Annuler</button>
-          <button type="button" class="btn btn-outline-primary" (click)="exportContacts('json')" [disabled]="isExporting()">
-            <i class="fa-solid fa-file-code me-2"></i>JSON
+          <button type="button" class="btn btn-outline-secondary" title="Format technique, utile pour un informaticien" (click)="exportContacts('json')" [disabled]="isExporting()">
+            <i class="fa-solid fa-file-code me-2" aria-hidden="true"></i>Format technique (JSON)
           </button>
           <button type="button" class="btn btn-primary" (click)="exportContacts('excel')" [disabled]="isExporting()">
-            <i class="fa-solid fa-file-excel me-2"></i>Excel
+            <i class="fa-solid fa-file-excel me-2" aria-hidden="true"></i>{{ isExporting() ? 'Téléchargement…' : 'Télécharger en Excel' }}
           </button>
+          <span class="visually-hidden" role="status">{{ isExporting() ? 'Téléchargement en cours…' : '' }}</span>
         </div>
       </div>
     </div>
@@ -30,7 +31,7 @@
 
 <!-- ── Create / edit modal (Bootstrap) ── -->
 @if (isModalOpen()) {
-  <div class="modal fade show d-block" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="directory-contact-modal-title">
+  <div class="modal fade show d-block" role="dialog" aria-modal="true" aria-labelledby="directory-contact-modal-title" appDialogFocus (dialogEscape)="closeModal()">
     <div class="modal-dialog modal-lg modal-dialog-scrollable">
       <div class="modal-content">
         <div class="modal-header">
@@ -40,80 +41,101 @@
           <button type="button" class="btn-close" aria-label="Fermer" (click)="closeModal()" [disabled]="isSaving()"></button>
         </div>
         <div class="modal-body">
-          @if (modalError()) {
-            <div class="alert alert-danger">{{ modalError() }}</div>
-          }
-          <form [formGroup]="form" class="row g-3">
+          <p class="text-secondary small mb-3">Indiquez au moins un nom ou une organisation. Tout le reste est facultatif.</p>
+          <form id="directory-contact-form" [formGroup]="form" class="row g-3" (ngSubmit)="saveContact()" autocomplete="off">
+            <!-- Le choix du cabinet n'est proposé que s'il y en a plusieurs -->
+            @if (offices().length > 1) {
+              <div class="col-12 col-md-4">
+                <label class="form-label" for="contact-office-id">Cabinet</label>
+                <select id="contact-office-id" class="form-select" formControlName="officeId" name="contact-office">
+                  @for (office of offices(); track office.id) {
+                    <option [value]="office.id">{{ office.name }}</option>
+                  }
+                </select>
+              </div>
+            }
             <div class="col-12 col-md-4">
-              <label class="form-label" for="contact-office-id">Cabinet</label>
-              <select id="contact-office-id" class="form-select" formControlName="officeId">
-                @for (office of offices(); track office.id) {
-                  <option [value]="office.id">{{ office.name }}</option>
-                }
-              </select>
-            </div>
-            <div class="col-12 col-md-4">
-              <label class="form-label" for="contact-kind">Type</label>
-              <select id="contact-kind" class="form-select" formControlName="kind">
+              <label class="form-label" for="contact-kind">Type de contact</label>
+              <select id="contact-kind" class="form-select" formControlName="kind" name="contact-kind">
                 <option value="person">Personne</option>
-                <option value="company">Societe</option>
+                <option value="company">Société</option>
               </select>
             </div>
             <div class="col-12 col-md-6">
               <label class="form-label" for="contact-last-name">Nom</label>
-              <input id="contact-last-name" class="form-control" type="text" formControlName="lastName" />
+              <input id="contact-last-name" class="form-control" type="text" formControlName="lastName" name="contact-last-name" autocomplete="off" appAutofocus />
             </div>
             <div class="col-12 col-md-6">
               <label class="form-label" for="contact-first-name">Prénom</label>
-              <input id="contact-first-name" class="form-control" type="text" formControlName="firstName" />
+              <input id="contact-first-name" class="form-control" type="text" formControlName="firstName" name="contact-first-name" autocomplete="off" />
             </div>
             <div class="col-12">
               <label class="form-label" for="contact-organization">Organisation</label>
-              <input id="contact-organization" class="form-control" type="text" formControlName="organization" />
+              <input id="contact-organization" class="form-control" type="text" formControlName="organization" name="contact-organization" autocomplete="off" placeholder="Ex.&nbsp;: cabinet médical, clinique, mutuelle…" />
             </div>
             <div class="col-12 col-md-6">
               <label class="form-label" for="contact-role">Fonction</label>
-              <input id="contact-role" class="form-control" type="text" formControlName="role" />
+              <input id="contact-role" class="form-control" type="text" formControlName="role" name="contact-role" autocomplete="off" placeholder="Ex.&nbsp;: médecin généraliste, kinésithérapeute…" />
             </div>
             <div class="col-12 col-md-6">
-              <label class="form-label" for="contact-email">Email</label>
-              <input id="contact-email" class="form-control" type="email" formControlName="email" />
+              <label class="form-label" for="contact-email">Adresse e-mail</label>
+              <input
+                id="contact-email"
+                class="form-control"
+                type="email"
+                formControlName="email"
+                name="contact-email"
+                autocomplete="off"
+                autocapitalize="none"
+                spellcheck="false"
+                placeholder="nom@exemple.fr…"
+                [class.is-invalid]="form.controls.email.invalid && form.controls.email.touched"
+                [attr.aria-invalid]="form.controls.email.invalid && form.controls.email.touched ? 'true' : null"
+                [attr.aria-describedby]="form.controls.email.invalid && form.controls.email.touched ? 'contact-email-error' : null"
+              />
+              @if (form.controls.email.invalid && form.controls.email.touched) {
+                <div id="contact-email-error" class="invalid-feedback">Cette adresse e-mail n’est pas complète. Exemple&nbsp;: nom&#64;exemple.fr</div>
+              }
             </div>
             <div class="col-12 col-md-6">
-              <label class="form-label" for="contact-mobile-phone">Telephone mobile</label>
-              <input id="contact-mobile-phone" class="form-control" type="text" formControlName="mobilePhone" />
+              <label class="form-label" for="contact-mobile-phone">Téléphone mobile</label>
+              <input id="contact-mobile-phone" class="form-control" type="tel" formControlName="mobilePhone" name="contact-mobile-phone" autocomplete="off" spellcheck="false" placeholder="06 12 34 56 78…" />
             </div>
             <div class="col-12 col-md-6">
-              <label class="form-label" for="contact-landline-phone">Telephone fixe</label>
-              <input id="contact-landline-phone" class="form-control" type="text" formControlName="landlinePhone" />
+              <label class="form-label" for="contact-landline-phone">Téléphone fixe</label>
+              <input id="contact-landline-phone" class="form-control" type="tel" formControlName="landlinePhone" name="contact-landline-phone" autocomplete="off" spellcheck="false" placeholder="01 23 45 67 89…" />
             </div>
             <div class="col-12">
               <label class="form-label" for="contact-address1">Adresse</label>
-              <input id="contact-address1" class="form-control mb-2" type="text" formControlName="address1" />
-              <input class="form-control" type="text" formControlName="address2" placeholder="Complement" />
+              <input id="contact-address1" class="form-control mb-2" type="text" formControlName="address1" name="contact-address1" autocomplete="off" />
+              <input class="form-control" type="text" formControlName="address2" name="contact-address2" autocomplete="off" placeholder="Complément d’adresse (bâtiment, étage…)" aria-label="Complément d’adresse" />
             </div>
             <div class="col-12 col-md-4">
               <label class="form-label" for="contact-postal-code">Code postal</label>
-              <input id="contact-postal-code" class="form-control" type="text" formControlName="postalCode" />
+              <input id="contact-postal-code" class="form-control" type="text" formControlName="postalCode" name="contact-postal-code" autocomplete="off" spellcheck="false" />
             </div>
             <div class="col-12 col-md-4">
               <label class="form-label" for="contact-city">Ville</label>
-              <input id="contact-city" class="form-control" type="text" formControlName="city" />
+              <input id="contact-city" class="form-control" type="text" formControlName="city" name="contact-city" autocomplete="off" />
             </div>
             <div class="col-12 col-md-4">
               <label class="form-label" for="contact-country">Pays</label>
-              <input id="contact-country" class="form-control" type="text" formControlName="country" />
+              <input id="contact-country" class="form-control" type="text" formControlName="country" name="contact-country" autocomplete="off" />
             </div>
             <div class="col-12">
               <label class="form-label" for="contact-notes">Notes</label>
-              <textarea id="contact-notes" class="form-control" rows="3" formControlName="notes"></textarea>
+              <textarea id="contact-notes" class="form-control" rows="3" formControlName="notes" name="contact-notes" autocomplete="off"></textarea>
             </div>
           </form>
         </div>
+        <!-- Le message d'erreur est affiché juste au-dessus du bouton d'enregistrement -->
+        @if (modalError()) {
+          <div class="alert alert-danger mx-3 mb-0" role="alert">{{ modalError() }}</div>
+        }
         <div class="modal-footer">
           <button type="button" class="btn btn-secondary" (click)="closeModal()" [disabled]="isSaving()">Annuler</button>
-          <button type="button" class="btn btn-primary" (click)="saveContact()" [disabled]="isSaving() || (editingContactId() !== null ? !canEdit() : !canCreate())">
-            {{ isSaving() ? 'Enregistrement...' : 'Enregistrer' }}
+          <button type="submit" form="directory-contact-form" class="btn btn-primary" [attr.aria-busy]="isSaving() ? 'true' : null" [disabled]="isSaving() || (editingContactId() !== null ? !canEdit() : !canCreate())">
+            {{ isSaving() ? 'Enregistrement…' : 'Enregistrer le contact' }}
           </button>
         </div>
       </div>
@@ -123,16 +145,16 @@
 }
 
 @if (errorMessage()) {
-  <div class="alert alert-danger mb-3">{{ errorMessage() }}</div>
+  <div class="alert alert-danger mb-3" role="alert">{{ errorMessage() }}</div>
 }
 @if (successMessage()) {
-  <div class="alert alert-success mb-3">{{ successMessage() }}</div>
+  <div class="alert alert-success mb-3" role="status">{{ successMessage() }}</div>
 }
 
 <!-- ── Page header ── -->
 <div class="dir-header">
   <div class="dir-header-left">
-    <span class="dir-count">{{ paginationInfo().total }} contacts</span>
+    <span class="dir-count tabular-nums" role="status">{{ paginationInfo().total }} {{ paginationInfo().total > 1 ? 'contacts' : 'contact' }}</span>
   </div>
   <div class="dir-header-right">
     <div class="dir-search-wrap">
@@ -140,16 +162,19 @@
       <input
         type="search"
         class="dir-search-input"
-        placeholder="Nom, email, fonction…"
+        name="recherche-contact"
+        autocomplete="off"
+        spellcheck="false"
+        placeholder="Rechercher par nom, fonction, ville…"
         [value]="search()"
         (input)="onSearch($any($event.target).value || '')"
-        aria-label="Rechercher un contact"
+        aria-label="Rechercher un contact par nom, fonction, e-mail, téléphone ou ville"
       />
     </div>
     @if (canExport()) {
       <button type="button" class="dir-btn-outline" (click)="openExportModal()">
         <i class="fa-solid fa-file-export" aria-hidden="true"></i>
-        Exporter
+        Exporter la liste
       </button>
     }
     @if (canCreate()) {
@@ -163,38 +188,46 @@
 
 <!-- ── Filter bar ── -->
 <div class="dir-filters">
-  <div class="dir-filter-field">
-    <label class="dir-filter-label" for="dir-office-select">Cabinet</label>
-    <select
-      id="dir-office-select"
-      class="dir-filter-select"
-      [value]="selectedOfficeId() ?? ''"
-      (change)="onOfficeChange($any($event.target).value || '')"
-    >
-      <option value="">Tous les cabinets</option>
-      @for (office of offices(); track office.id) {
-        <option [value]="office.id">{{ office.name }}</option>
-      }
-    </select>
-  </div>
+  <!-- Le choix du cabinet n'est proposé que s'il y en a plusieurs -->
+  @if (offices().length > 1) {
+    <div class="dir-filter-field">
+      <label class="dir-filter-label" for="dir-office-select">Cabinet</label>
+      <select
+        id="dir-office-select"
+        class="dir-filter-select"
+        name="cabinet"
+        [value]="selectedOfficeId() ?? ''"
+        (change)="onOfficeChange($any($event.target).value || '')"
+      >
+        <option value="">Tous les cabinets</option>
+        @for (office of offices(); track office.id) {
+          <option [value]="office.id">{{ office.name }}</option>
+        }
+      </select>
+    </div>
+  }
 
-  <div class="dir-kind-pills" role="group" aria-label="Filtrer par type de contact">
+  <div class="dir-kind-pills" role="group" aria-label="Afficher les personnes, les sociétés ou tous les contacts">
+    <span class="dir-filter-label" aria-hidden="true">Afficher</span>
     <button
       type="button"
       class="dir-pill"
       [class.active]="kindFilter() === 'all'"
+      [attr.aria-pressed]="kindFilter() === 'all'"
       (click)="onKindFilterChange('all')"
-    >Tous</button>
+    >Tous les contacts</button>
     <button
       type="button"
       class="dir-pill"
       [class.active]="kindFilter() === 'person'"
+      [attr.aria-pressed]="kindFilter() === 'person'"
       (click)="onKindFilterChange('person')"
     >Personnes</button>
     <button
       type="button"
       class="dir-pill"
       [class.active]="kindFilter() === 'company'"
+      [attr.aria-pressed]="kindFilter() === 'company'"
       (click)="onKindFilterChange('company')"
     >Sociétés</button>
   </div>
@@ -209,16 +242,28 @@
 } @else if (pagedContacts().length === 0) {
   <div class="dir-empty">
     <i class="fa-solid fa-address-book" aria-hidden="true"></i>
-    <span>Aucun contact pour ces filtres</span>
+    @if (contacts().length === 0) {
+      <strong class="dir-empty-title">Votre répertoire est vide</strong>
+      <span>Notez ici les coordonnées des médecins, confrères et autres correspondants du cabinet pour les retrouver facilement.</span>
+    } @else {
+      <strong class="dir-empty-title">Aucun contact ne correspond</strong>
+      <span>Vérifiez l’orthographe de votre recherche, ou affichez «&nbsp;Tous les contacts&nbsp;».</span>
+    }
+    @if (canCreate()) {
+      <button type="button" class="dir-btn-primary" (click)="openCreateModal()">
+        <i class="fa-solid fa-user-plus" aria-hidden="true"></i>
+        Ajouter un contact
+      </button>
+    }
   </div>
 } @else {
-  <div class="dir-grid" aria-label="Liste des contacts">
+  <div class="dir-grid" role="list" aria-label="Liste des contacts">
     @for (contact of pagedContacts(); track contact.id) {
-      <div class="dir-card">
+      <div class="dir-card" role="listitem">
         <div class="dir-card-top">
           <div class="dir-avatar" aria-hidden="true">{{ getContactInitials(contact) }}</div>
           <div class="dir-card-info">
-            <span class="dir-card-name">{{ contactName(contact) }}</span>
+            <span class="dir-card-name" [title]="contactName(contact)">{{ contactName(contact) }}</span>
             @if (contact.role) {
               <span class="dir-card-role">{{ contact.role }}</span>
             }
@@ -231,25 +276,29 @@
 
         <div class="dir-card-lines">
           @if (contact.email) {
-            <span class="dir-card-line">
+            <span class="dir-card-line" [title]="contact.email">
               <i class="fa-solid fa-envelope" aria-hidden="true"></i>
+              <span class="visually-hidden">E-mail&nbsp;:</span>
               {{ contact.email }}
             </span>
           }
           @if (contact.mobilePhone || contact.landlinePhone) {
-            <span class="dir-card-line">
+            <span class="dir-card-line tabular-nums">
               <i class="fa-solid fa-phone" aria-hidden="true"></i>
+              <span class="visually-hidden">Téléphone&nbsp;:</span>
               {{ contact.mobilePhone || contact.landlinePhone }}
             </span>
           }
           @if (contact.city) {
             <span class="dir-card-line">
               <i class="fa-solid fa-location-dot" aria-hidden="true"></i>
+              <span class="visually-hidden">Ville&nbsp;:</span>
               {{ contact.city }}
             </span>
           }
           <span class="dir-card-line dir-card-office">
             <i class="fa-solid fa-building" aria-hidden="true"></i>
+            <span class="visually-hidden">Cabinet&nbsp;:</span>
             {{ contact.officeName }}
           </span>
         </div>
@@ -264,6 +313,7 @@
                 (click)="openEditModal(contact)"
               >
                 <i class="fa-solid fa-pen" aria-hidden="true"></i>
+                <span>Modifier</span>
               </button>
             }
             @if (canDelete()) {
@@ -272,6 +322,7 @@
                 class="dir-action-btn dir-action-btn--danger"
                 aria-label="Supprimer {{ contactName(contact) }}"
                 [disabled]="isDeletingId() === contact.id"
+                [attr.aria-busy]="isDeletingId() === contact.id ? 'true' : null"
                 (click)="deleteContact(contact)"
               >
                 @if (isDeletingId() === contact.id) {
@@ -279,6 +330,7 @@
                 } @else {
                   <i class="fa-solid fa-trash" aria-hidden="true"></i>
                 }
+                <span>Supprimer</span>
               </button>
             }
           </div>
@@ -290,19 +342,20 @@
 
 <!-- ── Pagination ── -->
 <div class="dir-pagination">
-  <span class="dir-pag-info">
+  <span class="dir-pag-info tabular-nums">
     @if (paginationInfo().total === 0) {
-      Aucun résultat
+      Aucun contact à afficher
     } @else {
       {{ paginationInfo().from }}–{{ paginationInfo().to }} sur {{ paginationInfo().total }} contacts
     }
   </span>
 
   <div class="dir-pag-controls">
-    <label class="dir-pag-size-label" for="dir-page-size">Par page</label>
+    <label class="dir-pag-size-label" for="dir-page-size">Contacts par page</label>
     <select
       id="dir-page-size"
-      class="dir-pag-size-select"
+      class="dir-pag-size-select tabular-nums"
+      name="contacts-par-page"
       [value]="pageSize()"
       (change)="setPageSize(+$any($event.target).value)"
     >
@@ -317,16 +370,18 @@
       [disabled]="safeCurrentPage() === 1"
       (click)="goToPrevPage()"
       aria-label="Page précédente"
+      title="Page précédente"
     >
       <i class="fa-solid fa-chevron-left" aria-hidden="true"></i>
     </button>
-    <span class="dir-pag-pages">{{ safeCurrentPage() }} / {{ totalPages() }}</span>
+    <span class="dir-pag-pages tabular-nums">Page {{ safeCurrentPage() }} sur {{ totalPages() }}</span>
     <button
       type="button"
       class="dir-pag-btn"
       [disabled]="safeCurrentPage() === totalPages()"
       (click)="goToNextPage()"
       aria-label="Page suivante"
+      title="Page suivante"
     >
       <i class="fa-solid fa-chevron-right" aria-hidden="true"></i>
     </button>

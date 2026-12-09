@@ -1,11 +1,12 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, output, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 
 import { ApiService } from '../../core/api.service';
 import { BsTooltipDirective } from '../../core/bs-tooltip.directive';
 import { DatePickerComponent } from '../../shared/date-picker/date-picker.component';
+import { DialogFocusDirective } from '../../core/dialog-focus.directive';
 import { AgendaSettings, CancelAppointmentPayload, DashboardEvent, LocalAgendaCalendar, OfficeOpeningHours, OfficeWeekDay, Practitioner, RescheduleAppointmentPayload } from '../../core/api.types';
 
 type ConsultationConflictCandidate = {
@@ -15,11 +16,26 @@ type ConsultationConflictCandidate = {
   startedAt: string;
 };
 
+type CalendarViewMode = 'month' | 'week' | 'three-days' | 'day';
+
+// Valeurs du paramètre d'URL ?vue= (lisibles, en français).
+const VIEW_TO_PARAM: Record<CalendarViewMode, string> = {
+  day: 'jour',
+  'three-days': '3-jours',
+  week: 'semaine',
+  month: 'mois'
+};
+
+const TIME_FORMATTER = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' });
+const FULL_DAY_FORMATTER = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+
 interface CalendarDay {
   date: Date;
   dateStr: string;
   shortLabel: string;
   longLabel: string;
+  /** « mardi 8 décembre » : libellé lu par les lecteurs d'écran. */
+  fullLabel: string;
   dayNum: number;
   isToday: boolean;
 }
@@ -31,6 +47,7 @@ interface PositionedEvent {
   borderColor: string;
   bgColor: string;
   title: string;
+  ariaLabel: string;
   timeLabel: string;
   patientLabel: string;
   patientColorClass: string | null;
@@ -49,6 +66,7 @@ interface CalendarDayData extends CalendarDay {
 interface MonthEventChip {
   event: DashboardEvent;
   title: string;
+  ariaLabel: string;
   timeLabel: string;
   borderColor: string;
   bgColor: string;
@@ -66,7 +84,7 @@ interface MonthDayCell extends CalendarDay {
 @Component({
   selector: 'app-week-calendar',
   standalone: true,
-  imports: [BsTooltipDirective, ReactiveFormsModule, DatePickerComponent],
+  imports: [BsTooltipDirective, ReactiveFormsModule, DatePickerComponent, RouterLink, DialogFocusDirective],
   templateUrl: './week-calendar.html',
   styleUrl: './week-calendar.scss',
   changeDetection: ChangeDetectionStrategy.OnPush
@@ -74,6 +92,7 @@ interface MonthDayCell extends CalendarDay {
 export class WeekCalendar {
   private readonly api = inject(ApiService);
   private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
   private readonly destroyRef = inject(DestroyRef);
 
   readonly events = input<DashboardEvent[]>([]);
@@ -86,8 +105,10 @@ export class WeekCalendar {
   readonly appointmentChanged = output<void>();
   readonly now = signal(new Date());
 
-  readonly viewMode = signal<'month' | 'week' | 'three-days' | 'day'>('day');
+  readonly viewMode = signal<CalendarViewMode>('day');
   readonly referenceDate = signal<Date>(new Date());
+  // Créneau de la grille semaine qui porte l'arrêt de tabulation (les autres se parcourent aux flèches).
+  readonly rovingSlot = signal<string | null>(null);
   readonly selectedEvent = signal<DashboardEvent | null>(null);
   readonly selectedEventColor = signal<string>('#4d92d1');
   readonly selectedMonthDay = signal<MonthDayCell | null>(null);
@@ -167,7 +188,7 @@ export class WeekCalendar {
           time,
           isLunch: timeMin >= lunchStartMin && timeMin < lunchEndMin,
           isFullHour,
-          hourLabel: isFullHour ? `${h}h` : ''
+          hourLabel: isFullHour ? `${h}\u00a0h` : ''
         };
       });
     }
@@ -175,6 +196,25 @@ export class WeekCalendar {
 
   readonly totalHeight = computed((): number => {
     return this.timeSlots().length * this.settings().displayHeight;
+  });
+
+  readonly rovingSlotKey = computed((): string | null => {
+    const days = this.calendarData();
+    const slots = this.timeSlots();
+    if (days.length === 0 || slots.length === 0) {
+      return null;
+    }
+
+    const current = this.rovingSlot();
+    if (current) {
+      const [dayStr, time] = current.split('|');
+      if (days.some((day) => day.dateStr === dayStr) && slots.includes(time)) {
+        return current;
+      }
+    }
+
+    const day = days.find((d) => d.isToday) ?? days[0];
+    return `${day.dateStr}|${slots[0]}`;
   });
 
   readonly calendarData = computed((): CalendarDayData[] => {
@@ -290,9 +330,35 @@ export class WeekCalendar {
       this.visibleEventsChange.emit(this.visibleEvents());
     });
 
+    // Vue et date affichées vivent dans l'URL (?vue=semaine&date=2026-12-08) : un lien partagé,
+    // un rechargement ou le bouton Précédent retrouvent le même écran.
+    const params = this.route.snapshot.queryParamMap;
+    const viewFromUrl = this.parseViewParam(params.get('vue'));
+    const dateFromUrl = this.parseDateParam(params.get('date'));
+    if (viewFromUrl) {
+      this.viewMode.set(viewFromUrl);
+    }
+    if (dateFromUrl) {
+      this.referenceDate.set(dateFromUrl);
+    }
+
+    effect(() => {
+      const vue = VIEW_TO_PARAM[this.viewMode()];
+      const dateStr = this.toDateStr(this.referenceDate());
+      // Aujourd'hui = pas de paramètre : un favori « agenda » ne reste pas figé sur une vieille date.
+      const date = dateStr === this.toDateStr(new Date()) ? null : dateStr;
+      void this.router.navigate([], {
+        relativeTo: this.route,
+        queryParams: { vue, date },
+        queryParamsHandling: 'merge',
+        replaceUrl: true
+      });
+    });
+
     // Apply the user's default agenda view once on first load.
     // Uses a flag so user navigation is not overridden if the input changes.
-    let applied = false;
+    // Une vue demandée par l'URL passe avant la vue par défaut du profil.
+    let applied = viewFromUrl !== null;
     effect(() => {
       const view = this.initialView();
       if (!applied && view !== 'Semaine') {
@@ -302,6 +368,71 @@ export class WeekCalendar {
         applied = true; // 'Semaine' is already the default
       }
     }, { allowSignalWrites: true });
+  }
+
+  private parseViewParam(value: string | null): CalendarViewMode | null {
+    const normalized = String(value ?? '').trim().toLowerCase();
+    const match = (Object.keys(VIEW_TO_PARAM) as CalendarViewMode[]).find((mode) => VIEW_TO_PARAM[mode] === normalized);
+    return match ?? null;
+  }
+
+  private parseDateParam(value: string | null): Date | null {
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value ?? ''));
+    if (!match) {
+      return null;
+    }
+    const date = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+    return Number.isNaN(date.getTime()) || date.getMonth() !== Number(match[2]) - 1 ? null : date;
+  }
+
+  /** Flèches dans la grille semaine : passe d'un créneau libre au voisin sans multiplier les tabulations. */
+  onSlotGridKeydown(event: KeyboardEvent): void {
+    const target = event.target as HTMLElement | null;
+    const dayStr = target?.dataset?.['slotDay'];
+    const time = target?.dataset?.['slotTime'];
+    if (!target || !dayStr || !time) {
+      return;
+    }
+
+    const days = this.calendarData().map((day) => day.dateStr);
+    const slots = this.timeSlots();
+    let dayIndex = days.indexOf(dayStr);
+    let slotIndex = slots.indexOf(time);
+    if (dayIndex < 0 || slotIndex < 0) {
+      return;
+    }
+
+    switch (event.key) {
+      case 'ArrowUp': slotIndex -= 1; break;
+      case 'ArrowDown': slotIndex += 1; break;
+      case 'ArrowLeft': dayIndex -= 1; break;
+      case 'ArrowRight': dayIndex += 1; break;
+      case 'Home': slotIndex = 0; break;
+      case 'End': slotIndex = slots.length - 1; break;
+      default: return;
+    }
+
+    event.preventDefault();
+    if (dayIndex < 0 || dayIndex >= days.length || slotIndex < 0 || slotIndex >= slots.length) {
+      return;
+    }
+
+    const body = event.currentTarget as HTMLElement;
+    const next = body.querySelector<HTMLElement>(
+      `.wc-slot[data-slot-day="${days[dayIndex]}"][data-slot-time="${slots[slotIndex]}"]`
+    );
+    next?.focus();
+  }
+
+  /** Identifiant du patient quand le rendez-vous le porte déjà (permet un vrai lien). */
+  eventPatientId(event: DashboardEvent): number | null {
+    const patientId = Number(event.patientId);
+    return Number.isInteger(patientId) && patientId > 0 ? patientId : null;
+  }
+
+  eventConsultationId(event: DashboardEvent): number | null {
+    const consultationId = Number(event.consultationId);
+    return Number.isInteger(consultationId) && consultationId > 0 ? consultationId : null;
   }
 
   goToPrev(): void {
@@ -392,7 +523,12 @@ export class WeekCalendar {
     this.isRescheduleModalOpen.set(true);
   }
 
-  closeRescheduleModal(): void {
+  closeRescheduleModal(forceClose = false): void {
+    const hasTypedSomething = !!this.rescheduleDateTimeControl.value || this.rescheduleNote().trim() !== '';
+    if (!forceClose && hasTypedSomething && !window.confirm('Fermer sans enregistrer ?\n\nCe que vous avez saisi sera perdu.')) {
+      return;
+    }
+
     this.isRescheduleModalOpen.set(false);
   }
 
@@ -403,6 +539,7 @@ export class WeekCalendar {
     const startsAt = this.rescheduleDateTimeControl.value;
     if (!startsAt) {
       this.rescheduleError.set('Veuillez sélectionner une nouvelle date et heure.');
+      this.focusRescheduleDate();
       return;
     }
 
@@ -411,6 +548,7 @@ export class WeekCalendar {
     const parsedStart = new Date(startsAt);
     if (isNaN(parsedStart.getTime())) {
       this.rescheduleError.set('Date et heure invalides.');
+      this.focusRescheduleDate();
       return;
     }
 
@@ -421,7 +559,7 @@ export class WeekCalendar {
       const note = this.rescheduleNote().trim();
       if (note) payload.note = note;
       await this.api.rescheduleAppointment(event.id, payload);
-      this.closeRescheduleModal();
+      this.closeRescheduleModal(true);
       this.closeAppointmentModal();
       this.appointmentChanged.emit();
     } catch {
@@ -429,6 +567,10 @@ export class WeekCalendar {
     } finally {
       this.isReschedulingAppointment.set(false);
     }
+  }
+
+  private focusRescheduleDate(): void {
+    setTimeout(() => document.querySelector<HTMLElement>('#reschedule-datetime .os-dp-field')?.focus(), 0);
   }
 
   openCancelModal(): void {
@@ -556,7 +698,7 @@ export class WeekCalendar {
   }
 
   saveButtonLabel(): string {
-    return this.isSavingConsultationMeta() ? 'Enregistrement...' : 'Enregistrer';
+    return this.isSavingConsultationMeta() ? 'Enregistrement…' : 'Enregistrer';
   }
 
   setConsultationTitleDraft(value: string): void {
@@ -743,7 +885,8 @@ export class WeekCalendar {
     const dateStr = this.toDateStr(date);
     const shortLabel = new Intl.DateTimeFormat('fr-FR', { weekday: 'short' }).format(date);
     const longLabel = new Intl.DateTimeFormat('fr-FR', { weekday: 'long' }).format(date);
-    return { date, dateStr, shortLabel, longLabel, dayNum: date.getDate(), isToday: dateStr === todayStr };
+    const fullLabel = FULL_DAY_FORMATTER.format(date);
+    return { date, dateStr, shortLabel, longLabel, fullLabel, dayNum: date.getDate(), isToday: dateStr === todayStr };
   }
 
   private buildTimedEvents(
@@ -833,7 +976,7 @@ export class WeekCalendar {
       const sexColorClass = s.showPatientSex ? this.getSexColorClass(event.patientSex) : null;
       const patientColorClass = this.getSexColorClass(event.patientSex);
 
-      const timeLabel = `${String(startDate.getHours()).padStart(2, '0')}:${String(startDate.getMinutes()).padStart(2, '0')}`;
+      const timeLabel = TIME_FORMATTER.format(startDate);
       const position = layout.get(event.id) ?? { column: 0, columnsCount: 1 };
       const leftPct = (position.column * 100) / position.columnsCount;
       const widthPct = 100 / position.columnsCount;
@@ -845,6 +988,7 @@ export class WeekCalendar {
         borderColor,
         bgColor,
         title: this.buildTitle(event),
+        ariaLabel: this.buildEventAriaLabel(event, startDate),
         timeLabel,
         patientLabel: event.patient,
         patientColorClass,
@@ -863,7 +1007,7 @@ export class WeekCalendar {
       .sort((a, b) => a.start.localeCompare(b.start))
       .map((e) => {
         const d = new Date(e.start);
-        const timeLabel = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+        const timeLabel = TIME_FORMATTER.format(d);
         const { borderColor, bgColor } = this.resolveEventColors(e, s, selectedCals);
         const sexIconClass = s.showPatientSex ? this.getSexIcon(e.patientSex) : null;
         const sexColorClass = s.showPatientSex ? this.getSexColorClass(e.patientSex) : null;
@@ -871,6 +1015,7 @@ export class WeekCalendar {
         return {
           event: e,
           title: this.buildTitle(e),
+          ariaLabel: this.buildEventAriaLabel(e, d),
           timeLabel,
           borderColor,
           bgColor,
@@ -900,6 +1045,20 @@ export class WeekCalendar {
 
   private buildTitle(e: DashboardEvent): string {
     return e.patient;
+  }
+
+  /** « Lefèvre Camille, mardi 8 décembre, 09:00, Lombalgie » : nom complet lu par les lecteurs d'écran. */
+  private buildEventAriaLabel(e: DashboardEvent, start: Date): string {
+    const who = e.isPrivate ? (e.privateReason || 'Créneau personnel') : e.patient;
+    const parts = [who, FULL_DAY_FORMATTER.format(start), TIME_FORMATTER.format(start)];
+    const reason = String(e.reason ?? '').trim();
+    if (!e.isPrivate && reason) {
+      parts.push(reason);
+    }
+    if (e.isNewPatient) {
+      parts.push('nouveau patient');
+    }
+    return parts.join(', ');
   }
 
   /**
@@ -1056,6 +1215,7 @@ export class WeekCalendar {
     count: number;
     isSelected: boolean;
     isToday: boolean;
+    ariaLabel: string;
   }> => {
     if (this.viewMode() !== 'day') return [];
 
@@ -1078,7 +1238,8 @@ export class WeekCalendar {
         dayNum: d.getDate(),
         count,
         isSelected: dStr === refStr,
-        isToday: dStr === todayStr
+        isToday: dStr === todayStr,
+        ariaLabel: `${FULL_DAY_FORMATTER.format(d)}, ${count === 0 ? 'aucun rendez-vous' : `${count} rendez-vous`}`
       };
     });
   });
@@ -1119,6 +1280,7 @@ export class WeekCalendar {
     statusClass: string;
     borderColor: string;
     bgColor: string;
+    ariaLabel: string;
   }> => {
     if (this.viewMode() !== 'day') return [];
 
@@ -1155,8 +1317,11 @@ export class WeekCalendar {
       statusClass: string;
       borderColor: string;
       bgColor: string;
+      ariaLabel: string;
       sortMin: number;
     };
+
+    const refDayLabel = FULL_DAY_FORMATTER.format(this.referenceDate());
 
     // Local start minute for every event of the day, sorted chronologically.
     const dayEvents = events
@@ -1177,11 +1342,12 @@ export class WeekCalendar {
         event: ev,
         patientName: ev.isPrivate ? (ev.privateReason || 'Privé') : ev.patient,
         motif: ev.reason,
-        duration: `${sessionMin} min`,
+        duration: `${sessionMin}\u00a0min`,
         statusLabel: statusInfo.label,
         statusClass: statusInfo.cls,
         borderColor,
         bgColor,
+        ariaLabel: `${this.buildEventAriaLabel(ev, new Date(ev.start))}, ${statusInfo.label}`,
         sortMin: evMin
       };
     };
@@ -1203,10 +1369,13 @@ export class WeekCalendar {
         if (inSlot.length === 0) {
           const h = Math.floor(m / 60);
           const min = m % 60;
+          const time = `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
           rows.push({
-            time: `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`,
+            time,
             isFree: true, patientName: '', motif: '', duration: '',
-            statusLabel: '', statusClass: '', borderColor: '', bgColor: '', sortMin: m
+            statusLabel: '', statusClass: '', borderColor: '', bgColor: '',
+            ariaLabel: `Créer un rendez-vous le ${refDayLabel} à ${time}`,
+            sortMin: m
           });
         } else {
           for (const idx of inSlot) {

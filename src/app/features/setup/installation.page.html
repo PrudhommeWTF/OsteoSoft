@@ -5,8 +5,8 @@
     <div class="setup-brand">
       <div class="setup-brand-icon" aria-hidden="true"><i class="fa-solid fa-spa"></i></div>
       <div>
-        <div class="setup-brand-name">Installation guidée</div>
-        <div class="setup-brand-sub">Première configuration d'OsteoSoft</div>
+        <h1 class="setup-brand-name">Installation guidée</h1>
+        <p class="setup-brand-sub">Première configuration d'OsteoSoft</p>
       </div>
     </div>
 
@@ -15,7 +15,7 @@
       <div class="setup-body">
 
         @if (error()) {
-          <div class="setup-alert setup-alert-danger" role="alert">
+          <div id="setup-error" class="setup-alert setup-alert-danger" role="alert">
             <i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i>
             {{ error() }}
           </div>
@@ -23,7 +23,7 @@
 
         <!-- ── WELCOME: mode selection ── -->
         @if (flowMode() === 'welcome') {
-          <h2 class="setup-section-title">Bienvenue 👋</h2>
+          <h2 class="setup-section-title">Bienvenue <span aria-hidden="true">👋</span></h2>
           <p class="setup-section-desc">Pour démarrer, créez votre premier cabinet ou restaurez une sauvegarde existante.</p>
 
           <div class="setup-mode-grid">
@@ -45,7 +45,7 @@
 
           <p class="setup-demo-hint">
             Vous pouvez aussi
-            <button type="button" class="setup-demo-link" [disabled]="isInstallingDemo()" (click)="installDemoInstance()">
+            <button type="button" class="setup-demo-link" [disabled]="isInstallingDemo()" [attr.aria-busy]="isInstallingDemo() ? 'true' : null" (click)="installDemoInstance()">
               @if (isInstallingDemo()) {
                 <i class="fa-solid fa-circle-notch fa-spin" aria-hidden="true"></i> installation en cours…
               } @else {
@@ -67,39 +67,42 @@
         <!-- ── CREATE: multi-step wizard ── -->
         @if (flowMode() === 'create') {
 
-          <div class="office-wizard-progress">
-            <div class="progress-step" [class.active]="step() >= 1" [class.done]="step() > 1">
-              <div class="step-circle">@if (step() > 1) { <i class="fa-solid fa-check"></i> } @else { 1 }</div>
-              <span class="step-label">Identité</span>
-            </div>
-            <div class="progress-connector" [class.done]="step() > 1"></div>
-            <div class="progress-step" [class.active]="step() >= 2" [class.done]="step() > 2">
-              <div class="step-circle">@if (step() > 2) { <i class="fa-solid fa-check"></i> } @else { 2 }</div>
-              <span class="step-label">Coordonnées</span>
-            </div>
-            <div class="progress-connector" [class.done]="step() > 2"></div>
-            <div class="progress-step" [class.active]="step() >= 3" [class.done]="step() > 3">
-              <div class="step-circle">@if (step() > 3) { <i class="fa-solid fa-check"></i> } @else { 3 }</div>
-              <span class="step-label">Facturation</span>
-            </div>
-            <div class="progress-connector" [class.done]="step() > 3"></div>
-            <div class="progress-step" [class.active]="step() >= 4" [class.done]="step() > 4">
-              <div class="step-circle">@if (step() > 4) { <i class="fa-solid fa-check"></i> } @else { 4 }</div>
-              <span class="step-label">Agenda</span>
-            </div>
-            <div class="progress-connector" [class.done]="step() > 4"></div>
-            <div class="progress-step" [class.active]="step() >= 5" [class.done]="step() > 5">
-              <div class="step-circle">@if (step() > 5) { <i class="fa-solid fa-check"></i> } @else { 5 }</div>
-              <span class="step-label">Référentiels</span>
-            </div>
-            <div class="progress-connector" [class.done]="step() > 5"></div>
-            <div class="progress-step" [class.active]="step() >= 6">
-              <div class="step-circle">6</div>
-              <span class="step-label">Validation</span>
-            </div>
-          </div>
+          <ol class="office-wizard-progress" aria-label="Étapes de l'installation">
+            <li class="progress-step" [class.active]="step() >= 1" [class.done]="step() > 1" [attr.aria-current]="step() === 1 ? 'step' : null">
+              <div class="step-circle" aria-hidden="true">@if (step() > 1) { <i class="fa-solid fa-check"></i> } @else { 1 }</div>
+              <span class="step-label"><span class="visually-hidden">Étape 1&nbsp;: </span>Identité@if (step() > 1) {<span class="visually-hidden"> (terminée)</span>}</span>
+            </li>
+            <li class="progress-connector" [class.done]="step() > 1" aria-hidden="true"></li>
+            <li class="progress-step" [class.active]="step() >= 2" [class.done]="step() > 2" [attr.aria-current]="step() === 2 ? 'step' : null">
+              <div class="step-circle" aria-hidden="true">@if (step() > 2) { <i class="fa-solid fa-check"></i> } @else { 2 }</div>
+              <span class="step-label"><span class="visually-hidden">Étape 2&nbsp;: </span>Coordonnées@if (step() > 2) {<span class="visually-hidden"> (terminée)</span>}</span>
+            </li>
+            <li class="progress-connector" [class.done]="step() > 2" aria-hidden="true"></li>
+            <li class="progress-step" [class.active]="step() >= 3" [class.done]="step() > 3" [attr.aria-current]="step() === 3 ? 'step' : null">
+              <div class="step-circle" aria-hidden="true">@if (step() > 3) { <i class="fa-solid fa-check"></i> } @else { 3 }</div>
+              <span class="step-label"><span class="visually-hidden">Étape 3&nbsp;: </span>Facturation@if (step() > 3) {<span class="visually-hidden"> (terminée)</span>}</span>
+            </li>
+            <li class="progress-connector" [class.done]="step() > 3" aria-hidden="true"></li>
+            <li class="progress-step" [class.active]="step() >= 4" [class.done]="step() > 4" [attr.aria-current]="step() === 4 ? 'step' : null">
+              <div class="step-circle" aria-hidden="true">@if (step() > 4) { <i class="fa-solid fa-check"></i> } @else { 4 }</div>
+              <span class="step-label"><span class="visually-hidden">Étape 4&nbsp;: </span>Agenda@if (step() > 4) {<span class="visually-hidden"> (terminée)</span>}</span>
+            </li>
+            <li class="progress-connector" [class.done]="step() > 4" aria-hidden="true"></li>
+            <li class="progress-step" [class.active]="step() >= 5" [class.done]="step() > 5" [attr.aria-current]="step() === 5 ? 'step' : null">
+              <div class="step-circle" aria-hidden="true">@if (step() > 5) { <i class="fa-solid fa-check"></i> } @else { 5 }</div>
+              <span class="step-label"><span class="visually-hidden">Étape 5&nbsp;: </span>Référentiels@if (step() > 5) {<span class="visually-hidden"> (terminée)</span>}</span>
+            </li>
+            <li class="progress-connector" [class.done]="step() > 5" aria-hidden="true"></li>
+            <li class="progress-step" [class.active]="step() >= 6" [attr.aria-current]="step() === 6 ? 'step' : null">
+              <div class="step-circle" aria-hidden="true">6</div>
+              <span class="step-label"><span class="visually-hidden">Étape 6&nbsp;: </span>Validation</span>
+            </li>
+          </ol>
 
-          <form [formGroup]="officeForm" novalidate>
+          <!-- Titre de l'étape : reçoit le focus à chaque changement d'étape (clavier, lecteur d'écran). -->
+          <h2 #stepHeading class="visually-hidden" tabindex="-1">Étape {{ step() }} sur 6&nbsp;: {{ stepLabel() }}</h2>
+
+          <form id="setup-form" [formGroup]="officeForm" novalidate (ngSubmit)="submitWizard()">
 
             <!-- Step 1 – Identité & accès -->
             @if (step() === 1) {
@@ -111,11 +114,16 @@
                     type="text"
                     class="wiz-input"
                     [class.wiz-input--invalid]="officeForm.controls.name.invalid && officeForm.controls.name.touched"
-                    placeholder="Ex : Cabinet Lumière"
+                    placeholder="Ex.&nbsp;: Cabinet Lumière…"
+                    name="organization"
+                    autocomplete="organization"
+                    required
+                    [attr.aria-invalid]="officeForm.controls.name.invalid && officeForm.controls.name.touched ? 'true' : null"
+                    [attr.aria-describedby]="officeForm.controls.name.invalid && officeForm.controls.name.touched ? 'setup-name-error' : null"
                     formControlName="name"
                   />
                   @if (officeForm.controls.name.invalid && officeForm.controls.name.touched) {
-                    <div class="wiz-error">Le nom du cabinet est obligatoire.</div>
+                    <div id="setup-name-error" class="wiz-error">Le nom du cabinet est obligatoire.</div>
                   }
                 </div>
 
@@ -126,11 +134,15 @@
                     type="password"
                     class="wiz-input"
                     [class.wiz-input--invalid]="officeForm.controls.adminPassword.invalid && officeForm.controls.adminPassword.touched"
+                    name="new-password"
                     autocomplete="new-password"
+                    required
+                    [attr.aria-invalid]="officeForm.controls.adminPassword.touched && !adminPasswordIsStrong() ? 'true' : null"
+                    aria-describedby="setup-pw-checks"
                     formControlName="adminPassword"
                   />
-                  <ul class="wiz-pw-checks">
-                    <li [class.ok]="adminPasswordHasMinLength()">12 caractères minimum</li>
+                  <ul id="setup-pw-checks" class="wiz-pw-checks" aria-label="Règles du mot de passe">
+                    <li [class.ok]="adminPasswordHasMinLength()">12&nbsp;caractères minimum</li>
                     <li [class.ok]="adminPasswordHasUppercase()">Au moins une majuscule</li>
                     <li [class.ok]="adminPasswordHasLowercase()">Au moins une minuscule</li>
                     <li [class.ok]="adminPasswordHasDigit()">Au moins un chiffre</li>
@@ -145,17 +157,21 @@
                     type="password"
                     class="wiz-input"
                     [class.wiz-input--invalid]="!adminPasswordMatchesConfirmation() && officeForm.controls.adminPasswordConfirmation.touched"
+                    name="new-password-confirmation"
                     autocomplete="new-password"
+                    required
+                    [attr.aria-invalid]="!adminPasswordMatchesConfirmation() && officeForm.controls.adminPasswordConfirmation.touched ? 'true' : null"
+                    [attr.aria-describedby]="!adminPasswordMatchesConfirmation() && officeForm.controls.adminPasswordConfirmation.touched ? 'setup-pw-confirm-error' : null"
                     formControlName="adminPasswordConfirmation"
                   />
                   @if (!adminPasswordMatchesConfirmation() && officeForm.controls.adminPasswordConfirmation.touched) {
-                    <div class="wiz-error">La confirmation du mot de passe ne correspond pas.</div>
+                    <div id="setup-pw-confirm-error" class="wiz-error">La confirmation du mot de passe ne correspond pas.</div>
                   }
                 </div>
 
                 @if (!hasEncryptionKey()) {
                   <div class="wiz-field">
-                    <label class="wiz-label">Clé de chiffrement <span class="wiz-required">*</span></label>
+                    <label class="wiz-label" for="setup-encryption-key">Clé de chiffrement <span class="wiz-required">*</span></label>
                     <div class="wiz-input-group">
                       <input
                         id="setup-encryption-key"
@@ -165,24 +181,28 @@
                         [class.wiz-input--valid]="officeForm.controls.encryptionKey.touched && encryptionKeyIsValid()"
                         readonly
                         formControlName="encryptionKey"
+                        name="encryption-key"
                         autocomplete="off"
-                        aria-label="Clé de chiffrement"
+                        spellcheck="false"
+                        [attr.aria-invalid]="officeForm.controls.encryptionKey.touched && !encryptionKeyIsValid() ? 'true' : null"
+                        aria-describedby="setup-encryption-key-help"
                       />
                       <button type="button" class="wiz-input-btn" (click)="generateEncryptionKey()" title="Générer une nouvelle clé">
-                        <i class="fa-solid fa-rotate me-1"></i>Générer
+                        <i class="fa-solid fa-rotate me-1" aria-hidden="true"></i>Générer
                       </button>
-                      <button type="button" class="wiz-input-btn" (click)="copyEncryptionKey()" [disabled]="!encryptionKeyIsValid()" title="Copier la clé">
+                      <button type="button" class="wiz-input-btn" (click)="copyEncryptionKey()" [disabled]="!encryptionKeyIsValid()" title="Copier la clé" aria-label="Copier la clé">
                         @if (encryptionKeyCopied()) {
-                          <i class="fa-solid fa-check" style="color:var(--ok)"></i>
+                          <i class="fa-solid fa-check" style="color:var(--ok)" aria-hidden="true"></i>
                         } @else {
-                          <i class="fa-solid fa-copy"></i>
+                          <i class="fa-solid fa-copy" aria-hidden="true"></i>
                         }
                       </button>
                     </div>
+                    <span class="visually-hidden" role="status">@if (encryptionKeyCopied()) { Clé copiée dans le presse-papiers. }</span>
                     @if (officeForm.controls.encryptionKey.touched && !encryptionKeyIsValid()) {
-                      <div class="wiz-error">Cliquez sur « Générer » pour créer une clé valide.</div>
+                      <div class="wiz-error" role="alert">Cliquez sur «&nbsp;Générer&nbsp;» pour créer une clé valide.</div>
                     }
-                    <div class="wiz-alert wiz-alert-warn">
+                    <div id="setup-encryption-key-help" class="wiz-alert wiz-alert-warn">
                       <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
                       <div><strong>Conservez cette clé en lieu sûr.</strong> Elle chiffre les données sensibles. Sans elle, elles ne pourront pas être déchiffrées après un redémarrage serveur. Elle sera enregistrée dans le fichier <code>.env</code>.</div>
                     </div>
@@ -191,12 +211,13 @@
 
                 <div class="wiz-field">
                   <label class="wiz-label" for="setup-duration">
-                    Durée par défaut des séances : <strong>{{ officeForm.controls.defaultSessionDurationMinutes.value }} min</strong>
+                    Durée par défaut des séances&nbsp;: <strong class="tabular-nums">{{ officeForm.controls.defaultSessionDurationMinutes.value }}&nbsp;min</strong>
                   </label>
                   <input
                     id="setup-duration"
                     type="range"
                     class="wiz-range"
+                    name="default-session-duration"
                     formControlName="defaultSessionDurationMinutes"
                     min="15"
                     max="90"
@@ -207,7 +228,7 @@
                 <div class="wiz-grid-2">
                   <div class="wiz-field">
                     <label class="wiz-label" for="setup-country">Pays</label>
-                    <select id="setup-country" class="wiz-select" formControlName="country">
+                    <select id="setup-country" class="wiz-select" name="country" autocomplete="country-name" formControlName="country">
                       @for (country of countryOptions; track country) {
                         <option [value]="country">{{ country }}</option>
                       }
@@ -215,7 +236,7 @@
                   </div>
                   <div class="wiz-field">
                     <label class="wiz-label" for="setup-devise">Devise</label>
-                    <select id="setup-devise" class="wiz-select" formControlName="devise">
+                    <select id="setup-devise" class="wiz-select" name="currency" autocomplete="off" formControlName="devise">
                       @for (devise of generalDeviseOptions; track devise) {
                         <option [value]="devise">{{ devise }}</option>
                       }
@@ -225,8 +246,8 @@
 
                 <div class="wiz-field">
                   <label class="wiz-label" for="setup-logo">Logo <span class="wiz-optional">(optionnel)</span></label>
-                  <input id="setup-logo" type="file" class="wiz-file" accept="image/*" (change)="onOfficeLogoSelected($event)" />
-                  <div class="wiz-hint">Format PNG, JPG, GIF – max 2 Mo</div>
+                  <input id="setup-logo" type="file" class="wiz-file" name="logo" accept="image/*" aria-describedby="setup-logo-hint" (change)="onOfficeLogoSelected($event)" />
+                  <div id="setup-logo-hint" class="wiz-hint">Format PNG, JPG, GIF – max 2&nbsp;Mo</div>
                 </div>
               </div>
             }
@@ -237,46 +258,53 @@
                 <div class="wiz-grid-2">
                   <div class="wiz-field">
                     <label class="wiz-label" for="setup-address-line1">Adresse</label>
-                    <input id="setup-address-line1" type="text" class="wiz-input" placeholder="Numéro et rue" formControlName="addressLine1" />
+                    <input id="setup-address-line1" type="text" class="wiz-input" placeholder="12 rue de la Paix…" name="address-line1" autocomplete="address-line1" formControlName="addressLine1" />
                   </div>
                   <div class="wiz-field">
                     <label class="wiz-label" for="setup-address-line2">Adresse (suite)</label>
-                    <input id="setup-address-line2" type="text" class="wiz-input" placeholder="Bâtiment, étage…" formControlName="addressLine2" />
+                    <input id="setup-address-line2" type="text" class="wiz-input" placeholder="Bâtiment, étage…" name="address-line2" autocomplete="address-line2" formControlName="addressLine2" />
                   </div>
                 </div>
                 <div class="wiz-grid-2">
                   <div class="wiz-field">
                     <label class="wiz-label" for="setup-postal-code">Code postal</label>
-                    <input id="setup-postal-code" type="text" class="wiz-input" placeholder="75000" formControlName="postalCode" />
+                    <input id="setup-postal-code" type="text" class="wiz-input" placeholder="75000…" name="postal-code" autocomplete="postal-code" spellcheck="false" formControlName="postalCode" />
                   </div>
                   <div class="wiz-field">
                     <label class="wiz-label" for="setup-city">Ville</label>
-                    <input id="setup-city" type="text" class="wiz-input" placeholder="Paris" formControlName="city" />
+                    <input id="setup-city" type="text" class="wiz-input" placeholder="Paris…" name="city" autocomplete="address-level2" formControlName="city" />
                   </div>
                 </div>
                 <div class="wiz-grid-2">
                   <div class="wiz-field">
                     <label class="wiz-label" for="setup-phone-mobile">Téléphone mobile</label>
-                    <input id="setup-phone-mobile" type="tel" class="wiz-input" placeholder="06 12 34 56 78" formControlName="phoneMobile" />
+                    <input id="setup-phone-mobile" type="tel" class="wiz-input" placeholder="06 12 34 56 78…" name="tel-mobile" inputmode="tel" autocomplete="tel" formControlName="phoneMobile" />
                   </div>
                   <div class="wiz-field">
                     <label class="wiz-label" for="setup-phone-landline">Téléphone fixe</label>
-                    <input id="setup-phone-landline" type="tel" class="wiz-input" placeholder="01 23 45 67 89" formControlName="phoneLandline" />
+                    <input id="setup-phone-landline" type="tel" class="wiz-input" placeholder="01 23 45 67 89…" name="tel-landline" inputmode="tel" autocomplete="tel" formControlName="phoneLandline" />
                   </div>
                 </div>
                 <div class="wiz-grid-2">
                   <div class="wiz-field">
                     <label class="wiz-label" for="setup-email">Email du cabinet</label>
-                    <input id="setup-email" type="email" class="wiz-input" placeholder="contact@cabinet.fr" formControlName="email" />
+                    <input id="setup-email" type="email" class="wiz-input" placeholder="contact@cabinet.fr…" name="email" inputmode="email" autocomplete="email" spellcheck="false"
+                      [class.wiz-input--invalid]="officeForm.controls.email.invalid && officeForm.controls.email.touched"
+                      [attr.aria-invalid]="officeForm.controls.email.invalid && officeForm.controls.email.touched ? 'true' : null"
+                      [attr.aria-describedby]="officeForm.controls.email.invalid && officeForm.controls.email.touched ? 'setup-email-error' : null"
+                      formControlName="email" />
+                    @if (officeForm.controls.email.invalid && officeForm.controls.email.touched) {
+                      <div id="setup-email-error" class="wiz-error">Cette adresse email semble incomplète (exemple&nbsp;: contact&#64;cabinet.fr).</div>
+                    }
                   </div>
                   <div class="wiz-field">
                     <label class="wiz-label" for="setup-website">Site internet</label>
-                    <input id="setup-website" type="url" class="wiz-input" placeholder="https://cabinet.fr" formControlName="website" />
+                    <input id="setup-website" type="url" class="wiz-input" placeholder="https://cabinet.fr…" name="url" inputmode="url" autocomplete="url" spellcheck="false" formControlName="website" />
                   </div>
                 </div>
                 <div class="wiz-field">
                   <label class="wiz-label" for="setup-phone-fax">Fax</label>
-                  <input id="setup-phone-fax" type="tel" class="wiz-input" formControlName="phoneFax" />
+                  <input id="setup-phone-fax" type="tel" class="wiz-input" name="fax" inputmode="tel" autocomplete="off" formControlName="phoneFax" />
                 </div>
               </div>
             }
@@ -285,17 +313,17 @@
             @else if (step() === 3) {
               <div class="accordion" id="setup-billing-accordion">
                 <div class="accordion-item">
-                  <h2 class="accordion-header">
+                  <h3 class="accordion-header">
                     <button class="accordion-button" type="button" data-bs-toggle="collapse" data-bs-target="#setup-services" aria-expanded="true" aria-controls="setup-services">
                       Prestations proposées
                     </button>
-                  </h2>
+                  </h3>
                   <div id="setup-services" class="accordion-collapse collapse show" data-bs-parent="#setup-billing-accordion">
                     <div class="accordion-body">
                       <div class="d-flex justify-content-between align-items-center mb-2">
-                        <h6 class="mb-0">Catalogue des prestations</h6>
+                        <h4 class="h6 mb-0">Catalogue des prestations</h4>
                         <button type="button" class="btn btn-sm btn-outline-primary" (click)="addServiceTypeRow()">
-                          <i class="fa-solid fa-plus me-1"></i>Ajouter
+                          <i class="fa-solid fa-plus me-1" aria-hidden="true"></i>Ajouter<span class="visually-hidden"> une prestation</span>
                         </button>
                       </div>
                       @if (serviceTypes().length === 0) {
@@ -315,15 +343,20 @@
                                 <tr>
                                   <td>
                                     <input type="text" class="form-control form-control-sm" [value]="serviceType.label"
+                                      [attr.data-setup-label]="serviceType.tempKey" aria-label="Libellé de la prestation" autocomplete="off"
+                                      [attr.aria-invalid]="showLabelErrors() && !serviceType.label.trim() ? 'true' : null"
+                                      [class.is-invalid]="showLabelErrors() && !serviceType.label.trim()"
                                       (input)="updateServiceTypeLabel(serviceType.tempKey, $any($event.target).value || '')" />
                                   </td>
                                   <td>
-                                    <input type="number" class="form-control form-control-sm" step="0.01" min="0" [value]="serviceType.amountHt"
+                                    <input type="number" class="form-control form-control-sm tabular-nums" step="0.01" min="0" inputmode="decimal" [value]="serviceType.amountHt"
+                                      [attr.aria-label]="'Montant HT de la prestation ' + serviceType.label" autocomplete="off"
                                       (input)="updateServiceTypeAmount(serviceType.tempKey, $any($event.target).value || '0')" />
                                   </td>
                                   <td class="text-end">
-                                    <button type="button" class="btn btn-sm btn-outline-danger" (click)="removeServiceType(serviceType.tempKey)">
-                                      <i class="fa-solid fa-trash"></i>
+                                    <button type="button" class="btn btn-sm btn-outline-danger" (click)="removeServiceType(serviceType.tempKey)"
+                                      [attr.aria-label]="'Supprimer la prestation ' + serviceType.label">
+                                      <i class="fa-solid fa-trash" aria-hidden="true"></i>
                                     </button>
                                   </td>
                                 </tr>
@@ -337,17 +370,17 @@
                 </div>
 
                 <div class="accordion-item">
-                  <h2 class="accordion-header">
+                  <h3 class="accordion-header">
                     <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#setup-payments" aria-expanded="false" aria-controls="setup-payments">
                       Moyens de paiement
                     </button>
-                  </h2>
+                  </h3>
                   <div id="setup-payments" class="accordion-collapse collapse" data-bs-parent="#setup-billing-accordion">
                     <div class="accordion-body">
                       <div class="d-flex justify-content-between align-items-center mb-2">
-                        <h6 class="mb-0">Modes acceptés</h6>
+                        <h4 class="h6 mb-0">Modes acceptés</h4>
                         <button type="button" class="btn btn-sm btn-outline-primary" (click)="addPaymentMethod()">
-                          <i class="fa-solid fa-plus me-1"></i>Ajouter
+                          <i class="fa-solid fa-plus me-1" aria-hidden="true"></i>Ajouter<span class="visually-hidden"> un moyen de paiement</span>
                         </button>
                       </div>
                       <div class="table-responsive">
@@ -364,18 +397,23 @@
                               <tr>
                                 <td>
                                   <input type="text" class="form-control form-control-sm" [value]="paymentMethod.label"
+                                    [attr.data-setup-label]="paymentMethod.tempKey" aria-label="Libellé du moyen de paiement" autocomplete="off"
+                                    [attr.aria-invalid]="showLabelErrors() && !paymentMethod.label.trim() ? 'true' : null"
+                                    [class.is-invalid]="showLabelErrors() && !paymentMethod.label.trim()"
                                     [readonly]="paymentMethod.isSystem"
                                     (input)="updatePaymentMethodLabel(paymentMethod.tempKey, $any($event.target).value || '')" />
                                 </td>
                                 <td>
                                   <input type="checkbox" class="form-check-input" [checked]="paymentMethod.isActive"
+                                    [attr.aria-label]="'Moyen de paiement ' + paymentMethod.label + ' actif'"
                                     (change)="togglePaymentMethodActive(paymentMethod.tempKey)" />
                                 </td>
                                 <td class="text-end">
                                   <button type="button" class="btn btn-sm btn-outline-danger"
                                     [disabled]="paymentMethod.isSystem"
-                                    (click)="removePaymentMethod(paymentMethod.tempKey)">
-                                    <i class="fa-solid fa-trash"></i>
+                                    (click)="removePaymentMethod(paymentMethod.tempKey)"
+                                    [attr.aria-label]="'Supprimer le moyen de paiement ' + paymentMethod.label">
+                                    <i class="fa-solid fa-trash" aria-hidden="true"></i>
                                   </button>
                                 </td>
                               </tr>
@@ -388,17 +426,17 @@
                 </div>
 
                 <div class="accordion-item">
-                  <h2 class="accordion-header">
+                  <h3 class="accordion-header">
                     <button class="accordion-button collapsed" type="button" data-bs-toggle="collapse" data-bs-target="#setup-invoice-settings" aria-expanded="false" aria-controls="setup-invoice-settings">
                       Paramètres de facture
                     </button>
-                  </h2>
+                  </h3>
                   <div id="setup-invoice-settings" class="accordion-collapse collapse" data-bs-parent="#setup-billing-accordion">
                     <div class="accordion-body">
                       <div class="wiz-fields">
                         <div class="wiz-field">
                           <label class="wiz-label" for="setup-invoice-format">Format numérotation</label>
-                          <select id="setup-invoice-format" class="wiz-select" formControlName="invoiceNumberFormat">
+                          <select id="setup-invoice-format" class="wiz-select" name="invoice-number-format" autocomplete="off" formControlName="invoiceNumberFormat">
                             @for (option of invoiceNumberFormatOptions; track option.value) {
                               <option [value]="option.value">{{ option.label }}</option>
                             }
@@ -406,14 +444,14 @@
                         </div>
                         <div class="wiz-field">
                           <label class="wiz-label" for="setup-numbering-config">Configuration numérotation</label>
-                          <select id="setup-numbering-config" class="wiz-select" formControlName="numberingConfiguration">
+                          <select id="setup-numbering-config" class="wiz-select" name="numbering-configuration" autocomplete="off" formControlName="numberingConfiguration">
                             @for (option of numberingConfigurationOptions; track option) {
                               <option [value]="option">{{ option }}</option>
                             }
                           </select>
                         </div>
                         <div class="wiz-check-field">
-                          <input id="setup-insurance-fields" type="checkbox" class="wiz-check" formControlName="alwaysShowSocialSecurityAndMutuelle" />
+                          <input id="setup-insurance-fields" type="checkbox" class="wiz-check" name="always-show-insurance" formControlName="alwaysShowSocialSecurityAndMutuelle" />
                           <label class="wiz-check-label" for="setup-insurance-fields">Toujours afficher Sécurité Sociale et Mutuelle sur les factures</label>
                         </div>
                       </div>
@@ -438,18 +476,21 @@
                     <tbody>
                       @for (day of officeWeekDays; track day) {
                         <tr>
-                          <td class="fw-semibold">{{ officeDayLabel(day) }}</td>
+                          <th scope="row" class="fw-semibold">{{ officeDayLabel(day) }}</th>
                           <td>
                             <div class="d-flex flex-column gap-2">
                               @for (range of officeOpeningHoursDraft()[day]; track $index; let rangeIndex = $index) {
                                 <div class="d-flex align-items-center gap-2">
-                                  <input type="time" class="form-control form-control-sm" [value]="range.start"
+                                  <input type="time" class="form-control form-control-sm tabular-nums" [value]="range.start"
+                                    [attr.aria-label]="officeDayLabel(day) + ', plage ' + (rangeIndex + 1) + ', début'" autocomplete="off"
                                     (input)="updateOfficeOpeningRange(day, rangeIndex, 'start', $any($event.target).value || '')" />
-                                  <span class="text-secondary">à</span>
-                                  <input type="time" class="form-control form-control-sm" [value]="range.end"
+                                  <span class="text-secondary" aria-hidden="true">à</span>
+                                  <input type="time" class="form-control form-control-sm tabular-nums" [value]="range.end"
+                                    [attr.aria-label]="officeDayLabel(day) + ', plage ' + (rangeIndex + 1) + ', fin'" autocomplete="off"
                                     (input)="updateOfficeOpeningRange(day, rangeIndex, 'end', $any($event.target).value || '')" />
-                                  <button type="button" class="btn btn-sm btn-outline-danger" (click)="removeOfficeOpeningRange(day, rangeIndex)">
-                                    <i class="fa-solid fa-trash"></i>
+                                  <button type="button" class="btn btn-sm btn-outline-danger" (click)="removeOfficeOpeningRange(day, rangeIndex)"
+                                    [attr.aria-label]="'Supprimer la plage ' + (rangeIndex + 1) + ' du ' + officeDayLabel(day)">
+                                    <i class="fa-solid fa-trash" aria-hidden="true"></i>
                                   </button>
                                 </div>
                               }
@@ -460,7 +501,7 @@
                           </td>
                           <td class="text-end">
                             <button type="button" class="btn btn-sm btn-outline-primary" (click)="addOfficeOpeningRange(day)">
-                              <i class="fa-solid fa-plus me-1"></i>Ajouter
+                              <i class="fa-solid fa-plus me-1" aria-hidden="true"></i>Ajouter<span class="visually-hidden"> une plage horaire le {{ officeDayLabel(day) }}</span>
                             </button>
                           </td>
                         </tr>
@@ -480,11 +521,11 @@
               <div>
                 <div class="d-flex justify-content-between align-items-start gap-3 mb-3">
                   <div>
-                    <h6 class="mb-1">Profils patients et motifs de consultation</h6>
+                    <h3 class="h6 mb-1">Profils patients et motifs de consultation</h3>
                     <p class="text-secondary small mb-0">Définissez les profils types et leurs motifs.</p>
                   </div>
                   <button type="button" class="btn btn-primary btn-sm" (click)="addConsultationProfile()">
-                    <i class="fa-solid fa-plus me-1"></i>Ajouter un profil
+                    <i class="fa-solid fa-plus me-1" aria-hidden="true"></i>Ajouter un profil
                   </button>
                 </div>
 
@@ -492,7 +533,7 @@
                   <div class="border rounded-3 p-4 text-center bg-light-subtle">
                     <p class="mb-3 text-muted">Aucun profil configuré.</p>
                     <button type="button" class="btn btn-outline-primary btn-sm" (click)="addConsultationProfile()">
-                      <i class="fa-solid fa-plus me-2"></i>Créer le premier profil
+                      <i class="fa-solid fa-plus me-2" aria-hidden="true"></i>Créer le premier profil
                     </button>
                   </div>
                 } @else {
@@ -503,14 +544,16 @@
                           <div class="card-header d-flex align-items-center gap-2">
                             <input type="text" class="form-control form-control-sm" [value]="profile.name"
                               (input)="updateConsultationProfileName(profile.tempKey, $any($event.target).value)"
-                              placeholder="Ex: Adulte sportif" />
+                              placeholder="Ex.&nbsp;: Adulte sportif…" aria-label="Nom du profil" autocomplete="off" />
                             <button type="button" class="btn btn-outline-primary btn-sm flex-shrink-0"
-                              (click)="addConsultationReason(profile.tempKey)" title="Ajouter un motif">
-                              <i class="fa-solid fa-plus"></i>
+                              (click)="addConsultationReason(profile.tempKey)" title="Ajouter un motif"
+                              [attr.aria-label]="'Ajouter un motif au profil ' + profile.name">
+                              <i class="fa-solid fa-plus" aria-hidden="true"></i>
                             </button>
                             <button type="button" class="btn btn-outline-danger btn-sm flex-shrink-0"
-                              (click)="removeConsultationProfile(profile.tempKey)" title="Supprimer le profil">
-                              <i class="fa-solid fa-trash-can"></i>
+                              (click)="removeConsultationProfile(profile.tempKey)" title="Supprimer le profil"
+                              [attr.aria-label]="'Supprimer le profil ' + profile.name">
+                              <i class="fa-solid fa-trash-can" aria-hidden="true"></i>
                             </button>
                           </div>
                           <div class="card-body p-2">
@@ -524,15 +567,21 @@
                                     (dragstart)="onConsultationReasonDragStart($event, profile.tempKey, reason.tempKey)"
                                     (dragover)="onConsultationReasonDragOver($event)"
                                     (drop)="onConsultationReasonDrop($event, profile.tempKey, reason.tempKey)">
-                                    <span class="text-muted" title="Glisser pour réordonner">
-                                      <i class="fa-solid fa-grip-vertical"></i>
-                                    </span>
+                                    <!-- Poignée : glisser à la souris, ou flèches haut/bas au clavier. -->
+                                    <button type="button" class="wiz-grip text-muted"
+                                      title="Glisser pour réordonner, ou utiliser les flèches haut et bas"
+                                      [attr.data-reason-grip]="reason.tempKey"
+                                      [attr.aria-label]="'Déplacer le motif ' + reason.label + ' (flèches haut et bas)'"
+                                      (keydown)="onConsultationReasonGripKeydown($event, profile.tempKey, reason.tempKey)">
+                                      <i class="fa-solid fa-grip-vertical" aria-hidden="true"></i>
+                                    </button>
                                     <input type="text" class="form-control form-control-sm" [value]="reason.label"
                                       (input)="updateConsultationReasonLabel(profile.tempKey, reason.tempKey, $any($event.target).value)"
-                                      placeholder="Nom du motif" />
+                                      placeholder="Ex.&nbsp;: Lombalgie…" aria-label="Nom du motif" autocomplete="off" />
                                     <button type="button" class="btn btn-sm btn-outline-danger"
-                                      (click)="removeConsultationReason(profile.tempKey, reason.tempKey)">
-                                      <i class="fa-solid fa-trash-can"></i>
+                                      (click)="removeConsultationReason(profile.tempKey, reason.tempKey)"
+                                      [attr.aria-label]="'Supprimer le motif ' + reason.label">
+                                      <i class="fa-solid fa-trash-can" aria-hidden="true"></i>
                                     </button>
                                   </div>
                                 }
@@ -544,6 +593,7 @@
                     }
                   </div>
                 }
+                <span class="visually-hidden" role="status">{{ reorderAnnouncement() }}</span>
               </div>
             }
 
@@ -552,10 +602,10 @@
               <div class="wiz-summary">
                 <div class="wiz-summary-row"><span class="wiz-summary-label">Cabinet</span><span class="wiz-summary-value">{{ officeForm.controls.name.value || '—' }}</span></div>
                 <div class="wiz-summary-row"><span class="wiz-summary-label">Ville</span><span class="wiz-summary-value">{{ officeForm.controls.city.value || '—' }}</span></div>
-                <div class="wiz-summary-row"><span class="wiz-summary-label">Durée de séance</span><span class="wiz-summary-value">{{ officeForm.controls.defaultSessionDurationMinutes.value }} min</span></div>
+                <div class="wiz-summary-row"><span class="wiz-summary-label">Durée de séance</span><span class="wiz-summary-value tabular-nums">{{ officeForm.controls.defaultSessionDurationMinutes.value }}&nbsp;min</span></div>
                 <div class="wiz-summary-row">
                   <span class="wiz-summary-label">Configuration</span>
-                  <span class="wiz-summary-value">
+                  <span class="wiz-summary-value tabular-nums">
                     {{ serviceTypes().length }} prestation(s) &nbsp;·&nbsp;
                     {{ paymentMethods().length }} moyen(s) de paiement &nbsp;·&nbsp;
                     {{ consultationProfiles().length }} profil(s)
@@ -572,9 +622,9 @@
       <!-- ── Footer ── -->
       <div class="setup-footer">
         @if (flowMode() === 'welcome') {
-          <button type="button" class="setup-footer-ghost" (click)="backToLogin()">
+          <a class="setup-footer-ghost" routerLink="/login">
             Retour à la connexion
-          </button>
+          </a>
           <span></span>
         }
 
@@ -599,13 +649,13 @@
           }
 
           @if (step() < 6) {
-            <button type="button" class="setup-footer-cta" (click)="nextStep()">
+            <button type="submit" form="setup-form" class="setup-footer-cta">
               Suivant<i class="fa-solid fa-arrow-right ms-1" aria-hidden="true"></i>
             </button>
           } @else {
-            <button type="button" class="setup-footer-cta" [disabled]="isCreating()" (click)="createOffice()">
+            <button type="submit" form="setup-form" class="setup-footer-cta" [disabled]="isCreating()" [attr.aria-busy]="isCreating() ? 'true' : null">
               @if (isCreating()) {
-                <i class="fa-solid fa-circle-notch fa-spin me-1" aria-hidden="true"></i>Création en cours…
+                <i class="fa-solid fa-circle-notch fa-spin me-1" aria-hidden="true"></i>Terminer l'installation…
               } @else {
                 <i class="fa-solid fa-check me-1" aria-hidden="true"></i>Terminer l'installation
               }

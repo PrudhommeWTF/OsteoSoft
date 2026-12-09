@@ -85,3 +85,10 @@
 		padding-bottom: 0.25rem;
 	}
 }
+
+/* Sur écran tactile, les rubriques restent faciles à toucher */
+@media (pointer: coarse) {
+  .prof-section-pill {
+    min-height: 44px;
+  }
+}

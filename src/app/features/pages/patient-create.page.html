@@ -3,71 +3,62 @@
   @if (draftToastVisible()) {
     <div class="position-fixed bottom-0 end-0 p-3" style="z-index: 1400; max-width: min(92vw, 420px);" aria-live="polite" aria-atomic="true">
       <div class="alert alert-success shadow-sm mb-0 py-2 px-3" role="status">
-        <i class="fa-solid fa-floppy-disk me-2"></i>{{ draftToastMessage() }}
+        <i class="fa-solid fa-floppy-disk me-2" aria-hidden="true"></i>{{ draftToastMessage() }}
       </div>
     </div>
   }
 
-  <!-- Progress stepper -->
-  <div class="wizard-progress mb-4">
-    <div class="progress-step" [class.active]="currentStep() >= 1" [class.done]="currentStep() > 1">
-      <div class="step-circle">
-        @if (currentStep() > 1) { <i class="fa-solid fa-check"></i> } @else { 1 }
-      </div>
-      <span class="step-label">Identité</span>
-    </div>
-    <div class="progress-connector" [class.done]="currentStep() > 1"></div>
-    <div class="progress-step" [class.active]="currentStep() >= 2" [class.done]="currentStep() > 2">
-      <div class="step-circle">
-        @if (currentStep() > 2) { <i class="fa-solid fa-check"></i> } @else { 2 }
-      </div>
-      <span class="step-label">Coordonnées</span>
-    </div>
-    <div class="progress-connector" [class.done]="currentStep() > 2"></div>
-    <div class="progress-step" [class.active]="currentStep() >= 3" [class.done]="currentStep() > 3">
-      <div class="step-circle">
-        @if (currentStep() > 3) { <i class="fa-solid fa-check"></i> } @else { 3 }
-      </div>
-      <span class="step-label">Autres infos</span>
-    </div>
-    <div class="progress-connector" [class.done]="currentStep() > 3"></div>
-    <div class="progress-step" [class.active]="currentStep() >= 4" [class.done]="currentStep() > 4">
-      <div class="step-circle">
-        @if (currentStep() > 4) { <i class="fa-solid fa-check"></i> } @else { 4 }
-      </div>
-      <span class="step-label">Antécédents</span>
-    </div>
-    <div class="progress-connector" [class.done]="currentStep() > 4"></div>
-    <div class="progress-step" [class.active]="currentStep() >= 5">
-      <div class="step-circle">5</div>
-      <span class="step-label">Consultation</span>
-    </div>
-  </div>
+  <!-- Étapes : seule la première est obligatoire, les autres sont accessibles d'un clic -->
+  <nav class="wizard-progress mb-4" aria-label="Étapes de création de la fiche">
+    @for (step of wizardSteps; track step.index; let last = $last) {
+      <button
+        type="button"
+        class="progress-step"
+        [class.active]="currentStep() >= step.index"
+        [class.current]="currentStep() === step.index"
+        [class.done]="currentStep() > step.index"
+        [attr.aria-current]="currentStep() === step.index ? 'step' : null"
+        (click)="goToStep(step.index)">
+        <span class="step-circle tabular-nums">
+          @if (currentStep() > step.index) { <i class="fa-solid fa-check" aria-hidden="true"></i> } @else { {{ step.index }} }
+        </span>
+        <span class="step-text">
+          <span class="step-label">{{ step.label }}</span>
+          <span class="step-hint">{{ step.optional ? 'facultatif' : 'obligatoire' }}</span>
+        </span>
+      </button>
+      @if (!last) {
+        <div class="progress-connector" [class.done]="currentStep() > step.index" aria-hidden="true"></div>
+      }
+    }
+  </nav>
 
-  <form [formGroup]="form" (ngSubmit)="submit()" novalidate>
+
+  <!-- Entrée dans un champ = « Continuer » ; l'enregistrement définitif demande un clic sur son bouton. -->
+  <form [formGroup]="form" (ngSubmit)="onFormSubmit()" novalidate>
 
     <!-- ── ETAPE 1 : Identite ────────────────────────────── -->
     <div [hidden]="currentStep() !== 1" class="wizard-card">
       <div class="wizard-card-header">
         <h2>Identité du patient</h2>
-        <p class="step-subtitle mb-0">Le nom, le prénom et la date de naissance sont obligatoires.</p>
+        <p class="step-subtitle mb-0">Seule cette étape est obligatoire. Les champs marqués <span class="text-danger" aria-hidden="true">*</span><span class="visually-hidden">d'un astérisque</span> suffisent pour créer la fiche.</p>
       </div>
       <div class="wizard-card-body">
 
         <!-- Sexe -->
         <div class="mb-4">
-          <label class="form-label fw-semibold">Sexe</label>
-          <div class="sex-cards">
-            <button type="button" class="sex-card" [class.active-indeterminate]="sexValue() === 'Non renseigne'" title="Genre non renseigné" bsTooltip (click)="setSex('Non renseigne')">
-              <i class="fa-solid fa-circle-question"></i>
+          <span id="sexGroupLabel" class="form-label fw-semibold d-block">Sexe</span>
+          <div class="sex-cards" role="group" aria-labelledby="sexGroupLabel">
+            <button type="button" class="sex-card" [class.active-indeterminate]="sexValue() === 'Non renseigne'" [attr.aria-pressed]="sexValue() === 'Non renseigne'" title="Genre non renseigné" bsTooltip (click)="setSex('Non renseigne')">
+              <i class="fa-solid fa-circle-question" aria-hidden="true"></i>
               <span>Indéterminé</span>
             </button>
-            <button type="button" class="sex-card" [class.active-femme]="sexValue() === 'Femme'" title="Sélectionner Femme" bsTooltip (click)="setSex('Femme')">
-              <i class="fa-solid fa-venus"></i>
+            <button type="button" class="sex-card" [class.active-femme]="sexValue() === 'Femme'" [attr.aria-pressed]="sexValue() === 'Femme'" title="Sélectionner Femme" bsTooltip (click)="setSex('Femme')">
+              <i class="fa-solid fa-venus" aria-hidden="true"></i>
               <span>Femme</span>
             </button>
-            <button type="button" class="sex-card" [class.active-homme]="sexValue() === 'Homme'" title="Sélectionner Homme" bsTooltip (click)="setSex('Homme')">
-              <i class="fa-solid fa-mars"></i>
+            <button type="button" class="sex-card" [class.active-homme]="sexValue() === 'Homme'" [attr.aria-pressed]="sexValue() === 'Homme'" title="Sélectionner Homme" bsTooltip (click)="setSex('Homme')">
+              <i class="fa-solid fa-mars" aria-hidden="true"></i>
               <span>Homme</span>
             </button>
           </div>
@@ -76,21 +67,27 @@
         <!-- Nom / Prenom -->
         <div class="row g-3 mb-3">
           <div class="col-6">
-            <label class="form-label fw-semibold" for="lastName">Nom <span class="text-danger">*</span></label>
-            <input id="lastName" class="form-control" type="text" formControlName="lastName"
+            <label class="form-label fw-semibold" for="lastName">Nom <span class="text-danger" aria-hidden="true">*</span></label>
+            <input id="lastName" class="form-control" type="text" name="patient-last-name" formControlName="lastName"
+                   autocomplete="off" spellcheck="false" autocapitalize="characters" aria-required="true"
                    (input)="onLastNameInput($event)"
+                   [attr.aria-invalid]="form.controls.lastName.touched && form.controls.lastName.invalid ? 'true' : null"
+                   [attr.aria-describedby]="form.controls.lastName.touched && form.controls.lastName.invalid ? 'lastName-error' : null"
                    [class.is-invalid]="form.controls.lastName.touched && form.controls.lastName.invalid" />
             @if (form.controls.lastName.touched && form.controls.lastName.errors?.['required']) {
-              <div class="invalid-feedback">Le nom est obligatoire.</div>
+              <div id="lastName-error" class="invalid-feedback" role="alert">Le nom est obligatoire.</div>
             }
           </div>
           <div class="col-6">
-            <label class="form-label fw-semibold" for="firstName">Prénom <span class="text-danger">*</span></label>
-            <input id="firstName" class="form-control" type="text" formControlName="firstName"
+            <label class="form-label fw-semibold" for="firstName">Prénom <span class="text-danger" aria-hidden="true">*</span></label>
+            <input id="firstName" class="form-control" type="text" name="patient-first-name" formControlName="firstName"
+                   autocomplete="off" spellcheck="false" autocapitalize="words" aria-required="true"
                    (input)="onFirstNameInput($event)"
+                   [attr.aria-invalid]="form.controls.firstName.touched && form.controls.firstName.invalid ? 'true' : null"
+                   [attr.aria-describedby]="form.controls.firstName.touched && form.controls.firstName.invalid ? 'firstName-error' : null"
                    [class.is-invalid]="form.controls.firstName.touched && form.controls.firstName.invalid" />
             @if (form.controls.firstName.touched && form.controls.firstName.errors?.['required']) {
-              <div class="invalid-feedback">Le prénom est obligatoire.</div>
+              <div id="firstName-error" class="invalid-feedback" role="alert">Le prénom est obligatoire.</div>
             }
           </div>
         </div>
@@ -98,23 +95,22 @@
         <!-- Date de naissance / Age -->
         <div class="row g-3 mb-3">
           <div class="col-6">
-            <label class="form-label fw-semibold" for="birthDate">Date de naissance <span class="text-danger">*</span></label>
+            <label class="form-label fw-semibold" for="birthDate">Date de naissance <span class="text-danger" aria-hidden="true">*</span></label>
             <app-date-picker
               id="birthDate"
               mode="flexible"
               formControlName="birthDate"
-              autocomplete="bday"
               [maxDate]="todayNgbDate"
               [class.is-invalid]="form.controls.birthDate.touched && form.controls.birthDate.invalid"
             />
             @if (form.controls.birthDate.touched && form.controls.birthDate.errors?.['required']) {
-              <div class="invalid-feedback d-block">La date de naissance est obligatoire.</div>
+              <div class="invalid-feedback d-block" role="alert">La date de naissance est obligatoire.</div>
             }
           </div>
           @if (ageText()) {
             <div class="col-6 d-flex align-items-end pb-1">
-              <span class="age-badge">
-                <i class="fa-solid fa-cake-candles me-1"></i>{{ ageText() }}
+              <span class="age-badge tabular-nums" role="status">
+                <i class="fa-solid fa-cake-candles me-1" aria-hidden="true"></i>{{ ageText() }}
               </span>
             </div>
           }
@@ -122,7 +118,7 @@
 
         <div class="mb-3">
           <div class="mb-2">
-            <label class="form-label fw-semibold mb-0">Liens de parenté avec d'autres patients</label>
+            <label class="form-label fw-semibold mb-0" for="relatedPatientSearch">Liens de parenté avec d'autres patients <span class="text-muted fw-normal">(facultatif)</span></label>
           </div>
 
           @if (selectedRelatedPatients().length > 0) {
@@ -133,7 +129,7 @@
                   <button
                     type="button"
                     class="btn-close ms-2"
-                    aria-label="Retirer"
+                    [attr.aria-label]="'Retirer ' + person.fullName"
                     (click)="removeRelatedPatient(person.id)" title="Retirer" bsTooltip></button>
                 </span>
               }
@@ -142,29 +138,34 @@
 
 
           <div class="border rounded p-2 bg-light-subtle">
-            <label class="form-label small mb-1" for="relatedPatientSearch">Rechercher un patient existant</label>
             <input
               id="relatedPatientSearch"
-              type="text"
+              type="search"
+              name="related-patient-search"
               class="form-control"
-              placeholder="Tapez au moins 2 caractères..."
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="Ex.&nbsp;: Lefèvre (2 lettres au moins)…"
               [value]="relatedSearch()"
+              (keydown.enter)="$event.preventDefault()"
               (input)="onRelatedSearchChange($any($event.target).value)" />
 
-            @if (isSearchingRelated()) {
-              <div class="small text-muted mt-2">Recherche en cours...</div>
-            } @else if (relatedSearch().trim().length >= 2 && relatedSearchResults().length === 0) {
-              <div class="small text-muted mt-2">Aucun patient trouvé.</div>
-            }
+            <div role="status" aria-live="polite">
+              @if (isSearchingRelated()) {
+                <div class="small text-muted mt-2">Recherche en cours…</div>
+              } @else if (relatedSearch().trim().length >= 2 && relatedSearchResults().length === 0) {
+                <div class="small text-muted mt-2">Aucun patient trouvé.</div>
+              }
+            </div>
 
             @if (relatedSearchResults().length > 0) {
               <div class="list-group mt-2">
                 @for (result of relatedSearchResults(); track result.id) {
                   <button type="button" class="list-group-item list-group-item-action d-flex justify-content-between align-items-center" title="Sélectionner ce patient comme lié" bsTooltip (click)="addRelatedPatient(result)">
                     <span class="d-flex align-items-start gap-2">
-                      <i class="mt-1" [class]="getRelatedPatientIcon(result.sex)"></i>
-                      <span class="d-flex flex-column text-start">
-                        <span>{{ result.fullName }}</span>
+                      <i class="mt-1" [class]="getRelatedPatientIcon(result.sex)" aria-hidden="true"></i>
+                      <span class="d-flex flex-column text-start min-w-0">
+                        <span class="text-break">{{ result.fullName }}</span>
                         <span class="text-muted small fst-italic">{{ getRelatedPatientMeta(result) }}</span>
                       </span>
                     </span>
@@ -179,10 +180,11 @@
         <!-- Remarques generales -->
         <div class="mb-1">
           <label class="form-label fw-semibold" for="generalRemarks">
-            Remarques générales <span class="text-muted fw-normal">(optionnel)</span>
+            Remarques générales <span class="text-muted fw-normal">(facultatif)</span>
           </label>
-          <textarea id="generalRemarks" rows="4" class="form-control" formControlName="generalRemarks"
-                    placeholder="Informations complémentaires à noter..."></textarea>
+          <textarea id="generalRemarks" rows="4" class="form-control" name="patient-general-remarks" formControlName="generalRemarks"
+                    autocomplete="off"
+                    placeholder="Ex.&nbsp;: préfère être appelé le matin…"></textarea>
         </div>
 
         <!-- Consentement RGPD -->
@@ -193,12 +195,16 @@
                 id="consentSigned"
                 class="form-check-input"
                 type="checkbox"
+                name="patient-consent-signed"
                 formControlName="consentSigned"
+                aria-required="true"
+                aria-describedby="consentSigned-help"
+                [attr.aria-invalid]="form.controls.consentSigned.touched && form.controls.consentSigned.invalid ? 'true' : null"
                 [class.is-invalid]="form.controls.consentSigned.touched && form.controls.consentSigned.invalid" />
               <label class="form-check-label fw-semibold" for="consentSigned">
-                <i class="fa-solid fa-file-signature me-2 text-primary"></i>Consentement RGPD <span class="text-danger">*</span>
+                <i class="fa-solid fa-file-signature me-2 text-primary" aria-hidden="true"></i>Consentement RGPD <span class="text-danger" aria-hidden="true">*</span>
               </label>
-              <div class="form-text mt-1">
+              <div id="consentSigned-help" class="form-text mt-1">
                 Le patient a été informé de la collecte et du traitement de ses données personnelles conformément au RGPD (Articles 6 et 7) et a donné son consentement.
               </div>
             </div>
@@ -206,37 +212,32 @@
               type="button"
               class="btn btn-outline-secondary btn-sm flex-shrink-0"
               [disabled]="isDownloadingConsentPdf()"
+              [attr.aria-busy]="isDownloadingConsentPdf()"
               (click)="downloadConsentForm()"
               title="Télécharger le formulaire de consentement RGPD à imprimer et faire signer"
               bsTooltip>
               @if (isDownloadingConsentPdf()) {
-                <span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
+                <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
               } @else {
-                <i class="fa-solid fa-file-pdf me-1"></i>
+                <i class="fa-solid fa-file-pdf me-1" aria-hidden="true"></i>
               }
               Télécharger le formulaire
             </button>
           </div>
           @if (form.controls.consentSigned.touched && form.controls.consentSigned.invalid) {
-            <div class="text-danger small mt-1">
-              <i class="fa-solid fa-triangle-exclamation me-1"></i>Le consentement RGPD du patient est obligatoire.
+            <div class="text-danger small mt-1" role="alert">
+              <i class="fa-solid fa-triangle-exclamation me-1" aria-hidden="true"></i>Le consentement RGPD du patient est obligatoire.
             </div>
           }
         </div>
       </div>
 
-      <div class="wizard-actions">
-        <button class="btn btn-link text-secondary ps-0" type="button" title="Annuler et revenir sans créer" bsTooltip (click)="cancelCreation()">Annuler</button>
-        <button class="btn btn-primary px-4" type="button" title="Passer à l'étape suivante" bsTooltip (click)="goNext()">
-          Suivant <i class="fa-solid fa-arrow-right ms-1"></i>
-        </button>
-      </div>
     </div>
 
     <!-- ── ETAPE 2 : Coordonnees ──────────────────────────── -->
     <div [hidden]="currentStep() !== 2" class="wizard-card">
       <div class="wizard-card-header">
-        <h2>Coordonnées <span class="badge bg-secondary fw-normal fs-6 ms-2">Optionnel</span></h2>
+        <h2>Coordonnées <span class="wizard-optional">facultatif</span></h2>
         <p class="step-subtitle mb-0">Ces informations peuvent être ajoutées ou modifiées plus tard.</p>
       </div>
       <div class="wizard-card-body">
@@ -244,7 +245,7 @@
         @if (relatedContactCards().length > 0) {
           <div class="related-contact-prefill mb-3">
             <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-2">
-              <label class="form-label fw-semibold mb-0">Coordonnées disponibles via les patients liés</label>
+              <span class="form-label fw-semibold mb-0">Coordonnées disponibles via les patients liés</span>
               <span class="small text-muted">Cliquez sur une carte pour utiliser ses coordonnées</span>
             </div>
 
@@ -253,19 +254,19 @@
                 <div class="col-12 col-lg-6">
                   <button type="button" class="contact-prefill-card" title="Pré-remplir avec les informations de ce contact" bsTooltip (click)="applyRelatedContactCard(candidate.id)">
                     <span class="contact-prefill-card-head">
-                      <i class="fa-solid fa-address-card"></i>
+                      <i class="fa-solid fa-address-card" aria-hidden="true"></i>
                       <strong>{{ candidate.fullName }}</strong>
                     </span>
                     <span class="contact-prefill-card-lines">
                       @if (candidate.contacts.mobilePhone) {
-                        <span><i class="fa-solid fa-mobile-screen-button"></i>{{ candidate.contacts.mobilePhone }}</span>
+                        <span><i class="fa-solid fa-mobile-screen-button" aria-hidden="true"></i>{{ candidate.contacts.mobilePhone }}</span>
                       }
                       @if (candidate.contacts.email) {
-                        <span><i class="fa-solid fa-envelope"></i>{{ candidate.contacts.email }}</span>
+                        <span><i class="fa-solid fa-envelope" aria-hidden="true"></i>{{ candidate.contacts.email }}</span>
                       }
                       @if (candidate.contacts.address1 || candidate.contacts.city || candidate.contacts.postalCode) {
                         <span>
-                          <i class="fa-solid fa-location-dot"></i>
+                          <i class="fa-solid fa-location-dot" aria-hidden="true"></i>
                           {{ formatCandidateAddress(candidate) }}
                         </span>
                       }
@@ -281,33 +282,36 @@
         <div class="row g-3 mb-3">
           <div class="col-6">
             <label class="form-label" for="mobilePhone">Téléphone portable</label>
-            <input id="mobilePhone" class="form-control" type="text" formControlName="mobilePhone" placeholder="06 xx xx xx xx" />
+            <input id="mobilePhone" class="form-control tabular-nums" type="tel" inputmode="tel" name="patient-mobile-phone" autocomplete="off" spellcheck="false" formControlName="mobilePhone" placeholder="Ex.&nbsp;: 06 12 34 56 78…" />
           </div>
           <div class="col-6">
             <label class="form-label" for="landlinePhone">Téléphone fixe</label>
-            <input id="landlinePhone" class="form-control" type="text" formControlName="landlinePhone" placeholder="01 xx xx xx xx" />
+            <input id="landlinePhone" class="form-control tabular-nums" type="tel" inputmode="tel" name="patient-landline-phone" autocomplete="off" spellcheck="false" formControlName="landlinePhone" placeholder="Ex.&nbsp;: 01 23 45 67 89…" />
           </div>
         </div>
 
         <div class="mb-3">
-          <label class="form-label" for="email">Adresse email</label>
+          <label class="form-label" for="email">Adresse e-mail</label>
           <div class="input-group">
-            <span class="input-group-text"><i class="fa-solid fa-envelope"></i></span>
-            <input id="email" class="form-control" type="email" formControlName="email" placeholder="email@exemple.fr"
+            <span class="input-group-text"><i class="fa-solid fa-envelope" aria-hidden="true"></i></span>
+            <input id="email" class="form-control" type="email" inputmode="email" name="patient-email" autocomplete="off" spellcheck="false" autocapitalize="none" formControlName="email" placeholder="Ex.&nbsp;: camille.lefevre@exemple.fr…"
+                   [attr.aria-invalid]="form.controls.email.touched && form.controls.email.invalid ? 'true' : null"
+                   [attr.aria-describedby]="form.controls.email.touched && form.controls.email.invalid ? 'email-error' : null"
                    [class.is-invalid]="form.controls.email.touched && form.controls.email.invalid"
                    [class.is-valid]="form.controls.email.touched && form.controls.email.valid && form.controls.email.value !== ''" />
           </div>
           @if (form.controls.email.touched && form.controls.email.errors?.['email']) {
-            <div class="text-danger small mt-1">
-              <i class="fa-solid fa-triangle-exclamation me-1"></i>Adresse email invalide.
+            <div id="email-error" class="text-danger small mt-1" role="alert">
+              <i class="fa-solid fa-triangle-exclamation me-1" aria-hidden="true"></i>Adresse e-mail invalide. Exemple&nbsp;: prenom.nom&#64;exemple.fr
             </div>
           }
         </div>
 
         <div class="mb-3">
           <label class="form-label" for="address1">Adresse</label>
-          <input id="address1" class="form-control mb-2" type="text" formControlName="address1" placeholder="Numero et rue" />
-          <input id="address2" class="form-control" type="text" formControlName="address2" placeholder="Complément (bâtiment, étage...)" />
+          <input id="address1" class="form-control mb-2" type="text" name="patient-address-1" autocomplete="off" formControlName="address1" placeholder="Ex.&nbsp;: 12 rue des Lilas…" />
+          <label class="visually-hidden" for="address2">Complément d'adresse</label>
+          <input id="address2" class="form-control" type="text" name="patient-address-2" autocomplete="off" formControlName="address2" placeholder="Ex.&nbsp;: bâtiment B, 2ᵉ étage…" />
         </div>
 
         <div class="row g-3 mb-3">
@@ -315,21 +319,25 @@
             <label class="form-label" for="postalCode">Code postal</label>
             <input
               id="postalCode"
-              class="form-control"
+              class="form-control tabular-nums"
               type="text"
+              inputmode="numeric"
+              name="patient-postal-code"
+              autocomplete="off"
+              spellcheck="false"
               formControlName="postalCode"
               (input)="onPostalCodeInput($any($event.target).value)"
               (focus)="onPostalCodeFocus()"
-              (blur)="onPostalCodeBlur()"
+              (blur)="onPostalCodeBlur($event)"
             />
             @if (showPostalCodeSuggestions()) {
-              <ul class="autocomplete-list list-group shadow-sm">
+              <div class="autocomplete-list list-group shadow-sm tabular-nums" role="group" aria-label="Codes postaux proposés" (focusout)="onSuggestionsFocusOut($event, 'postalCode')">
                 @for (postalCode of postalCodeSuggestions(); track postalCode) {
-                  <li class="list-group-item list-group-item-action" (mousedown)="applyPostalCodeSuggestion(postalCode)">
+                  <button type="button" class="list-group-item list-group-item-action" (mousedown)="$event.preventDefault()" (click)="applyPostalCodeSuggestion(postalCode)">
                     {{ postalCode }}
-                  </li>
+                  </button>
                 }
-              </ul>
+              </div>
             }
           </div>
           <div class="col-5 position-relative">
@@ -338,83 +346,64 @@
               id="city"
               class="form-control"
               type="text"
+              name="patient-city"
+              autocomplete="off"
+              spellcheck="false"
               formControlName="city"
               (input)="onCityInput($any($event.target).value)"
               (focus)="onCityFocus()"
-              (blur)="onCityBlur()"
+              (blur)="onCityBlur($event)"
             />
             @if (showCitySuggestions()) {
-              <ul class="autocomplete-list list-group shadow-sm">
+              <div class="autocomplete-list list-group shadow-sm" role="group" aria-label="Villes proposées" (focusout)="onSuggestionsFocusOut($event, 'city')">
                 @for (city of citySuggestions(); track city) {
-                  <li class="list-group-item list-group-item-action" (mousedown)="applyCitySuggestion(city)">
+                  <button type="button" class="list-group-item list-group-item-action" (mousedown)="$event.preventDefault()" (click)="applyCitySuggestion(city)">
                     {{ city }}
-                  </li>
+                  </button>
                 }
-              </ul>
+              </div>
             }
           </div>
           <div class="col-4">
             <label class="form-label" for="country">Pays</label>
-            <input id="country" class="form-control" type="text" formControlName="country" />
+            <input id="country" class="form-control" type="text" name="patient-country" autocomplete="off" formControlName="country" />
           </div>
         </div>
 
-      </div>
-      <div class="draft-indicator px-4 py-2 border-top d-flex flex-wrap align-items-center justify-content-between gap-2" [class.saving]="draftSaveState() === 'saving'" [class.error]="draftSaveState() === 'error'">
-        <span><i class="fa-solid fa-floppy-disk me-1"></i>{{ draftStatusText() }}</span>
-        <button type="button" class="btn btn-outline-secondary btn-sm" [disabled]="draftSaveState() === 'saving' || isSaving()" (click)="saveDraftNow()" title="Enregistrer le brouillon maintenant" bsTooltip>
-          @if (draftSaveState() === 'saving') {
-            <span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
-            Sauvegarde...
-          } @else {
-            <i class="fa-solid fa-floppy-disk me-1"></i>Sauvegarder le brouillon
-          }
-        </button>
-      </div>
-      <div class="wizard-actions">
-        <button class="btn btn-outline-secondary" type="button" (click)="goPrev()" title="Revenir à l'étape précédente" bsTooltip>
-          <i class="fa-solid fa-arrow-left me-1"></i> Retour
-        </button>
-        <div class="d-flex gap-2">
-          <button class="btn btn-outline-primary" type="button" (click)="goNext()" title="Passer à l'étape suivante" bsTooltip>Passer cette étape</button>
-          <button class="btn btn-primary px-4" type="button" (click)="goNext()" title="Passer à l'étape suivante" bsTooltip>
-            Suivant <i class="fa-solid fa-arrow-right ms-1"></i>
-          </button>
-        </div>
       </div>
     </div>
 
     <!-- ── ETAPE 3 : Autres informations ─────────────────── -->
     <div [hidden]="currentStep() !== 3" class="wizard-card">
       <div class="wizard-card-header">
-        <h2>Autres informations <span class="badge bg-secondary fw-normal fs-6 ms-2">Optionnel</span></h2>
+        <h2>Autres informations <span class="wizard-optional">facultatif</span></h2>
         <p class="step-subtitle mb-0">Informations administratives et contexte patient pour le suivi et les statistiques.</p>
       </div>
       <div class="wizard-card-body">
         <div class="row g-3 mb-3">
           <div class="col-12 col-lg-6">
             <label class="form-label" for="maritalStatus">Statut marital</label>
-            <select id="maritalStatus" class="form-select" formControlName="maritalStatus">
-              <option value="Non renseigne">Non renseigne</option>
-              <option value="Celibataire">Celibataire</option>
-              <option value="Marie(e)">Marie(e)</option>
-              <option value="Pacse(e)">Pacse(e)</option>
-              <option value="Divorce(e)">Divorce(e)</option>
+            <select id="maritalStatus" class="form-select" name="patient-marital-status" formControlName="maritalStatus">
+              <option value="Non renseigne">Non renseigné</option>
+              <option value="Celibataire">Célibataire</option>
+              <option value="Marie(e)">Marié(e)</option>
+              <option value="Pacse(e)">Pacsé(e)</option>
+              <option value="Divorce(e)">Divorcé(e)</option>
               <option value="Veuf(ve)">Veuf(ve)</option>
             </select>
           </div>
           <div class="col-12 col-lg-6">
             <label class="form-label" for="childrenCount">Nombre d'enfant(s)</label>
-            <input id="childrenCount" class="form-control" type="number" min="0" max="50" formControlName="childrenCount" />
+            <input id="childrenCount" class="form-control tabular-nums" type="number" inputmode="numeric" min="0" max="50" name="patient-children-count" autocomplete="off" formControlName="childrenCount" />
           </div>
           <div class="col-12 col-lg-6">
             <label class="form-label" for="occupationOrSchool">Profession / Scolarité</label>
-            <input id="occupationOrSchool" class="form-control" type="text" formControlName="occupationOrSchool" />
+            <input id="occupationOrSchool" class="form-control" type="text" name="patient-occupation" autocomplete="off" formControlName="occupationOrSchool" />
           </div>
           <div class="col-12 col-lg-6">
             <label class="form-label" for="manualPreference">Préférence manuelle</label>
-            <select id="manualPreference" class="form-select" formControlName="manualPreference">
-              <option value="Non renseigne">Non renseigne</option>
+            <select id="manualPreference" class="form-select" name="patient-manual-preference" formControlName="manualPreference">
+              <option value="Non renseigne">Non renseigné</option>
               <option value="Droitier">Droitier</option>
               <option value="Gaucher">Gaucher</option>
             </select>
@@ -423,7 +412,7 @@
 
         <div class="mb-3">
           <label class="form-label" for="hobbies">Loisirs</label>
-          <textarea id="hobbies" rows="2" class="form-control" formControlName="hobbies" placeholder="Ex: course a pied, danse, natation..."></textarea>
+          <textarea id="hobbies" rows="2" class="form-control" name="patient-hobbies" autocomplete="off" formControlName="hobbies" placeholder="Ex.&nbsp;: course à pied, danse, natation…"></textarea>
         </div>
 
         <div class="mb-3 position-relative">
@@ -431,16 +420,20 @@
           <input
             id="primaryDoctorSearch"
             type="search"
+            name="patient-primary-doctor-search"
             class="form-control"
-            placeholder="Rechercher une personne par nom..."
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="Ex.&nbsp;: Dr Martin…"
             [value]="primaryDoctorSearch()"
+            (keydown.enter)="$event.preventDefault()"
             (input)="onPrimaryDoctorSearchChange($any($event.target).value)"
             (blur)="primaryDoctorSuggestions.set([])" />
 
           @if (isSearchingPrimaryDoctor()) {
-            <div class="suggestion-feedback" aria-live="polite">
-              <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
-              Recherche en cours...
+            <div class="suggestion-feedback" role="status" aria-live="polite">
+              <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+              Recherche en cours…
             </div>
           }
 
@@ -472,11 +465,14 @@
               id="socialSecurityNumber"
               class="form-control"
               type="text"
+              name="patient-social-security-number"
               autocomplete="off"
               inputmode="numeric"
+              spellcheck="false"
+              aria-describedby="socialSecurityNumber-help"
               formControlName="socialSecurityNumber"
-              placeholder="1 85 01 99 999 999 99" />
-            <div class="form-text">Stocké de manière chiffrée dans la fiche patient.</div>
+              placeholder="Ex.&nbsp;: 1 85 01 99 999 999 99…" />
+            <div id="socialSecurityNumber-help" class="form-text">Stocké de manière chiffrée dans la fiche patient.</div>
           </div>
 
           <div class="col-12 col-lg-6 position-relative">
@@ -485,15 +481,17 @@
               id="referredBy"
               class="form-control"
               type="text"
+              name="patient-referred-by"
+              autocomplete="off"
               formControlName="referredBy"
-              placeholder="Ex: Médecin traitant, bouche-à-oreille..."
+              placeholder="Ex.&nbsp;: médecin traitant, bouche-à-oreille…"
               (input)="onReferredByInput($any($event.target).value)"
               (blur)="referredBySuggestions.set([])" />
 
             @if (isSearchingReferredBy()) {
-              <div class="suggestion-feedback" aria-live="polite">
-                <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
-                Recherche en cours...
+              <div class="suggestion-feedback" role="status" aria-live="polite">
+                <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+                Recherche en cours…
               </div>
             }
 
@@ -513,70 +511,48 @@
           </div>
         </div>
       </div>
-      <div class="draft-indicator px-4 py-2 border-top d-flex flex-wrap align-items-center justify-content-between gap-2" [class.saving]="draftSaveState() === 'saving'" [class.error]="draftSaveState() === 'error'">
-        <span><i class="fa-solid fa-floppy-disk me-1"></i>{{ draftStatusText() }}</span>
-        <button type="button" class="btn btn-outline-secondary btn-sm" [disabled]="draftSaveState() === 'saving' || isSaving()" (click)="saveDraftNow()" title="Enregistrer le brouillon maintenant" bsTooltip>
-          @if (draftSaveState() === 'saving') {
-            <span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
-            Sauvegarde...
-          } @else {
-            <i class="fa-solid fa-floppy-disk me-1"></i>Sauvegarder le brouillon
-          }
-        </button>
-      </div>
-      <div class="wizard-actions">
-        <button class="btn btn-outline-secondary" type="button" (click)="goPrev()" title="Revenir à l'étape précédente" bsTooltip>
-          <i class="fa-solid fa-arrow-left me-1"></i> Retour
-        </button>
-        <div class="d-flex gap-2">
-          <button class="btn btn-outline-primary" type="button" (click)="goNext()" title="Passer à l'étape suivante" bsTooltip>Passer cette étape</button>
-          <button class="btn btn-primary px-4" type="button" (click)="goNext()" title="Passer à l'étape suivante" bsTooltip>
-            Suivant <i class="fa-solid fa-arrow-right ms-1"></i>
-          </button>
-        </div>
-      </div>
     </div>
 
     <!-- ── ETAPE 4 : Antecedents ─────────────────────────── -->
     <div [hidden]="currentStep() !== 4" class="wizard-card">
       <div class="wizard-card-header">
-        <h2>Antécédents <span class="badge bg-secondary fw-normal fs-6 ms-2">Optionnel</span></h2>
+        <h2>Antécédents <span class="wizard-optional">facultatif</span></h2>
         <p class="step-subtitle mb-0">Renseignez l'historique clinique du patient.</p>
       </div>
       <div class="wizard-card-body">
 
         <div class="d-flex justify-content-between align-items-center mb-3">
-          <label class="form-label fw-semibold mb-0">Elements de timeline</label>
+          <span class="form-label fw-semibold mb-0">Antécédents du patient</span>
           <button type="button" class="btn btn-primary btn-sm" (click)="openAntecedentModal()" title="Ajouter un antécédent médical" bsTooltip>
-            <i class="fa-solid fa-plus me-1"></i> Ajouter
+            <i class="fa-solid fa-plus me-1" aria-hidden="true"></i> Ajouter
           </button>
         </div>
 
         @if (antecedentItems().length === 0) {
-          <div class="alert alert-light border mb-0">Aucun antecedent ajoute pour le moment.</div>
+          <div class="alert alert-light border mb-0">Aucun antécédent ajouté pour le moment.</div>
         } @else {
           <div class="antecedent-timeline">
             @for (item of antecedentItems(); track item.id) {
               <div class="timeline-item" [class.important]="item.important">
-                <div class="timeline-marker"></div>
+                <div class="timeline-marker" aria-hidden="true"></div>
                 <div class="timeline-content">
                   <div class="d-flex justify-content-between align-items-start gap-2">
-                    <div>
+                    <div class="min-w-0">
                       <div class="fw-semibold d-flex align-items-center gap-2">
-                        <span>{{ item.category }}</span>
+                        <span class="text-break">{{ item.category }}</span>
                         @if (item.important) {
                           <span class="badge text-bg-danger">Important</span>
                         }
                       </div>
-                      <div class="small text-muted fst-italic">{{ getAntecedentDateLabel(item) }}</div>
+                      <div class="small text-muted fst-italic tabular-nums">{{ getAntecedentDateLabel(item) }}</div>
                     </div>
-                    <button type="button" class="btn btn-link text-danger p-0" (click)="removeAntecedent(item.id)" title="Supprimer cet antécédent" bsTooltip>
-                      <i class="fa-solid fa-trash"></i>
+                    <button type="button" class="btn btn-link text-danger p-0" (click)="removeAntecedent(item.id)" [attr.aria-label]="'Supprimer l\'antécédent ' + item.category" title="Supprimer cet antécédent" bsTooltip>
+                      <i class="fa-solid fa-trash" aria-hidden="true"></i>
                     </button>
                   </div>
 
                   @if (item.description) {
-                    <div class="mt-2">{{ item.description }}</div>
+                    <div class="mt-2 text-break">{{ item.description }}</div>
                   }
                 </div>
               </div>
@@ -585,40 +561,20 @@
         }
 
       </div>
-      <div class="draft-indicator px-4 py-2 border-top d-flex flex-wrap align-items-center justify-content-between gap-2" [class.saving]="draftSaveState() === 'saving'" [class.error]="draftSaveState() === 'error'">
-        <span><i class="fa-solid fa-floppy-disk me-1"></i>{{ draftStatusText() }}</span>
-        <button type="button" class="btn btn-outline-secondary btn-sm" [disabled]="draftSaveState() === 'saving' || isSaving()" (click)="saveDraftNow()" title="Enregistrer le brouillon maintenant" bsTooltip>
-          @if (draftSaveState() === 'saving') {
-            <span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
-            Sauvegarde...
-          } @else {
-            <i class="fa-solid fa-floppy-disk me-1"></i>Sauvegarder le brouillon
-          }
-        </button>
-      </div>
-      <div class="wizard-actions">
-        <button class="btn btn-outline-secondary" type="button" (click)="goPrev()" title="Revenir à l'étape précédente" bsTooltip>
-          <i class="fa-solid fa-arrow-left me-1"></i> Retour
-        </button>
-        <div class="d-flex gap-2">
-          <button class="btn btn-outline-primary" type="button" (click)="goNext()" title="Passer à l'étape suivante" bsTooltip>Passer cette etape</button>
-          <button class="btn btn-primary px-4" type="button" (click)="goNext()" title="Passer à l'étape suivante" bsTooltip>
-            Suivant <i class="fa-solid fa-arrow-right ms-1"></i>
-          </button>
-        </div>
-      </div>
     </div>
 
     @if (isAntecedentModalOpen()) {
       <div
         class="antecedent-modal-backdrop"
+        aria-hidden="true"
         (click)="closeAntecedentModal()"></div>
       <div
         class="antecedent-modal"
         role="dialog"
         aria-modal="true"
         aria-labelledby="antecedentModalTitle"
-        (click)="$event.stopPropagation()">
+        appDialogFocus
+        (dialogEscape)="closeAntecedentModal()">
         <div class="antecedent-modal-header">
           <h3 id="antecedentModalTitle" class="mb-0">Ajouter un antécédent</h3>
           <button type="button" class="btn-close" aria-label="Fermer" (click)="closeAntecedentModal()" title="Fermer" bsTooltip></button>
@@ -642,9 +598,13 @@
             <input
               id="antecedentCategory"
               type="text"
+              name="antecedent-category"
               class="form-control"
+              autocomplete="off"
               list="antecedentCategoryOptions"
-              placeholder="Ex: Psychologie"
+              placeholder="Ex.&nbsp;: chirurgie, traumatisme…"
+              [attr.aria-invalid]="antecedentError() && !antecedentCategory().trim() ? 'true' : null"
+              [attr.aria-describedby]="antecedentError() ? 'antecedentError' : null"
               [value]="antecedentCategory()"
               (input)="setAntecedentCategory($any($event.target).value)" />
             <datalist id="antecedentCategoryOptions">
@@ -660,7 +620,9 @@
               id="antecedentDescription"
               class="form-control"
               rows="4"
-              placeholder="Details de l'antecedent..."
+              name="antecedent-description"
+              autocomplete="off"
+              placeholder="Ex.&nbsp;: entorse de la cheville droite, rééducation 3 mois…"
               [value]="antecedentDescription()"
               (input)="setAntecedentDescription($any($event.target).value)"></textarea>
           </div>
@@ -676,12 +638,12 @@
           </div>
 
           @if (antecedentError()) {
-            <div class="alert alert-danger mt-3 mb-0">{{ antecedentError() }}</div>
+            <div id="antecedentError" class="alert alert-danger mt-3 mb-0" role="alert">{{ antecedentError() }}</div>
           }
         </div>
         <div class="antecedent-modal-footer">
           <button type="button" class="btn btn-outline-secondary" (click)="closeAntecedentModal()" title="Fermer" bsTooltip>Annuler</button>
-          <button type="button" class="btn btn-primary" (click)="addAntecedent()" title="Ajouter l'antécédent" bsTooltip>Ajouter l'element</button>
+          <button type="button" class="btn btn-primary" (click)="addAntecedent()">Ajouter l'antécédent</button>
         </div>
       </div>
     }
@@ -689,20 +651,22 @@
     @if (isParentPrefillModalOpen()) {
       <div
         class="antecedent-modal-backdrop"
+        aria-hidden="true"
         (click)="closeParentPrefillModal()"></div>
       <div
         class="antecedent-modal antecedent-modal--wide"
         role="dialog"
         aria-modal="true"
         aria-labelledby="parentPrefillModalTitle"
-        (click)="$event.stopPropagation()">
+        appDialogFocus
+        (dialogEscape)="closeParentPrefillModal()">
         <div class="antecedent-modal-header">
-          <h3 id="parentPrefillModalTitle" class="mb-0">Choisir les coordonnees a pre-remplir</h3>
+          <h3 id="parentPrefillModalTitle" class="mb-0">Choisir les coordonnées à pré-remplir</h3>
           <button type="button" class="btn-close" aria-label="Fermer" (click)="closeParentPrefillModal()" title="Fermer" bsTooltip></button>
         </div>
         <div class="antecedent-modal-body">
           <p class="text-muted mb-3">
-            Plusieurs patients lies sont selectionnes. Choisissez la valeur a appliquer pour chaque champ de coordonnees.
+            Plusieurs patients liés sont sélectionnés. Choisissez la valeur à appliquer pour chaque champ de coordonnées.
           </p>
 
           @for (field of parentPrefillFields; track field) {
@@ -713,7 +677,7 @@
                 [id]="'parent-prefill-' + field"
                 [value]="getParentPrefillSelection(field)"
                 (change)="setParentPrefillSelection(field, $any($event.target).value)">
-                <option value="">Ne pas pre-remplir</option>
+                <option value="">Ne pas pré-remplir</option>
                 @for (option of getParentPrefillOptions(field); track option.value) {
                   <option [value]="option.value">{{ option.label }}</option>
                 }
@@ -728,723 +692,72 @@
       </div>
     }
 
-    <!-- ── ETAPE 5 : Consultation ─────────────────────────── -->
-    <div [hidden]="currentStep() !== 5" class="wizard-card">
-      <div class="wizard-card-header">
-        <h2>Premiere consultation <span class="badge bg-secondary fw-normal fs-6 ms-2">Optionnel</span></h2>
-        <p class="step-subtitle mb-0">Consultation du {{ consultationStartedAtLabel() }}.</p>
-      </div>
-      <div class="wizard-card-body">
+    <!-- ── Barre d'actions commune à toutes les étapes ── -->
+    <div class="wizard-footer">
+      <!-- Compte rendu discret du changement d'étape pour les lecteurs d'écran. -->
+      <div class="visually-hidden" role="status" aria-live="polite">Étape {{ currentStep() }} sur 4</div>
+      @if (errorMessage()) {
+        <div class="alert alert-danger mb-3" role="alert">
+          <i class="fa-solid fa-circle-exclamation me-2" aria-hidden="true"></i>{{ errorMessage() }}
+        </div>
+      }
+      @if (currentStep() === 1 && showStep1Errors() && !step1Valid()) {
+        <div class="alert alert-warning mb-3" role="alert">
+          <i class="fa-solid fa-circle-exclamation me-2" aria-hidden="true"></i>Il manque&nbsp;: {{ step1MissingLabel() }}.
+        </div>
+      }
 
-        <nav class="modal-tabs mb-4" role="tablist" aria-label="Sections de la consultation">
-          <button
-            type="button"
-            class="modal-tab"
-            [class.active]="consultationActiveTab() === 'consultation'"
-            role="tab"
-            [attr.aria-selected]="consultationActiveTab() === 'consultation'"
-            (click)="setConsultationTab('consultation')">
-            Consultation
+      <div class="wizard-actions">
+        @if (currentStep() === 1) {
+          <button class="btn btn-link text-secondary ps-0" type="button" (click)="cancelCreation()" [disabled]="isSaving()">Annuler</button>
+        } @else {
+          <button class="btn btn-outline-secondary" type="button" (click)="goPrev()" [disabled]="isSaving()">
+            <i class="fa-solid fa-arrow-left me-1" aria-hidden="true"></i>Retour
           </button>
-          <button
-            type="button"
-            class="modal-tab"
-            [class.active]="consultationActiveTab() === 'documents'"
-            role="tab"
-            [attr.aria-selected]="consultationActiveTab() === 'documents'"
-            (click)="setConsultationTab('documents')">
-            Documents patient
-          </button>
-          <button
-            type="button"
-            class="modal-tab"
-            [class.active]="consultationActiveTab() === 'courriers'"
-            role="tab"
-            [attr.aria-selected]="consultationActiveTab() === 'courriers'"
-            (click)="setConsultationTab('courriers')">
-            Courriers sortants
-          </button>
-          <button
-            type="button"
-            class="modal-tab"
-            [class.active]="consultationActiveTab() === 'paiement'"
-            [class.modal-tab--warn]="isConsultationPaymentPending()"
-            role="tab"
-            [attr.aria-selected]="consultationActiveTab() === 'paiement'"
-            (click)="setConsultationTab('paiement')">
-            Paiement
-          </button>
-        </nav>
+        }
 
-        @if (consultationActiveTab() === 'consultation') {
-          <div class="consultation-split mb-4">
-            <div class="consultation-main-panel border rounded-3 p-3 bg-body">
-              <div class="mb-3">
-                <label class="form-label" for="consultationStartedAt">Debut de consultation</label>
-                <app-date-picker
-                  id="consultationStartedAt"
-                  mode="datetime"
-                  [ngModel]="consultationStartedAtInput()"
-                  (ngModelChange)="setConsultationStartedAt($event)"
-                />
-              </div>
-
-              <div class="mb-3">
-                <label class="form-label" for="consultationPractitioner">Praticien</label>
-                <input
-                  id="consultationPractitioner"
-                  type="text"
-                  class="form-control"
-                  list="consultation-practitioner-options"
-                  [value]="consultationPractitioner()"
-                  placeholder="Selectionner un praticien"
-                  (input)="setConsultationPractitioner($any($event.target).value || '')"
-                />
-                <datalist id="consultation-practitioner-options">
-                  @for (practitioner of practitionerPickerOptions(); track practitioner.username) {
-                    <option [value]="practitioner.displayName">{{ practitioner.label }}</option>
-                  }
-                </datalist>
-                <div class="form-text">Utilisateurs rattachés au cabinet actif et autorisés à créer des patients.</div>
-              </div>
-
-              <div class="mb-3 form-check">
-                <input id="consultationImportant" class="form-check-input" type="checkbox" [checked]="consultationImportant()" (change)="setConsultationImportant($any($event.target).checked)" />
-                <label class="form-check-label" for="consultationImportant">Consultation importante</label>
-              </div>
-
-              <div class="mb-3">
-                <label class="form-label" for="consultationTitle">Titre de la consultation</label>
-                <input
-                  id="consultationTitle"
-                  type="text"
-                  class="form-control"
-                  [value]="consultationTitle()"
-                  (input)="setConsultationTitle($any($event.target).value)"
-                  placeholder="Ex: Lombalgie aigue post-effort" />
-              </div>
-
-              <div class="mb-3">
-                <label class="form-label" for="consultationHeightCm">Taille (cm)</label>
-                <input id="consultationHeightCm" type="number" class="form-control" min="0" step="1" [value]="consultationHeightCm() ?? ''" (input)="setConsultationHeightCm($any($event.target).value)" />
-              </div>
-
-              <div class="mb-3">
-                <label class="form-label" for="consultationWeightKg">Poids (kg)</label>
-                <input id="consultationWeightKg" type="text" inputmode="decimal" class="form-control" placeholder="ex: 70 ou 3,5" [value]="consultationWeightKg() ?? ''" (input)="setConsultationWeightKg($any($event.target).value)" />
-              </div>
-
-              <div class="mb-3">
-                <label class="form-label">IMC</label>
-                <div class="consultation-kpi">{{ bmi() === null ? '-' : bmi() }}</div>
-              </div>
-
-              <div class="mb-3">
-                <label class="form-label" for="consultationProfile">Profil</label>
-                <select
-                  id="consultationProfile"
-                  class="form-select"
-                  [value]="consultationProfile()"
-                  (change)="setConsultationProfile($any($event.target).value)"
-                  [disabled]="consultationProfileOptions().length === 0">
-                  @if (consultationProfileOptions().length === 0) {
-                    <option value="">Aucun profil configuré pour ce cabinet</option>
-                  } @else {
-                    @for (option of consultationProfileOptions(); track option) {
-                      <option [value]="option">{{ option }}</option>
-                    }
-                  }
-                </select>
-              </div>
-
-              <div class="mb-3">
-                <label class="form-label" for="evaBefore">EVA au debut: {{ consultationEvaBefore() }}/10</label>
-                <input
-                  id="evaBefore"
-                  type="range"
-                  class="form-range eva-range"
-                  min="0"
-                  max="10"
-                  step="1"
-                  [value]="consultationEvaBefore()"
-                   [style.--eva-range-background]="getEvaRangeBackground(consultationEvaBefore())"
-                  (input)="setConsultationEvaBefore($any($event.target).value)"
-                />
-              </div>
-
-              <div class="mb-0">
-                <label class="form-label" for="evaAfter">EVA en fin de consultation: {{ consultationEvaAfter() }}/10</label>
-                <input
-                  id="evaAfter"
-                  type="range"
-                  class="form-range eva-range"
-                  min="0"
-                  max="10"
-                  step="1"
-                  [value]="consultationEvaAfter()"
-                   [style.--eva-range-background]="getEvaRangeBackground(consultationEvaAfter())"
-                  (input)="setConsultationEvaAfter($any($event.target).value)"
-                />
-              </div>
-            </div>
-
-            <aside class="consultation-reasons-panel border rounded-3 p-3 bg-light-subtle">
-              <div class="mb-2">
-                <h3 class="mb-1">Motifs du profil</h3>
-                <p class="mb-0">
-                  @if (consultationOfficeName()) {
-                    Cabinet: {{ consultationOfficeName() }}
-                  } @else {
-                    Cabinet non determine
-                  }
-                </p>
-              </div>
-
-              @if (!consultationProfile()) {
-                <div class="alert alert-light border mb-0">Selectionnez d'abord un profil pour afficher les motifs.</div>
-              } @else if (consultationProfileReasons().length === 0) {
-                <div class="alert alert-light border mb-0">Aucun motif configuré pour ce profil.</div>
+        <div class="wizard-actions-main">
+          @if (currentStep() < 4) {
+            <button class="btn btn-outline-primary" type="button" (click)="finish(false)" [disabled]="isSaving()" [attr.aria-busy]="isSaving()">
+              @if (isSaving()) {
+                <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
               } @else {
-                <div class="reason-list d-flex flex-column gap-1" role="list" aria-label="Motifs disponibles pour le profil sélectionné">
-                  @for (item of consultationReasonItems(); track item.reason) {
-                    <div class="reason-item" [class.active]="item.checked">
-                      <div class="reason-item-check">
-                        <input
-                          class="form-check-input"
-                          type="checkbox"
-                          [id]="'reason-check-' + $index"
-                          [checked]="item.checked"
-                          (change)="setConsultationReasonChecked(item.reason, $any($event.target).checked)"
-                        />
-                      </div>
-                      <div class="reason-item-body">
-                        <label class="reason-item-label" [attr.for]="'reason-check-' + $index">{{ item.reason }}</label>
-                        <input
-                          type="text"
-                          class="form-control form-control-sm"
-                          [value]="item.value"
-                          placeholder="Saisir une valeur"
-                          (input)="setConsultationReasonValue(item.reason, $any($event.target).value || '')"
-                        />
-                      </div>
-                      <button
-                        type="button"
-                        class="btn btn-sm"
-                        [class.btn-outline-warning]="!item.important"
-                        [class.btn-warning]="item.important"
-                        [attr.aria-label]="'Marquer le motif ' + item.reason + ' comme important'"
-                        (click)="setConsultationReasonImportant(item.reason, !item.important)"
-                       title="Importer" bsTooltip>
-                        <i class="fa-solid fa-triangle-exclamation"></i>
-                      </button>
-                    </div>
-                  }
-                </div>
-
-                <div class="reason-selection mt-3">
-                  <small class="text-muted fw-semibold d-block mb-2">Motifs selectionnes ({{ consultationSelectedReasonItems().length }})</small>
-                  @if (consultationSelectedReasonItems().length === 0) {
-                    <small class="text-muted">Aucun motif sélectionné.</small>
-                  } @else {
-                    <div class="d-flex flex-wrap gap-2">
-                      @for (reason of consultationSelectedReasonItems(); track reason.label) {
-                        <span class="badge rounded-pill bg-body-tertiary text-body border">
-                          {{ reason.label }}@if (reason.value) { : {{ reason.value }} }@if (reason.important) { (important) }
-                        </span>
-                      }
-                    </div>
-                  }
-                </div>
+                <i class="fa-solid fa-check me-1" aria-hidden="true"></i>
               }
-            </aside>
-          </div>
-
-          <div class="mb-3">
-            <label class="form-label fw-semibold">Motif principal</label>
-            <div class="wysiwyg-toolbar">
-              <button type="button" class="btn btn-outline-secondary btn-sm" (click)="applyEditorCommand('motifMain', 'bold')" title="Gras" bsTooltip><i class="fa-solid fa-bold"></i></button>
-              <button type="button" class="btn btn-outline-secondary btn-sm" (click)="applyEditorCommand('motifMain', 'italic')" title="Italique" bsTooltip><i class="fa-solid fa-italic"></i></button>
-              <button type="button" class="btn btn-outline-secondary btn-sm" (click)="applyEditorCommand('motifMain', 'underline')" title="Souligner" bsTooltip><i class="fa-solid fa-underline"></i></button>
-              <button type="button" class="btn btn-outline-secondary btn-sm" (click)="applyEditorCommand('motifMain', 'insertUnorderedList')" title="Liste à puces" bsTooltip><i class="fa-solid fa-list-ul"></i></button>
-              <button type="button" class="btn btn-outline-secondary btn-sm" (click)="applyEditorCommand('motifMain', 'insertOrderedList')" title="Liste numérotée" bsTooltip><i class="fa-solid fa-list-ol"></i></button>
-            </div>
-            <div #motifMainEditor class="wysiwyg-editor" contenteditable="true" (input)="onConsultationRichTextInput('motifMain', $event)"></div>
-          </div>
-
-          <div class="mb-0">
-            <app-consultation-canvas
-              [value]="consultationSchemaHtml()"
-              (valueChange)="onConsultationSchemaChange($event)"
-            ></app-consultation-canvas>
-          </div>
-
-          <div class="mb-3">
-            <label class="form-label fw-semibold">Tests</label>
-            <div class="wysiwyg-toolbar">
-              <button type="button" class="btn btn-outline-secondary btn-sm" (click)="applyEditorCommand('tests', 'bold')" title="Gras" bsTooltip><i class="fa-solid fa-bold"></i></button>
-              <button type="button" class="btn btn-outline-secondary btn-sm" (click)="applyEditorCommand('tests', 'italic')" title="Italique" bsTooltip><i class="fa-solid fa-italic"></i></button>
-              <button type="button" class="btn btn-outline-secondary btn-sm" (click)="applyEditorCommand('tests', 'underline')" title="Souligner" bsTooltip><i class="fa-solid fa-underline"></i></button>
-              <button type="button" class="btn btn-outline-secondary btn-sm" (click)="applyEditorCommand('tests', 'insertUnorderedList')" title="Liste à puces" bsTooltip><i class="fa-solid fa-list-ul"></i></button>
-              <button type="button" class="btn btn-outline-secondary btn-sm" (click)="applyEditorCommand('tests', 'insertOrderedList')" title="Liste numérotée" bsTooltip><i class="fa-solid fa-list-ol"></i></button>
-            </div>
-            <div #testsEditor class="wysiwyg-editor" contenteditable="true" (input)="onConsultationRichTextInput('tests', $event)"></div>
-          </div>
-
-          <div class="mb-3">
-            <label class="form-label fw-semibold">Traitements proposes</label>
-            <div class="wysiwyg-toolbar">
-              <button type="button" class="btn btn-outline-secondary btn-sm" (click)="applyEditorCommand('treatments', 'bold')" title="Gras" bsTooltip><i class="fa-solid fa-bold"></i></button>
-              <button type="button" class="btn btn-outline-secondary btn-sm" (click)="applyEditorCommand('treatments', 'italic')" title="Italique" bsTooltip><i class="fa-solid fa-italic"></i></button>
-              <button type="button" class="btn btn-outline-secondary btn-sm" (click)="applyEditorCommand('treatments', 'underline')" title="Souligner" bsTooltip><i class="fa-solid fa-underline"></i></button>
-              <button type="button" class="btn btn-outline-secondary btn-sm" (click)="applyEditorCommand('treatments', 'insertUnorderedList')" title="Liste à puces" bsTooltip><i class="fa-solid fa-list-ul"></i></button>
-              <button type="button" class="btn btn-outline-secondary btn-sm" (click)="applyEditorCommand('treatments', 'insertOrderedList')" title="Liste numérotée" bsTooltip><i class="fa-solid fa-list-ol"></i></button>
-            </div>
-            <div #treatmentsEditor class="wysiwyg-editor" contenteditable="true" (input)="onConsultationRichTextInput('treatments', $event)"></div>
-          </div>
-
-          <div class="mb-0">
-            <label class="form-label fw-semibold">Remarques</label>
-            <div class="wysiwyg-toolbar">
-              <button type="button" class="btn btn-outline-secondary btn-sm" (click)="applyEditorCommand('remarks', 'bold')" title="Gras" bsTooltip><i class="fa-solid fa-bold"></i></button>
-              <button type="button" class="btn btn-outline-secondary btn-sm" (click)="applyEditorCommand('remarks', 'italic')" title="Italique" bsTooltip><i class="fa-solid fa-italic"></i></button>
-              <button type="button" class="btn btn-outline-secondary btn-sm" (click)="applyEditorCommand('remarks', 'underline')" title="Souligner" bsTooltip><i class="fa-solid fa-underline"></i></button>
-              <button type="button" class="btn btn-outline-secondary btn-sm" (click)="applyEditorCommand('remarks', 'insertUnorderedList')" title="Liste à puces" bsTooltip><i class="fa-solid fa-list-ul"></i></button>
-              <button type="button" class="btn btn-outline-secondary btn-sm" (click)="applyEditorCommand('remarks', 'insertOrderedList')" title="Liste numérotée" bsTooltip><i class="fa-solid fa-list-ol"></i></button>
-            </div>
-            <div #remarksEditor class="wysiwyg-editor" contenteditable="true" (input)="onConsultationRichTextInput('remarks', $event)"></div>
-          </div>
-        }
-
-        @if (consultationActiveTab() === 'documents') {
-          <div class="mb-3">
-            <label class="form-label fw-semibold d-block">Documents patient</label>
-            <div
-              class="border rounded-3 p-4 text-center"
-              [class.bg-body-tertiary]="!isConsultationDocumentDragOver()"
-              [class.bg-primary-subtle]="isConsultationDocumentDragOver()"
-              (dragover)="onConsultationDocumentDragOver($event)"
-              (dragleave)="onConsultationDocumentDragLeave($event)"
-              (drop)="onConsultationDocumentDrop($event)"
-            >
-              <i class="fa-regular fa-file-lines fs-2 text-secondary d-block mb-2"></i>
-              <p class="mb-2">Glissez-deposez vos documents ici</p>
-              <label class="btn btn-outline-primary btn-sm mb-0" for="consultation-document-input">
-                Ou cliquez pour choisir un fichier
-              </label>
-              <input
-                id="consultation-document-input"
-                type="file"
-                class="d-none"
-                multiple
-                (change)="onConsultationDocumentFileSelected($event)"
-              />
-              <p class="text-muted small mb-0 mt-2">Les documents sont chiffrés et liés au patient/à la consultation.</p>
-            </div>
-          </div>
-
-          @if (consultationDocuments().length === 0) {
-            <div class="empty-tab-state">
-              <i class="fa-regular fa-folder-open"></i>
-              <h3>Aucun document chargé</h3>
-              <p>Ajoutez ici les documents importés ou scannés pendant la consultation.</p>
-            </div>
+              Enregistrer la fiche
+            </button>
+            <button class="btn btn-primary px-4" type="submit" [disabled]="isSaving()">
+              Continuer<i class="fa-solid fa-arrow-right ms-2" aria-hidden="true"></i>
+            </button>
           } @else {
-            <div class="d-flex flex-column gap-3">
-              @for (doc of consultationDocuments(); track doc.tempKey) {
-                <article class="border rounded-3 p-3 bg-body">
-                  <div class="d-flex justify-content-between align-items-start gap-3 mb-2">
-                    <div>
-                      <p class="fw-semibold mb-1">{{ doc.fileName }}</p>
-                      <p class="text-muted small mb-0">{{ doc.mimeType }} - {{ doc.sizeBytes }} octets</p>
-                    </div>
-                    <button type="button" class="btn btn-sm btn-outline-danger" (click)="removeConsultationDocument(doc.tempKey)" title="Supprimer ce document" bsTooltip>
-                      <i class="fa-solid fa-trash"></i>
-                    </button>
-                  </div>
-
-                  <div class="row g-2">
-                    <div class="col-12 col-lg-5">
-                      <label class="form-label mb-1">Titre</label>
-                      <input
-                        type="text"
-                        class="form-control form-control-sm"
-                        [value]="doc.title"
-                        (input)="updateConsultationDocumentTitle(doc.tempKey, $any($event.target).value || '')"
-                      />
-                    </div>
-                    <div class="col-12 col-lg-7">
-                      <label class="form-label mb-1">Commentaire</label>
-                      <input
-                        type="text"
-                        class="form-control form-control-sm"
-                        [value]="doc.comment"
-                        (input)="updateConsultationDocumentComment(doc.tempKey, $any($event.target).value || '')"
-                        placeholder="Commentaire optionnel"
-                      />
-                    </div>
-                  </div>
-                </article>
-              }
-            </div>
-          }
-        }
-
-        @if (consultationActiveTab() === 'courriers') {
-          <div class="empty-tab-state">
-            <i class="fa-regular fa-envelope-open"></i>
-            <h3>Courriers sortants</h3>
-            <p>Preparez et suivez les courriers de sortie et comptes-rendus adresses aux correspondants.</p>
-          </div>
-        }
-
-        @if (consultationActiveTab() === 'paiement') {
-          @if (consultationBillingState(); as billing) {
-            <div class="accordion" id="create-consultation-billing-finalized-accordion">
-              <div class="accordion-item border-success">
-                <h2 class="accordion-header" id="create-consultation-billing-finalized-heading">
-                  <button
-                    class="accordion-button bg-success-subtle text-success-emphasis"
-                    type="button"
-                    data-bs-toggle="collapse"
-                    data-bs-target="#create-consultation-billing-finalized-collapse"
-                    aria-expanded="true"
-                    aria-controls="create-consultation-billing-finalized-collapse" title="Déplier / replier cette section" bsTooltip>
-                    Facture Finalisée n° {{ billing.invoiceNumber }} ({{ billing.totalAmount.toFixed(2) }} {{ billing.currency }}) :
-                  </button>
-                </h2>
-                <div
-                  id="create-consultation-billing-finalized-collapse"
-                  class="accordion-collapse collapse show"
-                  aria-labelledby="create-consultation-billing-finalized-heading"
-                  data-bs-parent="#create-consultation-billing-finalized-accordion">
-                  <div class="accordion-body">
-                    <p class="mb-2">Cette consultation a été facturée le {{ formatShortDate(billing.issuedAt) }} à {{ formatConsultationDate(billing.issuedAt).slice(-5) }} pour un montant total de {{ billing.totalAmount.toFixed(2) }} {{ billing.currency }}</p>
-                    <p class="mb-2">Commentaire interne: {{ billing.internalComment || '-' }}</p>
-                    <p class="mb-3">Facture associée au praticien {{ billing.practitionerName }}</p>
-
-                    <div class="d-flex flex-wrap gap-2 mb-3">
-                      <button type="button" class="btn btn-outline-primary btn-sm" (click)="downloadFinalizedConsultationInvoice()" title="Télécharger la facture finalisée" bsTooltip>
-                        @if (isConsultationPdfDownloadPreferred()) {
-                          <i class="fa-solid fa-download me-2"></i>
-                          Télécharger la facture
-                        } @else {
-                          <i class="fa-solid fa-eye me-2"></i>
-                          Afficher la facture
-                        }
-                      </button>
-                      <button type="button" class="btn btn-outline-danger btn-sm" (click)="cancelConsultationInvoice()" title="Annuler la facture" bsTooltip>
-                        <i class="fa-solid fa-ban me-2"></i>Annuler la facture
-                      </button>
-                    </div>
-
-                    <p class="fw-bold mb-2">Informations paiements ({{ billing.totalAmount.toFixed(2) }} {{ billing.currency }})</p>
-                    <p class="mb-2">
-                      Cette facture est
-                      <span
-                        class="badge"
-                        [class.text-bg-success]="billing.paymentStatus === 'paid'"
-                        [class.text-bg-info]="billing.paymentStatus === 'partial'"
-                        [class.text-bg-warning]="billing.paymentStatus === 'pending'">
-                        {{ billing.paymentStatus === 'paid' ? 'Payée' : (billing.paymentStatus === 'partial' ? 'Partiellement payée' : 'Attente de paiement') }}
-                      </span>.
-                      Voici la liste des paiements :
-                    </p>
-                    <p class="mb-3">
-                      <span class="text-secondary">Montant réglé: {{ getConsultationBillingPaidAmount(billing).toFixed(2) }} {{ billing.currency }}</span>
-                      <span class="mx-1 text-secondary">|</span>
-                      <span
-                        [class.text-warning]="getConsultationBillingRemainingAmount(billing) > 0"
-                        [class.fw-semibold]="getConsultationBillingRemainingAmount(billing) > 0"
-                        [class.text-success]="getConsultationBillingRemainingAmount(billing) === 0">
-                        Restant dû: {{ getConsultationBillingRemainingAmount(billing).toFixed(2) }} {{ billing.currency }}
-                      </span>
-                    </p>
-
-                    <ul class="list-unstyled mb-0">
-                      @if (billing.payments.length === 0) {
-                        <li class="d-flex flex-wrap align-items-center gap-2">
-                          <span class="text-secondary">Aucun paiement enregistré.</span>
-                          <button type="button" class="btn btn-outline-warning btn-sm" (click)="openConsultationPaymentCreateModal()" title="Ajouter un paiement" bsTooltip>
-                            <i class="fa-solid fa-pen-to-square me-1"></i>Renseigner le moyen de paiement
-                          </button>
-                        </li>
-                      } @else {
-                        @for (payment of billing.payments; track payment.id) {
-                          <li class="mb-2">
-                            <div class="d-flex flex-wrap align-items-center gap-2">
-                              <span>Paiement de {{ payment.amount.toFixed(2) }} {{ payment.currency }} par {{ payment.method }} le {{ formatConsultationDate(payment.paidAt) }}</span>
-                              <button type="button" class="btn btn-outline-secondary btn-sm" (click)="openConsultationPaymentEditModal(payment.id)" title="Modifier ce paiement" bsTooltip>
-                                <i class="fa-solid fa-pen me-1"></i>Modifier
-                              </button>
-                              <button type="button" class="btn btn-outline-danger btn-sm" (click)="deleteConsultationPayment(payment.id)" title="Supprimer ce paiement" bsTooltip>
-                                <i class="fa-solid fa-trash-can me-1"></i>Supprimer
-                              </button>
-                            </div>
-                          </li>
-                        }
-                      }
-                    </ul>
-                  </div>
-                </div>
-              </div>
-            </div>
-          } @else {
-            <div class="alert alert-warning">
-              <div class="fw-semibold mb-2">Choisissez une option pour cette consultation</div>
-              <p class="mb-3">Définissez maintenant si la consultation doit être facturée ou enregistrée comme acte gratuit.</p>
-              <div class="d-flex flex-wrap gap-2">
-                <button type="button" class="btn btn-outline-primary" (click)="prepareConsultationInvoice()" title="Préparer la facture de consultation" bsTooltip>
-                  <i class="fa-solid fa-file-invoice-dollar me-2"></i>Facturer cette consultation
-                </button>
-                <button type="button" class="btn btn-outline-secondary" (click)="markConsultationAsFreeAct()" title="Marquer comme acte gratuit" bsTooltip>
-                  <i class="fa-solid fa-hand-holding-heart me-2"></i>Définir comme acte gratuit
-                </button>
-              </div>
-            </div>
-
-            @if (consultationBillingChoice() === 'free') {
-              <div class="alert alert-success mb-0">Cette consultation est marquée comme acte gratuit.</div>
+            <button class="btn btn-outline-primary" type="button" (click)="finish(false)" [disabled]="isSaving()">
+              <i class="fa-solid fa-check me-1" aria-hidden="true"></i>Enregistrer la fiche
+            </button>
+            @if (canStartConsultation()) {
+              <button class="btn btn-primary px-4" type="button" (click)="finish(true)" [disabled]="isSaving()" [attr.aria-busy]="isSaving()">
+                @if (isSaving()) {
+                  <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+                } @else {
+                  <i class="fa-solid fa-stethoscope me-2" aria-hidden="true"></i>
+                }
+                Enregistrer et commencer la consultation
+              </button>
             }
           }
-        }
-
-        @if (errorMessage()) {
-          <div class="alert alert-danger mt-3 mb-0" role="alert">
-            <i class="fa-solid fa-circle-exclamation me-2"></i>{{ errorMessage() }}
-          </div>
-        }
-
-        @if (consultationPdfError()) {
-          <div class="alert alert-danger mt-3 mb-0" role="alert">
-            <i class="fa-solid fa-circle-exclamation me-2"></i>{{ consultationPdfError() }}
-          </div>
-        }
-
+        </div>
       </div>
-      <div class="draft-indicator px-4 py-2 border-top d-flex flex-wrap align-items-center justify-content-between gap-2" [class.saving]="draftSaveState() === 'saving'" [class.error]="draftSaveState() === 'error'">
-        <span><i class="fa-solid fa-floppy-disk me-1"></i>{{ draftStatusText() }}</span>
-        <button type="button" class="btn btn-outline-secondary btn-sm" [disabled]="draftSaveState() === 'saving' || isSaving()" (click)="saveDraftNow()" title="Enregistrer le brouillon maintenant" bsTooltip>
-          @if (draftSaveState() === 'saving') {
-            <span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
-            Sauvegarde...
-          } @else {
-            <i class="fa-solid fa-floppy-disk me-1"></i>Sauvegarder le brouillon
-          }
-        </button>
-      </div>
-      <div class="wizard-actions">
-        <button class="btn btn-outline-secondary" type="button" (click)="goPrev()" title="Revenir à l'étape précédente" bsTooltip>Retour</button>
-        <button class="btn btn-outline-danger" type="button" (click)="cancelCreation()" [disabled]="isSaving()" title="Annuler la création et revenir" bsTooltip>Annuler</button>
-        <div class="ms-auto"></div>
-        <button class="btn btn-outline-primary" type="button" (click)="generateConsultationSummaryPdf()" [disabled]="isGeneratingConsultationPdf()" title="Générer le PDF de la consultation" bsTooltip>
-          @if (isGeneratingConsultationPdf()) {
-            <span class="spinner-border spinner-border-sm me-1" role="status"></span> Generation PDF...
-          } @else {
-            <i class="fa-solid fa-file-pdf me-1"></i>Compte rendu PDF
-          }
-        </button>
-        <button class="btn btn-outline-primary" type="button" (click)="skipAndSave()" [disabled]="isSaving()" title="Ignorer cette étape et enregistrer" bsTooltip>
-          Ignorer la consultation
-        </button>
-        <button class="btn btn-success px-4" type="submit" [disabled]="isSaving()" bsTooltip>
-          @if (isSaving()) {
-            <span class="spinner-border spinner-border-sm me-1" role="status"></span> Enregistrement...
-          } @else {
-            <i class="fa-solid fa-check me-1"></i> Creer le patient
-          }
-        </button>
-      </div>
+
+      <p class="wizard-footnote">
+        @if (currentStep() < 4) {
+          Les étapes suivantes sont facultatives&nbsp;: vous pourrez compléter la fiche plus tard.
+        } @else {
+          La consultation s'ouvrira sur la fiche de ce nouveau patient.
+        }
+        <span class="wizard-draft tabular-nums" [class.error]="draftSaveState() === 'error'">
+          <i class="fa-solid fa-cloud-arrow-up me-1" aria-hidden="true"></i>{{ draftStatusText() }}
+        </span>
+      </p>
     </div>
 
   </form>
-
-  @if (isConsultationPaymentModalOpen()) {
-    <div class="modal fade show d-block" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="create-consultation-payment-edit-modal-title">
-      <div class="modal-dialog">
-        <div class="modal-content" [formGroup]="consultationPaymentEditForm">
-          <div class="modal-header">
-            <h5 id="create-consultation-payment-edit-modal-title" class="modal-title">
-              {{ editingConsultationPaymentId() ? 'Modifier le paiement' : 'Ajouter un paiement' }}
-            </h5>
-            <button type="button" class="btn-close" aria-label="Fermer" (click)="closeConsultationPaymentEditModal()" title="Fermer" bsTooltip></button>
-          </div>
-          <div class="modal-body">
-            <div class="mb-3">
-              <label class="form-label fw-semibold">Montant</label>
-              <input type="text" inputmode="decimal" class="form-control" formControlName="amount" placeholder="Ex: 65,00" />
-            </div>
-            <div class="mb-3">
-              <label class="form-label fw-semibold">Moyen de paiement</label>
-              <input type="text" class="form-control" formControlName="method" list="create-consultation-payment-method-options" placeholder="Choisir ou saisir un moyen de paiement" />
-              <datalist id="create-consultation-payment-method-options">
-                @for (method of getConsultationPaymentMethodOptions(); track method) {
-                  <option [value]="method"></option>
-                }
-              </datalist>
-            </div>
-            <div class="mb-3">
-              <label class="form-label fw-semibold">Date et heure du paiement</label>
-              <app-date-picker mode="datetime" formControlName="paidAtLocal" />
-            </div>
-
-            @if (getConsultationPaymentValidationError()) {
-              <div class="alert alert-danger py-2 mb-0" role="alert">
-                {{ getConsultationPaymentValidationError() }}
-              </div>
-            }
-          </div>
-          <div class="modal-footer">
-            <button type="button" class="btn btn-outline-secondary" [disabled]="isSavingConsultationPayment()" (click)="closeConsultationPaymentEditModal()" title="Fermer" bsTooltip>Annuler</button>
-            <button type="button" class="btn btn-primary" [disabled]="isSavingConsultationPayment() || !!getConsultationPaymentValidationError()" (click)="saveConsultationPaymentEdit()" title="Enregistrer le paiement" bsTooltip>
-              @if (isSavingConsultationPayment()) {
-                <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
-              }
-              <i class="fa-solid fa-check me-1"></i>Enregistrer
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-    <div class="modal-backdrop fade show"></div>
-  }
-
-  @if (isConsultationBillingModalOpen()) {
-    <div class="modal fade show d-block" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="create-consultation-billing-modal-title">
-      <div class="modal-dialog modal-xl modal-dialog-scrollable">
-        <div class="modal-content">
-          <div class="modal-header bg-primary text-white">
-            <h3 id="create-consultation-billing-modal-title" class="modal-title h5 mb-0">Facturer une consultation</h3>
-            <button type="button" class="btn-close btn-close-white" aria-label="Fermer" (click)="closeConsultationBillingModal()" title="Fermer" bsTooltip></button>
-          </div>
-
-          <div class="modal-body" [formGroup]="consultationBillingForm">
-            <div class="table-responsive mb-4">
-              <table class="table table-sm align-middle mb-0">
-                <thead>
-                  <tr>
-                    <th>Prestation</th>
-                    <th>Quantité</th>
-                    <th>Montant HT</th>
-                    <th>TVA</th>
-                    <th>Montant TTC</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <td>
-                      <select
-                        class="form-select form-select-sm"
-                        formControlName="serviceLabel"
-                        (change)="onConsultationBillingServiceChange($any($event.target).value)">
-                        @if (consultationBillingServiceOptions().length === 0) {
-                          <option value="">Aucune prestation configurée</option>
-                        } @else {
-                          @for (service of consultationBillingServiceOptions(); track service.label) {
-                            <option [value]="service.label">{{ service.label }}</option>
-                          }
-                        }
-                      </select>
-                    </td>
-                    <td><input type="number" class="form-control form-control-sm" min="1" formControlName="quantity" /></td>
-                    <td><input type="number" class="form-control form-control-sm" min="0" step="0.01" formControlName="amountHt" /></td>
-                    <td><input type="number" class="form-control form-control-sm" min="0" step="0.01" formControlName="tvaRate" /></td>
-                    <td class="fw-semibold">{{ consultationBillingTotalTtc() }} EUR</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-
-            <h4 class="text-center fw-bold mb-4">FACTURER {{ consultationBillingTotalTtc() }} EUR</h4>
-
-            <div class="row g-3">
-              <div class="col-12 col-lg-3 fw-semibold">Sexe :</div>
-              <div class="col-12 col-lg-9 d-flex flex-wrap gap-3">
-                <label class="form-check-label"><input class="form-check-input me-1" type="radio" value="Non renseigne" formControlName="sex" />Indéterminé</label>
-                <label class="form-check-label"><input class="form-check-input me-1" type="radio" value="Femme" formControlName="sex" />Femme</label>
-                <label class="form-check-label"><input class="form-check-input me-1" type="radio" value="Homme" formControlName="sex" />Homme</label>
-              </div>
-
-              <div class="col-12 col-lg-3 fw-semibold">Nom :</div><div class="col-12 col-lg-9"><input class="form-control form-control-sm" type="text" formControlName="lastName" /></div>
-              <div class="col-12 col-lg-3 fw-semibold">Prénom :</div><div class="col-12 col-lg-9"><input class="form-control form-control-sm" type="text" formControlName="firstName" /></div>
-              <div class="col-12 col-lg-3 fw-semibold">Téléphone portable :</div><div class="col-12 col-lg-9"><input class="form-control form-control-sm" type="text" formControlName="mobilePhone" /></div>
-              <div class="col-12 col-lg-3 fw-semibold">Email :</div><div class="col-12 col-lg-9"><input class="form-control form-control-sm" type="text" formControlName="email" /></div>
-              <div class="col-12 col-lg-3 fw-semibold">Date de naissance :</div><div class="col-12 col-lg-9"><input class="form-control form-control-sm" type="text" formControlName="birthDate" /></div>
-              <div class="col-12 col-lg-3 fw-semibold">Adresse :</div><div class="col-12 col-lg-9"><input class="form-control form-control-sm" type="text" formControlName="address1" /></div>
-              <div class="col-12 col-lg-3 fw-semibold">Adresse (suite) :</div><div class="col-12 col-lg-9"><input class="form-control form-control-sm" type="text" formControlName="address2" /></div>
-              <div class="col-12 col-lg-3 fw-semibold">Code postal :</div><div class="col-12 col-lg-9"><input class="form-control form-control-sm" type="text" formControlName="postalCode" /></div>
-              <div class="col-12 col-lg-3 fw-semibold">Ville :</div><div class="col-12 col-lg-9"><input class="form-control form-control-sm" type="text" formControlName="city" /></div>
-              <div class="col-12 col-lg-3 fw-semibold">Pays :</div><div class="col-12 col-lg-9"><input class="form-control form-control-sm" type="text" formControlName="country" /></div>
-              <div class="col-12 col-lg-3 fw-semibold">N° de Sécurité Sociale :</div><div class="col-12 col-lg-9"><input class="form-control form-control-sm" type="text" formControlName="socialSecurityNumber" /></div>
-              <div class="col-12 col-lg-3 fw-semibold">Mutuelle :</div><div class="col-12 col-lg-9"><input class="form-control form-control-sm" type="text" formControlName="insurance" /></div>
-              <div class="col-12 col-lg-3 fw-semibold">Mentions supplémentaires :</div><div class="col-12 col-lg-9"><input class="form-control form-control-sm" type="text" formControlName="additionalMentions" /></div>
-              <div class="col-12 col-lg-3 fw-semibold">Intégrer la signature :</div><div class="col-12 col-lg-9"><input class="form-check-input mt-1" type="checkbox" formControlName="includeSignature" /></div>
-              <div class="col-12 col-lg-3 fw-semibold">Commentaire interne :</div><div class="col-12 col-lg-9"><input class="form-control form-control-sm" type="text" formControlName="internalComment" /></div>
-              <div class="col-12 col-lg-3 fw-semibold">Moyen de paiement :</div>
-              <div class="col-12 col-lg-9">
-                <select
-                  class="form-select form-select-sm"
-                  formControlName="paymentMethod">
-                  <option value="Paiement en attente">Paiement en attente</option>
-                  @for (method of consultationBillingPaymentMethodOptions(); track method) {
-                    <option [value]="method">{{ method }}</option>
-                  }
-                </select>
-                @if (isConsultationBillingPaymentPending()) {
-                  <div class="text-warning small mt-1">Sélectionnez un moyen de paiement pour valider la facturation.</div>
-                }
-              </div>
-            </div>
-
-            <div class="alert alert-warning mt-4 mb-0">
-              <i class="fa-solid fa-circle-exclamation me-2"></i>
-              Attention, une fois enregistrée, cette facture entrera en comptabilité. En cas d'annulation, une facture d'avoir sera générée.
-            </div>
-          </div>
-
-          <div class="modal-footer">
-            <button type="button" class="btn btn-outline-secondary" (click)="closeConsultationBillingModal()" title="Fermer" bsTooltip>Annuler</button>
-            <button type="button" class="btn btn-success" (click)="saveConsultationBillingDraft()" title="Enregistrer la facturation" bsTooltip>
-              <i class="fa-solid fa-check me-1"></i>Enregistrer
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-    <div class="modal-backdrop fade show"></div>
-  }
-
-  @if (isConsultationLinkStrategyModalOpen()) {
-    <div
-      class="antecedent-modal-backdrop"
-      (click)="closeConsultationLinkStrategyModal()"></div>
-    <div
-      class="antecedent-modal antecedent-modal--narrow"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="consultationLinkStrategyModalTitle"
-      (click)="$event.stopPropagation()">
-      <div class="antecedent-modal-header">
-        <h3 id="consultationLinkStrategyModalTitle" class="mb-0">Consultation déjà trouvée sur ce créneau</h3>
-        <button type="button" class="btn-close" aria-label="Fermer" (click)="closeConsultationLinkStrategyModal()" title="Fermer" bsTooltip></button>
-      </div>
-      <div class="antecedent-modal-body">
-        <p class="mb-2">Une consultation existe déjà à la même date/heure (ou très proche).</p>
-        @if (getConsultationLinkConflictSummary()) {
-          <div class="alert alert-warning py-2">
-            <i class="fa-solid fa-triangle-exclamation me-2"></i>{{ getConsultationLinkConflictSummary() }}
-          </div>
-        }
-        <p class="mb-2">Choisissez comment lier cette creation de patient :</p>
-        <div class="alert alert-secondary py-2 mb-0">
-          <div><strong>Rattacher l'existante</strong> : utiliser la consultation déjà présente pour ce créneau.</div>
-          <div><strong>Créer une nouvelle consultation</strong> : ajouter une deuxième consultation distincte.</div>
-        </div>
-      </div>
-      <div class="antecedent-modal-footer">
-        <button type="button" class="btn btn-outline-secondary" (click)="closeConsultationLinkStrategyModal()" title="Fermer" bsTooltip>Annuler</button>
-        <button type="button" class="btn btn-outline-primary" (click)="chooseConsultationLinkStrategy(false)" title="Créer une nouvelle consultation" bsTooltip>Créer une nouvelle consultation</button>
-        <button type="button" class="btn btn-success" (click)="chooseConsultationLinkStrategy(true)" title="Rattacher à la consultation existante" bsTooltip>Rattacher la consultation existante</button>
-      </div>
-    </div>
-  }
 </div>

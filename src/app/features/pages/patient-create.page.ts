@@ -1,22 +1,21 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, ElementRef, OnDestroy, OnInit, computed, effect, inject, signal, viewChild } from '@angular/core';
-import { FormBuilder, FormControl, FormsModule, ReactiveFormsModule, Validators } from '@angular/forms';
+import { ChangeDetectionStrategy, Component, DestroyRef, OnDestroy, OnInit, computed, effect, inject, signal } from '@angular/core';
+import { FormBuilder, FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
-import { jsPDF } from 'jspdf';
 import { DateBound } from '../../shared/date-picker/date-picker.component';
 
 import { ApiService } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
-import { ConsultationReasonItem, LocationPair, MyUserProfile, Office, OfficeConsultationProfile, Patient, PatientDetail, PeoplePickerContact, Practitioner } from '../../core/api.types';
-import { ConsultationDocumentUploadPayload, CreatePatientPayload } from '../../core/api.types';
+import { CreatePatientPayload, LocationPair, Office, Patient, PatientDetail, PeoplePickerContact } from '../../core/api.types';
 import { BsTooltipDirective } from '../../core/bs-tooltip.directive';
-import { HtmlSanitizerService } from '../../core/html-sanitizer.service';
-import { PdfBuilderService, PAYMENT_PENDING_LABEL } from '../../core/pdf-builder.service';
-import { ConsultationCanvasComponent } from '../consultation-canvas/consultation-canvas.component';
+import { PdfBuilderService } from '../../core/pdf-builder.service';
 import { DatePickerComponent } from '../../shared/date-picker/date-picker.component';
+import { DialogFocusDirective } from '../../core/dialog-focus.directive';
 
 type AntecedentPrecision = 'date' | 'month' | 'year';
+
+type WizardStep = 1 | 2 | 3 | 4;
 
 type AntecedentItem = {
   id: number;
@@ -29,74 +28,8 @@ type AntecedentItem = {
 };
 
 const LOCAL_DRAFT_KEY = 'osteosoft:new-patient-draft';
-const DEFAULT_PAYMENT_METHODS = ['Carte bancaire', 'Cheque', 'Especes', 'Virement'];
-
-type ConsultationPaymentStatus = 'paid' | 'partial' | 'pending';
-
-type ConsultationPaymentEntry = {
-  id: string;
-  amount: number;
-  currency: string;
-  method: string;
-  paidAt: string;
-};
-
-type ConsultationBillingState = {
-  officeId: number | null;
-  invoiceNumber: string;
-  totalAmount: number;
-  currency: string;
-  issuedAt: string;
-  internalComment: string;
-  practitionerName: string;
-  invoiceDocumentRef: string;
-  paymentStatus: ConsultationPaymentStatus;
-  payments: ConsultationPaymentEntry[];
-};
-
-type ConsultationLinkConflict = {
-  appointmentId: number | null;
-  startsAt: string;
-  officeId: number | null;
-};
 
 type DraftSaveState = 'idle' | 'saving' | 'saved' | 'error';
-
-type ConsultationTab = 'consultation' | 'documents' | 'courriers' | 'paiement';
-
-type ConsultationDraft = {
-  startedAt: string;
-  officeId: number | null;
-  officeName: string | null;
-  practitioner: string;
-  practitionerUsername?: string;
-  title: string;
-  important: boolean;
-  heightCm: number | null;
-  weightKg: number | null;
-  evaBefore: number;
-  evaAfter: number;
-  profile: string;
-  selectedReasons: string[];
-  reasonItems: ConsultationReasonItem[];
-  documentRefs?: string[];
-  motifMainHtml: string;
-  testsHtml: string;
-  schemaHtml: string;
-  treatmentsHtml: string;
-  remarksHtml: string;
-};
-
-type ConsultationUploadDocument = Omit<ConsultationDocumentUploadPayload, 'documentRef'> & {
-  documentRef: string;
-  tempKey: string;
-};
-
-type ConsultationReasonSelection = {
-  checked: boolean;
-  value: string;
-  important: boolean;
-};
 
 type ParentContactField =
   | 'mobilePhone'
@@ -127,7 +60,7 @@ const parentContactFields: ParentContactField[] = [
 
 @Component({
   selector: 'app-patient-create-page',
-  imports: [ReactiveFormsModule, FormsModule, BsTooltipDirective, ConsultationCanvasComponent, DatePickerComponent],
+  imports: [ReactiveFormsModule, BsTooltipDirective, DatePickerComponent, DialogFocusDirective],
   templateUrl: './patient-create.page.html',
   styleUrl: './patient-create.page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -137,16 +70,34 @@ export class PatientCreatePage implements OnInit, OnDestroy {
   private readonly formBuilder = inject(FormBuilder);
   private readonly api = inject(ApiService);
   private readonly authService = inject(AuthService);
-  private readonly htmlSanitizer = inject(HtmlSanitizerService);
   private readonly pdfBuilder = inject(PdfBuilderService);
   private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
+  // Étape demandée par l'URL (?etape=2), lue avant que la synchronisation ne réécrive l'adresse.
+  private readonly initialStepFromUrl = Number(this.route.snapshot.queryParamMap.get('etape'));
 
-  private readonly motifMainEditorRef = viewChild<ElementRef<HTMLDivElement>>('motifMainEditor');
-  private readonly testsEditorRef = viewChild<ElementRef<HTMLDivElement>>('testsEditor');
-  private readonly treatmentsEditorRef = viewChild<ElementRef<HTMLDivElement>>('treatmentsEditor');
-  private readonly remarksEditorRef = viewChild<ElementRef<HTMLDivElement>>('remarksEditor');
-
-  readonly currentStep = signal<1 | 2 | 3 | 4 | 5>(1);
+  readonly currentStep = signal<WizardStep>(1);
+  // L'étape affichée vit dans l'URL (?etape=2) : rechargement et bouton Précédent y reviennent.
+  // L'étape 1 n'écrit rien, l'adresse reste /patients/nouveau.
+  private readonly stepUrlSync = effect(() => {
+    const step = this.currentStep();
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { etape: step === 1 ? null : step },
+      queryParamsHandling: 'merge',
+      replaceUrl: true
+    });
+  });
+  /** Étapes affichées dans le fil d'étapes : seule la première est obligatoire. */
+  readonly wizardSteps: ReadonlyArray<{ index: WizardStep; label: string; optional: boolean }> = [
+    { index: 1, label: 'Identité', optional: false },
+    { index: 2, label: 'Coordonnées', optional: true },
+    { index: 3, label: 'Autres infos', optional: true },
+    { index: 4, label: 'Antécédents', optional: true }
+  ];
+  /** Passe à vrai dès que l'utilisateur tente d'avancer sans avoir rempli l'étape 1. */
+  readonly showStep1Errors = signal(false);
+  readonly canStartConsultation = computed(() => this.authService.hasPermission('create-consultation'));
   readonly isSaving = signal(false);
   readonly errorMessage = signal('');
   readonly relatedSearch = signal('');
@@ -169,6 +120,7 @@ export class PatientCreatePage implements OnInit, OnDestroy {
   readonly antecedentDatePrecision = signal<AntecedentPrecision>('date');
   readonly antecedentDateDisplay = signal('');
   readonly antecedentDateCtrl = new FormControl<string | null>(null);
+  private antecedentModalBaseline: string | null = null;
   readonly todayNgbDate: DateBound = (() => {
     const d = new Date();
     return { year: d.getFullYear(), month: d.getMonth() + 1, day: d.getDate() };
@@ -192,32 +144,32 @@ export class PatientCreatePage implements OnInit, OnDestroy {
 
     const state = this.draftSaveState();
     if (state === 'saving') {
-      return 'Sauvegarde en cours...';
+      return 'Enregistrement du brouillon…';
     }
     if (state === 'error') {
-      return 'Echec de la sauvegarde automatique';
+      return 'Le brouillon n\'a pas pu être enregistré';
     }
 
     const savedAt = this.lastDraftSavedAt();
     if (!savedAt) {
-      return 'Aucune sauvegarde automatique encore effectuee';
+      return 'Brouillon enregistré automatiquement';
     }
 
     const elapsedSeconds = Math.max(0, Math.floor((Date.now() - savedAt) / 1000));
     if (elapsedSeconds < 5) {
-      return 'Derniere sauvegarde a l\'instant';
+      return 'Brouillon enregistré à l\'instant';
     }
     if (elapsedSeconds < 60) {
-      return `Derniere sauvegarde il y a ${elapsedSeconds}s`;
+      return `Brouillon enregistré il y a ${elapsedSeconds} s`;
     }
 
     const elapsedMinutes = Math.floor(elapsedSeconds / 60);
     if (elapsedMinutes < 60) {
-      return `Derniere sauvegarde il y a ${elapsedMinutes} min`;
+      return `Brouillon enregistré il y a ${elapsedMinutes} min`;
     }
 
     const elapsedHours = Math.floor(elapsedMinutes / 60);
-    return `Derniere sauvegarde il y a ${elapsedHours} h`;
+    return `Brouillon enregistré il y a ${elapsedHours} h`;
   });
 
   readonly antecedentCategoryOptions = signal<string[]>([
@@ -231,175 +183,7 @@ export class PatientCreatePage implements OnInit, OnDestroy {
     'Antecedent familial'
   ]);
 
-  readonly consultationActiveTab = signal<ConsultationTab>('consultation');
-  readonly consultationStartedAtIso = signal(new Date().toISOString());
-  readonly consultationOfficeId = signal<number | null>(null);
-  readonly consultationOfficeName = signal<string | null>(null);
-  readonly consultationPractitioner = signal('');
-  readonly consultationPractitionerUsername = signal('');
-  readonly practitioners = signal<Practitioner[]>([]);
-  readonly consultationTitle = signal('');
-  readonly consultationImportant = signal(false);
-  readonly consultationHeightCm = signal<number | null>(null);
-  readonly consultationWeightKg = signal<number | null>(null);
-  readonly consultationEvaBefore = signal(0);
-  readonly consultationEvaAfter = signal(0);
-  readonly consultationProfile = signal('');
-  readonly consultationProfileOptions = signal<string[]>([]);
-  readonly consultationOfficeProfiles = signal<OfficeConsultationProfile[]>([]);
-  readonly consultationReasonSelections = signal<Record<string, ConsultationReasonSelection>>({});
-  readonly consultationDocuments = signal<ConsultationUploadDocument[]>([]);
-  readonly isConsultationDocumentDragOver = signal(false);
-  readonly isGeneratingConsultationPdf = signal(false);
-  readonly consultationPdfError = signal('');
-  readonly consultationPdfDisplayMode = signal<'browser' | 'download'>('browser');
-  readonly consultationBillingChoice = signal<'bill' | 'free' | null>(null);
-  readonly isConsultationBillingModalOpen = signal(false);
-  readonly consultationBillingServiceOptions = signal<Array<{ label: string; amountHt: number; tvaRate: number }>>([]);
-  readonly consultationBillingPaymentMethodOptions = signal<string[]>([]);
-  readonly consultationBillingState = signal<ConsultationBillingState | null>(null);
-  readonly isConsultationPaymentModalOpen = signal(false);
-  readonly isSavingConsultationPayment = signal(false);
-  readonly editingConsultationPaymentId = signal<string | null>(null);
-  readonly consultationMotifMainHtml = signal('');
-  readonly consultationTestsHtml = signal('');
-  readonly consultationSchemaHtml = signal('');
-  readonly consultationTreatmentsHtml = signal('');
-  readonly consultationRemarksHtml = signal('');
-  readonly isConsultationLinkStrategyModalOpen = signal(false);
-  readonly consultationLinkConflict = signal<ConsultationLinkConflict | null>(null);
   readonly isDownloadingConsentPdf = signal(false);
-
-  readonly consultationProfileReasons = computed(() => {
-    const selectedProfile = this.consultationProfile().trim();
-    if (!selectedProfile) {
-      return [];
-    }
-
-    const profile = this.consultationOfficeProfiles().find((item) => item.name === selectedProfile);
-    if (!profile) {
-      return [];
-    }
-
-    return profile.reasons
-      .map((reason) => String(reason ?? '').trim())
-      .filter((reason, index, all) => Boolean(reason) && all.indexOf(reason) === index);
-  });
-
-  readonly consultationReasonItems = computed(() => {
-    return this.consultationProfileReasons().map((reason) => {
-      const selection = this.consultationReasonSelections()[reason] ?? {
-        checked: false,
-        value: '',
-        important: false
-      };
-
-      return {
-        reason,
-        checked: selection.checked,
-        value: selection.value,
-        important: selection.important
-      };
-    });
-  });
-
-  readonly consultationSelectedReasonItems = computed(() => {
-    return this.consultationReasonItems()
-      .filter((item) => item.checked)
-      .map((item) => ({
-        label: item.reason,
-        value: item.value.trim(),
-        important: item.important
-      }));
-  });
-
-  readonly consultationStartedAtInput = computed(() => this.toDateTimeLocalValue(this.consultationStartedAtIso()));
-
-  readonly consultationStartedAtLabel = computed(() => {
-    const parsed = new Date(this.consultationStartedAtIso());
-    const date = Number.isNaN(parsed.getTime()) ? new Date() : parsed;
-    return new Intl.DateTimeFormat('fr-FR', {
-      weekday: 'long',
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit'
-    }).format(date);
-  });
-
-  readonly bmi = computed(() => {
-    const heightCm = this.consultationHeightCm();
-    const weightKg = this.consultationWeightKg();
-    if (!heightCm || !weightKg || heightCm <= 0 || weightKg <= 0) {
-      return null;
-    }
-
-    const heightM = heightCm / 100;
-    return Number((weightKg / (heightM * heightM)).toFixed(1));
-  });
-
-  readonly consultationBillingForm = this.formBuilder.nonNullable.group({
-    serviceLabel: ['Consultation d\'ostéopathie'],
-    quantity: [1],
-    amountHt: [55],
-    tvaRate: [0],
-    sex: ['Non renseigne'],
-    lastName: [''],
-    firstName: [''],
-    mobilePhone: [''],
-    email: [''],
-    birthDate: [''],
-    address1: [''],
-    address2: [''],
-    postalCode: [''],
-    city: [''],
-    country: ['France'],
-    socialSecurityNumber: [''],
-    insurance: [''],
-    documentName: ['Facture acquittee'],
-    additionalMentions: ['Non renseigne'],
-    includeSignature: [true],
-    internalComment: [''],
-    paymentMethod: [PAYMENT_PENDING_LABEL]
-  });
-
-  readonly consultationPaymentEditForm = this.formBuilder.nonNullable.group({
-    amount: ['0'],
-    method: [''],
-    paidAtLocal: ['']
-  });
-
-  private readonly billingFormValues = toSignal(
-    this.consultationBillingForm.valueChanges,
-    { initialValue: this.consultationBillingForm.getRawValue() }
-  );
-
-  readonly consultationBillingTotalTtc = computed(() => {
-    const v = this.billingFormValues();
-    const quantity = Math.max(0, Number(v?.quantity) || 0);
-    const amountHt = Math.max(0, Number(v?.amountHt) || 0);
-    const tvaRate = Math.max(0, Number(v?.tvaRate) || 0);
-    const total = quantity * amountHt * (1 + (tvaRate / 100));
-    return Number.isFinite(total) ? Number(total.toFixed(2)) : 0;
-  });
-
-  readonly isConsultationBillingPaymentPending = computed(() => {
-    const value = String(this.consultationBillingForm.controls.paymentMethod.value ?? '').trim();
-    return !value || value === PAYMENT_PENDING_LABEL;
-  });
-
-  readonly practitionerPickerOptions = computed(() => {
-    return this.practitioners().map((practitioner) => {
-      const displayName = String(practitioner.displayName ?? '').trim() || practitioner.username;
-      const label = `${displayName} - ${practitioner.role}`;
-      return {
-        username: practitioner.username,
-        displayName,
-        label
-      };
-    });
-  });
 
   private relatedSearchDebounceId: ReturnType<typeof setTimeout> | null = null;
   private relatedSearchRequestId = 0;
@@ -413,39 +197,13 @@ export class PatientCreatePage implements OnInit, OnDestroy {
   private draftToastHideTimer: ReturnType<typeof setTimeout> | null = null;
   private draftToastLastShownAt = 0;
   private isPersistingDraft = false;
+  /** Filet de sécurité : brouillon enregistré quelques secondes après la dernière saisie. */
+  private safetySaveTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Vrai une fois la fiche créée ou abandonnée : plus rien à mettre au brouillon. */
+  private draftClosed = false;
   private pendingDraftSave = false;
   private pendingManualDraftSave = false;
   private isSynchronizingLocationFields = false;
-  private pendingConsultationLinkStrategy: 'attach-existing' | 'create-new' | null = null;
-  private readonly consultationOfficeContextEffect = effect(() => {
-    const officeId = this.authService.activeOfficeId();
-    void this.loadConsultationContext(officeId);
-  });
-
-  private readonly motifMainEditorEffect = effect(() => {
-    const html = this.consultationMotifMainHtml();
-    const el = this.motifMainEditorRef()?.nativeElement;
-    if (el && document.activeElement !== el) { el.innerHTML = this.htmlSanitizer.sanitize(html); }
-  });
-
-  private readonly testsEditorEffect = effect(() => {
-    const html = this.consultationTestsHtml();
-    const el = this.testsEditorRef()?.nativeElement;
-    if (el && document.activeElement !== el) { el.innerHTML = this.htmlSanitizer.sanitize(html); }
-  });
-
-  private readonly treatmentsEditorEffect = effect(() => {
-    const html = this.consultationTreatmentsHtml();
-    const el = this.treatmentsEditorRef()?.nativeElement;
-    if (el && document.activeElement !== el) { el.innerHTML = this.htmlSanitizer.sanitize(html); }
-  });
-
-  private readonly remarksEditorEffect = effect(() => {
-    const html = this.consultationRemarksHtml();
-    const el = this.remarksEditorRef()?.nativeElement;
-    if (el && document.activeElement !== el) { el.innerHTML = this.htmlSanitizer.sanitize(html); }
-  });
-
 
   readonly form = this.formBuilder.nonNullable.group({
     sex: this.formBuilder.nonNullable.control<'Non renseigne' | 'Femme' | 'Homme'>('Non renseigne'),
@@ -499,6 +257,17 @@ export class PatientCreatePage implements OnInit, OnDestroy {
     );
   });
 
+  /** Liste en clair de ce qu'il reste à remplir à l'étape 1 (« le nom, la date de naissance »). */
+  readonly step1MissingLabel = computed(() => {
+    const vals = this.formValues();
+    const missing: string[] = [];
+    if (!(vals.lastName?.trim())) missing.push('le nom');
+    if (!(vals.firstName?.trim())) missing.push('le prénom');
+    if (!(vals.birthDate?.trim())) missing.push('la date de naissance');
+    if (vals.consentSigned !== true) missing.push('la case du consentement RGPD');
+    return missing.join(', ');
+  });
+
   readonly ageText = computed(() => {
     const birthDate = this.birthDateIso();
     if (!birthDate) return '';
@@ -508,7 +277,7 @@ export class PatientCreatePage implements OnInit, OnDestroy {
     let age = now.getFullYear() - birth.getFullYear();
     const monthDiff = now.getMonth() - birth.getMonth();
     if (monthDiff < 0 || (monthDiff === 0 && now.getDate() < birth.getDate())) age -= 1;
-    return age >= 0 ? `${age} ans` : '';
+    return age >= 0 ? `${age}\u00a0ans` : '';
   });
 
   readonly isMinorPatient = computed(() => {
@@ -588,14 +357,32 @@ export class PatientCreatePage implements OnInit, OnDestroy {
     this.showCitySuggestions.set(Boolean(value.trim()) && this.citySuggestions().length > 0);
   }
 
-  onPostalCodeBlur(): void {
+  onPostalCodeBlur(event?: FocusEvent): void {
     this.syncCityFromPostalCode(this.form.controls.postalCode.value);
+    // Au clavier, le focus passe dans la liste de suggestions : on la laisse ouverte.
+    if (this.isFocusMovingToSuggestions(event)) return;
     setTimeout(() => this.showPostalCodeSuggestions.set(false), 120);
   }
 
-  onCityBlur(): void {
+  onCityBlur(event?: FocusEvent): void {
     this.syncPostalCodeFromCity(this.form.controls.city.value);
+    if (this.isFocusMovingToSuggestions(event)) return;
     setTimeout(() => this.showCitySuggestions.set(false), 120);
+  }
+
+  private isFocusMovingToSuggestions(event?: FocusEvent): boolean {
+    return Boolean((event?.relatedTarget as HTMLElement | null)?.closest('.autocomplete-list'));
+  }
+
+  /** Ferme une liste de suggestions quand le focus clavier la quitte. */
+  onSuggestionsFocusOut(event: FocusEvent, kind: 'postalCode' | 'city'): void {
+    const list = event.currentTarget as HTMLElement;
+    if (list.contains(event.relatedTarget as Node | null)) return;
+    if (kind === 'postalCode') {
+      this.showPostalCodeSuggestions.set(false);
+    } else {
+      this.showCitySuggestions.set(false);
+    }
   }
 
   applyPostalCodeSuggestion(postalCode: string): void {
@@ -645,6 +432,11 @@ export class PatientCreatePage implements OnInit, OnDestroy {
   }
 
   removeRelatedPatient(patientId: number): void {
+    const person = this.selectedRelatedPatients().find((item) => item.id === patientId);
+    if (person && !window.confirm(
+      `Retirer ${String(person.fullName ?? '').trim() || 'cette personne'} des proches ?\n\n`
+      + 'Seul le lien est retiré : sa fiche n\'est pas supprimée, et vous pourrez la rajouter avec la recherche.'
+    )) return;
     this.selectedRelatedPatients.update((items) => items.filter((item) => item.id !== patientId));
     this.syncRelatedPeopleField();
     void this.refreshRelatedContactCards();
@@ -738,7 +530,7 @@ export class PatientCreatePage implements OnInit, OnDestroy {
   }
 
   getRelatedPatientMeta(patient: Patient): string {
-    const ageText = patient.age === null ? 'Age inconnu' : `${patient.age} ans`;
+    const ageText = patient.age === null ? 'Âge inconnu' : `${patient.age}\u00a0ans`;
     const consultationText = `${patient.consultationCount} consultation${patient.consultationCount > 1 ? 's' : ''}`;
     return `${ageText} - ${consultationText}`;
   }
@@ -813,9 +605,28 @@ export class PatientCreatePage implements OnInit, OnDestroy {
     this.antecedentCategory.set('');
     this.antecedentDescription.set('');
     this.antecedentImportant.set(false);
+    this.antecedentModalBaseline = this.buildAntecedentModalSnapshot();
   }
 
-  closeAntecedentModal(): void {
+  /** Contenu de la fenêtre « antécédent », pour savoir si quelque chose a été saisi depuis son ouverture. */
+  private buildAntecedentModalSnapshot(): string {
+    return JSON.stringify([
+      this.antecedentDatePrecision(),
+      this.antecedentDateDisplay().trim(),
+      this.antecedentCategory().trim(),
+      this.antecedentDescription().trim(),
+      this.antecedentImportant()
+    ]);
+  }
+
+  closeAntecedentModal(forceClose = false): void {
+    if (!forceClose && this.antecedentModalBaseline !== null
+      && this.antecedentModalBaseline !== this.buildAntecedentModalSnapshot()
+      && !window.confirm('Fermer sans enregistrer ?\n\nCe que vous avez saisi sera perdu.')) {
+      return;
+    }
+
+    this.antecedentModalBaseline = null;
     this.isAntecedentModalOpen.set(false);
     this.antecedentError.set('');
   }
@@ -836,272 +647,22 @@ export class PatientCreatePage implements OnInit, OnDestroy {
     this.antecedentImportant.set(value);
   }
 
-  setConsultationTab(tab: ConsultationTab): void {
-    this.consultationActiveTab.set(tab);
-  }
-
-  setConsultationPractitioner(value: string): void {
-    const raw = value.trim();
-    if (!raw) {
-      this.consultationPractitioner.set('');
-      this.consultationPractitionerUsername.set('');
-      this.syncConsultationNoteFromState();
-      return;
-    }
-
-    const lowerRaw = raw.toLowerCase();
-    const picked = this.practitionerPickerOptions().find((option) =>
-      option.displayName.toLowerCase() === lowerRaw || option.username.toLowerCase() === lowerRaw
-    );
-
-    if (picked) {
-      this.consultationPractitioner.set(picked.displayName);
-      this.consultationPractitionerUsername.set(picked.username);
-    } else {
-      this.consultationPractitioner.set(raw);
-      this.consultationPractitionerUsername.set('');
-    }
-
-    this.syncConsultationNoteFromState();
-  }
-
-  setConsultationStartedAt(value: string): void {
-    const iso = this.fromDateTimeLocalValue(value);
-    if (!iso) {
-      return;
-    }
-
-    this.consultationStartedAtIso.set(iso);
-    this.syncConsultationNoteFromState();
-  }
-
-  setConsultationTitle(value: string): void {
-    this.consultationTitle.set(value);
-    this.syncConsultationNoteFromState();
-  }
-
-  setConsultationImportant(value: boolean): void {
-    this.consultationImportant.set(value);
-    this.syncConsultationNoteFromState();
-  }
-
-  setConsultationHeightCm(value: string): void {
-    this.consultationHeightCm.set(this.parseNullableNumber(value));
-    this.syncConsultationNoteFromState();
-  }
-
-  setConsultationWeightKg(value: string): void {
-    this.consultationWeightKg.set(this.parseNullableNumber(value));
-    this.syncConsultationNoteFromState();
-  }
-
-  setConsultationEvaBefore(value: string): void {
-    this.consultationEvaBefore.set(Number(value));
-    this.syncConsultationNoteFromState();
-  }
-
-  setConsultationEvaAfter(value: string): void {
-    this.consultationEvaAfter.set(Number(value));
-    this.syncConsultationNoteFromState();
-  }
-
-  setConsultationProfile(value: string): void {
-    const selected = value.trim();
-    this.consultationProfile.set(selected);
-    const availableReasons = new Set(this.consultationProfileReasons());
-    this.consultationReasonSelections.update((items) => {
-      const next: Record<string, ConsultationReasonSelection> = {};
-      for (const reason of availableReasons) {
-        const current = items[reason];
-        next[reason] = current
-          ? { ...current }
-          : { checked: false, value: '', important: false };
-      }
-      return next;
-    });
-    this.syncConsultationNoteFromState();
-  }
-
-  setConsultationReasonChecked(reason: string, checked: boolean): void {
-    const normalized = reason.trim();
-    if (!normalized) {
-      return;
-    }
-
-    this.consultationReasonSelections.update((items) => {
-      const current = items[normalized] ?? { checked: false, value: '', important: false };
-      return {
-        ...items,
-        [normalized]: {
-          ...current,
-          checked,
-          value: checked ? current.value : ''
-        }
-      };
-    });
-
-    this.syncConsultationNoteFromState();
-  }
-
-  setConsultationReasonValue(reason: string, value: string): void {
-    const normalized = reason.trim();
-    if (!normalized) {
-      return;
-    }
-
-    const nextValue = value;
-    this.consultationReasonSelections.update((items) => {
-      const current = items[normalized] ?? { checked: false, value: '', important: false };
-      return {
-        ...items,
-        [normalized]: {
-          ...current,
-          checked: nextValue.trim().length > 0 || current.checked,
-          value: nextValue
-        }
-      };
-    });
-
-    this.syncConsultationNoteFromState();
-  }
-
-  setConsultationReasonImportant(reason: string, important: boolean): void {
-    const normalized = reason.trim();
-    if (!normalized) {
-      return;
-    }
-
-    this.consultationReasonSelections.update((items) => {
-      const current = items[normalized] ?? { checked: false, value: '', important: false };
-      return {
-        ...items,
-        [normalized]: {
-          ...current,
-          checked: current.checked || important,
-          important
-        }
-      };
-    });
-
-    this.syncConsultationNoteFromState();
-  }
-
-  getEvaRangeBackground(value: number): string {
-    const normalized = Math.max(0, Math.min(10, Number(value) || 0));
-    const progress = normalized * 10;
-    let color = '#28a745';
-
-    if (normalized <= 5) {
-      const ratio = normalized / 5;
-      color = this.interpolateColor('#28a745', '#fd7e14', ratio);
-    } else {
-      const ratio = (normalized - 5) / 5;
-      color = this.interpolateColor('#fd7e14', '#dc3545', ratio);
-    }
-
-    return `linear-gradient(90deg, ${color} 0%, ${color} ${progress}%, #d9e2ec ${progress}%, #d9e2ec 100%)`;
-  }
-
-  onConsultationDocumentDragOver(event: DragEvent): void {
-    event.preventDefault();
-    this.isConsultationDocumentDragOver.set(true);
-  }
-
-  onConsultationDocumentDragLeave(event: DragEvent): void {
-    event.preventDefault();
-    this.isConsultationDocumentDragOver.set(false);
-  }
-
-  async onConsultationDocumentDrop(event: DragEvent): Promise<void> {
-    event.preventDefault();
-    this.isConsultationDocumentDragOver.set(false);
-
-    const files = event.dataTransfer?.files;
-    if (!files || files.length === 0) {
-      return;
-    }
-
-    await this.addConsultationDocuments(Array.from(files));
-  }
-
-  async onConsultationDocumentFileSelected(event: Event): Promise<void> {
-    const input = event.target as HTMLInputElement | null;
-    const files = input?.files;
-    if (!files || files.length === 0) {
-      return;
-    }
-
-    await this.addConsultationDocuments(Array.from(files));
-    input.value = '';
-  }
-
-  removeConsultationDocument(tempKey: string): void {
-    this.consultationDocuments.update((items) => items.filter((item) => item.tempKey !== tempKey));
-    this.syncConsultationNoteFromState();
-  }
-
-  updateConsultationDocumentTitle(tempKey: string, title: string): void {
-    this.consultationDocuments.update((items) =>
-      items.map((item) => (item.tempKey === tempKey ? { ...item, title } : item))
-    );
-    this.syncConsultationNoteFromState();
-  }
-
-  updateConsultationDocumentComment(tempKey: string, comment: string): void {
-    this.consultationDocuments.update((items) =>
-      items.map((item) => (item.tempKey === tempKey ? { ...item, comment } : item))
-    );
-    this.syncConsultationNoteFromState();
-  }
-
-  onConsultationSchemaChange(value: string): void {
-    this.consultationSchemaHtml.set(value);
-    this.syncConsultationNoteFromState();
-  }
-
-  onConsultationRichTextInput(
-    field: 'motifMain' | 'tests' | 'schema' | 'treatments' | 'remarks',
-    event: Event
-  ): void {
-    const html = (event.target as HTMLDivElement).innerHTML;
-
-    if (field === 'motifMain') this.consultationMotifMainHtml.set(html);
-    else if (field === 'tests') this.consultationTestsHtml.set(html);
-    else if (field === 'schema') this.consultationSchemaHtml.set(html);
-    else if (field === 'treatments') this.consultationTreatmentsHtml.set(html);
-    else this.consultationRemarksHtml.set(html);
-
-    this.syncConsultationNoteFromState();
-  }
-
-  applyEditorCommand(
-    field: 'motifMain' | 'tests' | 'schema' | 'treatments' | 'remarks',
-    command: 'bold' | 'italic' | 'underline' | 'insertUnorderedList' | 'insertOrderedList'
-  ): void {
-    const editor = this.getEditorElement(field);
-    if (!editor) {
-      return;
-    }
-
-    editor.focus();
-    document.execCommand(command, false);
-    this.syncConsultationNoteFromState();
-  }
-
   addAntecedent(): void {
     const dateDisplay = this.antecedentDateDisplay().trim();
     const category = this.antecedentCategory().trim();
     const description = this.antecedentDescription().trim();
 
     if (!dateDisplay || !category) {
-      this.antecedentError.set('La date et le type d\'antecedent sont obligatoires.');
+      this.antecedentError.set('La date et le type d\'antécédent sont obligatoires.');
+      this.focusField(dateDisplay ? 'antecedentCategory' : 'antecedentDateInput');
       return;
     }
 
     const precision = this.antecedentDatePrecision();
     const sortKey = this.buildAntecedentSortKey(precision, dateDisplay);
     if (sortKey === null) {
-      this.antecedentError.set('Le format de date est invalide pour la precision choisie.');
+      this.antecedentError.set('Le format de date est invalide pour la précision choisie.');
+      this.focusField('antecedentDateInput');
       return;
     }
 
@@ -1118,10 +679,15 @@ export class PatientCreatePage implements OnInit, OnDestroy {
     this.antecedentItems.update((items) => [...items, item].sort((a, b) => b.sortKey - a.sortKey));
     this.ensureAntecedentOption(category);
     this.syncMedicalHistoryFromAntecedents();
-    this.closeAntecedentModal();
+    this.closeAntecedentModal(true);
   }
 
   removeAntecedent(id: number): void {
+    const target = this.antecedentItems().find((item) => item.id === id);
+    if (target && !window.confirm(
+      `Supprimer l'antécédent « ${target.category} » (${this.getAntecedentDateLabel(target)}) ?\n\n`
+      + 'Ce que vous avez saisi pour cet antécédent sera effacé. Cette action est définitive.'
+    )) return;
     this.antecedentItems.update((items) => items.filter((item) => item.id !== id));
     this.syncMedicalHistoryFromAntecedents();
   }
@@ -1131,54 +697,103 @@ export class PatientCreatePage implements OnInit, OnDestroy {
       return `Mois ${item.dateDisplay}`;
     }
     if (item.precision === 'year') {
-      return `Annee ${item.dateDisplay}`;
+      return `Année ${item.dateDisplay}`;
     }
     return item.dateDisplay;
   }
 
-  async goNext(): Promise<void> {
-    if (this.currentStep() === 1) {
-      if (!this.step1Valid()) {
-        this.form.controls.lastName.markAsTouched();
-        this.form.controls.firstName.markAsTouched();
-        this.form.controls.birthDate.markAsTouched();
-        this.form.controls.consentSigned.markAsTouched();
-        return;
-      }
-
-      this.currentStep.set(2);
-      await this.refreshRelatedContactCards();
-    } else if (this.currentStep() === 2) {
-      this.currentStep.set(3);
-    } else if (this.currentStep() === 3) {
-      this.currentStep.set(4);
-    } else if (this.currentStep() === 4) {
-      this.currentStep.set(5);
+  /** Vérifie l'étape 1 ; en cas d'oubli, y ramène l'utilisateur et signale les champs manquants. */
+  private ensureStep1Valid(): boolean {
+    if (this.step1Valid()) {
+      this.showStep1Errors.set(false);
+      return true;
     }
+    this.form.controls.lastName.markAsTouched();
+    this.form.controls.firstName.markAsTouched();
+    this.form.controls.birthDate.markAsTouched();
+    this.form.controls.consentSigned.markAsTouched();
+    this.showStep1Errors.set(true);
+    this.currentStep.set(1);
+    this.focusFirstInvalidStep1Field();
+    return false;
+  }
 
-    await this.persistDraft();
+  /** Après un essai manqué, place le curseur dans le premier champ obligatoire encore vide. */
+  private focusFirstInvalidStep1Field(): void {
+    const vals = this.form.getRawValue();
+    const fieldId = !String(vals.lastName ?? '').trim() ? 'lastName'
+      : !String(vals.firstName ?? '').trim() ? 'firstName'
+      : !String(vals.birthDate ?? '').trim() ? 'birthDate'
+      : 'consentSigned';
+    this.focusField(fieldId);
+  }
+
+  /** Focus sur un champ par son id (ou sur le bouton d'ouverture d'un sélecteur de date). */
+  private focusField(fieldId: string): void {
+    setTimeout(() => {
+      const host = document.getElementById(fieldId);
+      const target = host?.matches('input, select, textarea, button')
+        ? host
+        : host?.querySelector<HTMLElement>('button, input');
+      target?.focus();
+    }, 0);
+  }
+
+  /**
+   * Touche Entrée dans un champ : « Continuer » (ou validation de la fenêtre ouverte).
+   * Jamais d'enregistrement définitif par accident : celui-ci passe par un clic sur son bouton.
+   */
+  async onFormSubmit(): Promise<void> {
+    if (this.isAntecedentModalOpen()) {
+      this.addAntecedent();
+      return;
+    }
+    if (this.isParentPrefillModalOpen()) {
+      await this.applyParentPrefillSelections();
+      return;
+    }
+    if (this.currentStep() < 4) {
+      await this.goNext();
+    }
+  }
+
+  async goNext(): Promise<void> {
+    if (!this.ensureStep1Valid()) {
+      return;
+    }
+    const step = this.currentStep();
+    if (step < 4) {
+      await this.goToStep((step + 1) as WizardStep);
+    }
   }
 
   async goPrev(): Promise<void> {
-    if (this.currentStep() === 2) this.currentStep.set(1);
-    else if (this.currentStep() === 3) this.currentStep.set(2);
-    else if (this.currentStep() === 4) this.currentStep.set(3);
-    else if (this.currentStep() === 5) this.currentStep.set(4);
-
-    await this.persistDraft();
+    const step = this.currentStep();
+    if (step > 1) {
+      await this.goToStep((step - 1) as WizardStep);
+    }
   }
 
-  async saveDraftNow(): Promise<void> {
-    await this.persistDraft({ isManualSave: true });
+  /** Accès direct à une étape depuis le fil d'étapes (l'étape 1 doit être remplie pour aller plus loin). */
+  async goToStep(step: WizardStep): Promise<void> {
+    if (step === this.currentStep()) {
+      return;
+    }
+    if (step > 1 && !this.ensureStep1Valid()) {
+      return;
+    }
+    this.errorMessage.set('');
+    this.currentStep.set(step);
+    if (step === 2) {
+      await this.refreshRelatedContactCards();
+    }
+    await this.persistDraft();
   }
 
   ngOnInit(): void {
     void this.loadAntecedentTypes();
     void this.loadLocationPairs();
-    void this.loadConsultationPdfDisplayMode();
-
-    this.syncConsultationNoteFromState();
-    void this.loadDraft();
+    void this.loadDraft().then(() => this.applyStepFromUrl());
 
     this.draftStatusTimer = setInterval(() => {
       this.draftStatusNowTick.set(Date.now());
@@ -1187,6 +802,18 @@ export class PatientCreatePage implements OnInit, OnDestroy {
     this.autosaveTimer = setInterval(() => {
       void this.persistDraft({ isAutoSave: true });
     }, 3 * 60 * 1000);
+
+    // Chaque saisie relance un enregistrement du brouillon 3 secondes plus tard.
+    this.form.valueChanges.pipe(
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe(() => {
+      if (this.draftClosed || !this.form.dirty) return;
+      if (this.safetySaveTimer !== null) clearTimeout(this.safetySaveTimer);
+      this.safetySaveTimer = setTimeout(() => {
+        this.safetySaveTimer = null;
+        if (!this.draftClosed) void this.persistDraft({ isAutoSave: true });
+      }, 3000);
+    });
 
     this.antecedentDateCtrl.valueChanges.pipe(
       takeUntilDestroyed(this.destroyRef)
@@ -1214,622 +841,14 @@ export class PatientCreatePage implements OnInit, OnDestroy {
     });
   }
 
-  async generateConsultationSummaryPdf(): Promise<void> {
-    if (this.isGeneratingConsultationPdf()) {
-      return;
-    }
-
-    const preferDownload = this.consultationPdfDisplayMode() === 'download';
-    const previewWindow = !preferDownload
-      ? window.open('about:blank', '_blank')
-      : null;
-
-    this.consultationPdfError.set('');
-    this.isGeneratingConsultationPdf.set(true);
-
-    try {
-      const [profile, offices] = await Promise.all([
-        this.api.getMyUserProfile(),
-        this.api.getOffices().catch(() => [] as Office[])
-      ]);
-      const office = this.resolveConsultationBillingOffice(offices);
-      const consultationDate = this.formatConsultationDate(this.consultationStartedAtIso());
-      const firstName = String(this.form.controls.firstName.value ?? '').trim();
-      const lastName = String(this.form.controls.lastName.value ?? '').trim();
-      const fullName = `${firstName} ${lastName}`.trim() || 'Patient';
-
-      const pdf = new jsPDF({ unit: 'mm', format: 'a4' });
-      const pageWidth = pdf.internal.pageSize.getWidth();
-      const pageHeight = pdf.internal.pageSize.getHeight();
-      const margin = 14;
-      const contentWidth = pageWidth - margin * 2;
-
-      let y = this.pdfBuilder.writeUnifiedHeader(pdf, {
-        office,
-        profile,
-        officeFallbackName: this.consultationOfficeName()
-      });
-
-      const ensureSpace = (requiredHeight: number): void => {
-        if (y + requiredHeight <= pageHeight - margin) {
-          return;
-        }
-
-        pdf.addPage();
-        y = margin;
-      };
-
-      const writeParagraph = (text: string, fontSize = 11, spacingAfter = 4): void => {
-        const normalized = this.normalizeMultilineText(text);
-        if (!normalized) {
-          return;
-        }
-
-        pdf.setFont('helvetica', 'normal');
-        pdf.setFontSize(fontSize);
-        const lines = pdf.splitTextToSize(normalized, contentWidth) as string[];
-        ensureSpace(lines.length * 5 + spacingAfter);
-        pdf.text(lines, margin, y);
-        y += lines.length * 5 + spacingAfter;
-      };
-
-      const writeSection = (title: string, content: string): void => {
-        const normalized = this.normalizeMultilineText(content);
-        if (!normalized) {
-          return;
-        }
-
-        ensureSpace(12);
-        pdf.setFont('helvetica', 'bold');
-        pdf.setFontSize(12);
-        pdf.text(title, margin, y);
-        y += 6;
-
-        pdf.setFont('helvetica', 'normal');
-        writeParagraph(normalized, 11, 6);
-      };
-
-      pdf.setFont('helvetica', 'bold');
-      pdf.setFontSize(16);
-      pdf.text('Compte rendu de consultation', margin, y);
-      y += 8;
-
-      pdf.setFont('helvetica', 'normal');
-      writeParagraph(`Patient : ${this.normalizeMultilineText(fullName)}`, 11, 1);
-      writeParagraph(`Date de consultation : ${consultationDate}`, 11, 1);
-      writeParagraph(`Praticien : ${this.normalizeMultilineText(this.consultationPractitioner() || '-')}`, 11, 1);
-      writeParagraph(`Titre : ${this.normalizeMultilineText(this.consultationTitle() || '-')}`, 11, 4);
-
-      const selectedReasons = this.consultationSelectedReasonItems()
-        .map((item) => {
-          const label = this.normalizeMultilineText(item.label);
-          const value = this.normalizeMultilineText(item.value);
-          const important = item.important ? ' (important)' : '';
-          return value ? `- ${label} : ${value}${important}` : `- ${label}${important}`;
-        })
-        .join('\n');
-
-      writeSection(
-        'Informations cliniques',
-        [
-          `Profil : ${this.normalizeMultilineText(this.consultationProfile() || '-')}`,
-          `Taille : ${this.consultationHeightCm() ?? '-'}`,
-          `Poids : ${this.consultationWeightKg() ?? '-'}`,
-          `EVA debut : ${this.consultationEvaBefore()}/10`,
-          `EVA fin : ${this.consultationEvaAfter()}/10`
-        ].join('\n')
-      );
-
-      writeSection('Motifs sélectionnés', selectedReasons || '- Aucun motif sélectionné');
-      writeSection('Motif principal', this.htmlToPlainText(this.consultationMotifMainHtml()));
-      writeSection('Tests', this.htmlToPlainText(this.consultationTestsHtml()));
-      writeSection('Schema', this.htmlToPlainText(this.consultationSchemaHtml()));
-      writeSection('Traitements proposes', this.htmlToPlainText(this.consultationTreatmentsHtml()));
-      writeSection('Remarques', this.htmlToPlainText(this.consultationRemarksHtml()));
-
-      const filename = `${this.toFileSlug(fullName)}_consultation_${this.toFileSlug(consultationDate) || 'date'}.pdf`;
-
-      this.pdfBuilder.writeUnifiedFooter(pdf, { margin, pageWidth, pageHeight, profile, office });
-
-      if (preferDownload) {
-        pdf.save(filename);
-      } else {
-        const blob = pdf.output('blob');
-        const url = URL.createObjectURL(blob);
-        if (previewWindow) {
-          previewWindow.location.href = url;
-        } else {
-          const fallbackWindow = window.open(url, '_blank');
-          if (!fallbackWindow) {
-            window.location.assign(url);
-          }
-        }
-
-        setTimeout(() => URL.revokeObjectURL(url), 60_000);
-      }
-    } catch {
-      if (previewWindow && !previewWindow.closed) {
-        previewWindow.close();
-      }
-      this.consultationPdfError.set('Impossible de générer le PDF du compte rendu.');
-    } finally {
-      this.isGeneratingConsultationPdf.set(false);
-    }
-  }
-
-  prepareConsultationInvoice(): void {
-    this.consultationBillingChoice.set('bill');
-    if (!this.consultationBillingState()) {
-      this.populateConsultationBillingForm();
-    }
-    this.isConsultationBillingModalOpen.set(true);
-  }
-
-  isConsultationPaymentPending(): boolean {
-    if (this.consultationBillingChoice() === 'free') {
-      return false;
-    }
-
-    const billing = this.consultationBillingState();
-    if (!billing) {
-      return true;
-    }
-
-    return billing.paymentStatus !== 'paid';
-  }
-
-  markConsultationAsFreeAct(): void {
-    this.consultationBillingChoice.set('free');
-    this.isConsultationBillingModalOpen.set(false);
-  }
-
-  closeConsultationBillingModal(): void {
-    this.isConsultationBillingModalOpen.set(false);
-  }
-
-  async saveConsultationBillingDraft(): Promise<void> {
-    if (this.isConsultationBillingModalOpen() === false || this.isGeneratingConsultationPdf()) {
-      return;
-    }
-
-    this.consultationBillingChoice.set('bill');
-    this.isGeneratingConsultationPdf.set(true);
-    this.consultationPdfError.set('');
-
-    try {
-      const offices = await this.api.getOffices();
-      const office = this.resolveConsultationBillingOffice(offices);
-      const profile = await this.api.getMyUserProfile();
-      const nowIso = new Date().toISOString();
-      const invoiceNumber = this.generateConsultationInvoiceNumber(office, profile, new Date(nowIso));
-      const pdfBlob = this.pdfBuilder.buildConsultationInvoicePdf(
-        this.consultationBillingForm.getRawValue(),
-        office,
-        profile,
-        nowIso,
-        invoiceNumber,
-        this.consultationOfficeName()
-      );
-      const base64 = await this.blobToBase64(pdfBlob);
-
-      const raw = this.consultationBillingForm.getRawValue();
-      const rawName = String(raw.documentName ?? '').trim() || 'Facture acquittee';
-      const fileName = rawName.toLowerCase().endsWith('.pdf') ? rawName : `${rawName}.pdf`;
-      const paymentMethod = String(raw.paymentMethod ?? '').trim();
-      const currency = String(office?.devise ?? 'EUR').trim() || 'EUR';
-      const totalAmount = this.consultationBillingTotalTtc();
-      const status: ConsultationPaymentStatus = !paymentMethod || paymentMethod === PAYMENT_PENDING_LABEL
-        ? 'pending'
-        : 'paid';
-      const payments: ConsultationPaymentEntry[] = status === 'paid'
-        ? [{ id: this.createTempKey('pay'), amount: totalAmount, currency, method: paymentMethod, paidAt: nowIso }]
-        : [];
-      const invoiceDocumentRef = this.createDocumentRef();
-      const practitionerName = String(this.consultationPractitioner() ?? '').trim() || '-';
-
-      this.consultationDocuments.update((items) => [
-        {
-          consultationId: null,
-          officeId: office?.id ?? null,
-          fileName,
-          mimeType: 'application/pdf',
-          sizeBytes: pdfBlob.size,
-          title: rawName,
-          comment: String(raw.internalComment ?? '').trim(),
-          contentBase64: base64,
-          documentRef: invoiceDocumentRef,
-          tempKey: this.createTempKey('invoice-doc')
-        },
-        ...items
-      ]);
-
-      this.consultationBillingState.set({
-        officeId: office?.id ?? null,
-        invoiceNumber,
-        totalAmount,
-        currency,
-        issuedAt: nowIso,
-        internalComment: String(raw.internalComment ?? '').trim(),
-        practitionerName,
-        invoiceDocumentRef,
-        paymentStatus: status,
-        payments
-      });
-
-      this.isConsultationBillingModalOpen.set(false);
-    } catch {
-      this.consultationPdfError.set('Impossible de générer la facture PDF pour cette consultation.');
-    } finally {
-      this.isGeneratingConsultationPdf.set(false);
-    }
-  }
-
-  downloadFinalizedConsultationInvoice(): void {
-    const billing = this.consultationBillingState();
-    if (!billing) {
-      return;
-    }
-
-    const doc = this.consultationDocuments().find((item) => item.documentRef === billing.invoiceDocumentRef);
-    if (!doc || !doc.contentBase64) {
-      return;
-    }
-
-    const byteString = atob(doc.contentBase64.includes(',') ? doc.contentBase64.split(',')[1] : doc.contentBase64);
-    const bytes = new Uint8Array(byteString.length);
-    for (let i = 0; i < byteString.length; i++) {
-      bytes[i] = byteString.charCodeAt(i);
-    }
-
-    const blob = new Blob([bytes], { type: 'application/pdf' });
-    const url = URL.createObjectURL(blob);
-    const preferDownload = this.consultationPdfDisplayMode() === 'download';
-
-    if (preferDownload) {
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = doc.fileName;
-      a.click();
-    } else {
-      const previewWindow = window.open(url, '_blank');
-      if (!previewWindow) {
-        window.location.assign(url);
-      }
-    }
-
-    setTimeout(() => URL.revokeObjectURL(url), 60_000);
-  }
-
-  isConsultationPdfDownloadPreferred(): boolean {
-    return this.consultationPdfDisplayMode() === 'download';
-  }
-
-  cancelConsultationInvoice(): void {
-    const billing = this.consultationBillingState();
-    if (!billing) {
-      return;
-    }
-
-    this.consultationDocuments.update((items) =>
-      items.filter((item) => item.documentRef !== billing.invoiceDocumentRef)
-    );
-    this.consultationBillingState.set(null);
-    this.consultationBillingChoice.set(null);
-  }
-
-  openConsultationPaymentEditModal(paymentId: string): void {
-    const billing = this.consultationBillingState();
-    if (!billing) {
-      return;
-    }
-
-    const payment = billing.payments.find((entry) => entry.id === paymentId);
-    if (!payment) {
-      return;
-    }
-
-    this.editingConsultationPaymentId.set(payment.id);
-    this.consultationPaymentEditForm.reset({
-      amount: String(payment.amount),
-      method: payment.method,
-      paidAtLocal: this.toDateTimeLocalValue(payment.paidAt)
-    });
-    this.isConsultationPaymentModalOpen.set(true);
-  }
-
-  openConsultationPaymentCreateModal(): void {
-    const billing = this.consultationBillingState();
-    if (!billing) {
-      return;
-    }
-
-    const totalPaid = billing.payments.reduce((sum, entry) => sum + (Number(entry.amount) || 0), 0);
-    const remaining = Math.max(0, Number((billing.totalAmount - totalPaid).toFixed(2)));
-
-    this.editingConsultationPaymentId.set(null);
-    this.consultationPaymentEditForm.reset({
-      amount: String(remaining),
-      method: '',
-      paidAtLocal: this.toDateTimeLocalValue(new Date().toISOString())
-    });
-    this.isConsultationPaymentModalOpen.set(true);
-  }
-
-  closeConsultationPaymentEditModal(): void {
-    this.isConsultationPaymentModalOpen.set(false);
-    this.editingConsultationPaymentId.set(null);
-  }
-
-  saveConsultationPaymentEdit(): void {
-    const billing = this.consultationBillingState();
-    if (!billing || this.isSavingConsultationPayment()) {
-      return;
-    }
-
-    const paymentId = this.editingConsultationPaymentId();
-
-    const raw = this.consultationPaymentEditForm.getRawValue();
-    const amount = this.parsePaymentAmount(raw.amount);
-    const method = String(raw.method ?? '').trim();
-    const paidAt = this.fromDateTimeLocalValue(raw.paidAtLocal);
-
-    if (!method || amount <= 0 || !paidAt) {
-      return;
-    }
-
-    const payments = paymentId
-      ? billing.payments.map((entry) =>
-        entry.id === paymentId ? { ...entry, amount, method, paidAt } : entry
-      )
-      : [
-        ...billing.payments,
-        {
-          id: this.createTempKey('pay'),
-          amount,
-          currency: billing.currency,
-          method,
-          paidAt
-        }
-      ];
-
-    this.isSavingConsultationPayment.set(true);
-    try {
-      this.consultationBillingState.set({
-        ...billing,
-        payments,
-        paymentStatus: this.computeConsultationPaymentStatus(billing.totalAmount, payments)
-      });
-      this.closeConsultationPaymentEditModal();
-    } finally {
-      this.isSavingConsultationPayment.set(false);
-    }
-  }
-
-  deleteConsultationPayment(paymentId: string): void {
-    const billing = this.consultationBillingState();
-    if (!billing || this.isSavingConsultationPayment()) {
-      return;
-    }
-
-    const payments = billing.payments.filter((entry) => entry.id !== paymentId);
-    this.isSavingConsultationPayment.set(true);
-    try {
-      this.consultationBillingState.set({
-        ...billing,
-        payments,
-        paymentStatus: this.computeConsultationPaymentStatus(billing.totalAmount, payments)
-      });
-    } finally {
-      this.isSavingConsultationPayment.set(false);
-    }
-  }
-
-  onConsultationBillingServiceChange(serviceLabel: string): void {
-    const selectedLabel = String(serviceLabel ?? '').trim();
-    this.consultationBillingForm.controls.serviceLabel.setValue(selectedLabel);
-
-    const selected = this.consultationBillingServiceOptions().find((item) => item.label === selectedLabel);
-    if (!selected) {
-      return;
-    }
-
-    this.consultationBillingForm.patchValue({
-      amountHt: selected.amountHt,
-      tvaRate: selected.tvaRate
-    });
-  }
-
-  getConsultationPaymentMethodOptions(): string[] {
-    const values = [
-      ...this.consultationBillingPaymentMethodOptions(),
-      ...DEFAULT_PAYMENT_METHODS
-    ]
-      .map((value) => String(value ?? '').trim())
-      .filter((value) => value.length > 0);
-
-    return [...new Set(values)];
-  }
-
-  getConsultationPaymentValidationError(): string {
-    const raw = this.consultationPaymentEditForm.getRawValue();
-    const amount = this.parsePaymentAmount(raw.amount);
-    if (amount <= 0) {
-      return 'Saisissez un montant supérieur à 0.';
-    }
-
-    const method = String(raw.method ?? '').trim();
-    if (!method) {
-      return 'Sélectionnez ou saisissez un moyen de paiement.';
-    }
-
-    const paidAtRaw = String(raw.paidAtLocal ?? '').trim();
-    if (!paidAtRaw) {
-      return 'Renseignez la date et heure du paiement.';
-    }
-
-    if (!this.fromDateTimeLocalValue(paidAtRaw)) {
-      return 'Date et heure de paiement invalides.';
-    }
-
-    return '';
-  }
-
-  getConsultationBillingPaidAmount(billing: ConsultationBillingState): number {
-    const total = billing.payments.reduce((sum, entry) => sum + (Number(entry.amount) || 0), 0);
-    return Number(total.toFixed(2));
-  }
-
-  getConsultationBillingRemainingAmount(billing: ConsultationBillingState): number {
-    const remaining = Math.max(0, billing.totalAmount - this.getConsultationBillingPaidAmount(billing));
-    return Number(remaining.toFixed(2));
-  }
-
-  private async loadConsultationPdfDisplayMode(): Promise<void> {
-    try {
-      const preferences = await this.api.getMyAgendaPreferences();
-      this.consultationPdfDisplayMode.set(preferences.pdfDisplayMode === 'download' ? 'download' : 'browser');
-    } catch {
-      this.consultationPdfDisplayMode.set('browser');
-    }
-  }
-
-  private populateConsultationBillingForm(): void {
-    this.consultationBillingForm.patchValue({
-      sex: this.form.controls.sex.value,
-      lastName: this.form.controls.lastName.value,
-      firstName: this.form.controls.firstName.value,
-      mobilePhone: this.form.controls.mobilePhone.value,
-      email: this.form.controls.email.value,
-      birthDate: this.form.controls.birthDate.value,
-      address1: this.form.controls.address1.value,
-      address2: this.form.controls.address2.value,
-      postalCode: this.form.controls.postalCode.value,
-      city: this.form.controls.city.value,
-      country: this.form.controls.country.value || 'France',
-      socialSecurityNumber: this.form.controls.socialSecurityNumber.value,
-      insurance: '',
-      documentName: 'Facture acquittee',
-      internalComment: '',
-      paymentMethod: PAYMENT_PENDING_LABEL,
-      amountHt: this.consultationBillingForm.controls.amountHt.value || 55,
-      quantity: this.consultationBillingForm.controls.quantity.value || 1,
-      tvaRate: this.consultationBillingForm.controls.tvaRate.value || 0
-    });
-
-    this.applyConsultationBillingDefaults();
-  }
-
-  private resolveConsultationBillingOffice(offices: Office[]): Office | null {
-    const contextOfficeId = this.consultationOfficeId();
-    if (Number.isInteger(contextOfficeId) && Number(contextOfficeId) > 0) {
-      const found = offices.find((item) => item.id === Number(contextOfficeId));
-      if (found) {
-        return found;
-      }
-    }
-
+  /** Cabinet actif (à défaut le premier cabinet), imprimé sur le formulaire de consentement. */
+  private resolveActiveOffice(offices: Office[]): Office | null {
     const activeOfficeId = this.authService.activeOfficeId();
     if (Number.isInteger(activeOfficeId) && Number(activeOfficeId) > 0) {
       return offices.find((item) => item.id === Number(activeOfficeId)) ?? offices[0] ?? null;
     }
 
     return offices[0] ?? null;
-  }
-
-  private generateConsultationInvoiceNumber(office: Office | null, profile: MyUserProfile | null, now: Date): string {
-    const year = String(now.getFullYear());
-    const month = String(now.getMonth() + 1).padStart(2, '0');
-    const day = String(now.getDate()).padStart(2, '0');
-    const format = office?.invoiceNumberFormat ?? 'AAAA-XXXXXX';
-
-    let prefix = `${year}${month}${day}`;
-    let digits = 6;
-    if (format === 'AAAA-XXXXXX') {
-      prefix = year;
-      digits = 6;
-    } else if (format === 'AAAAMM-XXXXXX') {
-      prefix = `${year}${month}`;
-      digits = 6;
-    } else if (format === 'AAAAMMJJ-XXXXXX') {
-      prefix = `${year}${month}${day}`;
-      digits = 6;
-    } else if (format === 'AAAAMM-XXXX : RAZ mensuelle (déconseillé)') {
-      prefix = `${year}${month}`;
-      digits = 4;
-    } else if (format === 'AAAA-XXXX : RAZ annuel') {
-      prefix = year;
-      digits = 4;
-    }
-
-    const periodKey = prefix;
-    const numberingScope = office?.numberingConfiguration === 'Numérotation par praticien'
-      ? `user:${profile?.id ?? 0}`
-      : 'global';
-    const storageKey = `osteosoft:invoice-seq:${office?.id ?? 0}:${numberingScope}:${format}:${periodKey}`;
-
-    let sequence = 1;
-    if (typeof window !== 'undefined') {
-      try {
-        const previous = Number(window.localStorage.getItem(storageKey) ?? '0');
-        const safePrevious = Number.isFinite(previous) && previous > 0 ? previous : 0;
-        sequence = safePrevious + 1;
-        window.localStorage.setItem(storageKey, String(sequence));
-      } catch {
-        sequence = Math.floor(Math.random() * (10 ** digits));
-      }
-    } else {
-      sequence = Math.floor(Math.random() * (10 ** digits));
-    }
-
-    const sequenceLabel = String(sequence).padStart(digits, '0').slice(-digits);
-    return `${prefix}-${sequenceLabel}`;
-  }
-
-  formatShortDate(value: string): string {
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) {
-      return value;
-    }
-
-    return new Intl.DateTimeFormat('fr-FR', {
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric'
-    }).format(date);
-  }
-
-  private blobToBase64(blob: Blob): Promise<string> {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => {
-        const result = typeof reader.result === 'string' ? reader.result : '';
-        const marker = 'base64,';
-        const markerIndex = result.indexOf(marker);
-        resolve(markerIndex >= 0 ? result.slice(markerIndex + marker.length) : result);
-      };
-      reader.onerror = () => reject(new Error('Failed to read blob as base64'));
-      reader.readAsDataURL(blob);
-    });
-  }
-
-  private htmlToPlainText(html: string): string {
-    const withBreaks = String(html ?? '')
-      .replace(/<\s*br\s*\/?>/gi, '\n')
-      .replace(/<\s*\/p\s*>/gi, '\n\n')
-      .replace(/<\s*li\s*>/gi, '- ')
-      .replace(/<\s*\/li\s*>/gi, '\n');
-
-    const container = globalThis.document.createElement('div');
-    container.innerHTML = this.htmlSanitizer.sanitize(withBreaks);
-    return this.normalizeMultilineText(container.textContent ?? '');
-  }
-
-  private normalizeMultilineText(value: string): string {
-    return String(value ?? '')
-      .replace(/\r\n/g, '\n')
-      .replace(/[\t\f\v ]+/g, ' ')
-      .replace(/\n{3,}/g, '\n\n')
-      .trim();
   }
 
   private toFileSlug(value: string): string {
@@ -1842,7 +861,12 @@ export class PatientCreatePage implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
-    this.consultationOfficeContextEffect.destroy();
+    // On quitte l'assistant avec une saisie pas encore mise au brouillon : on l'enregistre avant de partir.
+    if (this.safetySaveTimer !== null) {
+      clearTimeout(this.safetySaveTimer);
+      this.safetySaveTimer = null;
+      if (!this.draftClosed) void this.persistDraft({ isAutoSave: true });
+    }
 
     if (this.relatedSearchDebounceId !== null) {
       clearTimeout(this.relatedSearchDebounceId);
@@ -1871,11 +895,6 @@ export class PatientCreatePage implements OnInit, OnDestroy {
     this.clearDraftToastTimer();
   }
 
-  async skipAndSave(): Promise<void> {
-    this.clearConsultationData();
-    await this.submit();
-  }
-
   async downloadConsentForm(): Promise<void> {
     if (this.isDownloadingConsentPdf()) {
       return;
@@ -1887,7 +906,7 @@ export class PatientCreatePage implements OnInit, OnDestroy {
         this.api.getMyUserProfile(),
         this.api.getOffices().catch(() => [] as Office[])
       ]);
-      const office = this.resolveConsultationBillingOffice(offices);
+      const office = this.resolveActiveOffice(offices);
 
       const patientFirstName = String(this.form.controls.firstName.value ?? '').trim();
       const patientLastName = String(this.form.controls.lastName.value ?? '').trim();
@@ -1907,10 +926,42 @@ export class PatientCreatePage implements OnInit, OnDestroy {
     }
   }
 
+  /** Soumission au clavier (touche Entrée) : enregistre la fiche sans ouvrir de consultation. */
+  /** Rouvre l'étape portée par l'URL, si l'étape 1 (obligatoire) est déjà remplie. */
+  private applyStepFromUrl(): void {
+    const step = this.initialStepFromUrl;
+    if (!Number.isInteger(step) || step < 2 || step > 4 || !this.step1Valid()) {
+      return;
+    }
+    this.currentStep.set(step as WizardStep);
+    if (step === 2) {
+      void this.refreshRelatedContactCards();
+    }
+  }
+
   async submit(): Promise<void> {
-    this.syncConsultationNoteFromState();
-    if (this.form.invalid || this.isSaving()) {
+    await this.finish(false);
+  }
+
+  /**
+   * Enregistre la fiche, puis ouvre soit la fiche du patient, soit directement
+   * l'écran de consultation (le même que pour toutes les consultations suivantes).
+   */
+  async finish(startConsultation: boolean): Promise<void> {
+    if (this.isSaving() || !this.ensureStep1Valid()) {
+      return;
+    }
+    if (this.form.invalid) {
       this.form.markAllAsTouched();
+      this.errorMessage.set(
+        this.form.controls.email.invalid
+          ? 'L\'adresse e-mail (étape « Coordonnées ») n\'est pas valide. Corrigez-la ou videz le champ.'
+          : 'Un champ est trop long ou mal rempli. Vérifiez votre saisie.'
+      );
+      if (this.form.controls.email.invalid) {
+        this.currentStep.set(2);
+        this.focusField('email');
+      }
       return;
     }
 
@@ -1918,84 +969,30 @@ export class PatientCreatePage implements OnInit, OnDestroy {
     this.errorMessage.set('');
 
     try {
-      const payload = this.buildPatientPayload(
-        this.hasConsultationContent() && this.pendingConsultationLinkStrategy
-          ? this.pendingConsultationLinkStrategy
-          : undefined
-      );
-      const created = await this.api.createPatient(payload);
-      try {
-        await this.persistConsultationBillingInvoice(created);
-      } catch {
-        this.isSaving.set(false);
-        this.errorMessage.set("Le patient et la consultation ont été enregistrés, mais la création de la facture a échoué. Veuillez créer la facture manuellement depuis la page de facturation.");
-        return;
-      }
-      this.pendingConsultationLinkStrategy = null;
-      this.consultationLinkConflict.set(null);
-      this.isConsultationLinkStrategyModalOpen.set(false);
+      const created = await this.api.createPatient(this.buildPatientPayload());
+      this.draftClosed = true;
       this.clearLocalDraft();
-      await this.router.navigateByUrl('/patients');
-    } catch (error) {
-      if (error instanceof HttpErrorResponse && error.status === 409) {
-        const conflictType = String(error.error?.conflict?.type ?? '');
-        if (conflictType === 'appointment-overlap') {
-          const startsAt = String(error.error?.conflict?.startsAt ?? '').trim();
-          const appointmentIdRaw = Number(error.error?.conflict?.appointmentId);
-          const officeIdRaw = Number(error.error?.conflict?.officeId);
-
-          this.consultationLinkConflict.set({
-            appointmentId: Number.isInteger(appointmentIdRaw) && appointmentIdRaw > 0 ? appointmentIdRaw : null,
-            startsAt,
-            officeId: Number.isInteger(officeIdRaw) && officeIdRaw > 0 ? officeIdRaw : null
-          });
-          this.isConsultationLinkStrategyModalOpen.set(true);
-          this.isSaving.set(false);
-          return;
-        }
-      }
-
-      if (error instanceof HttpErrorResponse && error.status === 403) {
-        this.errorMessage.set('Droit insuffisant pour creer un patient.');
+      const patientId = created.patient.id;
+      if (startConsultation && this.canStartConsultation()) {
+        await this.router.navigate(['/patients', patientId, 'consultations', 'nouvelle'], { queryParams: { premiere: 1 } });
       } else {
-        this.errorMessage.set("Impossible d'enregistrer le patient. Verifie les champs et reessaie.");
+        await this.router.navigate(['/patients', patientId], { queryParams: { nouveau: 1 } });
+      }
+    } catch (error) {
+      if (error instanceof HttpErrorResponse && error.status === 403) {
+        this.errorMessage.set('Votre compte n\'a pas le droit de créer un patient.');
+      } else {
+        this.errorMessage.set('La fiche n\'a pas pu être enregistrée. Vérifiez votre connexion, puis réessayez.');
       }
       this.isSaving.set(false);
     }
   }
 
-  closeConsultationLinkStrategyModal(): void {
-    if (this.isSaving()) {
-      return;
-    }
-    this.consultationLinkConflict.set(null);
-    this.isConsultationLinkStrategyModalOpen.set(false);
-  }
-
-  chooseConsultationLinkStrategy(attachExisting: boolean): void {
-    this.pendingConsultationLinkStrategy = attachExisting ? 'attach-existing' : 'create-new';
-    this.isConsultationLinkStrategyModalOpen.set(false);
-    void this.submit();
-  }
-
-  getConsultationLinkConflictSummary(): string {
-    const conflict = this.consultationLinkConflict();
-    if (!conflict) {
-      return '';
-    }
-
-    const when = conflict.startsAt ? this.formatConsultationDate(conflict.startsAt) : '';
-    const appointmentPart = conflict.appointmentId ? `Rendez-vous #${conflict.appointmentId}` : 'Un rendez-vous';
-    const officePart = conflict.officeId ? `Cabinet #${conflict.officeId}` : 'cabinet actif';
-
-    if (when) {
-      return `${appointmentPart} est déjà planifié le ${when} dans le ${officePart}.`;
-    }
-
-    return `${appointmentPart} existe déjà sur ce créneau dans le ${officePart}.`;
-  }
-
   async cancelCreation(): Promise<void> {
+    // Annuler efface le brouillon : on demande confirmation dès qu'il y a quelque chose à perdre.
+    const hasEntry = this.form.dirty || this.lastDraftSavedAt() !== null;
+    if (hasEntry && !window.confirm('Abandonner cette fiche ?\n\nTout ce que vous avez saisi sera effacé.')) return;
+    this.draftClosed = true;
     this.clearLocalDraft();
     try {
       await this.api.deleteNewPatientDraft();
@@ -2267,9 +1264,9 @@ export class PatientCreatePage implements OnInit, OnDestroy {
 
       loadedFromApi = true;
 
-      const safeStep = draft.step >= 1 && draft.step <= 5 ? draft.step : 1;
-      this.currentStep.set(safeStep as 1 | 2 | 3 | 4 | 5);
-      this.form.patchValue({ ...draft.payload, isDeceased: false });
+      const safeStep = draft.step >= 1 && draft.step <= 4 ? draft.step : 1;
+      this.currentStep.set(safeStep as WizardStep);
+      this.form.patchValue({ ...draft.payload, isDeceased: false, consultationNote: '' });
       this.primaryDoctorSearch.set(String(draft.payload.primaryDoctor ?? ''));
       this.updateLocationSuggestions(
         String(draft.payload.postalCode ?? ''),
@@ -2277,10 +1274,8 @@ export class PatientCreatePage implements OnInit, OnDestroy {
       );
 
       this.restoreAntecedentsFromMedicalHistory(draft.payload.medicalHistory);
-      this.restoreConsultationFromNote(draft.payload.consultationNote);
-      this.restoreConsultationDocumentsFromPayload(draft.payload.consultationDocuments);
 
-      const updatedAtMs = Number(new Date(draft.updatedAt));
+      const updatedAtMs = Number(new Date(String(draft.updatedAt ?? '').replace(/^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2})$/, '$1T$2Z')));
       if (!Number.isNaN(updatedAtMs)) {
         this.lastDraftSavedAt.set(updatedAtMs);
         this.draftSaveState.set('saved');
@@ -2361,7 +1356,6 @@ export class PatientCreatePage implements OnInit, OnDestroy {
     this.isPersistingDraft = true;
     this.draftSaveState.set('saving');
     try {
-      this.syncConsultationNoteFromState();
       const payload = this.buildPatientPayload();
       await this.api.saveNewPatientDraft(this.currentStep(), payload);
       this.saveLocalDraft(this.currentStep(), payload);
@@ -2447,17 +1441,15 @@ export class PatientCreatePage implements OnInit, OnDestroy {
         return;
       }
 
-      const safeStep = (parsed.step ?? 1) >= 1 && (parsed.step ?? 1) <= 5 ? (parsed.step as number) : 1;
+      const safeStep = (parsed.step ?? 1) >= 1 && (parsed.step ?? 1) <= 4 ? (parsed.step as number) : 1;
       const payload = parsed.payload as typeof this.form.value;
 
-      this.currentStep.set(safeStep as 1 | 2 | 3 | 4 | 5);
-      this.form.patchValue({ ...payload, isDeceased: false });
+      this.currentStep.set(safeStep as WizardStep);
+      this.form.patchValue({ ...payload, isDeceased: false, consultationNote: '' });
       this.primaryDoctorSearch.set(String(payload.primaryDoctor ?? ''));
       this.updateLocationSuggestions(String(payload.postalCode ?? ''), String(payload.city ?? ''));
 
       this.restoreAntecedentsFromMedicalHistory(String(payload.medicalHistory ?? ''));
-      this.restoreConsultationFromNote(String(payload.consultationNote ?? ''));
-      this.restoreConsultationDocumentsFromPayload((payload as { consultationDocuments?: unknown }).consultationDocuments);
 
       if (typeof parsed.updatedAt === 'number') {
         this.lastDraftSavedAt.set(parsed.updatedAt);
@@ -2503,653 +1495,16 @@ export class PatientCreatePage implements OnInit, OnDestroy {
     }
   }
 
-  private buildPatientPayload(linkStrategy?: 'attach-existing' | 'create-new'): CreatePatientPayload {
+  private buildPatientPayload(): CreatePatientPayload {
     const raw = this.form.getRawValue();
-    const documents = this.serializeConsultationDocumentsForPayload();
 
     return {
       ...raw,
       isDeceased: false,
-      consultationDocuments: documents.length > 0 ? documents : undefined,
-      ...(linkStrategy ? { consultationLinkStrategy: linkStrategy } : {})
+      consultationNote: ''
     };
   }
 
-  private async persistConsultationBillingInvoice(created: Awaited<ReturnType<ApiService['createPatient']>>): Promise<void> {
-    const billing = this.consultationBillingState();
-    const consultationId = created.consultation?.id ?? null;
-    if (!billing || consultationId == null || this.consultationBillingChoice() !== 'bill') {
-      return;
-    }
-
-    const raw = this.consultationBillingForm.getRawValue();
-    const serviceLabel = String(raw.serviceLabel ?? '').trim() || 'Consultation';
-    const quantity = Number(raw.quantity ?? 1);
-    const amountHt = Number(raw.amountHt ?? 0);
-    const tvaRate = Number(raw.tvaRate ?? 0);
-    const paymentStatus = this.computeConsultationPaymentStatus(billing.totalAmount, billing.payments);
-    const billingStatus = paymentStatus === 'paid'
-      ? 'payee'
-      : (paymentStatus === 'partial' ? 'partiellement_payee' : 'impayee');
-    const billingPaymentMethod = billing.payments.length === 1
-      ? String(billing.payments[0]?.method ?? '').trim()
-      : (billing.payments.length > 1 ? 'multiple' : '');
-
-    // La facture est enregistrée d'abord : le serveur attribue le numéro
-    // (séquentiel, sans trou). Le PDF est ensuite régénéré avec CE numéro et
-    // attaché à la fiche, pour que la pièce et l'enregistrement coïncident.
-    const { invoiceNumber } = await this.api.createBillingInvoice({
-      patientId: created.patient.id,
-      consultationId,
-      officeId: billing.officeId ?? created.consultation?.officeId ?? null,
-      amountCents: Math.round(billing.totalAmount * 100),
-      status: billingStatus,
-      paymentMethod: billingPaymentMethod,
-      issuedAt: billing.issuedAt,
-      currency: billing.currency,
-      notes: billing.internalComment,
-      lineItems: [{
-        label: serviceLabel,
-        quantity: Number.isFinite(quantity) && quantity > 0 ? quantity : 1,
-        unitAmountHtCents: Math.max(0, Math.round(amountHt * 100)),
-        vatRate: Number.isFinite(tvaRate) ? tvaRate : 0,
-        displayOrder: 0
-      }],
-      payments: billing.payments.map((payment) => ({
-        paidAt: payment.paidAt,
-        amountCents: Math.max(0, Math.round(payment.amount * 100)),
-        currency: payment.currency,
-        paymentMethod: payment.method
-      }))
-    });
-
-    // Régénère le PDF avec le numéro serveur et l'attache comme document patient.
-    try {
-      const offices = await this.api.getOffices();
-      const office = this.resolveConsultationBillingOffice(offices);
-      const profile = await this.api.getMyUserProfile();
-      const pdfBlob = this.pdfBuilder.buildConsultationInvoicePdf(
-        raw,
-        office,
-        profile,
-        billing.issuedAt,
-        invoiceNumber,
-        this.consultationOfficeName()
-      );
-      const base64 = await this.blobToBase64(pdfBlob);
-      const rawName = String(raw.documentName ?? '').trim() || 'Facture acquittee';
-      const fileName = rawName.toLowerCase().endsWith('.pdf') ? rawName : `${rawName}.pdf`;
-      await this.api.createPatientDocument(created.patient.id, {
-        consultationId,
-        officeId: billing.officeId ?? created.consultation?.officeId ?? null,
-        fileName,
-        mimeType: 'application/pdf',
-        sizeBytes: pdfBlob.size,
-        title: rawName,
-        comment: billing.internalComment,
-        contentBase64: base64,
-        documentType: 'invoice'
-      });
-    } catch {
-      // Non bloquant : l'enregistrement comptable existe ; le PDF pourra être
-      // régénéré depuis la fiche patient si nécessaire.
-    }
-  }
-
-  private computeConsultationPaymentStatus(totalAmount: number, payments: ConsultationPaymentEntry[]): ConsultationPaymentStatus {
-    const paidAmount = payments.reduce((sum, entry) => sum + (Number(entry.amount) || 0), 0);
-    const effectiveTotal = Math.max(0, Number(totalAmount) || 0);
-    if (paidAmount <= 0) {
-      return 'pending';
-    }
-    if (paidAmount >= effectiveTotal) {
-      return 'paid';
-    }
-    return 'partial';
-  }
-
-  private parsePaymentAmount(rawAmount: unknown): number {
-    const normalized = String(rawAmount ?? '')
-      .replace(/\s+/g, '')
-      .replace(',', '.');
-    const parsed = Number(normalized);
-    if (!Number.isFinite(parsed) || parsed <= 0) {
-      return 0;
-    }
-    return Number(parsed.toFixed(2));
-  }
-
-  private serializeConsultationDocumentsForPayload(): ConsultationDocumentUploadPayload[] {
-    // Le PDF de facture mis en scène pendant l'assistant sert d'aperçu uniquement :
-    // il porte un numéro provisoire. Il est EXCLU de la sauvegarde et sera
-    // régénéré après enregistrement avec le numéro attribué par le serveur
-    // (voir persistConsultationBillingInvoice), afin que la pièce et
-    // l'enregistrement comptable portent le même numéro.
-    const provisionalInvoiceRef = this.consultationBillingChoice() === 'bill'
-      ? String(this.consultationBillingState()?.invoiceDocumentRef ?? '').trim()
-      : '';
-    return this.consultationDocuments()
-      .filter((item) => !provisionalInvoiceRef || item.documentRef !== provisionalInvoiceRef)
-      .map((item) => ({
-        documentRef: item.documentRef,
-        fileName: item.fileName.trim(),
-        mimeType: item.mimeType.trim() || 'application/octet-stream',
-        sizeBytes: Math.max(0, Number(item.sizeBytes) || 0),
-        title: item.title.trim() || item.fileName.trim(),
-        comment: item.comment.trim(),
-        contentBase64: item.contentBase64.trim()
-      }))
-      .filter((item) => item.fileName && item.contentBase64);
-  }
-
-  private restoreConsultationDocumentsFromPayload(raw: unknown): void {
-    if (!Array.isArray(raw) || raw.length === 0) {
-      return;
-    }
-
-    const restored: ConsultationUploadDocument[] = raw
-      .map((item) => {
-        const fileName = String((item as { fileName?: unknown }).fileName ?? '').trim();
-        const contentBase64 = String((item as { contentBase64?: unknown }).contentBase64 ?? '').trim();
-        if (!fileName || !contentBase64) {
-          return null;
-        }
-
-        return {
-          tempKey: this.createTempKey('doc'),
-          documentRef: String((item as { documentRef?: unknown }).documentRef ?? '').trim() || this.createDocumentRef(),
-          fileName,
-          mimeType: String((item as { mimeType?: unknown }).mimeType ?? '').trim() || 'application/octet-stream',
-          sizeBytes: Math.max(0, Number((item as { sizeBytes?: unknown }).sizeBytes) || 0),
-          title: String((item as { title?: unknown }).title ?? '').trim() || fileName,
-          comment: String((item as { comment?: unknown }).comment ?? '').trim(),
-          contentBase64
-        } satisfies ConsultationUploadDocument;
-      })
-      .filter((item): item is ConsultationUploadDocument => item !== null);
-
-    if (restored.length > 0) {
-      this.consultationDocuments.set(restored);
-    }
-  }
-
-  private async addConsultationDocuments(files: File[]): Promise<void> {
-    const documentsToAdd: ConsultationUploadDocument[] = [];
-
-    for (const file of files) {
-      const normalizedName = file.name.trim();
-      if (!normalizedName) {
-        continue;
-      }
-
-      const dataUrl = await this.readFileAsDataUrl(file);
-      const base64Payload = this.extractBase64Payload(dataUrl);
-      if (!base64Payload) {
-        continue;
-      }
-
-      documentsToAdd.push({
-        tempKey: this.createTempKey('doc'),
-        documentRef: this.createDocumentRef(),
-        fileName: normalizedName,
-        mimeType: file.type || 'application/octet-stream',
-        sizeBytes: Number(file.size) || 0,
-        title: normalizedName,
-        comment: '',
-        contentBase64: base64Payload
-      });
-    }
-
-    if (documentsToAdd.length > 0) {
-      this.consultationDocuments.update((items) => [...items, ...documentsToAdd]);
-      this.syncConsultationNoteFromState();
-    }
-  }
-
-  private readFileAsDataUrl(file: File): Promise<string> {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-
-      reader.onload = () => {
-        if (typeof reader.result === 'string') {
-          resolve(reader.result);
-          return;
-        }
-
-        reject(new Error('INVALID_FILE_RESULT'));
-      };
-
-      reader.onerror = () => reject(reader.error ?? new Error('FILE_READ_ERROR'));
-      reader.readAsDataURL(file);
-    });
-  }
-
-  private extractBase64Payload(dataUrl: string): string {
-    const raw = String(dataUrl ?? '').trim();
-    const commaIndex = raw.indexOf(',');
-    if (commaIndex < 0) {
-      return '';
-    }
-
-    return raw.slice(commaIndex + 1).trim();
-  }
-
-  private createDocumentRef(): string {
-    const random = Math.random().toString(36).slice(2, 10);
-    return `doc_${Date.now().toString(36)}_${random}`;
-  }
-
-  private createTempKey(prefix: string): string {
-    return `${prefix}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 10)}`;
-  }
-
-  private parseNullableNumber(value: string): number | null {
-    const normalized = String(value ?? '').trim().replace(',', '.');
-    if (!normalized) {
-      return null;
-    }
-    const parsed = Number(normalized);
-    if (!Number.isFinite(parsed)) {
-      return null;
-    }
-    return parsed > 0 ? parsed : null;
-  }
-
-  private getEditorElement(field: 'motifMain' | 'tests' | 'schema' | 'treatments' | 'remarks'): HTMLDivElement | null {
-    if (field === 'motifMain') return this.motifMainEditorRef()?.nativeElement ?? null;
-    if (field === 'tests') return this.testsEditorRef()?.nativeElement ?? null;
-    if (field === 'schema') return null;
-    if (field === 'treatments') return this.treatmentsEditorRef()?.nativeElement ?? null;
-    return this.remarksEditorRef()?.nativeElement ?? null;
-  }
-
-  private buildConsultationDraft(): ConsultationDraft {
-    return {
-      startedAt: this.consultationStartedAtIso(),
-      officeId: this.consultationOfficeId(),
-      officeName: this.consultationOfficeName(),
-      practitioner: this.consultationPractitioner(),
-      practitionerUsername: this.consultationPractitionerUsername() || undefined,
-      title: this.consultationTitle(),
-      important: this.consultationImportant(),
-      heightCm: this.consultationHeightCm(),
-      weightKg: this.consultationWeightKg(),
-      evaBefore: this.consultationEvaBefore(),
-      evaAfter: this.consultationEvaAfter(),
-      profile: this.consultationProfile(),
-      selectedReasons: this.consultationSelectedReasonItems().map((item) => item.label),
-      reasonItems: this.consultationSelectedReasonItems(),
-      documentRefs: this.consultationDocuments().map((item) => item.documentRef),
-      motifMainHtml: this.consultationMotifMainHtml(),
-      testsHtml: this.consultationTestsHtml(),
-      schemaHtml: this.consultationSchemaHtml(),
-      treatmentsHtml: this.consultationTreatmentsHtml(),
-      remarksHtml: this.consultationRemarksHtml()
-    };
-  }
-
-  private syncConsultationNoteFromState(): void {
-    this.form.controls.consultationNote.setValue(JSON.stringify(this.buildConsultationDraft()));
-  }
-
-  private hasConsultationContent(): boolean {
-    return Boolean(
-      this.consultationTitle().trim() ||
-      this.consultationSelectedReasonItems().length > 0 ||
-      this.consultationDocuments().length > 0 ||
-      this.consultationMotifMainHtml().trim() ||
-      this.consultationTestsHtml().trim() ||
-      this.consultationSchemaHtml().trim() ||
-      this.consultationTreatmentsHtml().trim() ||
-      this.consultationRemarksHtml().trim()
-    );
-  }
-
-  private restoreConsultationFromNote(raw: string): void {
-    const text = String(raw ?? '').trim();
-    if (!text) {
-      return;
-    }
-
-    try {
-      const parsed = JSON.parse(text) as Partial<ConsultationDraft>;
-
-      if (typeof parsed.startedAt === 'string' && parsed.startedAt.trim()) {
-        this.consultationStartedAtIso.set(parsed.startedAt);
-      }
-
-      if (typeof parsed.officeName === 'string') {
-        this.consultationOfficeName.set(parsed.officeName.trim() || null);
-      }
-
-      if (Number.isInteger(parsed.officeId) && Number(parsed.officeId) > 0) {
-        this.consultationOfficeId.set(Number(parsed.officeId));
-      }
-
-      if (typeof parsed.practitioner === 'string') {
-        this.consultationPractitioner.set(parsed.practitioner.trim());
-      }
-
-      if (typeof parsed.practitionerUsername === 'string') {
-        this.consultationPractitionerUsername.set(parsed.practitionerUsername.trim());
-      }
-
-      if (typeof parsed.title === 'string') {
-        this.consultationTitle.set(parsed.title);
-      }
-
-      this.consultationImportant.set(Boolean(parsed.important));
-      this.consultationHeightCm.set(typeof parsed.heightCm === 'number' ? parsed.heightCm : null);
-      this.consultationWeightKg.set(typeof parsed.weightKg === 'number' ? parsed.weightKg : null);
-      this.consultationEvaBefore.set(typeof parsed.evaBefore === 'number' ? parsed.evaBefore : 0);
-      this.consultationEvaAfter.set(typeof parsed.evaAfter === 'number' ? parsed.evaAfter : 0);
-
-      if (typeof parsed.profile === 'string') {
-        this.consultationProfile.set(parsed.profile.trim());
-      }
-
-      if (Array.isArray(parsed.reasonItems)) {
-        const fromItems: Record<string, ConsultationReasonSelection> = {};
-        for (const item of parsed.reasonItems) {
-          const label = String(item?.label ?? '').trim();
-          if (!label) {
-            continue;
-          }
-
-          fromItems[label] = {
-            checked: true,
-            value: String(item?.value ?? ''),
-            important: Boolean(item?.important)
-          };
-        }
-        this.consultationReasonSelections.set(fromItems);
-      } else if (Array.isArray(parsed.selectedReasons)) {
-        const fromLegacy: Record<string, ConsultationReasonSelection> = {};
-        for (const item of parsed.selectedReasons) {
-          const label = String(item ?? '').trim();
-          if (!label) {
-            continue;
-          }
-          fromLegacy[label] = { checked: true, value: '', important: false };
-        }
-        this.consultationReasonSelections.set(fromLegacy);
-      }
-
-      this.consultationMotifMainHtml.set(typeof parsed.motifMainHtml === 'string' ? parsed.motifMainHtml : '');
-      this.consultationTestsHtml.set(typeof parsed.testsHtml === 'string' ? parsed.testsHtml : '');
-      this.consultationSchemaHtml.set(typeof parsed.schemaHtml === 'string' ? parsed.schemaHtml : '');
-      this.consultationTreatmentsHtml.set(typeof parsed.treatmentsHtml === 'string' ? parsed.treatmentsHtml : '');
-      this.consultationRemarksHtml.set(typeof parsed.remarksHtml === 'string' ? parsed.remarksHtml : '');
-
-      this.syncConsultationNoteFromState();
-    } catch {
-      this.consultationRemarksHtml.set(text);
-      this.syncConsultationNoteFromState();
-    }
-  }
-
-  private clearConsultationData(): void {
-    this.consultationStartedAtIso.set(new Date().toISOString());
-    this.consultationPractitioner.set('');
-    this.consultationPractitionerUsername.set('');
-    this.consultationTitle.set('');
-    this.consultationImportant.set(false);
-    this.consultationHeightCm.set(null);
-    this.consultationWeightKg.set(null);
-    this.consultationEvaBefore.set(0);
-    this.consultationEvaAfter.set(0);
-    this.consultationProfile.set(this.consultationProfileOptions()[0] ?? '');
-    this.consultationReasonSelections.set({});
-    this.consultationDocuments.set([]);
-    this.consultationMotifMainHtml.set('');
-    this.consultationTestsHtml.set('');
-    this.consultationSchemaHtml.set('');
-    this.consultationTreatmentsHtml.set('');
-    this.consultationRemarksHtml.set('');
-    this.syncConsultationNoteFromState();
-  }
-
-  private getDefaultConsultationPractitioner(practitioners: Practitioner[]): { username: string; displayName: string } | null {
-    const sessionUsername = this.authService.username().trim().toLowerCase();
-    const normalizedPractitioners = Array.isArray(practitioners) ? practitioners : [];
-    if (sessionUsername) {
-      const sessionMatch = normalizedPractitioners.find((item) => item.username.trim().toLowerCase() === sessionUsername);
-      if (sessionMatch) {
-        const displayName = String(sessionMatch.displayName ?? '').trim() || sessionMatch.username;
-        return {
-          username: sessionMatch.username,
-          displayName
-        };
-      }
-
-      return {
-        username: this.authService.username().trim(),
-        displayName: this.authService.username().trim()
-      };
-    }
-
-    if (normalizedPractitioners[0]) {
-      const displayName = String(normalizedPractitioners[0].displayName ?? '').trim() || normalizedPractitioners[0].username;
-      return {
-        username: normalizedPractitioners[0].username,
-        displayName
-      };
-    }
-
-    return null;
-  }
-
-  private applyDefaultConsultationPractitioner(practitioners: Practitioner[], force = false): void {
-    if (!force && this.consultationPractitioner().trim()) {
-      return;
-    }
-
-    const practitioner = this.getDefaultConsultationPractitioner(practitioners);
-    if (!practitioner) {
-      if (force) {
-        this.consultationPractitioner.set('');
-        this.consultationPractitionerUsername.set('');
-      }
-      return;
-    }
-
-    this.consultationPractitioner.set(practitioner.displayName);
-    this.consultationPractitionerUsername.set(practitioner.username);
-  }
-
-  private async loadConsultationContext(activeOfficeId: number | null | undefined): Promise<void> {
-    try {
-      const officeId = Number.isInteger(activeOfficeId) && Number(activeOfficeId) > 0
-        ? Number(activeOfficeId)
-        : null;
-
-      const context = await this.api.getConsultationContext(officeId);
-      this.consultationOfficeId.set(context.officeId ?? null);
-      this.consultationOfficeName.set(context.officeName ?? null);
-
-      const practitioners = Array.isArray(context.practitioners) ? context.practitioners : [];
-      this.practitioners.set(practitioners);
-
-      const officeProfiles = Array.isArray(context.profiles) ? context.profiles : [];
-      this.consultationOfficeProfiles.set(officeProfiles);
-
-      await this.loadConsultationBillingCatalog(context.officeId ?? officeId);
-
-      const profileNames = officeProfiles
-        .map((item) => String(item.name ?? '').trim())
-        .filter((name, index, all) => Boolean(name) && all.indexOf(name) === index);
-      this.consultationProfileOptions.set(profileNames);
-
-      if (!profileNames.includes(this.consultationProfile())) {
-        this.consultationProfile.set(profileNames[0] ?? '');
-      }
-
-      const availableReasons = new Set(this.consultationProfileReasons());
-      this.consultationReasonSelections.update((items) => {
-        const next: Record<string, ConsultationReasonSelection> = {};
-        for (const reason of availableReasons) {
-          next[reason] = items[reason] ?? { checked: false, value: '', important: false };
-        }
-        return next;
-      });
-
-      if (!this.consultationPractitioner()) {
-        this.applyDefaultConsultationPractitioner(practitioners);
-        this.syncConsultationNoteFromState();
-      }
-    } catch {
-      this.consultationOfficeId.set(null);
-      this.consultationOfficeName.set(null);
-      this.practitioners.set([]);
-      this.consultationOfficeProfiles.set([]);
-      this.consultationProfileOptions.set([]);
-      this.consultationProfile.set('');
-      this.consultationReasonSelections.set({});
-      this.consultationBillingServiceOptions.set([]);
-      this.consultationBillingPaymentMethodOptions.set([]);
-      this.applyConsultationBillingDefaults();
-    }
-  }
-
-  private async loadConsultationBillingCatalog(activeOfficeId: number | null): Promise<void> {
-    try {
-      const offices = await this.api.getOffices();
-      const officeId = Number.isInteger(activeOfficeId) && Number(activeOfficeId) > 0
-        ? Number(activeOfficeId)
-        : null;
-
-      const office = (officeId !== null
-        ? offices.find((item) => item.id === officeId)
-        : undefined) ?? null;
-
-      this.applyBillingCatalogFromOffice(office);
-    } catch {
-      this.consultationBillingServiceOptions.set([]);
-      this.consultationBillingPaymentMethodOptions.set([]);
-      this.applyConsultationBillingDefaults();
-    }
-  }
-
-  private applyBillingCatalogFromOffice(office: Office | null): void {
-    const serviceOptions = (office?.serviceTypes ?? [])
-      .map((item) => ({
-        label: String(item.label ?? '').trim(),
-        amountHt: Number(item.amountHt) || 0,
-        tvaRate: Number(item.vatRate) || 0,
-        displayOrder: Number(item.displayOrder) || 0
-      }))
-      .filter((item) => Boolean(item.label))
-      .sort((a, b) => a.displayOrder - b.displayOrder)
-      .map(({ displayOrder: _displayOrder, ...rest }) => rest);
-
-    const paymentMethods = (office?.paymentMethods ?? [])
-      .filter((item) => item.isActive)
-      .map((item) => ({
-        label: String(item.label ?? '').trim(),
-        displayOrder: Number(item.displayOrder) || 0
-      }))
-      .filter((item) => Boolean(item.label))
-      .sort((a, b) => a.displayOrder - b.displayOrder)
-      .map((item) => item.label);
-
-    this.consultationBillingServiceOptions.set(serviceOptions);
-    this.consultationBillingPaymentMethodOptions.set(paymentMethods);
-    this.applyConsultationBillingDefaults();
-  }
-
-  private applyConsultationBillingDefaults(): void {
-    const services = this.consultationBillingServiceOptions();
-    const paymentMethods = this.consultationBillingPaymentMethodOptions();
-    const currentServiceLabel = String(this.consultationBillingForm.controls.serviceLabel.value ?? '').trim();
-    const currentPaymentMethod = String(this.consultationBillingForm.controls.paymentMethod.value ?? '').trim();
-
-    const selectedService = services.find((item) => item.label === currentServiceLabel) ?? services[0] ?? null;
-    if (selectedService) {
-      this.consultationBillingForm.patchValue({
-        serviceLabel: selectedService.label,
-        amountHt: selectedService.amountHt,
-        tvaRate: selectedService.tvaRate
-      });
-    }
-
-    const resolvedPayment = paymentMethods.includes(currentPaymentMethod)
-      ? currentPaymentMethod
-      : PAYMENT_PENDING_LABEL;
-    this.consultationBillingForm.controls.paymentMethod.setValue(resolvedPayment);
-  }
-
-  private interpolateColor(startHex: string, endHex: string, ratio: number): string {
-    const clamp = Math.max(0, Math.min(1, ratio));
-    const start = this.hexToRgb(startHex);
-    const end = this.hexToRgb(endHex);
-
-    const r = Math.round(start.r + ((end.r - start.r) * clamp));
-    const g = Math.round(start.g + ((end.g - start.g) * clamp));
-    const b = Math.round(start.b + ((end.b - start.b) * clamp));
-
-    return `rgb(${r}, ${g}, ${b})`;
-  }
-
-  private hexToRgb(hex: string): { r: number; g: number; b: number } {
-    const normalized = hex.replace('#', '').trim();
-    if (normalized.length !== 6) {
-      return { r: 0, g: 0, b: 0 };
-    }
-
-    const value = Number.parseInt(normalized, 16);
-    if (!Number.isFinite(value)) {
-      return { r: 0, g: 0, b: 0 };
-    }
-
-    return {
-      r: (value >> 16) & 255,
-      g: (value >> 8) & 255,
-      b: value & 255
-    };
-  }
-
-  private toDateTimeLocalValue(iso: string): string {
-    const parsed = new Date(iso);
-    if (Number.isNaN(parsed.getTime())) {
-      return '';
-    }
-
-    const year = parsed.getFullYear();
-    const month = String(parsed.getMonth() + 1).padStart(2, '0');
-    const day = String(parsed.getDate()).padStart(2, '0');
-    const hour = String(parsed.getHours()).padStart(2, '0');
-    const minute = String(parsed.getMinutes()).padStart(2, '0');
-    return `${year}-${month}-${day}T${hour}:${minute}`;
-  }
-
-  formatConsultationDate(value: string): string {
-    const parsed = new Date(value);
-    if (Number.isNaN(parsed.getTime())) {
-      return value;
-    }
-
-    return new Intl.DateTimeFormat('fr-FR', {
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit'
-    }).format(parsed);
-  }
-
-  private fromDateTimeLocalValue(value: string): string | null {
-    const trimmed = String(value ?? '').trim();
-    if (!trimmed) {
-      return null;
-    }
-
-    const parsed = new Date(trimmed);
-    if (Number.isNaN(parsed.getTime())) {
-      return null;
-    }
-
-    return parsed.toISOString();
-  }
 
   private async loadAntecedentTypes(): Promise<void> {
     try {

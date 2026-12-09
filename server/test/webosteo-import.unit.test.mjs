@@ -4,7 +4,7 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseWeoDate, parseWeoDateTime, mapMaritalStatus, mapSex } from '../lib/webosteo-import.mjs';
+import { parseWeoDate, parseWeoDateTime, mapMaritalStatus, mapSex, splitWeoDisplayName, parseWeoAddress } from '../lib/webosteo-import.mjs';
 
 describe('Conversion des dates WebOsteo', () => {
   test('parseWeoDate convertit YYYYMMDD en YYYY-MM-DD', () => {
@@ -54,5 +54,49 @@ describe('Traduction des vocabulaires WebOsteo', () => {
     assert.equal(mapSex('m'), 'M');
     assert.equal(mapSex('autre'), 'Non renseigne');
     assert.equal(mapSex(null), 'Non renseigne');
+  });
+});
+
+describe('splitWeoDisplayName (nom de payeur / libellé agenda)', () => {
+  test('sépare NOM majuscule et prénom', () => {
+    assert.deepEqual(splitWeoDisplayName('VANDORME Jean-Rudy'), { nom: 'VANDORME', prenom: 'Jean-Rudy' });
+  });
+
+  test('gère un nom composé en plusieurs mots majuscules', () => {
+    assert.deepEqual(splitWeoDisplayName('DE ARA Pascal'), { nom: 'DE ARA', prenom: 'Pascal' });
+    assert.deepEqual(splitWeoDisplayName("D'ROZA Alexandre"), { nom: "D'ROZA", prenom: 'Alexandre' });
+  });
+
+  test('ignore le commentaire après « - »', () => {
+    assert.deepEqual(splitWeoDisplayName('LEFEBVRE Camille - annulé'), { nom: 'LEFEBVRE', prenom: 'Camille' });
+  });
+
+  test('renvoie null si nom seul ou format inexploitable', () => {
+    assert.equal(splitWeoDisplayName('VANDORME'), null);
+    assert.equal(splitWeoDisplayName('jean dupont'), null);
+    assert.equal(splitWeoDisplayName(''), null);
+    assert.equal(splitWeoDisplayName(null), null);
+  });
+});
+
+describe('parseWeoAddress (instantané de paiement)', () => {
+  test('découpe rue / code postal / ville', () => {
+    assert.deepEqual(
+      parseWeoAddress('34 rue de boissy saint léger\n91480 Quincy-sous-sénart'),
+      { address1: '34 rue de boissy saint léger', postalCode: '91480', city: 'Quincy-sous-sénart' }
+    );
+  });
+
+  test('code postal en tête : rue vide, ville après', () => {
+    assert.deepEqual(parseWeoAddress('91480 Quincy-sous-sénart'), { address1: '', postalCode: '91480', city: 'Quincy-sous-sénart' });
+  });
+
+  test('sans code postal : tout dans la rue', () => {
+    assert.deepEqual(parseWeoAddress('Varenne jarcy'), { address1: 'Varenne jarcy', postalCode: '', city: '' });
+  });
+
+  test('entrée vide', () => {
+    assert.deepEqual(parseWeoAddress(''), { address1: '', postalCode: '', city: '' });
+    assert.deepEqual(parseWeoAddress(null), { address1: '', postalCode: '', city: '' });
   });
 });

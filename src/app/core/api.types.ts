@@ -1271,6 +1271,9 @@ export type WebosteoImportPayload = {
   // Optionnel : export « liste patients » WebOsteo (.xlsx), identite en clair.
   listingBase64?: string;
   listingFileName?: string;
+  // Confirme le remplacement des donnees d'un cabinet deja peuple (le serveur
+  // refuse sinon par 409). Pose par l'UI apres la modale de confirmation.
+  confirmReplace?: boolean;
 };
 
 export type WebosteoListingStats = {
@@ -1294,6 +1297,8 @@ export type WebosteoImportResult = {
   importedDeposits: number;
   importedDocuments: number;
   updatedRelatedPeople: number;
+  // Nombre total de lignes en erreur ; errors en liste au plus 100 d'entre elles.
+  errorCount: number;
   errors: Array<{ entity: string; message: string }>;
   tempPasswords: Record<string, string>;
   // Present uniquement si l'export « liste patients » a ete fourni.

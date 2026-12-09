@@ -47,11 +47,13 @@ let admin;
 let officeId;
 let weoBase64;
 
-function importWebosteo() {
+function importWebosteo(extra = {}) {
   return admin.post('/api/data-management/webosteo-import', {
     officeId,
     contentBase64: weoBase64,
-    fileName: 'webosteo.sqlite'
+    fileName: 'webosteo.sqlite',
+    confirmReplace: true,
+    ...extra
   });
 }
 
@@ -98,5 +100,14 @@ describe('Import WebOsteo', () => {
     assert.equal(r.status, 200);
     const after = tableCounts();
     assert.deepEqual(after, before, 'les effectifs doivent être identiques après un second import (idempotence)');
+  });
+
+  test('un cabinet déjà peuplé refuse l import sans confirmReplace (409), sans rien effacer', async () => {
+    const before = tableCounts();
+    const r = await importWebosteo({ confirmReplace: undefined });
+    assert.equal(r.status, 409, `attendu 409, reçu ${r.status}`);
+    assert.equal(r.body.requiresConfirmation, true);
+    assert.ok(r.body.existingPatients >= 1, 'le nombre de patients existants est renvoyé');
+    assert.deepEqual(tableCounts(), before, 'aucune donnée ne doit être supprimée quand l import est refusé');
   });
 });

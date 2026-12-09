@@ -2,21 +2,25 @@ import {
   ChangeDetectionStrategy,
   ChangeDetectorRef,
   Component,
+  DestroyRef,
   ElementRef,
   OnDestroy,
+  HostListener,
   OnInit,
   computed,
+  effect,
   inject,
   signal,
   viewChild
 } from '@angular/core';
-import { toSignal } from '@angular/core/rxjs-interop';
-import { SlicePipe } from '@angular/common';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
+import { Location } from '@angular/common';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { jsPDF } from 'jspdf';
 
 import { ApiService } from '../../core/api.service';
+import { DialogFocusDirective } from '../../core/dialog-focus.directive';
 import {
   ConsultationContextPayload,
   CreatePatientConsultationPayload,
@@ -42,6 +46,8 @@ import { DatePickerComponent } from '../../shared/date-picker/date-picker.compon
 
 type ConsultationEditorSection = 'motifMainHtml' | 'testsHtml' | 'schemaHtml' | 'treatmentsHtml' | 'remarksHtml';
 type WorkspaceTab = 'consultation' | 'documents' | 'courriers' | 'paiement';
+
+const WORKSPACE_TABS: readonly WorkspaceTab[] = ['consultation', 'documents', 'courriers', 'paiement'];
 type AutoSaveState = 'idle' | 'saving' | 'saved' | 'error' | 'disabled';
 
 type ConsultationReasonSelection = {
@@ -92,7 +98,7 @@ const CONSULTATION_BILLING_STORAGE_KEY = 'osteosoft:consultation-billing:v1';
 
 @Component({
   selector: 'app-consultation-workspace-page',
-  imports: [RouterLink, ReactiveFormsModule, SlicePipe, BsTooltipDirective, ConsultationCanvasComponent, DatePickerComponent],
+  imports: [RouterLink, ReactiveFormsModule, BsTooltipDirective, ConsultationCanvasComponent, DatePickerComponent, DialogFocusDirective],
   templateUrl: './consultation-workspace.page.html',
   styleUrl: './consultation-workspace.page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -107,6 +113,8 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
   private readonly fb = inject(FormBuilder);
   private readonly topbar = inject(TopbarService);
   private readonly cdr = inject(ChangeDetectorRef);
+  private readonly location = inject(Location);
+  private readonly destroyRef = inject(DestroyRef);
   readonly Math = Math;
 
   private readonly amountFormatter = new Intl.NumberFormat('fr-FR', {
@@ -125,6 +133,12 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
   private autosaveToastLastShownAt = 0;
   private isPersistingDraft = false;
   private pendingDraftSave = false;
+  /** Filet de sécurité : enregistre le brouillon quelques secondes après la dernière frappe. */
+  private safetySaveTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Faux pendant le chargement, pour ne pas prendre le remplissage initial pour une saisie. */
+  private safetySaveArmed = false;
+  /** État de la consultation au dernier chargement ou enregistrement, pour repérer une modification non enregistrée. */
+  private savedSnapshot: string | null = null;
   private loadContextPromise: Promise<void> | null = null;
 
   // Route params
@@ -293,6 +307,30 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     return 'text-secondary';
   });
 
+  /** Date du brouillon retrouvé à l'ouverture (null si l'on part d'une consultation vide). */
+  readonly restoredDraftAt = signal<number | null>(null);
+  readonly restoredDraftLabel = computed(() => {
+    const at = this.restoredDraftAt();
+    if (!at) return '';
+    return new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' }).format(new Date(at));
+  });
+  readonly isDiscardingDraft = signal(false);
+
+  /** Toute modification du contenu (texte, schéma, motifs, pièces jointes) relance le filet de sécurité. */
+  private readonly safetySaveEffect = effect(() => {
+    this.motifMainHtml();
+    this.testsHtml();
+    this.schemaHtml();
+    this.treatmentsHtml();
+    this.remarksHtml();
+    this.reasonSelections();
+    this.pendingDocuments();
+    this.scheduleSafetySave();
+  });
+
+  /** Vrai quand on arrive ici juste après la création de la fiche patient. */
+  readonly isFirstConsultation = signal(false);
+
   readonly pageTitle = computed(() =>
     this.mode() === 'create' ? 'Nouvelle consultation' : 'Modifier la consultation'
   );
@@ -376,29 +414,30 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
   readonly autosaveStatusText = computed(() => {
     const frequency = this.preferences()?.patientAutoSaveFrequency ?? 'Jamais';
     if (this.mode() === 'create') {
-      if (frequency === 'Jamais') return 'Sauvegarde automatique désactivée';
+      // Nouvelle consultation : le brouillon est toujours enregistré, quel que soit le réglage.
+      this.autosaveNowTick();
       const state = this.autosaveState();
-      if (state === 'saving') return 'Sauvegarde du brouillon…';
-      if (state === 'error') return 'Échec de la sauvegarde du brouillon';
+      if (state === 'saving') return 'Enregistrement du brouillon…';
+      if (state === 'error') return 'Le brouillon n\'a pas pu être enregistré';
       const savedAt = this.lastSavedAt();
-      if (!savedAt) return 'Brouillon auto activé';
+      if (!savedAt) return 'Enregistrement automatique actif';
       const elapsed = Math.max(0, Math.floor((Date.now() - savedAt) / 1000));
-      if (elapsed < 5) return 'Brouillon sauvegardé';
-      if (elapsed < 60) return `Brouillon il y a ${elapsed}s`;
-      return `Brouillon il y a ${Math.floor(elapsed / 60)} min`;
+      if (elapsed < 5) return 'Brouillon enregistré';
+      if (elapsed < 60) return `Brouillon enregistré il y a ${elapsed}\u00a0s`;
+      return `Brouillon enregistré il y a ${Math.floor(elapsed / 60)}\u00a0min`;
     }
 
     this.autosaveNowTick();
     const state = this.autosaveState();
     if (frequency === 'Jamais') return 'Autosave désactivé';
-    if (state === 'saving') return 'Sauvegarde en cours…';
-    if (state === 'error') return 'Échec de la sauvegarde';
+    if (state === 'saving') return 'Enregistrement…';
+    if (state === 'error') return 'L\'enregistrement a échoué';
     const savedAt = this.lastSavedAt();
-    if (!savedAt) return 'Sauvegarde auto active';
+    if (!savedAt) return 'Enregistrement automatique actif';
     const elapsed = Math.max(0, Math.floor((Date.now() - savedAt) / 1000));
-    if (elapsed < 5) return 'Sauvegardé';
-    if (elapsed < 60) return `Sauvegardé il y a ${elapsed}s`;
-    return `Sauvegardé il y a ${Math.floor(elapsed / 60)} min`;
+    if (elapsed < 5) return 'Enregistré';
+    if (elapsed < 60) return `Enregistré il y a ${elapsed}\u00a0s`;
+    return `Enregistré il y a ${Math.floor(elapsed / 60)}\u00a0min`;
   });
 
   readonly isPaymentMethodChequeSelected = computed(() =>
@@ -412,14 +451,112 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
 
     this.patientId.set(patientIdRaw > 0 ? patientIdRaw : null);
     this.consultationId.set(consultationId && consultationId > 0 ? consultationId : null);
+    this.isFirstConsultation.set(this.route.snapshot.queryParamMap.get('premiere') === '1');
+    // Onglet porté par l'URL (?onglet=paiement) : rechargement et bouton Précédent y reviennent.
+    const tabFromUrl = this.route.snapshot.queryParamMap.get('onglet') as WorkspaceTab | null;
+    if (tabFromUrl && tabFromUrl !== 'consultation' && WORKSPACE_TABS.includes(tabFromUrl)) {
+      this.activeTab.set(tabFromUrl);
+    }
 
     this.topbar.set([]);
+    this.editForm.valueChanges
+      .pipe(takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => this.scheduleSafetySave());
     void this.load();
   }
 
   ngOnDestroy(): void {
     this.stopAutosave();
     this.clearToastTimer();
+    // On quitte l'écran avec une saisie pas encore mise au brouillon : on l'enregistre avant de partir.
+    this.flushSafetySave();
+  }
+
+  /** Fermeture de l'onglet ou rechargement : on enregistre le brouillon et le navigateur demande confirmation. */
+  @HostListener('window:beforeunload', ['$event'])
+  onBeforeUnload(event: BeforeUnloadEvent): void {
+    const pendingDraft = this.safetySaveTimer !== null;
+    this.flushSafetySave();
+    if (pendingDraft || this.hasUnsavedEdits()) {
+      event.preventDefault();
+    }
+  }
+
+  /** Modifications d'une consultation existante pas encore enregistrées. */
+  hasUnsavedEdits(): boolean {
+    if (this.mode() !== 'edit' || this.isLoading() || this.loadError()) return false;
+    const active = this.consultation();
+    if (!active || this.savedSnapshot === null) return false;
+    return JSON.stringify(this.buildUpdatePayload(active)) !== this.savedSnapshot;
+  }
+
+  /** Mémorise l'état courant comme « enregistré ». */
+  private markSaved(): void {
+    const active = this.consultation();
+    this.savedSnapshot = active ? JSON.stringify(this.buildUpdatePayload(active)) : null;
+  }
+
+  /**
+   * Appelé par le routeur avant de quitter l'écran.
+   * Nouvelle consultation : rien à confirmer, la saisie reste dans le brouillon.
+   * Consultation existante modifiée : on demande avant de perdre les changements.
+   */
+  confirmLeave(): boolean {
+    if (!this.hasUnsavedEdits()) return true;
+    return window.confirm('Vos dernières modifications ne sont pas enregistrées.\n\nQuitter quand même cet écran ?');
+  }
+
+  /** Efface le brouillon retrouvé et repart d'une consultation vide. */
+  async discardDraft(): Promise<void> {
+    const patientId = this.patientId();
+    if (!patientId || this.mode() !== 'create' || this.isDiscardingDraft()) return;
+    if (!window.confirm('Effacer ce brouillon et repartir d\'une consultation vide ?')) return;
+
+    this.isDiscardingDraft.set(true);
+    this.cancelSafetySave();
+    this.safetySaveArmed = false;
+    try {
+      await this.api.deleteNewConsultationDraft(patientId);
+      this.restoredDraftAt.set(null);
+      this.lastSavedAt.set(null);
+      this.autosaveState.set('idle');
+      this.reasonSelections.set({});
+      this.pendingDocuments.set([]);
+      this.motifMainHtml.set('');
+      this.testsHtml.set('');
+      this.schemaHtml.set('');
+      this.treatmentsHtml.set('');
+      this.remarksHtml.set('');
+      await this.hydrateCreateMode();
+      this.hydrateEditors();
+    } catch {
+      this.saveError.set('Le brouillon n\'a pas pu être effacé. Réessayez.');
+    } finally {
+      this.isDiscardingDraft.set(false);
+      queueMicrotask(() => { this.safetySaveArmed = true; });
+    }
+  }
+
+  private scheduleSafetySave(): void {
+    if (!this.safetySaveArmed || this.mode() !== 'create') return;
+    this.cancelSafetySave();
+    this.safetySaveTimer = setTimeout(() => {
+      this.safetySaveTimer = null;
+      void this.persistDraft({ silent: true });
+    }, 3000);
+  }
+
+  private cancelSafetySave(): void {
+    if (this.safetySaveTimer !== null) {
+      clearTimeout(this.safetySaveTimer);
+      this.safetySaveTimer = null;
+    }
+  }
+
+  private flushSafetySave(): void {
+    if (this.safetySaveTimer === null) return;
+    this.cancelSafetySave();
+    void this.persistDraft({ silent: true });
   }
 
   // ── Navigation ─────────────────────────────────────────────────────────────
@@ -433,10 +570,81 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
 
   setTab(tab: WorkspaceTab): void {
     this.activeTab.set(tab);
+    this.syncTabToUrl();
     if (tab === 'consultation') {
       this.cdr.detectChanges();
       queueMicrotask(() => this.hydrateEditors());
     }
+  }
+
+  /** Paramètre d'URL de l'onglet affiché (vide pour l'onglet Consultation, celui par défaut). */
+  private tabQuery(): string {
+    const tab = this.activeTab();
+    return tab === 'consultation' ? '' : `onglet=${tab}`;
+  }
+
+  /**
+   * Inscrit l'onglet dans l'URL sans relancer de navigation : même mécanisme (Location.replaceState)
+   * que le passage de « nouvelle » à l'identifiant après le premier enregistrement, pour que les deux
+   * restent cohérents.
+   */
+  private syncTabToUrl(): void {
+    const [path, query = ''] = this.location.path().split('?');
+    const params = new URLSearchParams(query);
+    params.delete('onglet');
+    const tab = this.activeTab();
+    if (tab !== 'consultation') params.set('onglet', tab);
+    this.location.replaceState(path, params.toString());
+  }
+
+  /** Flèches gauche/droite, Début, Fin : navigation clavier dans la barre d'onglets. */
+  onTabKeydown(event: KeyboardEvent): void {
+    const index = WORKSPACE_TABS.indexOf(this.activeTab());
+    let next = index;
+    if (event.key === 'ArrowRight') next = (index + 1) % WORKSPACE_TABS.length;
+    else if (event.key === 'ArrowLeft') next = (index - 1 + WORKSPACE_TABS.length) % WORKSPACE_TABS.length;
+    else if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = WORKSPACE_TABS.length - 1;
+    else return;
+
+    event.preventDefault();
+    const tablist = event.currentTarget as HTMLElement;
+    this.setTab(WORKSPACE_TABS[next]);
+    setTimeout(() => tablist.querySelector<HTMLElement>(`#cw-tab-${WORKSPACE_TABS[next]}`)?.focus(), 0);
+  }
+
+  /**
+   * Clic sur « Enregistrer… » : si un champ obligatoire manque, on le dit et on y place le curseur
+   * au lieu de laisser un bouton grisé sans explication.
+   */
+  async submitSave(close: boolean): Promise<void> {
+    if (this.editForm.invalid) {
+      const controls = this.editForm.controls;
+      const missingStart = controls.startedAtLocal.invalid;
+      this.saveError.set(missingStart
+        ? 'Indiquez la date et l\'heure de début de la consultation.'
+        : 'Un champ est trop long ou mal rempli. Vérifiez votre saisie.');
+      const fieldId = missingStart ? 'cw-started-at'
+        : controls.practitioner.invalid ? 'cw-practitioner'
+        : controls.title.invalid ? 'cw-title'
+        : controls.profile.invalid ? 'cw-profile'
+        : 'cw-eva-before';
+      if (this.activeTab() !== 'consultation') this.setTab('consultation');
+      setTimeout(() => {
+        const host = document.getElementById(fieldId);
+        const target = host?.matches('input, select, textarea, button')
+          ? host
+          : host?.querySelector<HTMLElement>('button, input');
+        target?.focus();
+      }, 0);
+      return;
+    }
+    await this.save({ close });
+  }
+
+  /** Date d'un paiement en clair (« 08/12/2026 »). */
+  formatPaymentDate(iso: string): string {
+    return this.formatShortDate(iso) || String(iso ?? '').slice(0, 10);
   }
 
   // ── Profile & reasons ──────────────────────────────────────────────────────
@@ -513,7 +721,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     } else {
       color = this.interpolateColor('#fd7e14', '#dc3545', (n - 5) / 5);
     }
-    return `linear-gradient(to right, ${color} 0%, ${color} ${progress}%, #e9ecef ${progress}%, #e9ecef 100%)`;
+    return `linear-gradient(to right, ${color} 0%, ${color} ${progress}%, var(--border) ${progress}%, var(--border) 100%)`;
   }
 
   // ── Save ───────────────────────────────────────────────────────────────────
@@ -546,13 +754,15 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
       const payload = this.buildUpdatePayload(active);
       const updated = await this.api.updateConsultation(active.id, payload);
       this.consultation.set(updated);
+      // Seul ce qui vient d'être envoyé est « enregistré » : une frappe pendant l'envoi reste à enregistrer.
+      this.savedSnapshot = JSON.stringify(payload);
       this.lastSavedAt.set(Date.now());
       this.autosaveState.set('saved');
-      if (isAutoSave) this.showToast('Consultation sauvegardée automatiquement');
-      else if (!close) this.showToast('Consultation sauvegardée');
+      if (isAutoSave) this.showToast('Consultation enregistrée automatiquement');
+      else if (!close) this.showToast('Consultation enregistrée');
       if (close) this.goBack();
     } catch {
-      if (!isAutoSave) this.saveError.set('Impossible d\'enregistrer la consultation.');
+      if (!isAutoSave) this.saveError.set('La consultation n\'a pas pu être enregistrée. Vérifiez votre connexion, puis réessayez.');
       this.autosaveState.set('error');
     } finally {
       this.isSaving.set(false);
@@ -698,6 +908,12 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
   }
 
   removePendingDocument(tempKey: string): void {
+    const pending = this.pendingDocuments().find((d) => d.tempKey === tempKey);
+    if (pending && !window.confirm(
+      `Retirer la pièce jointe « ${pending.fileName} » ?\n\n`
+      + 'Elle n\'a pas encore été enregistrée avec la consultation. Le fichier reste sur votre ordinateur : vous pourrez le rajouter.'
+    )) return;
+
     this.pendingDocuments.update((items) => items.filter((d) => d.tempKey !== tempKey));
   }
 
@@ -707,7 +923,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
       const updated = await this.api.updatePatientDocument(documentRef, { title, comment });
       this.patientDocuments.update((items) => items.map((d) => d.documentRef === documentRef ? updated : d));
     } catch {
-      this.documentActionError.set('Impossible de sauvegarder les métadonnées du document.');
+      this.documentActionError.set('Les informations du document n\'ont pas pu être enregistrées.');
     } finally {
       this.isSavingDocumentMeta.update((s) => { const next = { ...s }; delete next[documentRef]; return next; });
     }
@@ -747,6 +963,14 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
   }
 
   async deleteDocument(documentRef: string): Promise<void> {
+    const target = this.patientDocuments().find((d) => d.documentRef === documentRef);
+    const targetName = String(target?.title || target?.fileName || '').trim();
+    const targetKind = target?.documentType === 'letter' ? 'le courrier' : 'le document';
+    if (!window.confirm(
+      `Supprimer ${targetKind}${targetName ? ` « ${targetName} »` : ''} ?\n\n`
+      + 'Il sera retiré du dossier du patient. Cette action est définitive.'
+    )) return;
+
     try {
       await this.api.deletePatientDocument(documentRef);
       this.patientDocuments.update((items) => items.filter((d) => d.documentRef !== documentRef));
@@ -771,6 +995,14 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
   }
 
   closeLetterCompose(): void {
+    // Un courrier déjà commencé n'est gardé nulle part : on demande avant de le jeter.
+    const draft = this.letterForm.getRawValue();
+    const hasTypedText = this.letterForm.dirty
+      && [draft.subject, draft.recipient, draft.content].some((value) => String(value ?? '').trim() !== '');
+    if (hasTypedText && !window.confirm(
+      'Abandonner ce courrier ?\n\nLe texte que vous avez saisi sera effacé. Cette action est définitive.'
+    )) return;
+
     this.isLetterComposeOpen.set(false);
   }
 
@@ -860,6 +1092,14 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
   }
 
   removePaymentSplit(id: string): void {
+    // Une ligne encore vide se retire sans question ; une ligne remplie demande confirmation.
+    const split = this.paymentSplits().find((s) => s.id === id);
+    const amount = Number(String(split?.amount ?? '').replace(',', '.'));
+    if (split && Number.isFinite(amount) && amount > 0 && !window.confirm(
+      `Retirer ce règlement de ${this.formatAmount(amount)} €${split.method ? ` par ${split.method}` : ''} ?\n\n`
+      + 'Rien n\'est encore enregistré : vous pourrez le saisir à nouveau.'
+    )) return;
+
     this.paymentSplits.update(splits => splits.filter(s => s.id !== id));
   }
 
@@ -1009,6 +1249,13 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     const billing = this.billingState();
     if (!billing) return;
 
+    const invoiceLabel = String(billing.invoiceNumber ?? '').trim();
+    if (!window.confirm(
+      `Annuler la facture${invoiceLabel ? ` n° ${invoiceLabel}` : ''} de ${this.formatAmount(billing.totalAmount)} € ?\n\n`
+      + 'Son PDF sera retiré du dossier du patient et les paiements enregistrés dessus seront effacés. '
+      + 'La facture restera dans la comptabilité avec la mention « annulée ». Cette action est définitive.'
+    )) return;
+
     this.documentActionError.set('');
     const documentRef = String(billing.invoiceDocumentRef ?? '').trim();
     if (documentRef) {
@@ -1080,7 +1327,8 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     this.isPaymentModalOpen.set(true);
   }
 
-  closePaymentModal(): void {
+  closePaymentModal(forceClose = false): void {
+    if (!forceClose && this.paymentForm.dirty && !window.confirm('Fermer sans enregistrer ?\n\nCe que vous avez saisi sera perdu.')) return;
     this.isPaymentModalOpen.set(false);
   }
 
@@ -1099,7 +1347,19 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     const isCheque = this.isChequeMethod(method);
     const paidAt = this.fromDateTimeLocal(raw.paidAtLocal);
 
-    if (!method || amount <= 0 || !paidAt || (isCheque && (!bankName || !chequeNumber))) return;
+    if (!method || amount <= 0 || !paidAt || (isCheque && (!bankName || !chequeNumber))) {
+      // Rien n'est envoyé (comme avant), mais on dit pourquoi et on place le curseur sur le champ à compléter.
+      const [fieldId, message] = !method ? ['cw-payment-method', 'Choisissez un moyen de paiement.']
+        : isCheque && !bankName ? ['cw-payment-bank', 'Indiquez la banque du chèque.']
+        : isCheque && !chequeNumber ? ['cw-payment-cheque', 'Indiquez le numéro du chèque.']
+        : amount <= 0 ? ['cw-payment-amount', 'Indiquez un montant supérieur à 0\u00a0€.']
+        : ['cw-payment-date', 'Indiquez la date du paiement.'];
+      this.documentActionError.set(message);
+      const host = document.getElementById(fieldId);
+      const target = host?.matches('input, select') ? host : host?.querySelector<HTMLElement>('button, input');
+      target?.focus();
+      return;
+    }
 
     const nextPayments = paymentId
       ? billing.payments.map((e) => e.id === paymentId
@@ -1127,7 +1387,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
         this.billingState.set(updatedState);
         this.persistBillingState(updatedState);
       }
-      this.closePaymentModal();
+      this.closePaymentModal(true);
     } catch {
       this.documentActionError.set('Impossible de mettre à jour le paiement.');
     } finally {
@@ -1139,6 +1399,14 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     if (!this.canManagePayments()) return;
     const billing = this.billingState();
     if (!billing || this.isSavingPayment()) return;
+
+    const payment = billing.payments.find((p) => p.id === paymentId);
+    if (!window.confirm(
+      (payment
+        ? `Supprimer le paiement de ${this.formatAmount(payment.amount)} €${payment.method ? ` par ${payment.method}` : ''} ?`
+        : 'Supprimer ce paiement ?')
+      + '\n\nLa facture ne sera plus comptée comme réglée pour ce montant. Cette action est définitive.'
+    )) return;
 
     const nextPayments = billing.payments.filter((p) => p.id !== paymentId);
     this.isSavingPayment.set(true);
@@ -1215,6 +1483,8 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
         queueMicrotask(() => {
           this.hydrateEditors();
           this.startAutosave();
+          // Armé après le remplissage initial : seules les saisies de l'utilisateur déclenchent le brouillon.
+          queueMicrotask(() => { this.safetySaveArmed = true; this.markSaved(); });
         });
       }
     }
@@ -1363,10 +1633,17 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
             title: doc.title, comment: doc.comment, contentBase64: doc.contentBase64, documentType: doc.documentType
           }))
         );
-        const updatedAtMs = Number(new Date(draft.updatedAt));
+        // Le serveur renvoie une heure UTC sans fuseau (« 2026-12-08 17:23:00 ») : on le précise,
+        // sinon le brouillon paraît vieux d'une ou deux heures.
+        const rawUpdatedAt = String(draft.updatedAt ?? '');
+        const isoUpdatedAt = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(rawUpdatedAt)
+          ? `${rawUpdatedAt.replace(' ', 'T')}Z`
+          : rawUpdatedAt;
+        const updatedAtMs = Number(new Date(isoUpdatedAt));
         if (!Number.isNaN(updatedAtMs)) {
           this.lastSavedAt.set(updatedAtMs);
           this.autosaveState.set('saved');
+          this.restoredDraftAt.set(updatedAtMs);
         }
       }
     } catch { /* Draft loading is non-blocking */ }
@@ -1421,18 +1698,28 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
       ]);
       this.patientDocuments.set(docs);
 
+      // La consultation existe désormais : l'écran passe en modification, pour qu'un
+      // second « Enregistrer » la mette à jour au lieu d'en créer une deuxième.
+      this.cancelSafetySave();
+      this.restoredDraftAt.set(null);
+      this.consultationId.set(created.id);
+      this.markSaved();
+      // L'onglet affiché (?onglet=…) reste dans l'adresse ; « premiere » n'a plus lieu d'être.
+      this.location.replaceState(`/patients/${patientId}/consultations/${created.id}`, this.tabQuery());
+
       if (navigateOnSuccess) this.goBack();
     } catch {
       this.autosaveState.set('idle');
-      this.saveError.set('Impossible de créer la consultation.');
+      this.saveError.set('La consultation n\'a pas pu être enregistrée. Vérifiez votre connexion, puis réessayez.');
     } finally {
       this.isCreating.set(false);
       this.isSaving.set(false);
     }
   }
 
-  private async persistDraft(options?: { manual?: boolean }): Promise<void> {
+  private async persistDraft(options?: { manual?: boolean; silent?: boolean }): Promise<void> {
     const isManual = options?.manual === true;
+    const isSilent = options?.silent === true;
     if (this.mode() !== 'create') return;
     const patientId = this.patientId();
     if (!patientId || this.editForm.invalid) return;
@@ -1446,9 +1733,9 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
       this.lastSavedAt.set(Date.now());
       this.autosaveState.set('saved');
       if (isManual) {
-        this.showToast('Brouillon sauvegardé', { force: true });
-      } else {
-        this.showToast('Brouillon sauvegardé automatiquement');
+        this.showToast('Brouillon enregistré', { force: true });
+      } else if (!isSilent) {
+        this.showToast('Brouillon enregistré automatiquement');
       }
     } catch {
       this.autosaveState.set('error');
@@ -1575,10 +1862,16 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     this.autosaveNowTick.set(Date.now());
     const intervalMs = this.getAutosaveIntervalMs();
     if (intervalMs === null) {
+      if (this.mode() === 'create') {
+        // Pas d'enregistrement périodique réglé : le filet de sécurité du brouillon reste actif.
+        if (this.autosaveState() === 'disabled') this.autosaveState.set('idle');
+        this.autosaveStatusTimer = setInterval(() => this.autosaveNowTick.set(Date.now()), 1000);
+        return;
+      }
       this.autosaveState.set('disabled');
       return;
     }
-    this.autosaveState.set('idle');
+    if (this.autosaveState() !== 'saved') this.autosaveState.set('idle');
     this.autosaveStatusTimer = setInterval(() => this.autosaveNowTick.set(Date.now()), 1000);
     this.autosaveTimer = setInterval(() => {
       if (this.mode() === 'edit' && !this.consultation()) return;

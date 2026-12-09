@@ -49,9 +49,9 @@
   }
 
   &.active {
-    background: #0d6efd;
-    color: #fff;
-    border-color: #0d6efd;
+    background: var(--accent);
+    color: var(--accent-contrast);
+    border-color: var(--accent);
   }
 
   &[disabled] {
@@ -108,7 +108,7 @@
 
   &.selected {
     background: var(--bs-tertiary-bg);
-    border-color: #0d6efd;
+    border-color: var(--accent);
   }
 }
 
@@ -126,7 +126,13 @@
   overflow: hidden;
   border: 1px solid var(--bs-border-color);
   border-radius: 0.25rem;
+  // Fond blanc voulu : c'est la « feuille » du schéma, exportée telle quelle dans le PDF
+  // (le squelette et les traits sont dessinés pour un fond clair, y compris en mode sombre).
   background: #fff;
+  // Pas de sélection de texte ni de menu contextuel tactile pendant le tracé.
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .canvas-bg {
@@ -145,6 +151,8 @@
   height: 100%;
   cursor: crosshair;
   touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .bg-switcher {

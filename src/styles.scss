@@ -1,5 +1,5 @@
 @use 'bootstrap/scss/bootstrap' with (
-  $primary: #4d92d1,
+  $primary: #3a68a8,
   $border-color: #dbe4ea
 );
 
@@ -12,8 +12,8 @@ html {
   --surface: #ffffff;
   --surface-2: #f1f4f8;
   --text: #1b2733;
-  --text-soft: #677584;
-  --accent: #3f6fb0;
+  --text-soft: #5c6979;
+  --accent: #3a68a8;
   --accent-soft: #e8f0f9;
   --accent-contrast: #ffffff;
   --secondary: #7c8ba0;
@@ -21,24 +21,25 @@ html {
   --shadow: 0 1px 2px rgba(27, 39, 51, 0.05), 0 6px 16px rgba(27, 39, 51, 0.04);
   --radius: 10px;
   --radius-sm: 8px;
-  --ok-text: #3f8f6d;
+  --ok-text: #2c7556;
   --ok-bg: #e6f5ef;
-  --warn-text: #b9822f;
+  --warn-text: #8a5a12;
   --warn-bg: #f4ead4;
-  --danger-text: #c0524a;
+  --danger-text: #a63a33;
   --danger-bg: #f6e0dd;
   /* Shorthand aliases used across the design system */
-  --ok: #3f8f6d;
+  --ok: #2c7556;
   --ok-soft: #e6f5ef;
-  --warn: #b9822f;
+  --warn: #8a5a12;
   --warn-soft: #f4ead4;
-  --danger: #c0524a;
+  --danger: #a63a33;
   --danger-soft: #f6e0dd;
   --font-head: 'Manrope', system-ui, sans-serif;
   --font-body: 'Manrope', system-ui, sans-serif;
 }
 
 html[data-theme='dark'] {
+  color-scheme: dark;
   --bg: #0f141a;
   --surface: #171d25;
   --surface-2: #1d2530;
@@ -71,8 +72,8 @@ html[data-theme='dark'] {
 :root {
   color-scheme: light;
   --bs-body-font-family: 'Manrope', system-ui, sans-serif;
-  --bs-primary: #4d92d1;
-  --bs-primary-rgb: 77, 146, 209;
+  --bs-primary: #3a68a8;
+  --bs-primary-rgb: 58, 104, 168;
   --bs-border-color: #dbe4ea;
   --app-bg: #edf3f7;
   --app-text: #23333f;
@@ -140,6 +141,150 @@ textarea {
   font: inherit;
 }
 
+/* ─── Règles d'interface communes à toute l'application ────────────────────── */
+
+/* Focus clavier : un anneau net sur tout élément atteint au clavier, jamais au clic. */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+:focus:not(:focus-visible) {
+  outline: none;
+}
+
+/* Les champs Bootstrap gardent leur halo, renforcé par le même anneau. */
+.form-control:focus-visible,
+.form-select:focus-visible,
+.form-check-input:focus-visible,
+.btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Zones de saisie riches (contenteditable) : l'anneau se place à l'intérieur du cadre. */
+[contenteditable='true']:focus-visible {
+  outline-offset: -2px;
+}
+
+/* Lien d'évitement : premier arrêt de la touche Tab, visible seulement au focus. */
+.skip-link {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 2000;
+  padding: 10px 16px;
+  background: var(--accent);
+  color: var(--accent-contrast);
+  border-radius: var(--radius-sm);
+  font-weight: 700;
+  text-decoration: none;
+  transform: translateY(-200%);
+
+  &:focus-visible {
+    transform: translateY(0);
+    outline-color: var(--text);
+  }
+}
+
+/* Texte réservé aux lecteurs d'écran (résumés de graphiques, libellés d'icônes). */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Titres : pas de mot seul sur la dernière ligne ; textes longs : pas de débordement. */
+h1, h2, h3, h4 {
+  text-wrap: balance;
+}
+
+p, li, td, dd {
+  overflow-wrap: break-word;
+}
+
+/* Un titre visé par un lien ne se cache pas sous la barre du haut. */
+:target,
+h2[id], h3[id] {
+  scroll-margin-top: 84px;
+}
+
+/* Tactile : pas de délai au double-tap, surbrillance de tap discrète. */
+a, button, input, select, textarea, label, summary, [role='button'], [role='tab'] {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+/* Fenêtres et menus : le défilement ne se propage pas à la page derrière. */
+.modal, .modal-body, .dropdown-menu, [role='dialog'], [role='dialog'] * {
+  overscroll-behavior: contain;
+}
+
+/* Listes déroulantes natives lisibles dans les deux thèmes (y compris Windows sombre). */
+select, option, optgroup {
+  background-color: var(--surface);
+  color: var(--text);
+}
+
+/* Champs désactivés : toujours lisibles. */
+.form-control:disabled,
+.form-select:disabled {
+  color: var(--text-soft);
+  opacity: 1;
+}
+
+::placeholder {
+  color: var(--text-soft);
+  opacity: 1;
+}
+
+/* Doigt ou stylet : cibles d'au moins 44 px. */
+@media (pointer: coarse) {
+  .btn:not(.btn-light):not(.btn-close),
+  .form-control,
+  .form-select,
+  .topbar-icon-btn,
+  .menu-btn,
+  [class*='-btn-primary'],
+  [class*='-btn-outline'],
+  [class*='-btn-ghost'],
+  [role='tab'] {
+    min-height: 44px;
+  }
+
+  .form-check-input {
+    width: 1.35em;
+    height: 1.35em;
+  }
+}
+
+/* Écrans à encoche : le contenu ne passe pas sous les zones système. */
+@supports (padding: max(0px)) {
+  body {
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+}
+
+/* « Réduire les animations » (réglage du système) : plus de mouvement, les états changent net. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
 .fa-fw {
   width: 1.25em;
 }
@@ -176,7 +321,7 @@ ngb-datepicker {
 
   /* Weekday column headers */
   .ngb-dp-weekday {
-    color: #adb5bd;
+    color: var(--text-soft);
     font-weight: 600;
     font-style: normal;
     font-size: 0.7rem;
@@ -279,7 +424,7 @@ ngb-datepicker {
     border: 1px solid var(--app-card-border);
     border-radius: 5px;
     background: var(--app-card-bg);
-    color: #6c757d;
+    color: var(--text-soft);
     cursor: pointer;
     transition: border-color 0.15s, color 0.15s;
 
@@ -340,6 +485,15 @@ html[data-bs-theme='dark'] {
 
   &:hover { color: var(--text); }
   &.active { color: var(--accent); border-bottom-color: var(--accent); }
-  &.modal-tab--warn { color: #d97706; }
-  &.modal-tab--warn.active { color: #d97706; border-bottom-color: #d97706; }
+  &.modal-tab--warn { color: var(--warn); }
+  &.modal-tab--warn.active { color: var(--warn); border-bottom-color: var(--warn); }
+}
+
+/* iPhone / iPad : un champ sous 16 px fait zoomer la page à chaque saisie. */
+@media (pointer: coarse) {
+  input:not([type='checkbox']):not([type='radio']):not([type='range']),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
 }

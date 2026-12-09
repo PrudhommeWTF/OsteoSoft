@@ -1,7 +1,6 @@
 import { ChangeDetectionStrategy, Component, OnDestroy, computed, effect, inject, signal } from '@angular/core';
-import { DatePipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { RouterLink } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
 import { ApiService } from '../../core/api.service';
 import {
@@ -54,7 +53,7 @@ type DepositCandidateGroup = {
 
 @Component({
   selector: 'app-billing-page',
-  imports: [DatePipe, FormsModule, RouterLink, BsTooltipDirective, DateRangePickerComponent, DatePickerComponent],
+  imports: [FormsModule, RouterLink, BsTooltipDirective, DateRangePickerComponent, DatePickerComponent],
   templateUrl: './billing.page.html',
   styleUrl: './billing.page.scss',
   host: {
@@ -65,11 +64,40 @@ type DepositCandidateGroup = {
 export class BillingPage implements OnDestroy {
   private static readonly EXPORT_HISTORY_STORAGE_KEY = 'billing-export-history-v1';
   private static readonly EXPORT_HISTORY_EXPIRATION_DAYS = 30;
+  // Messages de droits : disent quoi faire, pas seulement ce qui est refusé.
+  private static readonly NO_MANAGE_RIGHT_MESSAGE =
+    'Votre compte n\'a pas le droit de modifier la comptabilité. Demandez l\'accès au responsable du cabinet.';
+  private static readonly NO_EXPORT_RIGHT_MESSAGE =
+    'Votre compte n\'a pas le droit d\'exporter la comptabilité. Demandez l\'accès au responsable du cabinet.';
+  private static readonly RETRY_HINT = 'Vérifiez votre connexion puis réessayez.';
   private exportToastTimeout: ReturnType<typeof setTimeout> | null = null;
 
   private readonly api = inject(ApiService);
   private readonly authService = inject(AuthService);
   private readonly pdfBuilder = inject(PdfBuilderService);
+  private readonly router = inject(Router);
+  // Facultatif : absent dans les tests unitaires qui ne montent pas le routeur.
+  private readonly route = inject(ActivatedRoute, { optional: true });
+
+  // Affichage à l'écran uniquement (les PDF et exports gardent formatCurrency, sans espace insécable fine).
+  private static readonly SCREEN_PERCENT_FORMAT = new Intl.NumberFormat('fr-FR', {
+    style: 'percent',
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  });
+  private static readonly SCREEN_SIGNED_PERCENT_FORMAT = new Intl.NumberFormat('fr-FR', {
+    style: 'percent',
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+    signDisplay: 'always'
+  });
+  private readonly screenMoneyFormats = new Map<string, Intl.NumberFormat>();
+
+  // Annonce (lecteurs d'écran) du déplacement d'un bloc de facture au clavier.
+  readonly invoiceTemplateMoveAnnouncement = signal('');
+  // Vrai après un clic sur « Enregistrer » : on signale alors le premier champ à corriger.
+  private readonly expenseSubmitAttempted = signal(false);
+  private readonly paymentSubmitAttempted = signal(false);
 
   readonly tiles = signal<InvoiceSummaryTile[]>([]);
   readonly operations = signal<BillingOperation[]>([]);
@@ -142,6 +170,8 @@ export class BillingPage implements OnDestroy {
   readonly deposits = signal<BillingDepositListItem[]>([]);
   readonly depositCandidates = signal<BillingDepositCandidate[]>([]);
   readonly depositCandidateSearch = signal('');
+  /** État de la fenêtre du bordereau à son ouverture. */
+  private depositEditorBaseline: string | null = null;
   readonly isLoadingDeposits = signal(false);
   readonly isLoadingDepositCandidates = signal(false);
   readonly isDepositMenuOpen = signal(false);
@@ -188,14 +218,14 @@ export class BillingPage implements OnDestroy {
 
   readonly invoiceTemplateBlockOptions: Array<{ key: InvoiceTemplateBlockId; label: string }> = [
     { key: 'logo', label: 'Logo' },
-    { key: 'practitioner', label: 'Infos praticien' },
-    { key: 'patient', label: 'Infos patient' },
-    { key: 'invoiceMeta', label: 'Métadonnées facture' },
-    { key: 'lineItems', label: 'Lignes de facturation' },
+    { key: 'practitioner', label: 'Coordonnées du praticien' },
+    { key: 'patient', label: 'Coordonnées du patient' },
+    { key: 'invoiceMeta', label: 'Numéro et date de la facture' },
+    { key: 'lineItems', label: 'Détail des prestations' },
     { key: 'totals', label: 'Totaux' },
     { key: 'payment', label: 'Paiement' },
     { key: 'mentions', label: 'Mentions légales' },
-    { key: 'signature', label: 'Zone signature' }
+    { key: 'signature', label: 'Signature' }
   ];
 
   readonly officeLetterCommonVariables: Array<{ token: string; description: string }> = [
@@ -294,6 +324,93 @@ export class BillingPage implements OnDestroy {
       && amount > 0
       && this.prototypePaymentMethod().trim().length > 0
       && hasChequeFields;
+  });
+
+  // Explique ce qui manque quand le bouton « Enregistrer le paiement » est grisé.
+  readonly prototypePaymentMissingHint = computed(() => {
+    if (this.canRunPrototypeGroupedPayment()) {
+      return '';
+    }
+    if (this.selectedUnpaidInvoiceIds().length === 0) {
+      return 'Sélectionnez au moins une facture qui reste à régler.';
+    }
+    const amount = Number(this.prototypePaymentAmount());
+    if (!Number.isFinite(amount) || amount <= 0) {
+      return 'Indiquez un montant supérieur à 0.';
+    }
+    if (this.prototypePaymentMethod().trim().length === 0) {
+      return 'Choisissez un moyen de paiement.';
+    }
+    return 'Indiquez la banque et le numéro du chèque.';
+  });
+
+  // Premier champ à corriger dans la fenêtre « paiement » (mêmes règles que le message ci-dessus).
+  readonly paymentInvalidFieldId = computed(() => {
+    if (!this.paymentSubmitAttempted() || this.canRunPrototypeGroupedPayment() || this.selectedUnpaidInvoiceIds().length === 0) {
+      return null;
+    }
+    const amount = Number(this.prototypePaymentAmount());
+    if (!Number.isFinite(amount) || amount <= 0) {
+      return 'billing-payment-amount';
+    }
+    if (this.prototypePaymentMethod().trim().length === 0) {
+      return 'billing-payment-method';
+    }
+    return this.prototypePaymentBankName().trim().length === 0 ? 'billing-payment-bank' : 'billing-payment-cheque-number';
+  });
+
+  // Premier champ à corriger dans la fenêtre « dépense » (mêmes règles que saveExpense).
+  readonly expenseInvalidFieldId = computed(() => {
+    if (!this.expenseSubmitAttempted()) {
+      return null;
+    }
+    if (!this.expenseTitle().trim()) {
+      return 'billing-expense-title';
+    }
+    const amount = Number(this.expenseAmount());
+    return !Number.isFinite(amount) || amount <= 0 ? 'billing-expense-amount' : null;
+  });
+
+  // Fenêtre affichée au premier plan (identifiant de son conteneur), ou null si aucune.
+  readonly topOpenModalId = computed(() => {
+    if (this.isDepositEditorModalOpen()) {
+      return 'billing-deposit-editor-modal';
+    }
+    if (this.isDepositListModalOpen()) {
+      return 'billing-deposit-list-modal';
+    }
+    if (this.isExpenseModalOpen()) {
+      return 'billing-expense-modal';
+    }
+    if (this.consultationSelectionModal() !== null) {
+      return 'billing-consultation-selection-modal';
+    }
+    return null;
+  });
+
+  // Accessibilité : la fenêtre ouverte reçoit le focus, puis on le rend au bouton d'origine à la fermeture.
+  private modalReturnFocusElement: HTMLElement | null = null;
+  private readonly modalFocusEffect = effect(() => {
+    const modalId = this.topOpenModalId();
+    if (typeof document === 'undefined') {
+      return;
+    }
+    if (modalId === null) {
+      const origin = this.modalReturnFocusElement;
+      this.modalReturnFocusElement = null;
+      if (origin?.isConnected) {
+        // Un élément de menu refermé n'est plus focalisable : on revient au bouton du menu.
+        const target = origin.offsetParent === null
+          ? origin.closest('.dropdown')?.querySelector<HTMLElement>('.dropdown-toggle') ?? origin
+          : origin;
+        setTimeout(() => target.focus());
+      }
+      return;
+    }
+    if (this.modalReturnFocusElement === null && document.activeElement instanceof HTMLElement) {
+      this.modalReturnFocusElement = document.activeElement;
+    }
+    setTimeout(() => document.getElementById(modalId)?.focus());
   });
 
   readonly selectedDepositCandidates = computed(() => {
@@ -605,7 +722,40 @@ export class BillingPage implements OnDestroy {
     const now = new Date();
     this.fromDate.set(this.toDateInputValue(new Date(now.getFullYear(), now.getMonth(), 1)));
     this.toDate.set(this.toDateInputValue(new Date(now.getFullYear(), now.getMonth() + 1, 0)));
+    this.restoreStateFromUrl();
     void this.load();
+  }
+
+  // Période et onglet partagés dans l'adresse (?du=…&au=…&onglet=modele-facture) : un lien
+  // copié, un rechargement ou le bouton Précédent retrouvent le même écran.
+  private restoreStateFromUrl(): void {
+    const params = this.route?.snapshot.queryParamMap;
+    if (!params) {
+      return;
+    }
+    const isIsoDate = (value: string | null): value is string =>
+      !!value && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(new Date(value).getTime());
+    const from = params.get('du');
+    const to = params.get('au');
+    if (isIsoDate(from) && isIsoDate(to) && from <= to) {
+      this.fromDate.set(from);
+      this.toDate.set(to);
+    }
+    if (params.get('onglet') === 'modele-facture' && this.canCustomizeInvoiceTemplate()) {
+      void this.switchBillingTab('invoice-template', false);
+    }
+  }
+
+  private syncStateToUrl(queryParams: Record<string, string | null>): void {
+    if (!this.route) {
+      return;
+    }
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams,
+      queryParamsHandling: 'merge',
+      replaceUrl: true
+    }).catch(() => undefined);
   }
 
   ngOnDestroy(): void {
@@ -620,6 +770,7 @@ export class BillingPage implements OnDestroy {
     if (range) {
       this.fromDate.set(range.from);
       this.toDate.set(range.to);
+      this.syncStateToUrl({ du: range.from || null, au: range.to || null });
     }
     this.debtorPage.set(1);
     await this.load();
@@ -718,8 +869,86 @@ export class BillingPage implements OnDestroy {
     this.isExportMenuOpen.set(false);
   }
 
-  async switchBillingTab(tab: 'operations' | 'invoice-template'): Promise<void> {
+  // Échap ferme la fenêtre, sauf si un calendrier est ouvert par-dessus.
+  onModalEscape(event: Event, close: () => void): void {
+    const host = event.currentTarget as HTMLElement | null;
+    if (host?.querySelector('.os-dp-popup')) {
+      return;
+    }
+    close.call(this);
+  }
+
+  // Échap dans un menu de l'en-tête : on le referme et on rend le focus à son bouton.
+  closeActionMenu(event: Event, toggle: HTMLElement): void {
+    if (!this.isDepositMenuOpen() && !this.isExportMenuOpen()) {
+      return;
+    }
+    event.stopPropagation();
+    this.closeActionMenus();
+    toggle.focus();
+  }
+
+  // Entrée dans un champ ou clic sur le bouton principal d'une fenêtre. On ignore l'envoi
+  // tant qu'un calendrier est ouvert par-dessus (Entrée y sert à choisir une date).
+  onModalSubmit(event: Event, action: () => unknown): void {
+    const form = event.target as HTMLElement | null;
+    if (form?.querySelector('.os-dp-popup') || this.isSaving()) {
+      return;
+    }
+    void action.call(this);
+  }
+
+  async submitConsultationSelection(): Promise<void> {
+    if (this.consultationSelectionModal() === 'bulk-update') {
+      await this.applyBulkUpdate();
+      return;
+    }
+    this.paymentSubmitAttempted.set(true);
+    const invalidFieldId = this.paymentInvalidFieldId();
+    await this.applyPrototypeGroupedPayment();
+    this.focusFieldById(invalidFieldId);
+  }
+
+  async submitExpense(): Promise<void> {
+    this.expenseSubmitAttempted.set(true);
+    const invalidFieldId = this.expenseInvalidFieldId();
+    await this.saveExpense();
+    this.focusFieldById(invalidFieldId);
+  }
+
+  private focusFieldById(fieldId: string | null): void {
+    if (!fieldId || typeof document === 'undefined') {
+      return;
+    }
+    setTimeout(() => document.getElementById(fieldId)?.focus());
+  }
+
+  // Onglets : flèches gauche/droite, Début et Fin, comme attendu d'une barre d'onglets.
+  onBillingTabKeydown(event: KeyboardEvent): void {
+    const order: Array<'operations' | 'invoice-template'> = ['operations', 'invoice-template'];
+    const current = order.indexOf(this.activeBillingTab());
+    let next = current;
+    if (event.key === 'ArrowRight') {
+      next = (current + 1) % order.length;
+    } else if (event.key === 'ArrowLeft') {
+      next = (current - 1 + order.length) % order.length;
+    } else if (event.key === 'Home') {
+      next = 0;
+    } else if (event.key === 'End') {
+      next = order.length - 1;
+    } else {
+      return;
+    }
+    event.preventDefault();
+    void this.switchBillingTab(order[next]);
+    setTimeout(() => document.getElementById(`billing-tab-${order[next]}`)?.focus());
+  }
+
+  async switchBillingTab(tab: 'operations' | 'invoice-template', updateUrl = true): Promise<void> {
     this.activeBillingTab.set(tab);
+    if (updateUrl) {
+      this.syncStateToUrl({ onglet: tab === 'invoice-template' ? 'modele-facture' : null });
+    }
     if (tab === 'invoice-template' && this.fullOfficesCache().length === 0) {
       await this.loadFullOffices();
     }
@@ -773,17 +1002,25 @@ export class BillingPage implements OnDestroy {
         o.id === officeId ? { ...o, invoiceTemplateLayoutJson: result.invoiceTemplateLayoutJson } : o
       );
       this.fullOfficesCache.set(cache);
-      this.invoiceTemplateSaveSuccess.set('Template enregistré avec succès.');
+      this.invoiceTemplateSaveSuccess.set('Modèle de facture enregistré.');
       setTimeout(() => this.invoiceTemplateSaveSuccess.set(''), 3000);
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Erreur lors de la sauvegarde';
-      this.invoiceTemplateSaveError.set(msg);
+    } catch {
+      this.invoiceTemplateSaveError.set(`Le modèle de facture n'a pas pu être enregistré. ${BillingPage.RETRY_HINT}`);
     } finally {
       this.isSavingInvoiceTemplate.set(false);
     }
   }
 
   resetInvoiceTemplateLayout(): void {
+    const confirmed = window.confirm(
+      'Remettre la disposition d\'origine\u00a0?\n\n'
+      + 'Tous les blocs de la facture reprendront leur place de départ et vos réglages actuels seront perdus. '
+      + 'Vos factures ne changent pas tant que vous n\'avez pas cliqué sur «\u00a0Enregistrer\u00a0».'
+    );
+    if (!confirmed) {
+      return;
+    }
+
     this.invoiceTemplateLayout.set(this.createDefaultInvoiceTemplateLayout());
     this.selectedInvoiceTemplateBlockId.set(null);
   }
@@ -807,6 +1044,36 @@ export class BillingPage implements OnDestroy {
 
   selectInvoiceTemplateBlock(blockId: InvoiceTemplateBlockId | null): void {
     this.selectedInvoiceTemplateBlockId.set(blockId);
+  }
+
+  // Alternative clavier au glisser-déposer : Entrée/Espace sélectionne le bloc,
+  // les flèches le déplacent de 1 % (5 % avec Maj). La position est annoncée.
+  onInvoiceTemplateBlockKeydown(event: KeyboardEvent, blockId: InvoiceTemplateBlockId): void {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      this.selectInvoiceTemplateBlock(blockId);
+      return;
+    }
+    const step = event.shiftKey ? 5 : 1;
+    const moves: Record<string, { field: 'x' | 'y'; delta: number }> = {
+      ArrowLeft: { field: 'x', delta: -step },
+      ArrowRight: { field: 'x', delta: step },
+      ArrowUp: { field: 'y', delta: -step },
+      ArrowDown: { field: 'y', delta: step }
+    };
+    const move = moves[event.key];
+    if (!move) {
+      return;
+    }
+    event.preventDefault();
+    this.selectInvoiceTemplateBlock(blockId);
+    this.updateInvoiceTemplateBlock(blockId, move.field, String(this.invoiceTemplateBlockValue(blockId, move.field) + move.delta));
+    const label = this.invoiceTemplateLayout()[blockId].customLabel
+      || this.invoiceTemplateBlockOptions.find((block) => block.key === blockId)?.label
+      || 'Bloc';
+    this.invoiceTemplateMoveAnnouncement.set(
+      `${label}\u00a0: ${this.invoiceTemplateBlockValue(blockId, 'x')}\u00a0% depuis la gauche, ${this.invoiceTemplateBlockValue(blockId, 'y')}\u00a0% depuis le haut.`
+    );
   }
 
   toggleInvoiceTemplateBlockVisible(blockId: InvoiceTemplateBlockId): void {
@@ -949,7 +1216,7 @@ export class BillingPage implements OnDestroy {
 
   openConsultationSelectionModal(mode: 'bulk-update' | 'payment'): void {
     if (!this.canManageBilling()) {
-      this.errorMessage.set('Vous ne disposez pas du droit de modifier la comptabilité.');
+      this.errorMessage.set(BillingPage.NO_MANAGE_RIGHT_MESSAGE);
       return;
     }
 
@@ -959,6 +1226,7 @@ export class BillingPage implements OnDestroy {
     if (mode === 'payment' && this.selectedUnpaidInvoiceIds().length === 0) {
       return;
     }
+    this.paymentSubmitAttempted.set(false);
     if (mode === 'payment') {
       this.prototypePaymentAmount.set((this.selectedUnpaidAmountCents() / 100).toFixed(2));
       const paymentMethods = this.consultationPaymentMethodOptions();
@@ -975,7 +1243,7 @@ export class BillingPage implements OnDestroy {
 
   openExpenseModal(): void {
     if (!this.canManageBilling()) {
-      this.errorMessage.set('Vous ne disposez pas du droit de modifier la comptabilité.');
+      this.errorMessage.set(BillingPage.NO_MANAGE_RIGHT_MESSAGE);
       return;
     }
 
@@ -985,25 +1253,35 @@ export class BillingPage implements OnDestroy {
     this.expenseAmount.set('');
     this.expensePaymentMethod.set('');
     this.expenseNotes.set('');
+    this.expenseSubmitAttempted.set(false);
     this.errorMessage.set('');
     this.successMessage.set('');
     this.isExpenseModalOpen.set(true);
   }
 
-  closeExpenseModal(): void {
+  closeExpenseModal(forceClose = false): void {
+    // La date est préremplie : seuls les champs saisis à la main comptent.
+    const hasTypedSomething = [this.expenseTitle(), this.expenseAmount(), this.expensePaymentMethod(), this.expenseNotes()]
+      .some((value) => String(value ?? '').trim() !== '');
+    if (!forceClose && hasTypedSomething && !window.confirm('Fermer sans enregistrer\u00a0?\n\nCe que vous avez saisi sera perdu.')) {
+      return;
+    }
+
     this.isExpenseModalOpen.set(false);
   }
 
   async saveExpense(): Promise<void> {
     if (!this.canManageBilling()) {
-      this.errorMessage.set('Vous ne disposez pas du droit de modifier la comptabilité.');
+      this.errorMessage.set(BillingPage.NO_MANAGE_RIGHT_MESSAGE);
       return;
     }
 
     const title = this.expenseTitle().trim();
     const amount = Number(this.expenseAmount());
     if (!title || !Number.isFinite(amount) || amount <= 0) {
-      this.errorMessage.set('Saisissez un titre et un montant de depense valide.');
+      this.errorMessage.set(!title
+        ? 'Indiquez à quoi correspond la dépense (par exemple\u00a0: loyer, fournitures).'
+        : 'Indiquez le montant de la dépense (un nombre supérieur à 0).');
       return;
     }
 
@@ -1021,11 +1299,11 @@ export class BillingPage implements OnDestroy {
         paymentMethod: this.expensePaymentMethod().trim(),
         notes: this.expenseNotes().trim()
       });
-      this.successMessage.set('Depense enregistree.');
-      this.closeExpenseModal();
+      this.successMessage.set('Dépense enregistrée.');
+      this.closeExpenseModal(true);
       await this.load();
     } catch {
-      this.errorMessage.set('Impossible d\'enregistrer la depense.');
+      this.errorMessage.set(`La dépense n'a pas pu être enregistrée. ${BillingPage.RETRY_HINT}`);
     } finally {
       this.isSaving.set(false);
     }
@@ -1033,7 +1311,7 @@ export class BillingPage implements OnDestroy {
 
   async openDepositModal(type: 'cheque' | 'especes'): Promise<void> {
     if (!this.canManageBilling()) {
-      this.errorMessage.set('Vous ne disposez pas du droit de modifier la comptabilité.');
+      this.errorMessage.set(BillingPage.NO_MANAGE_RIGHT_MESSAGE);
       return;
     }
 
@@ -1055,11 +1333,12 @@ export class BillingPage implements OnDestroy {
 
   async openDepositEditorModal(mode: 'create' | 'edit', deposit?: BillingDepositListItem): Promise<void> {
     if (!this.canManageBilling()) {
-      this.errorMessage.set('Vous ne disposez pas du droit de modifier la comptabilité.');
+      this.errorMessage.set(BillingPage.NO_MANAGE_RIGHT_MESSAGE);
       return;
     }
 
     const type = this.depositModalType();
+    this.depositEditorBaseline = null;
     this.editingDepositId.set(mode === 'edit' ? (deposit?.id ?? null) : null);
 
     if (mode === 'create') {
@@ -1099,9 +1378,33 @@ export class BillingPage implements OnDestroy {
     } else {
       await this.loadDepositCandidates(type, this.editingDepositId());
     }
+    // État de départ, une fois les valeurs proposées chargées.
+    if (this.isDepositEditorModalOpen()) {
+      this.depositEditorBaseline = this.buildDepositEditorSnapshot();
+    }
   }
 
-  closeDepositEditorModal(): void {
+  /** Tout ce que la fenêtre du bordereau permet de modifier, pour savoir si quelque chose a changé. */
+  private buildDepositEditorSnapshot(): string {
+    return JSON.stringify([
+      this.depositOccurredAt(),
+      this.depositTitle(),
+      this.depositCode(),
+      this.depositBankName(),
+      this.depositAccountLabel(),
+      this.depositNotes(),
+      this.depositAmount(),
+      [...this.depositEditorCandidateIds()].sort()
+    ]);
+  }
+
+  closeDepositEditorModal(forceClose = false): void {
+    const hasChanges = this.depositEditorBaseline !== null && this.depositEditorBaseline !== this.buildDepositEditorSnapshot();
+    if (!forceClose && hasChanges && !window.confirm('Fermer sans enregistrer\u00a0?\n\nCe que vous avez saisi sera perdu.')) {
+      return;
+    }
+
+    this.depositEditorBaseline = null;
     this.isDepositEditorModalOpen.set(false);
     this.depositWizardStep.set(1);
   }
@@ -1117,11 +1420,11 @@ export class BillingPage implements OnDestroy {
       return;
     }
     if (step === 2 && !this.canProceedToDepositPointage()) {
-      this.errorMessage.set('Renseignez la configuration du bordereau avant le pointage.');
+      this.errorMessage.set('Indiquez la date de la remise avant de continuer.');
       return;
     }
     if (step === 3 && !this.canProceedToDepositRecap()) {
-      this.errorMessage.set('Sélectionnez au moins un paiement avant le récapitulatif.');
+      this.errorMessage.set('Cochez au moins un paiement à déposer avant de continuer.');
       return;
     }
     this.depositWizardStep.set(step);
@@ -1181,7 +1484,7 @@ export class BillingPage implements OnDestroy {
   toggleDepositCandidate(operationId: string, checked: boolean): void {
     const candidate = this.depositCandidates().find((item) => item.operationId === operationId);
     if (checked && candidate && !this.isCandidateCompatibleWithDepositType(candidate.paymentMethod, this.depositType())) {
-      this.showExportToast('Moyen de paiement incompatible avec ce type de remise.', 'error');
+      this.showExportToast('Ce paiement ne correspond pas à ce type de remise (chèques ou espèces).', 'error');
       return;
     }
 
@@ -1229,17 +1532,17 @@ export class BillingPage implements OnDestroy {
 
   async saveDepositEditor(): Promise<void> {
     if (!this.canManageBilling()) {
-      this.errorMessage.set('Vous ne disposez pas du droit de modifier la comptabilité.');
+      this.errorMessage.set(BillingPage.NO_MANAGE_RIGHT_MESSAGE);
       return;
     }
 
     const isEditing = this.editingDepositId() != null;
     if (!isEditing && this.depositEditorCandidateIds().length === 0) {
-      this.errorMessage.set('Sélectionnez au moins un paiement à pointer.');
+      this.errorMessage.set('Cochez au moins un paiement à déposer pour créer le bordereau.');
       return;
     }
     if (!isEditing && this.hasIncompatibleSelectedDepositCandidates()) {
-      this.errorMessage.set('La selection contient des paiements incompatibles avec le type de remise.');
+      this.errorMessage.set('Certains paiements cochés ne correspondent pas à ce type de remise. Décochez-les puis réessayez.');
       return;
     }
 
@@ -1249,7 +1552,7 @@ export class BillingPage implements OnDestroy {
       : Number((this.selectedDepositCandidateAmountCents() / 100).toFixed(2));
 
     if (!Number.isFinite(amount) || amount <= 0) {
-      this.errorMessage.set('Saisissez un montant de remise valide.');
+      this.errorMessage.set('Indiquez le montant de la remise (un nombre supérieur à 0).');
       return;
     }
 
@@ -1283,14 +1586,14 @@ export class BillingPage implements OnDestroy {
           currency: 'EUR',
           operationIds: this.depositEditorCandidateIds()
         });
-        this.successMessage.set('Bordereau enregistre.');
+        this.successMessage.set('Bordereau enregistré.');
       }
 
-      this.closeDepositEditorModal();
+      this.closeDepositEditorModal(true);
       await this.loadDeposits(this.depositModalType());
       await this.load();
     } catch {
-      this.errorMessage.set('Impossible d\'enregistrer le bordereau.');
+      this.errorMessage.set(`Le bordereau n'a pas pu être enregistré. ${BillingPage.RETRY_HINT}`);
     } finally {
       this.isSaving.set(false);
     }
@@ -1298,7 +1601,21 @@ export class BillingPage implements OnDestroy {
 
   async deleteDeposit(depositId: number): Promise<void> {
     if (!this.canManageBilling()) {
-      this.errorMessage.set('Vous ne disposez pas du droit de modifier la comptabilité.');
+      this.errorMessage.set(BillingPage.NO_MANAGE_RIGHT_MESSAGE);
+      return;
+    }
+
+    const deposit = this.deposits().find((item) => item.id === depositId);
+    const depositName = String(deposit?.title || deposit?.code || '').trim();
+    const isCash = (deposit?.type ?? this.depositModalType()) === 'especes';
+    const confirmed = window.confirm(
+      `Supprimer le bordereau${depositName ? ` «\u00a0${depositName}\u00a0»` : ''}\u00a0?\n\n`
+      + (isCash
+        ? 'Les espèces qu\'il contient redeviendront «\u00a0à déposer\u00a0». '
+        : 'Les chèques qu\'il contient redeviendront «\u00a0à déposer\u00a0». ')
+      + 'Cette action est définitive.'
+    );
+    if (!confirmed) {
       return;
     }
 
@@ -1307,11 +1624,11 @@ export class BillingPage implements OnDestroy {
     this.successMessage.set('');
     try {
       await this.api.deleteBillingDeposit(depositId);
-      this.successMessage.set('Bordereau supprime.');
+      this.successMessage.set('Bordereau supprimé.');
       await this.loadDeposits(this.depositModalType());
       await this.load();
     } catch {
-      this.errorMessage.set('Impossible de supprimer le bordereau.');
+      this.errorMessage.set(`Le bordereau n'a pas pu être supprimé. ${BillingPage.RETRY_HINT}`);
     } finally {
       this.isSaving.set(false);
     }
@@ -1328,7 +1645,7 @@ export class BillingPage implements OnDestroy {
       const pdf = this.buildDepositPdf(detail, JsPdf, profile);
       pdf.save(`bordereau-${detail.deposit.code || depositId}.pdf`);
     } catch {
-      this.errorMessage.set('Impossible de générer le PDF du bordereau.');
+      this.errorMessage.set('Le PDF du bordereau n\'a pas pu être créé. Réessayez dans un instant.');
     }
   }
 
@@ -1342,7 +1659,7 @@ export class BillingPage implements OnDestroy {
       const rows = await this.api.getBillingDeposits(type, this.selectedOfficeId());
       this.deposits.set(rows);
     } catch {
-      this.errorMessage.set('Impossible de charger la liste des remises.');
+      this.errorMessage.set(`La liste des remises n'a pas pu être chargée. ${BillingPage.RETRY_HINT}`);
     } finally {
       this.isLoadingDeposits.set(false);
     }
@@ -1354,7 +1671,7 @@ export class BillingPage implements OnDestroy {
       const rows = await this.api.getBillingDepositCandidates(type, this.selectedOfficeId(), currentDepositId);
       this.depositCandidates.set(rows);
     } catch {
-      this.errorMessage.set('Impossible de charger les paiements eligibles.');
+      this.errorMessage.set(`Les paiements à déposer n'ont pas pu être chargés. ${BillingPage.RETRY_HINT}`);
     } finally {
       this.isLoadingDepositCandidates.set(false);
     }
@@ -1453,13 +1770,13 @@ export class BillingPage implements OnDestroy {
     pdf.line(margin, y, pageWidth - margin, y);
     y += 7;
 
-    writeLine(`Bordereau ${detail.deposit.type === 'especes' ? 'd\'especes' : 'de cheques'}`, 13, 6, true);
+    writeLine(`Bordereau ${detail.deposit.type === 'especes' ? 'd\'espèces' : 'de chèques'}`, 13, 6, true);
     writeLine(`Code: ${detail.deposit.code || '-'}   Date: ${this.formatDateTime(detail.deposit.occurredAt)}`);
     writeLine(`Banque: ${detail.deposit.bankName || '-'}   Compte: ${detail.deposit.accountLabel || '-'}`);
     writeLine(`Montant: ${this.formatCurrency(detail.deposit.amountCents, detail.deposit.currency)}`, 10, 6, true);
 
     pdf.setFont('helvetica', 'bold');
-    pdf.text('Consultations / paiements rattaches', margin, y);
+    pdf.text('Consultations / paiements rattachés', margin, y);
     y += 6;
 
     for (const item of detail.items) {
@@ -1478,12 +1795,12 @@ export class BillingPage implements OnDestroy {
 
   async applyBulkUpdate(): Promise<void> {
     if (!this.canManageBilling()) {
-      this.errorMessage.set('Vous ne disposez pas du droit de modifier la comptabilité.');
+      this.errorMessage.set(BillingPage.NO_MANAGE_RIGHT_MESSAGE);
       return;
     }
 
     if (this.selectedOperationIds().length === 0) {
-      this.errorMessage.set('Sélectionnez au moins une opération.');
+      this.errorMessage.set('Cochez au moins une opération dans la liste.');
       return;
     }
 
@@ -1502,7 +1819,7 @@ export class BillingPage implements OnDestroy {
       this.closeConsultationSelectionModal();
       await this.load();
     } catch {
-      this.errorMessage.set('Impossible de mettre à jour les opérations.');
+      this.errorMessage.set(`Les opérations n'ont pas pu être modifiées. ${BillingPage.RETRY_HINT}`);
     } finally {
       this.isSaving.set(false);
     }
@@ -1510,12 +1827,12 @@ export class BillingPage implements OnDestroy {
 
   async deleteSelectedOperations(): Promise<void> {
     if (!this.canManageBilling()) {
-      this.errorMessage.set('Vous ne disposez pas du droit de modifier la comptabilité.');
+      this.errorMessage.set(BillingPage.NO_MANAGE_RIGHT_MESSAGE);
       return;
     }
 
     if (this.selectedOperationIds().length === 0) {
-      this.errorMessage.set('Sélectionnez au moins une opération.');
+      this.errorMessage.set('Cochez au moins une opération dans la liste.');
       return;
     }
 
@@ -1531,7 +1848,7 @@ export class BillingPage implements OnDestroy {
       this.selectedOperationIds.set([]);
       await this.load();
     } catch {
-      this.errorMessage.set('Impossible de supprimer les opérations.');
+      this.errorMessage.set(`Les opérations n'ont pas pu être supprimées. ${BillingPage.RETRY_HINT}`);
     } finally {
       this.isSaving.set(false);
     }
@@ -1539,12 +1856,12 @@ export class BillingPage implements OnDestroy {
 
   async applyPrototypeGroupedPayment(): Promise<void> {
     if (!this.canManageBilling()) {
-      this.errorMessage.set('Vous ne disposez pas du droit de modifier la comptabilité.');
+      this.errorMessage.set(BillingPage.NO_MANAGE_RIGHT_MESSAGE);
       return;
     }
 
     if (!this.canRunPrototypeGroupedPayment()) {
-      this.errorMessage.set('Renseignez un paiement valide et sélectionnez des consultations impayées.');
+      this.errorMessage.set(this.prototypePaymentMissingHint());
       return;
     }
 
@@ -1568,12 +1885,12 @@ export class BillingPage implements OnDestroy {
       });
 
       this.successMessage.set(
-        `Paiement ajoute: ${(result.allocatedAmountCents / 100).toFixed(2)} EUR repartis sur ${result.allocations.length} consultation(s).`
+        `Paiement enregistré\u00a0: ${this.formatMoney(result.allocatedAmountCents)} répartis sur ${result.allocations.length} consultation(s).`
       );
       this.closeConsultationSelectionModal();
       await this.load();
     } catch {
-      this.errorMessage.set('Impossible d\'appliquer le paiement groupé.');
+      this.errorMessage.set(`Le paiement n'a pas pu être enregistré. ${BillingPage.RETRY_HINT}`);
     } finally {
       this.isSaving.set(false);
     }
@@ -1582,7 +1899,7 @@ export class BillingPage implements OnDestroy {
   async exportOperations(format: 'json' | 'excel', mode: 'standard' | 'analytical' = 'standard'): Promise<void> {
     this.closeActionMenus();
     if (!this.canExportBilling()) {
-      this.errorMessage.set('Vous n\'avez pas le droit d\'exporter la comptabilité.');
+      this.errorMessage.set(BillingPage.NO_EXPORT_RIGHT_MESSAGE);
       return;
     }
 
@@ -1597,9 +1914,9 @@ export class BillingPage implements OnDestroy {
       const extension = format === 'json' ? 'json' : 'csv';
       const fileName = `comptabilite-${mode}-${new Date().toISOString().slice(0, 10)}.${extension}`;
       this.downloadBlob(blob, fileName);
-      this.successMessage.set('Export terminé.');
+      this.successMessage.set('Export terminé\u00a0: le fichier est dans vos téléchargements.');
     } catch {
-      this.errorMessage.set('Impossible d\'exporter la comptabilité.');
+      this.errorMessage.set(`L'export n'a pas pu être créé. ${BillingPage.RETRY_HINT}`);
     } finally {
       this.isSaving.set(false);
     }
@@ -1608,7 +1925,7 @@ export class BillingPage implements OnDestroy {
   async exportRecettesJournal(): Promise<void> {
     this.closeActionMenus();
     if (!this.canExportBilling()) {
-      this.errorMessage.set('Vous n\'avez pas le droit d\'exporter la comptabilité.');
+      this.errorMessage.set(BillingPage.NO_EXPORT_RIGHT_MESSAGE);
       return;
     }
 
@@ -1624,9 +1941,9 @@ export class BillingPage implements OnDestroy {
       });
       const fileName = `livre-recettes-${new Date().toISOString().slice(0, 10)}.csv`;
       this.downloadBlob(blob, fileName);
-      this.successMessage.set('Livre des recettes exporté.');
+      this.successMessage.set('Livre des recettes exporté\u00a0: le fichier est dans vos téléchargements.');
     } catch {
-      this.errorMessage.set('Impossible d\'exporter le livre des recettes.');
+      this.errorMessage.set(`Le livre des recettes n'a pas pu être exporté. ${BillingPage.RETRY_HINT}`);
     } finally {
       this.isSaving.set(false);
     }
@@ -1643,19 +1960,19 @@ export class BillingPage implements OnDestroy {
   async exportSnapshotPack(format: 'json' | 'excel'): Promise<void> {
     this.closeActionMenus();
     if (!this.canExportBilling()) {
-      this.errorMessage.set('Vous n\'avez pas le droit d\'exporter la comptabilité.');
-      this.showExportToast('Export non autorise.', 'error');
+      this.errorMessage.set(BillingPage.NO_EXPORT_RIGHT_MESSAGE);
+      this.showExportToast('Export non autorisé pour votre compte.', 'error');
       return;
     }
     if (this.isSnapshotExporting()) {
-      this.errorMessage.set('Un pack export est déjà en cours.');
-      this.showExportToast('Un pack est déjà en cours.', 'error');
+      this.errorMessage.set('Un export complet est déjà en cours. Patientez quelques instants.');
+      this.showExportToast('Un export complet est déjà en cours.', 'error');
       return;
     }
 
     const createdAt = new Date().toISOString();
     const sessionId = this.buildExportSessionId();
-    const label = `Pack ${format === 'json' ? 'JSON' : 'CSV'}`;
+    const label = `Export complet ${format === 'json' ? 'JSON' : 'CSV'}`;
 
     this.isSnapshotExporting.set(true);
     this.isSaving.set(true);
@@ -1670,8 +1987,8 @@ export class BillingPage implements OnDestroy {
       const extension = format === 'json' ? 'json' : 'csv';
       const datePart = new Date().toISOString().slice(0, 10);
       this.downloadBlob(blob, `snapshot-comptabilite-analytical-${datePart}-${sessionId}.${extension}`);
-      this.successMessage.set(`Pack export téléchargé (${label.toLowerCase()}).`);
-      this.showExportToast('Pack export terminé.', 'success');
+      this.successMessage.set(`${label} téléchargé\u00a0: le fichier est dans vos téléchargements.`);
+      this.showExportToast('Export complet terminé.', 'success');
       this.pushExportHistory({
         id: `${createdAt}-success-${Math.random().toString(36).slice(2, 8)}`,
         sessionId,
@@ -1681,8 +1998,8 @@ export class BillingPage implements OnDestroy {
         createdAt
       });
     } catch {
-      this.errorMessage.set('Impossible d\'exporter le pack.');
-      this.showExportToast('Échec du pack export.', 'error');
+      this.errorMessage.set(`L'export complet n'a pas pu être créé. ${BillingPage.RETRY_HINT}`);
+      this.showExportToast('L\'export complet a échoué.', 'error');
       this.pushExportHistory({
         id: `${createdAt}-error-${Math.random().toString(36).slice(2, 8)}`,
         sessionId,
@@ -1746,13 +2063,51 @@ export class BillingPage implements OnDestroy {
     }).format(date);
   }
 
+  // Réservé aux PDF et aux exports (jsPDF ne rend pas l'espace insécable fine d'Intl).
   formatCurrency(cents: number, currency = 'EUR'): string {
     return `${(Number(cents ?? 0) / 100).toFixed(2)} ${currency}`;
   }
 
+  // Montant affiché à l'écran, à la française : « 60,00 € ».
+  formatMoney(cents: number, currency = 'EUR'): string {
+    const code = String(currency || 'EUR').trim().toUpperCase() || 'EUR';
+    let format = this.screenMoneyFormats.get(code);
+    if (!format) {
+      try {
+        format = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: code });
+      } catch {
+        // Devise inconnue d'Intl : on retombe sur l'euro plutôt que de casser l'affichage.
+        format = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' });
+      }
+      this.screenMoneyFormats.set(code, format);
+    }
+    return format.format(Number(cents ?? 0) / 100);
+  }
+
+  // Les chiffres clés arrivent du serveur déjà mis en forme (« 60.00 EUR ») : on les
+  // remet à la française pour l'écran, sans toucher aux autres textes.
+  formatTileValue(value: string): string {
+    const match = /^(-?\d+(?:\.\d+)?) ([A-Z]{3})$/.exec(String(value ?? '').trim());
+    return match ? this.formatMoney(Math.round(Number(match[1]) * 100), match[2]) : value;
+  }
+
+  // Évolution en pourcentage, avec son signe : « +12,50 % ».
   formatPercent(value: number): string {
     const normalized = Number.isFinite(value) ? value : 0;
-    return `${normalized >= 0 ? '+' : ''}${normalized.toFixed(2)}%`;
+    return BillingPage.SCREEN_SIGNED_PERCENT_FORMAT.format(normalized / 100);
+  }
+
+  // Taux simple (rétrocession) : « 30,00 % ».
+  formatRate(value: number): string {
+    const normalized = Number.isFinite(value) ? value : 0;
+    return BillingPage.SCREEN_PERCENT_FORMAT.format(normalized / 100);
+  }
+
+  debtorAriaSort(sortBy: 'name' | 'invoices' | 'outstanding'): 'ascending' | 'descending' | null {
+    if (this.debtorSort() !== sortBy) {
+      return null;
+    }
+    return this.debtorSortDirection() === 'asc' ? 'ascending' : 'descending';
   }
 
   operationPaymentLabel(operation: BillingOperation): string {
@@ -1760,9 +2115,9 @@ export class BillingPage implements OnDestroy {
       return 'Fiche patient';
     }
     if (operation.paymentRef.type === 'expense') {
-      return `Depense #${operation.paymentRef.expenseId}`;
+      return `Dépense n° ${operation.paymentRef.expenseId}`;
     }
-    return `Remise #${operation.paymentRef.depositId}`;
+    return `Remise n° ${operation.paymentRef.depositId}`;
   }
 
   private async load(): Promise<void> {
@@ -1789,7 +2144,7 @@ export class BillingPage implements OnDestroy {
       this.billingInsights.set(insightsResult.status === 'fulfilled' ? insightsResult.value : null);
       this.billingForecast.set(forecastResult.status === 'fulfilled' ? forecastResult.value : null);
     } catch {
-      this.errorMessage.set('Impossible de charger les operations comptables.');
+      this.errorMessage.set(`Les opérations n'ont pas pu être chargées. ${BillingPage.RETRY_HINT}`);
     } finally {
       this.isLoading.set(false);
     }
@@ -1844,6 +2199,19 @@ export class BillingPage implements OnDestroy {
   }
 
   clearExportHistory(): void {
+    const count = this.exportHistory().length;
+    if (count === 0) {
+      return;
+    }
+    const confirmed = window.confirm(
+      `Vider l'historique des exports (${count} ligne${count > 1 ? 's' : ''})\u00a0?\n\n`
+      + 'La liste sera effacée sans passer par la corbeille. Cette action est définitive. '
+      + 'Les fichiers déjà téléchargés sur votre ordinateur ne sont pas supprimés.'
+    );
+    if (!confirmed) {
+      return;
+    }
+
     this.exportHistory.set([]);
     this.persistExportHistory([]);
   }
@@ -1854,26 +2222,35 @@ export class BillingPage implements OnDestroy {
     const removed = current.length - cleaned.length;
     
     if (removed > 0) {
+      const confirmed = window.confirm(
+        `Retirer de l'historique ${removed} export${removed > 1 ? 's' : ''} de plus de ${BillingPage.EXPORT_HISTORY_EXPIRATION_DAYS}\u00a0jours\u00a0?\n\n`
+        + 'Ces lignes seront effacées sans passer par la corbeille. Cette action est définitive. '
+        + 'Les fichiers déjà téléchargés sur votre ordinateur ne sont pas supprimés.'
+      );
+      if (!confirmed) {
+        return;
+      }
+
       this.exportHistory.set(cleaned);
       this.persistExportHistory(cleaned);
-      this.showExportToast(`${removed} ancien(s) export(s) supprime(s).`, 'success');
+      this.showExportToast(`${removed} ancien(s) export(s) retiré(s) de l'historique.`, 'success');
     } else {
-      this.showExportToast('Aucun export ancien à nettoyer.', 'success');
+      this.showExportToast('Aucun export de plus de 30 jours à retirer.', 'success');
     }
   }
 
   async copyExportSessionId(sessionId: string): Promise<void> {
     const normalized = String(sessionId ?? '').trim();
     if (!normalized) {
-      this.showExportToast('Session invalide.', 'error');
+      this.showExportToast('Cet export n\'a pas de référence à copier.', 'error');
       return;
     }
 
     try {
       await navigator.clipboard.writeText(normalized);
-      this.showExportToast(`Session ${normalized} copiée.`, 'success');
+      this.showExportToast(`Référence ${normalized} copiée.`, 'success');
     } catch {
-      this.showExportToast('Impossible de copier la session.', 'error');
+      this.showExportToast('La référence n\'a pas pu être copiée.', 'error');
     }
   }
 
@@ -1904,7 +2281,7 @@ export class BillingPage implements OnDestroy {
   async copySelectedExportSessionIds(): Promise<void> {
     const selected = this.selectedExportIds();
     if (selected.size === 0) {
-      this.showExportToast('Aucun export sélectionné.', 'error');
+      this.showExportToast('Cochez d\'abord au moins un export.', 'error');
       return;
     }
 
@@ -1917,16 +2294,16 @@ export class BillingPage implements OnDestroy {
 
     try {
       await navigator.clipboard.writeText(sessionIds);
-      this.showExportToast(`${selected.size} session(s) copiée(s).`, 'success');
+      this.showExportToast(`${selected.size} référence(s) copiée(s).`, 'success');
     } catch {
-      this.showExportToast('Impossible de copier les sessions.', 'error');
+      this.showExportToast('Les références n\'ont pas pu être copiées.', 'error');
     }
   }
 
   showDeleteExportConfirm(): void {
     const count = this.selectedExportIds().size;
     if (count === 0) {
-      this.showExportToast('Aucun export sélectionné.', 'error');
+      this.showExportToast('Cochez d\'abord au moins un export.', 'error');
       return;
     }
     this.deleteExportConfirmCount.set(count);
@@ -2015,7 +2392,7 @@ export class BillingPage implements OnDestroy {
     this.exportTrash.set(filtered);
     this.persistExportTrash(filtered);
 
-    this.showExportToast('1 export restaure de la corbeille.', 'success');
+    this.showExportToast('1 export restauré depuis la corbeille.', 'success');
   }
 
   restoreAllFromTrash(): void {
@@ -2049,7 +2426,7 @@ export class BillingPage implements OnDestroy {
     this.exportTrash.set([]);
     this.persistExportTrash([]);
 
-    this.showExportToast(`${trash.length} export(s) restaure(s) de la corbeille.`, 'success');
+    this.showExportToast(`${trash.length} export(s) restauré(s) depuis la corbeille.`, 'success');
   }
 
   private emptyTrashNow(): void {
@@ -2134,7 +2511,7 @@ export class BillingPage implements OnDestroy {
   exportSelectedHistoryCsv(): void {
     const selected = this.selectedExportIds();
     if (selected.size === 0) {
-      this.showExportToast('Aucun élément sélectionné.', 'error');
+      this.showExportToast('Cochez d\'abord au moins un export.', 'error');
       return;
     }
 
@@ -2164,7 +2541,7 @@ export class BillingPage implements OnDestroy {
   exportSelectedHistoryJson(): void {
     const selected = this.selectedExportIds();
     if (selected.size === 0) {
-      this.showExportToast('Aucun élément sélectionné.', 'error');
+      this.showExportToast('Cochez d\'abord au moins un export.', 'error');
       return;
     }
 
@@ -2228,7 +2605,7 @@ export class BillingPage implements OnDestroy {
         .map((item) => ({
           id: String(item.id ?? `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`),
           sessionId: String(item.sessionId ?? this.buildExportSessionId()),
-          label: String(item.label ?? 'Pack export'),
+          label: String(item.label ?? 'Export complet'),
           operationsFormat: item.operationsFormat === 'json' ? 'json' as const : 'excel' as const,
           status: item.status === 'error' ? 'error' as const : 'success' as const,
           createdAt: String(item.createdAt ?? new Date().toISOString())
@@ -2282,7 +2659,7 @@ export class BillingPage implements OnDestroy {
         .map((item) => ({
           id: String(item.id ?? `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`),
           sessionId: String(item.sessionId ?? this.buildExportSessionId()),
-          label: String(item.label ?? 'Pack export'),
+          label: String(item.label ?? 'Export complet'),
           operationsFormat: item.operationsFormat === 'json' ? 'json' as const : 'excel' as const,
           status: item.status === 'error' ? 'error' as const : 'success' as const,
           createdAt: String(item.createdAt ?? new Date().toISOString()),

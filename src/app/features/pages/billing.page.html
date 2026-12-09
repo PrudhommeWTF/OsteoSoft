@@ -1,6 +1,6 @@
 <div class="fac-header">
   <div class="fac-header-left">
-    <p class="fac-subtitle">Suivi des opérations débit/crédit du cabinet et des praticiens.</p>
+    <p class="fac-subtitle">Suivez ce qui entre (recettes) et ce qui sort (dépenses) de votre cabinet.</p>
   </div>
 
   <div class="fac-header-right">
@@ -8,78 +8,88 @@
       <button type="button" class="fac-btn-primary" (click)="openExpenseModal()">
         <i class="fa-solid fa-plus" aria-hidden="true"></i>Ajouter une dépense
       </button>
-      <div class="dropdown" (click)="$event.stopPropagation()">
+      <div class="dropdown" (keydown.escape)="closeActionMenu($event, depositMenuToggle)">
         <button
+          #depositMenuToggle
           type="button"
           class="fac-btn-outline dropdown-toggle"
           [class.show]="isDepositMenuOpen()"
           [attr.aria-expanded]="isDepositMenuOpen()"
-          aria-label="Ouvrir le menu des remises"
-          (click)="toggleDepositMenu()">
-          <i class="fa-solid fa-building-columns" aria-hidden="true"></i>Remises
+          aria-haspopup="true"
+          aria-controls="billing-deposit-menu"
+          title="Chèques ou espèces déposés à la banque"
+          (click)="$event.stopPropagation(); toggleDepositMenu()">
+          <i class="fa-solid fa-building-columns" aria-hidden="true"></i>Remises en banque
         </button>
-        <ul class="dropdown-menu" [class.show]="isDepositMenuOpen()">
+        <ul id="billing-deposit-menu" class="dropdown-menu fac-menu" [class.show]="isDepositMenuOpen()">
           <li>
             <button type="button" class="dropdown-item" (click)="openDepositModal('cheque')">
-              <i class="fa-solid fa-money-check-dollar me-2"></i>Remise de chèques
+              <i class="fa-solid fa-money-check-dollar me-2" aria-hidden="true"></i>Remise de chèques
             </button>
           </li>
           <li>
             <button type="button" class="dropdown-item" (click)="openDepositModal('especes')">
-              <i class="fa-solid fa-money-bill-wave me-2"></i>Remise d'espèces
+              <i class="fa-solid fa-money-bill-wave me-2" aria-hidden="true"></i>Remise d'espèces
             </button>
           </li>
         </ul>
       </div>
     }
     @if (canExportBilling()) {
-      <div class="dropdown" (click)="$event.stopPropagation()">
+      <div class="dropdown" (keydown.escape)="closeActionMenu($event, exportMenuToggle)">
         <button
+          #exportMenuToggle
           type="button"
           class="fac-btn-outline dropdown-toggle"
           [class.show]="isExportMenuOpen()"
           [attr.aria-expanded]="isExportMenuOpen()"
-          aria-label="Ouvrir le menu des exports"
-          (click)="toggleExportMenu()">
-          <i class="fa-solid fa-file-export" aria-hidden="true"></i>Exports
+          aria-haspopup="true"
+          aria-controls="billing-export-menu"
+          title="Télécharger vos opérations dans un fichier"
+          (click)="$event.stopPropagation(); toggleExportMenu()">
+          <i class="fa-solid fa-file-export" aria-hidden="true"></i>Exporter
         </button>
-        <ul class="dropdown-menu dropdown-menu-end" [class.show]="isExportMenuOpen()">
+        <ul id="billing-export-menu" class="dropdown-menu dropdown-menu-end fac-menu" [class.show]="isExportMenuOpen()">
+          <li><span class="dropdown-header">Liste des opérations</span></li>
           <li>
             <button type="button" class="dropdown-item" (click)="exportOperations('excel', 'standard')">
-              <i class="fa-solid fa-file-excel me-2"></i>Export Excel
+              <i class="fa-solid fa-file-excel me-2" aria-hidden="true"></i>Pour Excel (fichier CSV)
             </button>
           </li>
           <li>
             <button type="button" class="dropdown-item" (click)="exportOperations('json', 'standard')">
-              <i class="fa-solid fa-file-code me-2"></i>Export JSON
+              <i class="fa-solid fa-file-code me-2" aria-hidden="true"></i>Format technique (JSON)
             </button>
           </li>
           <li><hr class="dropdown-divider" /></li>
+          <li><span class="dropdown-header">Liste détaillée (analytique)</span></li>
           <li>
             <button type="button" class="dropdown-item" (click)="exportOperations('excel', 'analytical')">
-              <i class="fa-solid fa-chart-line me-2"></i>Export Excel analytique
+              <i class="fa-solid fa-chart-line me-2" aria-hidden="true"></i>Pour Excel (fichier CSV)
             </button>
           </li>
           <li>
             <button type="button" class="dropdown-item" (click)="exportOperations('json', 'analytical')">
-              <i class="fa-solid fa-database me-2"></i>Export JSON analytique
+              <i class="fa-solid fa-database me-2" aria-hidden="true"></i>Format technique (JSON)
             </button>
           </li>
           <li><hr class="dropdown-divider" /></li>
+          <li><span class="dropdown-header">Pour votre déclaration</span></li>
           <li>
             <button type="button" class="dropdown-item" [disabled]="isSaving()" (click)="exportRecettesJournal()">
-              <i class="fa-solid fa-book me-2"></i>Livre des recettes (micro-BNC)
+              <i class="fa-solid fa-book me-2" aria-hidden="true"></i>Livre des recettes (micro-BNC)
             </button>
           </li>
           <li><hr class="dropdown-divider" /></li>
+          <li><span class="dropdown-header">Export complet, gardé dans l'historique</span></li>
           <li>
             <button type="button" class="dropdown-item" [disabled]="isSnapshotExporting() || isSaving()" (click)="exportSnapshotPack('excel')">
-              <i class="fa-solid fa-box-archive me-2"></i>Pack export CSV
+              <i class="fa-solid fa-box-archive me-2" aria-hidden="true"></i>Pour Excel (fichier CSV)
             </button>
           </li>
           <li>
             <button type="button" class="dropdown-item" [disabled]="isSnapshotExporting() || isSaving()" (click)="exportSnapshotPack('json')">
-              <i class="fa-solid fa-box-open me-2"></i>Pack export JSON
+              <i class="fa-solid fa-box-open me-2" aria-hidden="true"></i>Format technique (JSON)
             </button>
           </li>
         </ul>
@@ -89,21 +99,31 @@
 </div>
 
 @if (isExportToastVisible()) {
-  <section class="mb-3" aria-label="Notification export">
+  <section class="mb-3" aria-label="Notification" role="status" aria-live="polite">
     <div [class]="exportToastType() === 'success' ? 'alert alert-success py-2 mb-0' : 'alert alert-danger py-2 mb-0'">
       {{ exportToastMessage() }}
     </div>
   </section>
 }
 
+@if (errorMessage() && topOpenModalId() === null) {
+  <div class="alert alert-danger py-2 mb-3" role="alert">{{ errorMessage() }}</div>
+}
+@if (successMessage() && topOpenModalId() === null) {
+  <div class="alert alert-success py-2 mb-3" role="status">{{ successMessage() }}</div>
+}
+
 @if (canCustomizeInvoiceTemplate()) {
-  <nav class="fac-tabs" role="tablist">
+  <div class="fac-tabs" role="tablist" aria-label="Sections de la comptabilité">
     <button
       type="button"
       class="fac-tab"
       role="tab"
       [class.active]="activeBillingTab() === 'operations'"
+      id="billing-tab-operations"
       [attr.aria-selected]="activeBillingTab() === 'operations'"
+      [attr.tabindex]="activeBillingTab() === 'operations' ? 0 : -1"
+      (keydown)="onBillingTabKeydown($event)"
       (click)="switchBillingTab('operations')">
       <i class="fa-solid fa-list-check" aria-hidden="true"></i>Opérations
     </button>
@@ -112,19 +132,24 @@
       class="fac-tab"
       role="tab"
       [class.active]="activeBillingTab() === 'invoice-template'"
+      id="billing-tab-invoice-template"
       [attr.aria-selected]="activeBillingTab() === 'invoice-template'"
+      [attr.tabindex]="activeBillingTab() === 'invoice-template' ? 0 : -1"
+      (keydown)="onBillingTabKeydown($event)"
       (click)="switchBillingTab('invoice-template')">
-      <i class="fa-solid fa-file-invoice" aria-hidden="true"></i>Template facture
+      <i class="fa-solid fa-file-invoice" aria-hidden="true"></i>Modèle de facture
     </button>
-  </nav>
+  </div>
 }
 
 @if (activeBillingTab() === 'invoice-template') {
   <section class="card mb-3">
     <div class="card-header d-flex flex-wrap align-items-center justify-content-between gap-2">
-      <h5 class="mb-0"><i class="fa-solid fa-file-invoice me-2"></i>Template facture PDF</h5>
+      <h2 class="h5 mb-0"><i class="fa-solid fa-file-invoice me-2" aria-hidden="true"></i>Modèle de facture (PDF)</h2>
       @if (fullOfficesCache().length > 1) {
         <select class="form-select form-select-sm" style="max-width:280px"
+          name="invoice-template-office" autocomplete="off"
+          aria-label="Cabinet dont vous réglez la facture"
           [value]="invoiceTemplateSelectedOfficeId() ?? ''"
           (change)="onInvoiceTemplateOfficeChange(+$any($event.target).value)">
           @for (office of fullOfficesCache(); track office.id) {
@@ -135,32 +160,32 @@
     </div>
     <div class="card-body">
       @if (isLoadingFullOffices()) {
-        <div class="text-center text-secondary py-4">
-          <span class="spinner-border spinner-border-sm me-2"></span>Chargement...
+        <div class="text-center text-secondary py-4" role="status">
+          <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Chargement…
         </div>
       } @else if (fullOfficesCache().length === 0) {
-        <p class="text-secondary mb-0">Aucun cabinet disponible.</p>
+        <p class="text-secondary mb-0">Aucun cabinet n'est disponible. Le modèle de facture se règle cabinet par cabinet&nbsp;: il apparaîtra ici dès qu'un cabinet vous sera attribué.</p>
       } @else {
         @if (invoiceTemplateSaveSuccess()) {
-          <div class="alert alert-success py-2 mb-3">{{ invoiceTemplateSaveSuccess() }}</div>
+          <div class="alert alert-success py-2 mb-3" role="status">{{ invoiceTemplateSaveSuccess() }}</div>
         }
-        @if (invoiceTemplateSaveError()) {
-          <div class="alert alert-danger py-2 mb-3">{{ invoiceTemplateSaveError() }}</div>
-        }
+        <p class="text-secondary small mb-3">
+          Choisissez ce qui apparaît sur vos factures. Dans l'aperçu, faites glisser un bloc pour le déplacer&nbsp;; cliquez dessus pour changer son titre, sa taille ou sa couleur. Au clavier&nbsp;: sélectionnez un bloc de l'aperçu, puis déplacez-le avec les flèches (Maj + flèche pour aller plus vite).
+        </p>
 
         <!-- Global settings -->
         <div class="card mb-3">
           <div class="card-body py-2">
             <div class="row g-2 align-items-end">
               <div class="col-12 col-md-3">
-                <label class="form-label small mb-1">Couleur principale</label>
-                <input type="color" class="form-control form-control-sm" style="height:2.1rem"
+                <label class="form-label small mb-1" for="billing-invoice-primary-color">Couleur principale</label>
+                <input id="billing-invoice-primary-color" type="color" name="invoice-primary-color" class="form-control form-control-sm" style="height:2.1rem"
                   [value]="invoiceTemplateLayout()._global.primaryColor"
                   (input)="updateInvoiceTemplateGlobalSetting('primaryColor', $any($event.target).value || '#4d92d1')" />
               </div>
               <div class="col-12 col-md-3">
-                <label class="form-label small mb-1">Police</label>
-                <select class="form-select form-select-sm"
+                <label class="form-label small mb-1" for="billing-invoice-font-family">Police d'écriture</label>
+                <select id="billing-invoice-font-family" name="invoice-font-family" autocomplete="off" class="form-select form-select-sm"
                   [value]="invoiceTemplateLayout()._global.fontFamily"
                   (change)="updateInvoiceTemplateGlobalSetting('fontFamily', $any($event.target).value)">
                   <option value="helvetica">Helvetica</option>
@@ -169,17 +194,17 @@
                 </select>
               </div>
               <div class="col-12 col-md-4">
-                <label class="form-label small mb-1">Pied de page</label>
-                <input type="text" class="form-control form-control-sm" maxlength="200" placeholder="Texte de pied de page..."
+                <label class="form-label small mb-1" for="billing-invoice-footer-text">Texte en bas de page (facultatif)</label>
+                <input id="billing-invoice-footer-text" type="text" class="form-control form-control-sm" maxlength="200" name="invoice-footer-text" autocomplete="off" placeholder="Ex.&nbsp;: Merci de votre confiance…"
                   [value]="invoiceTemplateLayout()._global.footerText"
                   (input)="updateInvoiceTemplateGlobalSetting('footerText', $any($event.target).value || '')" />
               </div>
               <div class="col-12 col-md-2">
                 <div class="form-check">
-                  <input class="form-check-input" type="checkbox" id="billing-invoice-show-page-number"
+                  <input class="form-check-input" type="checkbox" id="billing-invoice-show-page-number" name="invoice-show-page-number"
                     [checked]="invoiceTemplateLayout()._global.showPageNumber"
                     (change)="updateInvoiceTemplateGlobalSetting('showPageNumber', $any($event.target).checked ? 'true' : 'false')" />
-                  <label class="form-check-label small" for="billing-invoice-show-page-number">N° de page</label>
+                  <label class="form-check-label small" for="billing-invoice-show-page-number">Numéroter les pages</label>
                 </div>
               </div>
             </div>
@@ -187,15 +212,15 @@
         </div>
 
         <div class="d-flex flex-wrap gap-2 align-items-center mb-3">
-          <div class="btn-group btn-group-sm">
-            <button type="button" class="btn btn-outline-secondary" [class.active]="invoiceTemplatePreviewMode() === 'labels'" (click)="invoiceTemplatePreviewMode.set('labels')" title="Afficher les étiquettes" bsTooltip>Étiquettes</button>
-            <button type="button" class="btn btn-outline-secondary" [class.active]="invoiceTemplatePreviewMode() === 'sample-data'" (click)="invoiceTemplatePreviewMode.set('sample-data')" title="Données exemples" bsTooltip>Exemple</button>
+          <div class="btn-group btn-group-sm" role="group" aria-label="Contenu de l'aperçu">
+            <button type="button" class="btn btn-outline-secondary" [class.active]="invoiceTemplatePreviewMode() === 'labels'" [attr.aria-pressed]="invoiceTemplatePreviewMode() === 'labels'" (click)="invoiceTemplatePreviewMode.set('labels')" title="L'aperçu montre le nom de chaque bloc" bsTooltip>Noms des blocs</button>
+            <button type="button" class="btn btn-outline-secondary" [class.active]="invoiceTemplatePreviewMode() === 'sample-data'" [attr.aria-pressed]="invoiceTemplatePreviewMode() === 'sample-data'" (click)="invoiceTemplatePreviewMode.set('sample-data')" title="L'aperçu montre une facture d'exemple" bsTooltip>Exemple rempli</button>
           </div>
-          <button type="button" class="btn btn-outline-secondary btn-sm" (click)="resetInvoiceTemplateLayout()" title="Réinitialiser" bsTooltip>
-            <i class="fa-solid fa-rotate-left me-1"></i>Réinitialiser
+          <button type="button" class="btn btn-outline-secondary btn-sm" (click)="resetInvoiceTemplateLayout()" title="Revenir à la disposition proposée au départ" bsTooltip>
+            <i class="fa-solid fa-rotate-left me-1" aria-hidden="true"></i>Remettre la disposition d'origine
           </button>
-          <button type="button" class="btn btn-outline-primary btn-sm" (click)="previewInvoiceTemplatePdf()" title="Prévisualiser le PDF" bsTooltip>
-            <i class="fa-solid fa-eye me-1"></i>Prévisualiser PDF
+          <button type="button" class="btn btn-outline-secondary btn-sm" (click)="previewInvoiceTemplatePdf()" title="Ouvre une facture d'exemple dans un nouvel onglet" bsTooltip>
+            <i class="fa-solid fa-eye me-1" aria-hidden="true"></i>Voir l'aperçu PDF
           </button>
         </div>
 
@@ -203,25 +228,38 @@
           <div class="col-12 col-xl-7">
             <div class="billing-invoice-template-controls">
               @for (block of invoiceTemplateBlockOptions; track block.key) {
-                <div class="billing-invoice-template-control-item" [class.is-selected]="selectedInvoiceTemplateBlockId() === block.key" (click)="selectInvoiceTemplateBlock(block.key)">
+                <div class="billing-invoice-template-control-item" [class.is-selected]="selectedInvoiceTemplateBlockId() === block.key">
                   <div class="d-flex align-items-center justify-content-between gap-2">
-                    <div class="d-flex align-items-center gap-2">
-                      <button type="button" class="btn btn-sm p-0 border-0 bg-transparent" [class.text-muted]="!invoiceTemplateLayout()[block.key].visible" [class.text-primary]="invoiceTemplateLayout()[block.key].visible"
-                        (click)="$event.stopPropagation(); toggleInvoiceTemplateBlockVisible(block.key)" title="Afficher/masquer" bsTooltip>
-                        <i [class]="invoiceTemplateLayout()[block.key].visible ? 'fa-solid fa-eye' : 'fa-solid fa-eye-slash'"></i>
+                    <div class="d-flex align-items-center gap-2 fac-min-0">
+                      <button type="button" class="btn btn-sm p-0 border-0 bg-transparent billing-invoice-template-control-above" [class.text-muted]="!invoiceTemplateLayout()[block.key].visible" [class.text-primary]="invoiceTemplateLayout()[block.key].visible"
+                        (click)="toggleInvoiceTemplateBlockVisible(block.key)"
+                        [attr.aria-pressed]="invoiceTemplateLayout()[block.key].visible"
+                        [attr.aria-label]="(invoiceTemplateLayout()[block.key].visible ? 'Masquer sur la facture\u00a0: ' : 'Afficher sur la facture\u00a0: ') + (invoiceTemplateLayout()[block.key].customLabel || block.label)"
+                        title="Afficher ou masquer ce bloc sur la facture" bsTooltip>
+                        <i [class]="invoiceTemplateLayout()[block.key].visible ? 'fa-solid fa-eye' : 'fa-solid fa-eye-slash'" aria-hidden="true"></i>
                       </button>
-                      <span class="fw-semibold" [class.text-muted]="!invoiceTemplateLayout()[block.key].visible">{{ invoiceTemplateLayout()[block.key].customLabel || block.label }}</span>
+                      <!-- Le bouton couvre toute la carte (::after) : la carte reste cliquable à la souris, et se choisit au clavier. -->
+                      <button type="button" class="billing-invoice-template-control-select fw-semibold text-break"
+                        [class.text-muted]="!invoiceTemplateLayout()[block.key].visible"
+                        [attr.aria-pressed]="selectedInvoiceTemplateBlockId() === block.key"
+                        title="Ouvrir les réglages de ce bloc"
+                        (click)="selectInvoiceTemplateBlock(block.key)">{{ invoiceTemplateLayout()[block.key].customLabel || block.label }}</button>
                     </div>
-                    <small class="text-secondary">
-                      X: {{ invoiceTemplateBlockValue(block.key, 'x') }}% ·
-                      Y: {{ invoiceTemplateBlockValue(block.key, 'y') }}%
+                    <small class="text-secondary tabular-nums">
+                      @if (invoiceTemplateLayout()[block.key].visible) {
+                        Position&nbsp;: {{ invoiceTemplateBlockValue(block.key, 'x') }}&nbsp;% depuis la gauche,
+                        {{ invoiceTemplateBlockValue(block.key, 'y') }}&nbsp;% depuis le haut
+                      } @else {
+                        Masqué sur la facture
+                      }
                     </small>
                   </div>
-                  <div class="mt-2">
-                    <label class="form-label small mb-1" [for]="'billing-invoice-edit-' + block.key + '-w'">Largeur</label>
+                  <div class="mt-2 billing-invoice-template-control-above">
+                    <label class="form-label small mb-1" [for]="'billing-invoice-edit-' + block.key + '-w'">Largeur<span class="visually-hidden"> du bloc {{ invoiceTemplateLayout()[block.key].customLabel || block.label }}</span></label>
                     <input [id]="'billing-invoice-edit-' + block.key + '-w'" type="range" class="form-range" min="20" max="96"
+                      [name]="'invoice-block-width-' + block.key"
                       [value]="invoiceTemplateBlockValue(block.key, 'w')"
-                      (input)="updateInvoiceTemplateBlock(block.key, 'w', $any($event.target).value || '20')" />
+                      (input)="selectInvoiceTemplateBlock(block.key); updateInvoiceTemplateBlock(block.key, 'w', $any($event.target).value || '20')" />
                   </div>
                 </div>
               }
@@ -230,6 +268,8 @@
 
           <div class="col-12 col-xl-5">
             <div class="billing-invoice-template-preview"
+              role="group"
+              aria-label="Aperçu de la facture&nbsp;: sélectionnez un bloc puis déplacez-le avec les flèches du clavier"
               (dragover)="onInvoiceTemplatePreviewDragOver($event)"
               (drop)="onInvoiceTemplatePreviewDrop($event)">
               @for (block of invoiceTemplateBlockOptions; track block.key) {
@@ -238,7 +278,13 @@
                     [class.is-dragging]="draggedInvoiceTemplateBlockId() === block.key"
                     [class.is-selected]="selectedInvoiceTemplateBlockId() === block.key"
                     draggable="true"
+                    role="button"
+                    tabindex="0"
+                    [attr.aria-pressed]="selectedInvoiceTemplateBlockId() === block.key"
+                    [attr.aria-label]="'Bloc ' + (invoiceTemplateLayout()[block.key].customLabel || block.label) + ', ' + invoiceTemplateBlockValue(block.key, 'x') + '\u00a0% depuis la gauche, ' + invoiceTemplateBlockValue(block.key, 'y') + '\u00a0% depuis le haut. Flèches pour déplacer.'"
+                    [title]="invoiceTemplateLayout()[block.key].customLabel || block.label"
                     (click)="selectInvoiceTemplateBlock(block.key)"
+                    (keydown)="onInvoiceTemplateBlockKeydown($event, block.key)"
                     (dragstart)="onInvoiceTemplateDragStart($event, block.key)"
                     (dragend)="onInvoiceTemplateDragEnd()"
                     [style.left.%]="invoiceTemplateBlockValue(block.key, 'x')"
@@ -253,6 +299,8 @@
                 }
               }
             </div>
+            <!-- Annonce des déplacements au clavier pour les lecteurs d'écran -->
+            <p class="visually-hidden" role="status" aria-live="polite">{{ invoiceTemplateMoveAnnouncement() }}</p>
           </div>
         </div>
 
@@ -260,34 +308,34 @@
         @if (selectedInvoiceTemplateBlockId(); as selId) {
           <div class="card mt-3">
             <div class="card-header d-flex align-items-center justify-content-between py-2">
-              <span class="fw-semibold small">Propriétés : {{ invoiceTemplateLayout()[selId].customLabel || invoiceTemplateBlockOptions.find(b => b.key === selId)?.label }}</span>
-              <button type="button" class="btn btn-sm btn-outline-secondary py-0" (click)="selectInvoiceTemplateBlock(null)" title="Fermer" bsTooltip>
-                <i class="fa-solid fa-xmark"></i>
+              <h3 class="h6 fw-semibold small mb-0 text-break fac-min-0">Réglages du bloc&nbsp;: {{ invoiceTemplateLayout()[selId].customLabel || invoiceTemplateBlockOptions.find(b => b.key === selId)?.label }}</h3>
+              <button type="button" class="btn btn-sm btn-outline-secondary py-0" (click)="selectInvoiceTemplateBlock(null)" aria-label="Fermer les réglages du bloc" title="Fermer les réglages du bloc" bsTooltip>
+                <i class="fa-solid fa-xmark" aria-hidden="true"></i>
               </button>
             </div>
             <div class="card-body py-2">
               <div class="row g-2">
                 <div class="col-12 col-md-6">
-                  <label class="form-label small mb-1" [for]="'billing-block-custom-label-' + selId">Titre personnalisé</label>
-                  <input [id]="'billing-block-custom-label-' + selId" type="text" class="form-control form-control-sm" maxlength="80" placeholder="Titre du bloc..."
+                  <label class="form-label small mb-1" [for]="'billing-block-custom-label-' + selId">Titre du bloc (facultatif)</label>
+                  <input [id]="'billing-block-custom-label-' + selId" type="text" class="form-control form-control-sm" maxlength="80" name="invoice-block-title" autocomplete="off" placeholder="Laissez vide pour ne pas afficher de titre…"
                     [value]="invoiceTemplateLayout()[selId].customLabel || ''"
                     (input)="updateInvoiceTemplateBlockStyle(selId, 'customLabel', $any($event.target).value || '')" />
                 </div>
                 <div class="col-6 col-md-2">
-                  <label class="form-label small mb-1" [for]="'billing-block-font-size-' + selId">Taille ({{ invoiceTemplateLayout()[selId].fontSize }}pt)</label>
-                  <input [id]="'billing-block-font-size-' + selId" type="range" class="form-range" min="9" max="14"
+                  <label class="form-label small mb-1" [for]="'billing-block-font-size-' + selId">Taille du texte (<span class="tabular-nums">{{ invoiceTemplateLayout()[selId].fontSize }}</span>&nbsp;pt)</label>
+                  <input [id]="'billing-block-font-size-' + selId" type="range" name="invoice-block-font-size" class="form-range" min="9" max="14"
                     [value]="invoiceTemplateLayout()[selId].fontSize"
                     (input)="updateInvoiceTemplateBlockStyle(selId, 'fontSize', $any($event.target).value || '10')" />
                 </div>
                 <div class="col-6 col-md-2">
                   <label class="form-label small mb-1" [for]="'billing-block-color-' + selId">Couleur</label>
-                  <input [id]="'billing-block-color-' + selId" type="color" class="form-control form-control-sm" style="height:2.1rem"
+                  <input [id]="'billing-block-color-' + selId" type="color" name="invoice-block-color" class="form-control form-control-sm" style="height:2.1rem"
                     [value]="invoiceTemplateLayout()[selId].color"
                     (input)="updateInvoiceTemplateBlockStyle(selId, 'color', $any($event.target).value || '#000000')" />
                 </div>
                 <div class="col-12 col-md-2">
-                  <label class="form-label small mb-1">Encadrement</label>
-                  <div class="d-flex gap-2">
+                  <span class="form-label small mb-1 d-block" [id]="'billing-block-border-label-' + selId">Encadrement</span>
+                  <div class="d-flex flex-wrap gap-2" role="radiogroup" [attr.aria-labelledby]="'billing-block-border-label-' + selId">
                     @for (bStyle of [{ v: 'none', l: 'Aucun' }, { v: 'line', l: 'Ligne' }, { v: 'box', l: 'Cadre' }]; track bStyle.v) {
                       <div class="form-check">
                         <input class="form-check-input" type="radio" [id]="'billing-block-border-' + selId + '-' + bStyle.v" [name]="'billing-block-border-' + selId"
@@ -302,14 +350,14 @@
                 @if (selId === 'mentions') {
                   <div class="col-12">
                     <label class="form-label small mb-1" for="billing-block-content-mentions">Texte des mentions légales</label>
-                    <textarea id="billing-block-content-mentions" #billingMentionsTextarea class="form-control form-control-sm" rows="4" maxlength="5000"
+                    <textarea id="billing-block-content-mentions" #billingMentionsTextarea name="invoice-mentions" autocomplete="off" class="form-control form-control-sm" rows="4" maxlength="5000"
                       [value]="invoiceTemplateLayout()[selId].content || ''"
                       (input)="updateInvoiceTemplateBlockStyle(selId, 'content', $any($event.target).value || '')"></textarea>
                     <div class="d-flex flex-wrap gap-1 mt-2">
-                      <small class="text-secondary me-1">Insérer :</small>
+                      <small class="text-secondary me-1">Insérer automatiquement&nbsp;:</small>
                       @for (variable of officeLetterCommonVariables; track variable.token) {
-                        <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-1" style="font-size:0.72em" [title]="variable.description" bsTooltip
-                          (click)="insertMentionsVariable(variable.token, billingMentionsTextarea)">{{ variable.token }}</button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm py-0 px-1" style="font-size:0.72em" [title]="'Insérer\u00a0: ' + variable.description" bsTooltip
+                          (click)="insertMentionsVariable(variable.token, billingMentionsTextarea)">{{ variable.description }}</button>
                       }
                     </div>
                   </div>
@@ -319,12 +367,16 @@
           </div>
         }
 
+        @if (invoiceTemplateSaveError()) {
+          <div class="alert alert-danger py-2 mt-3 mb-0" role="alert">{{ invoiceTemplateSaveError() }}</div>
+        }
         <div class="d-flex justify-content-end mt-3">
-          <button type="button" class="btn btn-primary" [disabled]="isSavingInvoiceTemplate()" (click)="saveInvoiceTemplate()" title="Enregistrer le template" bsTooltip>
+          <button type="button" class="btn btn-primary" [disabled]="isSavingInvoiceTemplate()" [attr.aria-busy]="isSavingInvoiceTemplate() ? 'true' : null" (click)="saveInvoiceTemplate()">
             @if (isSavingInvoiceTemplate()) {
-              <span class="spinner-border spinner-border-sm me-1"></span>
+              <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Enregistrer le modèle…
+            } @else {
+              Enregistrer le modèle
             }
-            Enregistrer le template
           </button>
         </div>
       }
@@ -334,126 +386,129 @@
 
 @if (activeBillingTab() === 'operations') {
   @if (exportHistory().length > 0) {
-  <section class="card mb-3" aria-label="Historique exports">
+  <section class="card mb-3" aria-label="Historique des exports">
     <div class="card-body py-2">
-      <div class="d-flex justify-content-between align-items-center mb-2">
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
         <div class="d-flex align-items-center gap-2">
-          <h6 class="mb-0">Historique exports</h6>
+          <h2 class="h6 mb-0">Historique des exports</h2>
           @if (selectedExportCount() > 0) {
-            <span class="badge text-bg-info">{{ selectedExportCount() }} selecte(s)</span>
+            <span class="badge text-bg-info">{{ selectedExportCount() }} sélectionné(s)</span>
           }
         </div>
-        <div class="d-flex align-items-center gap-2">
+        <div class="d-flex flex-wrap align-items-center gap-2">
           <input
             type="search"
             class="form-control form-control-sm"
             style="max-width: 220px"
-            placeholder="Rechercher session/label"
+            name="export-history-search"
+            autocomplete="off"
+            aria-label="Rechercher un export"
+            placeholder="Rechercher un export…"
             [value]="exportHistorySearch()"
             (input)="onExportHistorySearchInput($any($event.target).value || '')" />
-          <div class="btn-group btn-group-sm">
-            <button type="button" class="btn btn-outline-secondary" [class.active]="exportHistoryFilter() === 'all'" (click)="setExportHistoryFilter('all')" title="Exporter / Télécharger" bsTooltip>Tous</button>
-            <button type="button" class="btn btn-outline-secondary" [class.active]="exportHistoryFilter() === 'success'" (click)="setExportHistoryFilter('success')" title="Exporter / Télécharger" bsTooltip>OK</button>
-            <button type="button" class="btn btn-outline-secondary" [class.active]="exportHistoryFilter() === 'error'" (click)="setExportHistoryFilter('error')" title="Exporter / Télécharger" bsTooltip>Erreurs</button>
+          <div class="btn-group btn-group-sm" role="group" aria-label="Filtrer par résultat">
+            <button type="button" class="btn btn-outline-secondary" [class.active]="exportHistoryFilter() === 'all'" [attr.aria-pressed]="exportHistoryFilter() === 'all'" (click)="setExportHistoryFilter('all')">Tous</button>
+            <button type="button" class="btn btn-outline-secondary" [class.active]="exportHistoryFilter() === 'success'" [attr.aria-pressed]="exportHistoryFilter() === 'success'" (click)="setExportHistoryFilter('success')">Réussis</button>
+            <button type="button" class="btn btn-outline-secondary" [class.active]="exportHistoryFilter() === 'error'" [attr.aria-pressed]="exportHistoryFilter() === 'error'" (click)="setExportHistoryFilter('error')">En échec</button>
           </div>
-          <div class="btn-group btn-group-sm">
-            <button type="button" class="btn btn-outline-secondary" [class.active]="exportHistoryFormatFilter() === 'all'" (click)="setExportHistoryFormatFilter('all')" title="Exporter / Télécharger" bsTooltip>Tous formats</button>
-            <button type="button" class="btn btn-outline-secondary" [class.active]="exportHistoryFormatFilter() === 'excel'" (click)="setExportHistoryFormatFilter('excel')" title="Exporter / Télécharger" bsTooltip>CSV</button>
-            <button type="button" class="btn btn-outline-secondary" [class.active]="exportHistoryFormatFilter() === 'json'" (click)="setExportHistoryFormatFilter('json')" title="Exporter / Télécharger" bsTooltip>JSON</button>
+          <div class="btn-group btn-group-sm" role="group" aria-label="Filtrer par type de fichier">
+            <button type="button" class="btn btn-outline-secondary" [class.active]="exportHistoryFormatFilter() === 'all'" [attr.aria-pressed]="exportHistoryFormatFilter() === 'all'" (click)="setExportHistoryFormatFilter('all')">Tous les fichiers</button>
+            <button type="button" class="btn btn-outline-secondary" [class.active]="exportHistoryFormatFilter() === 'excel'" [attr.aria-pressed]="exportHistoryFormatFilter() === 'excel'" (click)="setExportHistoryFormatFilter('excel')">Excel (CSV)</button>
+            <button type="button" class="btn btn-outline-secondary" [class.active]="exportHistoryFormatFilter() === 'json'" [attr.aria-pressed]="exportHistoryFormatFilter() === 'json'" (click)="setExportHistoryFormatFilter('json')">JSON</button>
           </div>
-          <div class="btn-group btn-group-sm">
-            <button type="button" class="btn btn-outline-secondary" [class.active]="exportHistorySort() === 'date-desc'" (click)="setExportHistorySort('date-desc')" title="Exporter / Télécharger" bsTooltip>Date ↓</button>
-            <button type="button" class="btn btn-outline-secondary" [class.active]="exportHistorySort() === 'date-asc'" (click)="setExportHistorySort('date-asc')" title="Exporter / Télécharger" bsTooltip>Date ↑</button>
-            <button type="button" class="btn btn-outline-secondary" [class.active]="exportHistorySort() === 'status'" (click)="setExportHistorySort('status')" title="Exporter / Télécharger" bsTooltip>Statut</button>
+          <div class="btn-group btn-group-sm" role="group" aria-label="Trier l'historique">
+            <button type="button" class="btn btn-outline-secondary" [class.active]="exportHistorySort() === 'date-desc'" [attr.aria-pressed]="exportHistorySort() === 'date-desc'" (click)="setExportHistorySort('date-desc')">Plus récents</button>
+            <button type="button" class="btn btn-outline-secondary" [class.active]="exportHistorySort() === 'date-asc'" [attr.aria-pressed]="exportHistorySort() === 'date-asc'" (click)="setExportHistorySort('date-asc')">Plus anciens</button>
+            <button type="button" class="btn btn-outline-secondary" [class.active]="exportHistorySort() === 'status'" [attr.aria-pressed]="exportHistorySort() === 'status'" (click)="setExportHistorySort('status')">Échecs d'abord</button>
             @if (hasActiveExportSearch()) {
-              <button type="button" class="btn btn-outline-secondary" [class.active]="exportHistorySort() === 'relevance'" (click)="setExportHistorySort('relevance')" title="Exporter / Télécharger" bsTooltip>Pertinence</button>
+              <button type="button" class="btn btn-outline-secondary" [class.active]="exportHistorySort() === 'relevance'" [attr.aria-pressed]="exportHistorySort() === 'relevance'" (click)="setExportHistorySort('relevance')">Plus proches de la recherche</button>
             }
           </div>
-          <button type="button" class="btn btn-outline-primary btn-sm" (click)="exportHistoryCsv()" title="Exporter / Télécharger" bsTooltip>CSV</button>
-          <button type="button" class="btn btn-outline-primary btn-sm" (click)="exportHistoryJson()" title="Exporter / Télécharger" bsTooltip>JSON</button>
-          <button type="button" class="btn btn-outline-secondary btn-sm" (click)="cleanupOldExportHistory()" title="Exporter / Télécharger" bsTooltip>Nettoyer</button>
-          <button type="button" class="btn btn-outline-danger btn-sm" (click)="clearExportHistory()" title="Exporter / Télécharger" bsTooltip>Vider</button>
+          <button type="button" class="btn btn-outline-secondary btn-sm" (click)="exportHistoryCsv()" title="Télécharger cette liste pour Excel" bsTooltip>Télécharger la liste (CSV)</button>
+          <button type="button" class="btn btn-outline-secondary btn-sm" (click)="exportHistoryJson()" title="Télécharger cette liste au format technique JSON" bsTooltip>Télécharger la liste (JSON)</button>
+          <button type="button" class="btn btn-outline-secondary btn-sm" (click)="cleanupOldExportHistory()" title="Retire de l'historique les exports de plus de 30&nbsp;jours" bsTooltip>Retirer les anciens</button>
+          <button type="button" class="btn btn-outline-danger btn-sm" (click)="clearExportHistory()" title="Efface tout l'historique (vos fichiers téléchargés ne sont pas supprimés)" bsTooltip>Vider l'historique</button>
           @if (isSnapshotExporting()) {
-            <span class="small text-secondary">
-              <span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>
-              Pack en cours...
+            <span class="small text-secondary" role="status">
+              <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>
+              Export complet en cours…
             </span>
           }
         </div>
       </div>
 
       <!-- Statistiques export history -->
-      <div class="row gap-2 mb-2 text-center small">
+      <div class="d-flex flex-wrap gap-3 mb-2 small">
         <div class="col-auto">
-          <small class="text-muted">Total:</small>
-          <span class="badge bg-secondary ms-1">{{ exportHistoryStats().total }}</span>
+          <small class="text-muted">Total&nbsp;:</small>
+          <span class="badge bg-secondary ms-1 tabular-nums">{{ exportHistoryStats().total }}</span>
         </div>
         <div class="col-auto">
-          <small class="text-muted">Reussis:</small>
-          <span class="badge bg-success ms-1">{{ exportHistoryStats().successful }}</span>
+          <small class="text-muted">Réussis&nbsp;:</small>
+          <span class="badge bg-success ms-1 tabular-nums">{{ exportHistoryStats().successful }}</span>
         </div>
         <div class="col-auto">
-          <small class="text-muted">Erreurs:</small>
-          <span class="badge bg-danger ms-1">{{ exportHistoryStats().failed }}</span>
+          <small class="text-muted">En échec&nbsp;:</small>
+          <span class="badge bg-danger ms-1 tabular-nums">{{ exportHistoryStats().failed }}</span>
         </div>
         <div class="col-auto">
-          <small class="text-muted">Taux:</small>
-          <span class="badge bg-info ms-1">{{ exportHistoryStats().successRate }}%</span>
+          <small class="text-muted">Taux de réussite&nbsp;:</small>
+          <span class="badge bg-info ms-1 tabular-nums">{{ exportHistoryStats().successRate }}&nbsp;%</span>
         </div>
         <div class="col-auto">
-          <small class="text-muted">CSV:</small>
-          <span class="badge bg-primary ms-1">{{ exportHistoryStats().excelCount }}</span>
+          <small class="text-muted">Excel (CSV)&nbsp;:</small>
+          <span class="badge bg-primary ms-1 tabular-nums">{{ exportHistoryStats().excelCount }}</span>
         </div>
         <div class="col-auto">
-          <small class="text-muted">JSON:</small>
-          <span class="badge bg-primary ms-1">{{ exportHistoryStats().jsonCount }}</span>
+          <small class="text-muted">JSON&nbsp;:</small>
+          <span class="badge bg-primary ms-1 tabular-nums">{{ exportHistoryStats().jsonCount }}</span>
         </div>
       </div>
 
       <div class="d-flex flex-wrap gap-2 mb-2 small">
-        <span class="badge text-bg-light border">Aujourd'hui: {{ exportHistoryTrends().todayCount }}</span>
-        <span class="badge text-bg-light border">7 jours: {{ exportHistoryTrends().last7DaysCount }}</span>
-        <span class="badge text-bg-light border">Corbeille: {{ exportHistoryTrends().trashCount }}</span>
-        <span class="badge text-bg-light border">Format dominant: {{ exportHistoryTrends().dominantFormat }}</span>
+        <span class="badge text-bg-light border tabular-nums">Aujourd'hui&nbsp;: {{ exportHistoryTrends().todayCount }}</span>
+        <span class="badge text-bg-light border tabular-nums">7 derniers jours&nbsp;: {{ exportHistoryTrends().last7DaysCount }}</span>
+        <span class="badge text-bg-light border tabular-nums">Dans la corbeille&nbsp;: {{ exportHistoryTrends().trashCount }}</span>
+        <span class="badge text-bg-light border tabular-nums">Fichier le plus utilisé&nbsp;: {{ exportHistoryTrends().dominantFormat }}</span>
       </div>
 
       <!-- Liste exports -->
       @if (displayedExportHistory().length > 0 && selectedExportCount() === 0) {
-        <div class="d-flex justify-content-start align-items-center gap-2 mb-2 small">
-          <input type="checkbox" class="form-check-input" [checked]="isAllVisibleSelected()" (change)="isAllVisibleSelected() ? deselectAllVisibleExportIds() : selectAllVisibleExportIds()" />
-          <span class="text-secondary">{{ displayedExportHistory().length }} export(s) sur cette page</span>
-        </div>
+        <label class="d-flex flex-wrap justify-content-start align-items-center gap-2 mb-2 small">
+          <input type="checkbox" class="form-check-input" name="export-select-all" aria-label="Sélectionner tous les exports de cette page" [checked]="isAllVisibleSelected()" (change)="isAllVisibleSelected() ? deselectAllVisibleExportIds() : selectAllVisibleExportIds()" />
+          <span class="text-secondary tabular-nums">{{ displayedExportHistory().length }} export(s) sur cette page</span>
+        </label>
       }
       @if (selectedExportCount() > 0) {
-        <div class="d-flex justify-content-start align-items-center gap-2 mb-2 small">
-          <button type="button" class="btn btn-link btn-sm p-0" (click)="deselectAllVisibleExportIds()" title="Exporter / Télécharger" bsTooltip>Deselect visible</button>
-          <button type="button" class="btn btn-link btn-sm p-0" (click)="selectAllVisibleExportIds()" title="Exporter / Télécharger" bsTooltip>Select all</button>
-          <button type="button" class="btn btn-outline-info btn-sm" (click)="copySelectedExportSessionIds()" title="Exporter / Télécharger" bsTooltip>Copy IDs</button>
-          <button type="button" class="btn btn-outline-primary btn-sm" (click)="exportSelectedHistoryCsv()" title="Exporter / Télécharger" bsTooltip>Export CSV</button>
-          <button type="button" class="btn btn-outline-primary btn-sm" (click)="exportSelectedHistoryJson()" title="Exporter / Télécharger" bsTooltip>Export JSON</button>
-          <button type="button" class="btn btn-outline-danger btn-sm" (click)="showDeleteExportConfirm()" title="Supprimer" bsTooltip>Supprimer</button>
+        <div class="d-flex flex-wrap justify-content-start align-items-center gap-2 mb-2 small">
+          <button type="button" class="btn btn-link btn-sm p-0" (click)="deselectAllVisibleExportIds()">Tout désélectionner</button>
+          <button type="button" class="btn btn-link btn-sm p-0" (click)="selectAllVisibleExportIds()">Tout sélectionner</button>
+          <button type="button" class="btn btn-outline-secondary btn-sm" (click)="copySelectedExportSessionIds()" title="Utile si l'assistance vous demande la référence d'un export" bsTooltip>Copier les références</button>
+          <button type="button" class="btn btn-outline-secondary btn-sm" (click)="exportSelectedHistoryCsv()">Télécharger la sélection (CSV)</button>
+          <button type="button" class="btn btn-outline-secondary btn-sm" (click)="exportSelectedHistoryJson()">Télécharger la sélection (JSON)</button>
+          <button type="button" class="btn btn-outline-danger btn-sm" (click)="showDeleteExportConfirm()">Mettre à la corbeille</button>
         </div>
       }
       <ul class="list-group list-group-flush small">
         @if (displayedExportHistory().length === 0) {
-          <li class="list-group-item px-0 text-secondary">Aucun export sur ce filtre.</li>
+          <li class="list-group-item px-0 text-secondary">Aucun export ne correspond à ces filtres. Choisissez «&nbsp;Tous&nbsp;» pour revoir toute la liste.</li>
         } @else {
           @for (item of displayedExportHistory(); track item.id) {
             <li class="list-group-item px-0 d-flex align-items-center gap-2">
-              <input type="checkbox" class="form-check-input" [checked]="selectedExportIds().has(item.id)" (change)="toggleExportIdSelection(item.id)" />
-              <div class="d-flex justify-content-between align-items-center flex-grow-1">
-                <span>
+              <input type="checkbox" class="form-check-input" [attr.aria-label]="'Sélectionner l\'export ' + item.label + ' du ' + formatDateTime(item.createdAt)" [checked]="selectedExportIds().has(item.id)" (change)="toggleExportIdSelection(item.id)" />
+              <div class="d-flex flex-wrap justify-content-between align-items-center gap-1 flex-grow-1 fac-min-0">
+                <span class="text-break fac-min-0">
                   {{ item.label }}
-                  <button type="button" class="btn btn-link btn-sm p-0 ms-1 align-baseline" (click)="copyExportSessionId(item.sessionId)" title="Exporter / Télécharger" bsTooltip>
+                  <button type="button" class="btn btn-link btn-sm p-0 ms-1 align-baseline" (click)="copyExportSessionId(item.sessionId)" title="Copier la référence de cet export" [attr.aria-label]="'Copier la référence de l\'export ' + item.sessionId" bsTooltip>
                     #{{ item.sessionId }}
                   </button>
-                  <span class="text-secondary">({{ item.operationsFormat.toUpperCase() }})</span>
+                  <span class="text-secondary">({{ item.operationsFormat === 'json' ? 'JSON' : 'Excel (CSV)' }})</span>
                 </span>
                 <span class="d-flex align-items-center gap-2">
                   <span [class]="item.status === 'success' ? 'badge text-bg-success' : 'badge text-bg-danger'">
-                    {{ item.status === 'success' ? 'OK' : 'Erreur' }}
+                    {{ item.status === 'success' ? 'Réussi' : 'Échec' }}
                   </span>
-                  <span class="text-secondary">{{ formatDateTime(item.createdAt) }}</span>
+                  <span class="text-secondary tabular-nums">{{ formatDateTime(item.createdAt) }}</span>
                 </span>
               </div>
             </li>
@@ -461,29 +516,29 @@
         }
       </ul>
       @if (searchedExportHistory().length > 0) {
-        <div class="d-flex justify-content-between align-items-center mt-2 pt-2 border-top small">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-2 pt-2 border-top small">
           <div>
-            <span class="text-secondary">
-              Page {{ exportHistoryPage() }} de {{ totalExportHistoryPages() }}
+            <span class="text-secondary tabular-nums">
+              Page {{ exportHistoryPage() }} sur {{ totalExportHistoryPages() }}
               <span class="ms-2">({{ searchedExportHistory().length }} export(s))</span>
             </span>
           </div>
-          <div class="btn-group btn-group-sm">
-            <button type="button" class="btn btn-outline-secondary" [disabled]="exportHistoryPage() === 1" (click)="prevExportHistoryPage()" title="Exporter / Télécharger" bsTooltip>← Prec</button>
-            <button type="button" class="btn btn-outline-secondary" [disabled]="exportHistoryPage() === totalExportHistoryPages()" (click)="nextExportHistoryPage()" title="Exporter / Télécharger" bsTooltip>Suiv →</button>
+          <div class="btn-group btn-group-sm" role="group" aria-label="Pages de l'historique des exports">
+            <button type="button" class="btn btn-outline-secondary" [disabled]="exportHistoryPage() === 1" (click)="prevExportHistoryPage()">Précédent</button>
+            <button type="button" class="btn btn-outline-secondary" [disabled]="exportHistoryPage() === totalExportHistoryPages()" (click)="nextExportHistoryPage()">Suivant</button>
           </div>
         </div>
       }
       @if (isDeleteExportConfirmVisible()) {
         <div class="alert alert-warning mt-3 mb-0" role="alert">
-          <div class="d-flex justify-content-between align-items-center">
+          <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
             <div>
-              <strong>Confirmer la suppression</strong>
-              <p class="mb-1 mt-2 small">Vous êtes sur le point de supprimer {{ deleteExportConfirmCount() }} export(s). Cette action est irreversible.</p>
+              <strong>Mettre {{ deleteExportConfirmCount() }} export(s) à la corbeille&nbsp;?</strong>
+              <p class="mb-1 mt-2 small">Vous pourrez les restaurer depuis la corbeille pendant 7&nbsp;jours. Vos fichiers déjà téléchargés ne sont pas touchés.</p>
             </div>
-            <div class="d-flex gap-2">
-              <button type="button" class="btn btn-secondary btn-sm" (click)="cancelDeleteExportConfirm()" title="Annuler" bsTooltip>Annuler</button>
-              <button type="button" class="btn btn-danger btn-sm" (click)="confirmDeleteSelectedExports()" title="Confirmer la suppression" bsTooltip>Supprimer</button>
+            <div class="d-flex flex-wrap gap-2">
+              <button type="button" class="btn btn-outline-secondary btn-sm" (click)="cancelDeleteExportConfirm()">Annuler</button>
+              <button type="button" class="btn btn-danger btn-sm" (click)="confirmDeleteSelectedExports()">Mettre à la corbeille</button>
             </div>
           </div>
         </div>
@@ -494,46 +549,46 @@
 
 <!-- Export Trash Section -->
 @if (activeExportTrash().length > 0) {
-  <section class="card mb-3 border-warning" aria-label="Corbeille exports">
+  <section class="card mb-3 border-warning" aria-label="Corbeille des exports">
     <div class="card-body py-2">
-      <div class="d-flex justify-content-between align-items-center mb-2">
+      <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
         <div class="d-flex align-items-center gap-2">
-          <h6 class="mb-0">
-            <i class="fa-solid fa-trash text-warning me-1"></i>Corbeille
-          </h6>
-          <span class="badge bg-warning text-dark">{{ activeExportTrash().length }}</span>
+          <h2 class="h6 mb-0">
+            <i class="fa-solid fa-trash text-warning me-1" aria-hidden="true"></i>Corbeille des exports
+          </h2>
+          <span class="badge bg-warning text-dark tabular-nums">{{ activeExportTrash().length }}<span class="visually-hidden"> export(s) dans la corbeille</span></span>
         </div>
-        <div class="d-flex gap-2">
-          <button type="button" class="btn btn-outline-warning btn-sm" (click)="restoreAllFromTrash()" title="Restaurer tous les éléments de la corbeille" bsTooltip>
-            <i class="fa-solid fa-undo me-1"></i>Restaurer tout
+        <div class="d-flex flex-wrap gap-2">
+          <button type="button" class="btn btn-outline-secondary btn-sm" (click)="restoreAllFromTrash()" title="Remettre tous ces exports dans l'historique" bsTooltip>
+            <i class="fa-solid fa-undo me-1" aria-hidden="true"></i>Tout restaurer
           </button>
           <button type="button" class="btn btn-outline-danger btn-sm" (click)="emptyTrash()" title="Vider définitivement la corbeille" bsTooltip>
-            <i class="fa-solid fa-trash me-1"></i>Vider
+            <i class="fa-solid fa-trash me-1" aria-hidden="true"></i>Vider la corbeille
           </button>
         </div>
       </div>
 
       <div class="small text-muted mb-2">
-        Les exports sont récupérables pendant 7 jours après suppression.
+        Un export mis à la corbeille peut être restauré pendant 7&nbsp;jours. Ensuite, il disparaît de la liste.
       </div>
 
       <ul class="list-group list-group-flush small">
         @for (item of activeExportTrash(); track item.id) {
-          <li class="list-group-item px-0 d-flex align-items-center justify-content-between gap-2">
-            <div class="flex-grow-1">
-              <div>
+          <li class="list-group-item px-0 d-flex flex-wrap align-items-center justify-content-between gap-2">
+            <div class="flex-grow-1 fac-min-0">
+              <div class="text-break">
                 {{ item.label }}
-                <button type="button" class="btn btn-link btn-sm p-0 ms-1 align-baseline" (click)="copyExportSessionId(item.sessionId)" title="Exporter / Télécharger" bsTooltip>
+                <button type="button" class="btn btn-link btn-sm p-0 ms-1 align-baseline" (click)="copyExportSessionId(item.sessionId)" title="Copier la référence de cet export" [attr.aria-label]="'Copier la référence de l\'export ' + item.sessionId" bsTooltip>
                   #{{ item.sessionId }}
                 </button>
-                <span class="text-secondary">({{ item.operationsFormat.toUpperCase() }})</span>
+                <span class="text-secondary">({{ item.operationsFormat === 'json' ? 'JSON' : 'Excel (CSV)' }})</span>
               </div>
-              <div class="text-muted small">
-                Supprimé le: {{ item.deletedAt | date: 'dd/MM/yyyy HH:mm:ss' }}
+              <div class="text-muted small tabular-nums">
+                Mis à la corbeille le {{ formatDateTime(item.deletedAt) }}
               </div>
             </div>
-            <button type="button" class="btn btn-outline-warning btn-sm" (click)="restoreFromTrash(item)" title="Restaurer cet élément" bsTooltip>
-              <i class="fa-solid fa-undo me-1"></i>Restaurer
+            <button type="button" class="btn btn-outline-secondary btn-sm" (click)="restoreFromTrash(item)" title="Remettre cet export dans l'historique" bsTooltip>
+              <i class="fa-solid fa-undo me-1" aria-hidden="true"></i>Restaurer
             </button>
           </li>
         }
@@ -541,19 +596,21 @@
 
       @if (isTrashActionConfirmVisible()) {
         <div class="alert alert-warning mt-3 mb-0" role="alert">
-          <div class="d-flex justify-content-between align-items-center gap-3">
+          <div class="d-flex flex-wrap justify-content-between align-items-center gap-3">
             <div class="small">
               @if (trashActionType() === 'restore-all') {
-                <strong>Confirmer la restauration</strong>
-                <div>Vous allez restaurer {{ activeExportTrash().length }} export(s) depuis la corbeille.</div>
+                <strong>Restaurer {{ activeExportTrash().length }} export(s)&nbsp;?</strong>
+                <div>Ils reviendront dans l'historique des exports.</div>
               } @else {
-                <strong>Confirmer le vidage</strong>
-                <div>Cette action supprime définitivement {{ activeExportTrash().length }} export(s).</div>
+                <strong>Vider la corbeille&nbsp;?</strong>
+                <div>{{ activeExportTrash().length }} export(s) seront retirés définitivement de la liste. Vos fichiers déjà téléchargés ne sont pas touchés.</div>
               }
             </div>
-            <div class="d-flex gap-2">
-              <button type="button" class="btn btn-secondary btn-sm" (click)="cancelTrashActionConfirm()" title="Annuler" bsTooltip>Annuler</button>
-              <button type="button" class="btn btn-danger btn-sm" (click)="confirmTrashAction()" title="Enregistrer" bsTooltip>Confirmer</button>
+            <div class="d-flex flex-wrap gap-2">
+              <button type="button" class="btn btn-outline-secondary btn-sm" (click)="cancelTrashActionConfirm()">Annuler</button>
+              <button type="button" [class]="trashActionType() === 'restore-all' ? 'btn btn-primary btn-sm' : 'btn btn-danger btn-sm'" (click)="confirmTrashAction()">
+                {{ trashActionType() === 'restore-all' ? 'Tout restaurer' : 'Vider la corbeille' }}
+              </button>
             </div>
           </div>
         </div>
@@ -569,34 +626,41 @@
       [to]="toDate()"
       (rangeChange)="onDateRangeChange($event)"
     />
-    <div class="row g-2 align-items-end mt-2">
-      <div class="col-12 col-md-6">
-        <label class="form-label mb-1">Cabinet</label>
-        <select class="form-select" [value]="selectedOfficeId() ?? ''" (change)="onOfficeChange($any($event.target).value)">
-          <option value="">Tous les cabinets</option>
-          @for (office of offices(); track office.id) {
-            <option [value]="office.id">{{ office.name }}</option>
-          }
-        </select>
+    <!-- Un seul cabinet / un seul praticien : pas de liste à choisir -->
+    @if (offices().length > 1 || users().length > 1) {
+      <div class="row g-2 align-items-end mt-2">
+        @if (offices().length > 1) {
+          <div class="col-12 col-md-6">
+            <label class="form-label mb-1" for="billing-filter-office">Cabinet</label>
+            <select id="billing-filter-office" name="billing-filter-office" autocomplete="off" class="form-select" [value]="selectedOfficeId() ?? ''" (change)="onOfficeChange($any($event.target).value)">
+              <option value="">Tous les cabinets</option>
+              @for (office of offices(); track office.id) {
+                <option [value]="office.id">{{ office.name }}</option>
+              }
+            </select>
+          </div>
+        }
+        @if (users().length > 1) {
+          <div class="col-12 col-md-6">
+            <label class="form-label mb-1" for="billing-filter-user">Praticien</label>
+            <select id="billing-filter-user" name="billing-filter-user" autocomplete="off" class="form-select" [value]="selectedUserId() ?? ''" (change)="onUserChange($any($event.target).value)">
+              <option value="">Tous les praticiens</option>
+              @for (user of users(); track user.id) {
+                <option [value]="user.id">{{ user.displayName }}</option>
+              }
+            </select>
+          </div>
+        }
       </div>
-      <div class="col-12 col-md-6">
-        <label class="form-label mb-1">Utilisateur</label>
-        <select class="form-select" [value]="selectedUserId() ?? ''" (change)="onUserChange($any($event.target).value)">
-          <option value="">Tous les utilisateurs</option>
-          @for (user of users(); track user.id) {
-            <option [value]="user.id">{{ user.displayName }}</option>
-          }
-        </select>
-      </div>
-    </div>
+    }
   </div>
 </section>
 
-<div class="fac-kpi-grid mb-3" aria-label="KPI comptabilité">
+<div class="fac-kpi-grid mb-3" role="group" aria-label="Chiffres clés de la période">
   @for (tile of tiles(); track tile.label) {
     <div class="fac-kpi-card">
       <p class="fac-kpi-label">{{ tile.label }}</p>
-      <p class="fac-kpi-value">{{ tile.value }}</p>
+      <p class="fac-kpi-value tabular-nums">{{ formatTileValue(tile.value) }}</p>
       @if (tile.trend) {
         <p class="fac-kpi-trend">{{ tile.trend }}</p>
       }
@@ -605,78 +669,78 @@
 </div>
 
 @if (billingInsights(); as insights) {
-  <section class="row g-3 mt-1" aria-label="Tendances comptables">
+  <section class="row g-3 mt-1" aria-label="Évolution et factures à encaisser">
     <article class="col-12 col-md-6 col-xl-3">
       <div class="card h-100">
-        <h5 class="card-header">Évolution crédits</h5>
+        <h2 class="card-header h5">Évolution des recettes</h2>
         <div class="card-body">
-          <p class="fs-5 fw-bold mb-1">{{ formatPercent(insights.kpis.trends.creditsPercent) }}</p>
-          <p class="text-secondary mb-0">vs période précédente</p>
+          <p class="fs-5 fw-bold mb-1 tabular-nums">{{ formatPercent(insights.kpis.trends.creditsPercent) }}</p>
+          <p class="text-secondary mb-0">par rapport à la période précédente</p>
         </div>
       </div>
     </article>
     <article class="col-12 col-md-6 col-xl-3">
       <div class="card h-100">
-        <h5 class="card-header">Évolution résultat</h5>
+        <h2 class="card-header h5">Évolution du résultat</h2>
         <div class="card-body">
-          <p class="fs-5 fw-bold mb-1">{{ formatPercent(insights.kpis.trends.netPercent) }}</p>
-          <p class="text-secondary mb-0">net periodique</p>
+          <p class="fs-5 fw-bold mb-1 tabular-nums">{{ formatPercent(insights.kpis.trends.netPercent) }}</p>
+          <p class="text-secondary mb-0">recettes moins dépenses, par rapport à la période précédente</p>
         </div>
       </div>
     </article>
     <article class="col-12 col-md-6 col-xl-3">
       <div class="card h-100">
-        <h5 class="card-header">Encours total</h5>
+        <h2 class="card-header h5">Reste à encaisser</h2>
         <div class="card-body">
-          <p class="fs-5 fw-bold mb-1">{{ formatCurrency(insights.receivables.totalOutstandingCents, 'EUR') }}</p>
-          <p class="text-secondary mb-0">{{ insights.receivables.totalOutstandingCount }} facture(s)</p>
+          <p class="fs-5 fw-bold mb-1 tabular-nums">{{ formatMoney(insights.receivables.totalOutstandingCents, 'EUR') }}</p>
+          <p class="text-secondary mb-0 tabular-nums">{{ insights.receivables.totalOutstandingCount }} facture(s) pas encore réglée(s)</p>
         </div>
       </div>
     </article>
     <article class="col-12 col-md-6 col-xl-3">
       <div class="card h-100">
-        <h5 class="card-header">Retard critique (+60j)</h5>
+        <h2 class="card-header h5">Impayés de plus de 60&nbsp;jours</h2>
         <div class="card-body">
-          <p class="fs-5 fw-bold mb-1">{{ formatCurrency(insights.receivables.aging.late61plus.amountCents, 'EUR') }}</p>
-          <p class="text-secondary mb-0">{{ insights.receivables.aging.late61plus.count }} facture(s)</p>
+          <p class="fs-5 fw-bold mb-1 tabular-nums">{{ formatMoney(insights.receivables.aging.late61plus.amountCents, 'EUR') }}</p>
+          <p class="text-secondary mb-0 tabular-nums">{{ insights.receivables.aging.late61plus.count }} facture(s) à relancer</p>
         </div>
       </div>
     </article>
   </section>
 }
 
-<section class="row g-3 mt-1" aria-label="Forecast et top debiteurs">
+<section class="row g-3 mt-1" aria-label="Prévision de trésorerie et patients avec un reste à payer">
   <article class="col-12 col-xl-6">
     <div class="card h-100">
-      <h5 class="card-header">Forecast trésorerie</h5>
+      <h2 class="card-header h5">Prévision de trésorerie</h2>
       <div class="card-body">
         @if (billingForecast(); as forecast) {
           <div class="table-responsive">
             <table class="table table-sm align-middle mb-0">
               <thead>
                 <tr>
-                  <th>Horizon</th>
-                  <th class="text-end">Recouvrements attendus</th>
-                  <th class="text-end">Projection net run-rate</th>
+                  <th scope="col">Dans les</th>
+                  <th scope="col" class="text-end">Encaissements attendus</th>
+                  <th scope="col" class="text-end">Résultat estimé au rythme actuel</th>
                 </tr>
               </thead>
               <tbody>
                 @for (horizon of ['30', '60', '90']; track horizon) {
                   <tr>
-                    <td>{{ horizon }} jours</td>
-                    <td class="text-end">{{ formatCurrency(forecast.horizons[horizon]?.expectedReceiptsCents ?? 0, 'EUR') }}</td>
-                    <td class="text-end">{{ formatCurrency(forecast.horizons[horizon]?.projectedNetRunRateCents ?? 0, 'EUR') }}</td>
+                    <th scope="row" class="fw-normal tabular-nums">{{ horizon }} prochains jours</th>
+                    <td class="text-end tabular-nums">{{ formatMoney(forecast.horizons[horizon]?.expectedReceiptsCents ?? 0, 'EUR') }}</td>
+                    <td class="text-end tabular-nums">{{ formatMoney(forecast.horizons[horizon]?.projectedNetRunRateCents ?? 0, 'EUR') }}</td>
                   </tr>
                 }
                 <tr>
-                  <th>Encours en retard</th>
-                  <th class="text-end" colspan="2">{{ formatCurrency(forecast.overdueOutstandingCents, 'EUR') }}</th>
+                  <th scope="row">Factures en retard de paiement</th>
+                  <td class="text-end fw-bold tabular-nums" colspan="2">{{ formatMoney(forecast.overdueOutstandingCents, 'EUR') }}</td>
                 </tr>
               </tbody>
             </table>
           </div>
         } @else {
-          <p class="text-secondary mb-0">Forecast indisponible pour le moment.</p>
+          <p class="text-secondary mb-0">La prévision n'est pas disponible pour le moment. Elle est calculée à partir de vos factures et de vos paiements&nbsp;: réessayez dans un instant.</p>
         }
       </div>
     </div>
@@ -686,13 +750,16 @@
     <article class="col-12 col-xl-6">
       <div class="card h-100">
         <div class="card-header">
-          <div class="d-flex flex-wrap justify-content-between align-items-center">
-            <h5 class="mb-0">Top débiteurs</h5>
+          <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <h2 class="h5 mb-0">Patients avec un reste à payer</h2>
             <input
               type="search"
               class="form-control form-control-sm"
               style="max-width: 320px"
-              placeholder="Rechercher un patient..."
+              name="debtor-search"
+              autocomplete="off"
+              aria-label="Rechercher un patient avec un reste à payer"
+              placeholder="Rechercher un patient…"
               [value]="debtorSearch()"
               (input)="onDebtorSearchInput($any($event.target).value || '')" />
           </div>
@@ -702,19 +769,19 @@
             <table class="table table-sm align-middle mb-0">
               <thead>
                 <tr>
-                  <th>
-                    <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" (click)="setDebtorSort('name')" title="Action" bsTooltip>
-                      Patient <i class="fa-solid" [class]="'fa-solid ms-1 ' + debtorSortIcon('name')"></i>
+                  <th scope="col" [attr.aria-sort]="debtorAriaSort('name')">
+                    <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" (click)="setDebtorSort('name')" title="Trier par nom de patient" bsTooltip>
+                      Patient <i class="fa-solid" [class]="'fa-solid ms-1 ' + debtorSortIcon('name')" aria-hidden="true"></i>
                     </button>
                   </th>
-                  <th class="text-end">
-                    <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" (click)="setDebtorSort('invoices')" title="Action" bsTooltip>
-                      Factures <i class="fa-solid" [class]="'fa-solid ms-1 ' + debtorSortIcon('invoices')"></i>
+                  <th scope="col" class="text-end" [attr.aria-sort]="debtorAriaSort('invoices')">
+                    <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" (click)="setDebtorSort('invoices')" title="Trier par nombre de factures à régler" bsTooltip>
+                      Factures à régler <i class="fa-solid" [class]="'fa-solid ms-1 ' + debtorSortIcon('invoices')" aria-hidden="true"></i>
                     </button>
                   </th>
-                  <th class="text-end">
-                    <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" (click)="setDebtorSort('outstanding')" title="Action" bsTooltip>
-                      Encours <i class="fa-solid" [class]="'fa-solid ms-1 ' + debtorSortIcon('outstanding')"></i>
+                  <th scope="col" class="text-end" [attr.aria-sort]="debtorAriaSort('outstanding')">
+                    <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none" (click)="setDebtorSort('outstanding')" title="Trier par montant restant à payer" bsTooltip>
+                      Reste à payer <i class="fa-solid" [class]="'fa-solid ms-1 ' + debtorSortIcon('outstanding')" aria-hidden="true"></i>
                     </button>
                   </th>
                 </tr>
@@ -722,14 +789,16 @@
               <tbody>
                 @if (pagedTopDebtors().length === 0) {
                   <tr>
-                    <td colspan="3" class="text-center text-secondary py-3">Aucun débiteur sur les filtres actuels.</td>
+                    <td colspan="3" class="text-center text-secondary py-3">
+                      {{ debtorSearch().trim() ? 'Aucun patient ne correspond à cette recherche. Vérifiez l\'orthographe du nom.' : 'Bonne nouvelle : aucun patient n\'a de facture à régler sur cette période.' }}
+                    </td>
                   </tr>
                 } @else {
                   @for (debtor of pagedTopDebtors(); track debtor.patientName) {
                     <tr>
-                      <td>{{ debtor.patientName }}</td>
-                      <td class="text-end">{{ debtor.invoiceCount }}</td>
-                      <td class="text-end fw-semibold">{{ formatCurrency(debtor.totalOutstandingCents, 'EUR') }}</td>
+                      <th scope="row" class="fw-normal text-break">{{ debtor.patientName }}</th>
+                      <td class="text-end tabular-nums">{{ debtor.invoiceCount }}</td>
+                      <td class="text-end fw-semibold tabular-nums">{{ formatMoney(debtor.totalOutstandingCents, 'EUR') }}</td>
                     </tr>
                   }
                 }
@@ -737,11 +806,11 @@
             </table>
           </div>
 
-          <div class="d-flex justify-content-between align-items-center mt-3">
-            <small class="text-secondary">Page {{ debtorPage() }} / {{ debtorTotalPages() }}</small>
-            <div class="btn-group btn-group-sm">
-              <button type="button" class="btn btn-outline-secondary" [disabled]="debtorPage() <= 1" (click)="previousDebtorPage()" title="Revenir" bsTooltip>Précédent</button>
-              <button type="button" class="btn btn-outline-secondary" [disabled]="debtorPage() >= debtorTotalPages()" (click)="nextDebtorPage()" title="Naviguer" bsTooltip>Suivant</button>
+          <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-3">
+            <small class="text-secondary tabular-nums">Page {{ debtorPage() }} sur {{ debtorTotalPages() }}</small>
+            <div class="btn-group btn-group-sm" role="group" aria-label="Pages de la liste des patients">
+              <button type="button" class="btn btn-outline-secondary" [disabled]="debtorPage() <= 1" (click)="previousDebtorPage()">Précédent</button>
+              <button type="button" class="btn btn-outline-secondary" [disabled]="debtorPage() >= debtorTotalPages()" (click)="nextDebtorPage()">Suivant</button>
             </div>
           </div>
         </div>
@@ -753,60 +822,64 @@
 <section class="card mt-3">
   <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
     <div class="d-flex flex-wrap align-items-center gap-2">
-      <h5 class="mb-0">Consultations</h5>
+      <h2 class="h5 mb-0">Opérations de la période</h2>
       @if (selectedCount() > 0) {
-        <span class="badge text-bg-secondary">{{ selectedCount() }} sélectionnée(s)</span>
+        <span class="badge text-bg-secondary tabular-nums" role="status">{{ selectedCount() }} sélectionnée(s)</span>
       }
     </div>
     @if (selectedCount() > 0 && canManageBilling()) {
       <div class="d-flex flex-wrap gap-2">
-        <button type="button" class="btn btn-outline-primary btn-sm" (click)="openConsultationSelectionModal('bulk-update')" title="Ouvrir la consultation" bsTooltip>
+        <button type="button" class="btn btn-outline-secondary btn-sm" (click)="openConsultationSelectionModal('bulk-update')" title="Changer le praticien ou la rétrocession des lignes cochées" bsTooltip>
           Modifier la sélection
         </button>
         @if (selectedUnpaidInvoiceIds().length > 0) {
-          <button type="button" class="btn btn-primary btn-sm" (click)="openConsultationSelectionModal('payment')" title="Ouvrir la consultation" bsTooltip>
-            Ajouter un paiement
+          <button type="button" class="btn btn-primary btn-sm" (click)="openConsultationSelectionModal('payment')" title="Enregistrer un règlement pour les factures cochées" bsTooltip>
+            Enregistrer un paiement
           </button>
         }
       </div>
     }
   </div>
   <div class="card-body">
-    @if (errorMessage()) {
-      <div class="alert alert-danger py-2">{{ errorMessage() }}</div>
-    }
-    @if (successMessage()) {
-      <div class="alert alert-success py-2">{{ successMessage() }}</div>
+    @if (operations().length > 0) {
+      <p class="small text-secondary mb-2">
+        Les lignes surlignées ont encore un reste à payer.
+        @if (canManageBilling()) {
+          Cochez des lignes pour enregistrer un paiement ou les modifier.
+        }
+      </p>
     }
 
     <div class="table-responsive">
       <table class="table table-hover align-middle mb-0">
         <thead>
           <tr>
-            <th class="text-center" style="width: 44px;">
+            <th scope="col" class="text-center" style="width: 44px;">
               <input
                 type="checkbox"
+                name="operations-select-all"
+                aria-label="Sélectionner toutes les opérations"
                 [checked]="operations().length > 0 && selectedCount() === operations().length"
                 (change)="toggleSelectAll(!!$any($event.target).checked)" />
             </th>
-            <th>Date</th>
-            <th>Titre</th>
-            <th class="text-end">Debit</th>
-            <th class="text-end">Credit</th>
-            <th>Retrocession</th>
-            <th>Facture</th>
-            <th></th>
+            <th scope="col">Date</th>
+            <th scope="col">Libellé</th>
+            <th scope="col" class="text-end" title="Débit&nbsp;: argent qui sort (dépenses)">Sortie <span class="fw-normal text-secondary">(débit)</span></th>
+            <th scope="col" class="text-end" title="Crédit&nbsp;: argent qui entre (recettes)">Entrée <span class="fw-normal text-secondary">(crédit)</span></th>
+            <th scope="col" title="Part reversée à un autre praticien (remplaçant, collaborateur)">Rétrocession</th>
+            <th scope="col">N° de facture</th>
+            <th scope="col">Actions</th>
           </tr>
         </thead>
         <tbody>
           @if (isLoading()) {
             <tr>
               <td colspan="8" class="py-4">
-                <div class="d-flex align-items-center justify-content-center gap-2 mb-3 text-secondary">
-                  <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
-                  <p class="mb-0">Chargement des opérations...</p>
+                <div class="d-flex align-items-center justify-content-center gap-2 mb-3 text-secondary" role="status">
+                  <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+                  <p class="mb-0">Chargement des opérations…</p>
                 </div>
-                <div class="placeholder-glow">
+                <div class="placeholder-glow" aria-hidden="true">
                   <span class="placeholder col-12 mb-2"></span>
                   <span class="placeholder col-10 mb-2"></span>
                   <span class="placeholder col-8"></span>
@@ -815,29 +888,43 @@
             </tr>
           } @else if (operations().length === 0) {
             <tr>
-              <td colspan="8" class="text-center py-4 text-secondary">Aucune opération sur cette période.</td>
+              <td colspan="8" class="text-center py-4 text-secondary">
+                <p class="mb-1 fw-semibold">Aucune opération sur cette période.</p>
+                <p class="mb-2">Vos factures, paiements, dépenses et remises en banque s'affichent ici. Changez les dates ci-dessus pour voir une autre période.</p>
+                @if (canManageBilling()) {
+                  <button type="button" class="btn btn-outline-secondary btn-sm" (click)="openExpenseModal()">
+                    <i class="fa-solid fa-plus me-1" aria-hidden="true"></i>Ajouter une dépense
+                  </button>
+                }
+              </td>
             </tr>
           } @else {
             @for (operation of operations(); track operation.id) {
               <tr [class.bg-warning-subtle]="operation.remainingAmountCents > 0">
                 <td class="text-center">
-                  <input type="checkbox" [checked]="isOperationSelected(operation.id)" (change)="toggleOperationSelection(operation.id, !!$any($event.target).checked)" />
+                  <input type="checkbox" [attr.aria-label]="'Sélectionner\u00a0: ' + operation.title" [checked]="isOperationSelected(operation.id)" (change)="toggleOperationSelection(operation.id, !!$any($event.target).checked)" />
                 </td>
-                <td>{{ formatDateTime(operation.occurredAt) }}</td>
-                <td>{{ operation.title }}</td>
-                <td class="text-end">{{ operation.debitCents > 0 ? formatCurrency(operation.debitCents, operation.currency) : '-' }}</td>
-                <td class="text-end">{{ operation.creditCents > 0 ? formatCurrency(operation.creditCents, operation.currency) : '-' }}</td>
-                <td>{{ operation.retrocessionPercent.toFixed(2) }}% pour {{ operation.retrocessionRecipient || '-' }}</td>
-                <td>{{ operation.invoiceNumber || '-' }}</td>
-                <td>
+                <td class="tabular-nums text-nowrap">{{ formatDateTime(operation.occurredAt) }}</td>
+                <td class="text-break">{{ operation.title }}</td>
+                <td class="text-end tabular-nums text-nowrap">{{ operation.debitCents > 0 ? formatMoney(operation.debitCents, operation.currency) : '-' }}</td>
+                <td class="text-end tabular-nums text-nowrap">{{ operation.creditCents > 0 ? formatMoney(operation.creditCents, operation.currency) : '-' }}</td>
+                <td class="text-break">
+                  @if (operation.retrocessionPercent > 0 || operation.retrocessionRecipient) {
+                    <span class="tabular-nums">{{ formatRate(operation.retrocessionPercent) }}</span> pour {{ operation.retrocessionRecipient || '-' }}
+                  } @else {
+                    -
+                  }
+                </td>
+                <td class="tabular-nums">{{ operation.invoiceNumber || '-' }}</td>
+                <td class="text-nowrap">
                   @if (operation.paymentRef.type === 'patient') {
-                    <button
-                      type="button"
+                    <a
                       class="btn btn-outline-primary btn-sm"
-                      title="Voir la fiche patient"
+                      title="Voir la fiche du patient"
+                      [attr.aria-label]="'Voir la fiche du patient\u00a0: ' + operation.title"
                       [routerLink]="['/patients', operation.paymentRef.patientId]" bsTooltip>
-                      <i class="fa-solid fa-address-card me-1" aria-hidden="true"></i>
-                    </button>
+                      <i class="fa-solid fa-address-card" aria-hidden="true"></i>
+                    </a>
                   } @else {
                     {{ operationPaymentLabel(operation) }}
                   }
@@ -845,7 +932,8 @@
                     <button
                       type="button"
                       class="btn btn-outline-secondary btn-sm ms-1"
-                      title="Remise de banque #{{ operation.depositId }}"
+                      title="Ouvrir la remise en banque n° {{ operation.depositId }}"
+                      attr.aria-label="Ouvrir la remise en banque n° {{ operation.depositId }}"
                       (click)="openDepositEditorById(operation.depositId, operation.depositType!)" bsTooltip>
                       <i class="fa-solid fa-building-columns" aria-hidden="true"></i>
                     </button>
@@ -854,7 +942,8 @@
                     <button
                       type="button"
                       class="btn btn-outline-secondary btn-sm ms-1"
-                      title="Télécharger le PDF de la facture"
+                      title="Télécharger la facture (PDF)"
+                      [attr.aria-label]="'Télécharger la facture ' + (operation.invoiceNumber || '') + ' (PDF)'"
                       (click)="downloadInvoicePdf(+operation.sourceId, operation.officeId)" bsTooltip>
                       <i class="fa-solid fa-file-pdf" aria-hidden="true"></i>
                     </button>
@@ -872,18 +961,18 @@
 }
 
 @if (consultationSelectionModal() !== null) {
-  <div class="modal fade show d-block" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="billing-consultation-selection-title">
+  <div id="billing-consultation-selection-modal" class="modal fade show d-block" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="billing-consultation-selection-title" (keydown.escape)="onModalEscape($event, closeConsultationSelectionModal)">
     <div class="modal-dialog modal-lg modal-dialog-scrollable">
-      <div class="modal-content">
+      <form class="modal-content" novalidate (ngSubmit)="onModalSubmit($event, submitConsultationSelection)">
         <div class="modal-header">
           <div>
-            <h5 id="billing-consultation-selection-title" class="modal-title mb-1">
-              {{ consultationSelectionModal() === 'payment' ? 'Ajouter un paiement' : 'Modifier la sélection' }}
-            </h5>
-            <p class="text-secondary small mb-0">
-              {{ selectedCount() }} consultation(s) sélectionnée(s)
+            <h2 id="billing-consultation-selection-title" class="modal-title h5 mb-1">
+              {{ consultationSelectionModal() === 'payment' ? 'Enregistrer un paiement' : 'Modifier la sélection' }}
+            </h2>
+            <p class="text-secondary small mb-0 tabular-nums">
+              {{ selectedCount() }} opération(s) sélectionnée(s)
               @if (consultationSelectionModal() === 'payment') {
-                <span class="ms-2">{{ selectedUnpaidInvoiceIds().length }} impayée(s) ciblée(s)</span>
+                <span class="ms-2">dont {{ selectedUnpaidInvoiceIds().length }} facture(s) à régler</span>
               }
             </p>
           </div>
@@ -893,8 +982,8 @@
           @if (consultationSelectionModal() === 'bulk-update') {
             <div class="row g-3">
               <div class="col-12 col-md-4">
-                <label class="form-label mb-1">Proprietaire</label>
-                <select class="form-select" (change)="onBulkOwnerChange($any($event.target).value)">
+                <label class="form-label mb-1" for="billing-bulk-owner">Attribuer au praticien</label>
+                <select id="billing-bulk-owner" name="bulk-owner" autocomplete="off" class="form-select" [value]="bulkOwnerUserId() ?? ''" (change)="onBulkOwnerChange($any($event.target).value)">
                   <option value="">Ne pas modifier</option>
                   @for (user of users(); track user.id) {
                     <option [value]="user.id">{{ user.displayName }}</option>
@@ -902,181 +991,250 @@
                 </select>
               </div>
               <div class="col-12 col-md-3">
-                <label class="form-label mb-1">Retro %</label>
-                <input type="number" min="0" max="100" step="0.01" class="form-control" [value]="bulkRetrocessionPercent()" (input)="bulkRetrocessionPercent.set($any($event.target).value || '')" />
+                <label class="form-label mb-1" for="billing-bulk-retrocession-percent">Rétrocession (%)</label>
+                <input id="billing-bulk-retrocession-percent" type="number" name="bulk-retrocession-percent" inputmode="decimal" autocomplete="off" min="0" max="100" step="0.01" class="form-control" aria-describedby="billing-bulk-retrocession-help" [value]="bulkRetrocessionPercent()" (input)="bulkRetrocessionPercent.set($any($event.target).value || '')" />
               </div>
               <div class="col-12 col-md-5">
-                <label class="form-label mb-1">Destinataire retrocession</label>
-                <input type="text" class="form-control" [value]="bulkRetrocessionRecipient()" (input)="bulkRetrocessionRecipient.set($any($event.target).value || '')" />
+                <label class="form-label mb-1" for="billing-bulk-retrocession-recipient">Bénéficiaire de la rétrocession</label>
+                <input id="billing-bulk-retrocession-recipient" type="text" name="bulk-retrocession-recipient" autocomplete="off" class="form-control" placeholder="Ex.&nbsp;: Dr Camille Martin…" [value]="bulkRetrocessionRecipient()" (input)="bulkRetrocessionRecipient.set($any($event.target).value || '')" />
+              </div>
+              <div class="col-12">
+                <div id="billing-bulk-retrocession-help" class="form-text mt-0">
+                  La rétrocession est la part de la recette reversée à un autre praticien (remplaçant, collaborateur).
+                </div>
               </div>
             </div>
           } @else {
-            <div class="alert alert-warning py-2">
-              Un seul paiement sera réparti sur les consultations impayées sélectionnées.
+            <div class="alert alert-info py-2">
+              Un seul paiement sera réparti sur les factures à régler de la sélection.
             </div>
             <div class="row g-3">
               <div class="col-12 col-md-4">
-                <label class="form-label mb-1">Date/heure</label>
-                <app-date-picker
-                  mode="datetime"
-                  [ngModel]="prototypePaymentOccurredAt()"
-                  (ngModelChange)="prototypePaymentOccurredAt.set($event ?? '')"
-                />
+                <span class="form-label mb-1 d-block" id="billing-payment-date-label">Date et heure du paiement</span>
+                <div role="group" aria-labelledby="billing-payment-date-label">
+                  <app-date-picker
+                  ariaLabel="Date et heure du paiement"
+                    mode="datetime"
+                    [ngModelOptions]="{ standalone: true }"
+                    [ngModel]="prototypePaymentOccurredAt()"
+                    (ngModelChange)="prototypePaymentOccurredAt.set($event ?? '')"
+                  />
+                </div>
               </div>
               <div class="col-12 col-md-4">
-                <label class="form-label mb-1">Montant (EUR)</label>
-                <input type="number" min="0" step="0.01" class="form-control" [value]="prototypePaymentAmount()" (input)="prototypePaymentAmount.set($any($event.target).value || '')" />
-                <div class="form-text">Reste à régler sélectionné: {{ formatCurrency(selectedUnpaidAmountCents(), 'EUR') }}</div>
+                <label class="form-label mb-1" for="billing-payment-amount">Montant (€)</label>
+                <input id="billing-payment-amount" type="number" name="payment-amount" inputmode="decimal" autocomplete="off" min="0" step="0.01" class="form-control tabular-nums"
+                  [class.is-invalid]="paymentInvalidFieldId() === 'billing-payment-amount'"
+                  [attr.aria-invalid]="paymentInvalidFieldId() === 'billing-payment-amount' ? 'true' : null"
+                  [attr.aria-describedby]="paymentInvalidFieldId() === 'billing-payment-amount' ? 'billing-payment-amount-help billing-selection-error' : 'billing-payment-amount-help'" [value]="prototypePaymentAmount()" (input)="prototypePaymentAmount.set($any($event.target).value || '')" />
+                <div id="billing-payment-amount-help" class="form-text tabular-nums">Reste à payer sur la sélection&nbsp;: {{ formatMoney(selectedUnpaidAmountCents(), 'EUR') }}</div>
               </div>
               <div class="col-12 col-md-4">
-                <label class="form-label mb-1">Moyen de paiement</label>
-                <select class="form-select" [value]="prototypePaymentMethod()" (change)="prototypePaymentMethod.set($any($event.target).value || '')">
-                  <option value="">Sélectionner un moyen de paiement</option>
+                <label class="form-label mb-1" for="billing-payment-method">Moyen de paiement</label>
+                <select id="billing-payment-method" name="payment-method" autocomplete="off" class="form-select"
+                  [class.is-invalid]="paymentInvalidFieldId() === 'billing-payment-method'"
+                  [attr.aria-invalid]="paymentInvalidFieldId() === 'billing-payment-method' ? 'true' : null"
+                  [attr.aria-describedby]="paymentInvalidFieldId() === 'billing-payment-method' ? 'billing-selection-error' : null" [value]="prototypePaymentMethod()" (change)="prototypePaymentMethod.set($any($event.target).value || '')">
+                  @if (!prototypePaymentMethod()) {
+                    <option value="">Choisir un moyen de paiement</option>
+                  }
                   @for (method of consultationPaymentMethodOptions(); track method) {
                     <option [value]="method">{{ method }}</option>
                   }
                 </select>
                 @if (consultationPaymentMethodOptions().length === 0) {
-                  <div class="form-text text-warning">Aucun moyen de paiement actif n'est configuré pour le cabinet actif.</div>
+                  <div class="form-text text-warning" role="status">Aucun moyen de paiement n'est activé pour ce cabinet. Ajoutez-en un dans la page Paramètres, puis revenez ici.</div>
                 }
               </div>
               <div class="col-12 col-md-6">
-                <label class="form-label mb-1">Reference</label>
-                <input type="text" class="form-control" [value]="prototypePaymentReference()" (input)="prototypePaymentReference.set($any($event.target).value || '')" />
+                <label class="form-label mb-1" for="billing-payment-reference">Référence (facultatif)</label>
+                <input id="billing-payment-reference" type="text" name="payment-reference" autocomplete="off" spellcheck="false" class="form-control" placeholder="Ex.&nbsp;: VIR-2026-0412…" [value]="prototypePaymentReference()" (input)="prototypePaymentReference.set($any($event.target).value || '')" />
               </div>
               <div class="col-12 col-md-6">
-                <label class="form-label mb-1">Notes</label>
-                <input type="text" class="form-control" [value]="prototypePaymentNotes()" (input)="prototypePaymentNotes.set($any($event.target).value || '')" />
+                <label class="form-label mb-1" for="billing-payment-notes">Note (facultatif)</label>
+                <input id="billing-payment-notes" type="text" name="payment-notes" autocomplete="off" class="form-control" [value]="prototypePaymentNotes()" (input)="prototypePaymentNotes.set($any($event.target).value || '')" />
               </div>
             </div>
 
             @if (isPrototypeChequePayment()) {
               <div class="row g-3 mt-1">
                 <div class="col-12 col-md-6">
-                  <label class="form-label mb-1">Banque (cheque)</label>
-                  <input type="text" class="form-control" [value]="prototypePaymentBankName()" (input)="prototypePaymentBankName.set($any($event.target).value || '')" />
+                  <label class="form-label mb-1" for="billing-payment-bank">Banque du chèque</label>
+                  <input id="billing-payment-bank" type="text" name="payment-bank" autocomplete="off" class="form-control"
+                    [class.is-invalid]="paymentInvalidFieldId() === 'billing-payment-bank'"
+                    [attr.aria-invalid]="paymentInvalidFieldId() === 'billing-payment-bank' ? 'true' : null"
+                    [attr.aria-describedby]="paymentInvalidFieldId() === 'billing-payment-bank' ? 'billing-selection-error' : null" [value]="prototypePaymentBankName()" (input)="prototypePaymentBankName.set($any($event.target).value || '')" />
                 </div>
                 <div class="col-12 col-md-6">
-                  <label class="form-label mb-1">Numero de cheque</label>
-                  <input type="text" class="form-control" [value]="prototypePaymentChequeNumber()" (input)="prototypePaymentChequeNumber.set($any($event.target).value || '')" />
+                  <label class="form-label mb-1" for="billing-payment-cheque-number">Numéro du chèque</label>
+                  <input id="billing-payment-cheque-number" type="text" name="payment-cheque-number" inputmode="numeric" autocomplete="off" spellcheck="false" class="form-control"
+                    [class.is-invalid]="paymentInvalidFieldId() === 'billing-payment-cheque-number'"
+                    [attr.aria-invalid]="paymentInvalidFieldId() === 'billing-payment-cheque-number' ? 'true' : null"
+                    [attr.aria-describedby]="paymentInvalidFieldId() === 'billing-payment-cheque-number' ? 'billing-selection-error' : null" [value]="prototypePaymentChequeNumber()" (input)="prototypePaymentChequeNumber.set($any($event.target).value || '')" />
                 </div>
               </div>
             }
           }
         </div>
         <div class="modal-footer">
-          <button type="button" class="btn btn-outline-secondary" (click)="closeConsultationSelectionModal()" title="Fermer" bsTooltip>Annuler</button>
+          @if (errorMessage()) {
+            <div id="billing-selection-error" class="alert alert-danger py-2 mb-0 w-100" role="alert">{{ errorMessage() }}</div>
+          } @else if (consultationSelectionModal() === 'payment' && prototypePaymentMissingHint()) {
+            <p id="billing-payment-missing-hint" class="small text-secondary mb-0 me-auto">{{ prototypePaymentMissingHint() }}</p>
+          }
+          <button type="button" class="btn btn-outline-secondary" (click)="closeConsultationSelectionModal()">Annuler</button>
           @if (consultationSelectionModal() === 'bulk-update') {
-            <button type="button" class="btn btn-primary" [disabled]="isSaving() || !canManageBilling() || selectedCount() === 0" (click)="applyBulkUpdate()" title="Modifier" bsTooltip>Appliquer</button>
+            <button type="submit" class="btn btn-primary" [disabled]="isSaving() || !canManageBilling() || selectedCount() === 0" [attr.aria-busy]="isSaving() ? 'true' : null">
+              @if (isSaving()) {
+                <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Enregistrer les modifications…
+              } @else {
+                Enregistrer les modifications
+              }
+            </button>
           } @else {
-            <button type="button" class="btn btn-primary" [disabled]="isSaving() || !canManageBilling() || !canRunPrototypeGroupedPayment()" (click)="applyPrototypeGroupedPayment()" title="Appliquer" bsTooltip>
-              Ajouter le paiement
+            <!-- Reste cliquable : un clic montre ce qui manque et amène le curseur sur le champ à compléter. -->
+            <button type="submit" class="btn btn-primary" [disabled]="isSaving() || !canManageBilling()" [attr.aria-busy]="isSaving() ? 'true' : null">
+              @if (isSaving()) {
+                <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Enregistrer le paiement…
+              } @else {
+                Enregistrer le paiement
+              }
             </button>
           }
         </div>
-      </div>
+      </form>
     </div>
   </div>
-  <div class="modal-backdrop fade show"></div>
+  <div class="modal-backdrop fade show" aria-hidden="true"></div>
 }
 
 @if (isExpenseModalOpen()) {
-  <div class="modal fade show d-block" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="billing-expense-modal-title">
+  <div id="billing-expense-modal" class="modal fade show d-block" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="billing-expense-modal-title" (keydown.escape)="onModalEscape($event, closeExpenseModal)">
     <div class="modal-dialog">
-      <div class="modal-content">
+      <form class="modal-content" novalidate (ngSubmit)="onModalSubmit($event, submitExpense)">
         <div class="modal-header">
-          <h5 id="billing-expense-modal-title" class="modal-title">Ajouter une depense</h5>
+          <h2 id="billing-expense-modal-title" class="modal-title h5">Ajouter une dépense</h2>
           <button type="button" class="btn-close" (click)="closeExpenseModal()" aria-label="Fermer" title="Fermer" bsTooltip></button>
         </div>
         <div class="modal-body">
           <div class="mb-2">
-            <label class="form-label">Date et heure</label>
-            <app-date-picker
-              mode="datetime"
-              [ngModel]="expenseOccurredAt()"
-              (ngModelChange)="expenseOccurredAt.set($event ?? '')"
-            />
+            <label class="form-label" for="billing-expense-title">À quoi correspond cette dépense&nbsp;?</label>
+            <input id="billing-expense-title" type="text" name="expense-title" autocomplete="off" class="form-control" placeholder="Ex.&nbsp;: loyer, fournitures, assurance…"
+              [class.is-invalid]="expenseInvalidFieldId() === 'billing-expense-title'"
+              [attr.aria-invalid]="expenseInvalidFieldId() === 'billing-expense-title' ? 'true' : null"
+              [attr.aria-describedby]="expenseInvalidFieldId() === 'billing-expense-title' ? 'billing-expense-error' : null" [value]="expenseTitle()" (input)="expenseTitle.set($any($event.target).value || '')" />
           </div>
           <div class="mb-2">
-            <label class="form-label">Titre</label>
-            <input type="text" class="form-control" [value]="expenseTitle()" (input)="expenseTitle.set($any($event.target).value || '')" />
+            <label class="form-label" for="billing-expense-amount">Montant (€)</label>
+            <input id="billing-expense-amount" type="number" name="expense-amount" inputmode="decimal" autocomplete="off" class="form-control tabular-nums" min="0" step="0.01"
+              [class.is-invalid]="expenseInvalidFieldId() === 'billing-expense-amount'"
+              [attr.aria-invalid]="expenseInvalidFieldId() === 'billing-expense-amount' ? 'true' : null"
+              [attr.aria-describedby]="expenseInvalidFieldId() === 'billing-expense-amount' ? 'billing-expense-error' : null" [value]="expenseAmount()" (input)="expenseAmount.set($any($event.target).value || '')" />
           </div>
           <div class="mb-2">
-            <label class="form-label">Montant (EUR)</label>
-            <input type="number" class="form-control" min="0" step="0.01" [value]="expenseAmount()" (input)="expenseAmount.set($any($event.target).value || '')" />
+            <span class="form-label d-block" id="billing-expense-date-label">Date et heure</span>
+            <div role="group" aria-labelledby="billing-expense-date-label">
+              <app-date-picker
+                  ariaLabel="Date et heure de la dépense"
+                mode="datetime"
+                [ngModelOptions]="{ standalone: true }"
+                [ngModel]="expenseOccurredAt()"
+                (ngModelChange)="expenseOccurredAt.set($event ?? '')"
+              />
+            </div>
           </div>
           <div class="mb-2">
-            <label class="form-label">Moyen de paiement</label>
-            <input type="text" class="form-control" [value]="expensePaymentMethod()" (input)="expensePaymentMethod.set($any($event.target).value || '')" />
+            <label class="form-label" for="billing-expense-payment-method">Moyen de paiement (facultatif)</label>
+            <input id="billing-expense-payment-method" type="text" name="expense-payment-method" autocomplete="off" class="form-control" placeholder="Ex.&nbsp;: carte, virement, chèque…" [value]="expensePaymentMethod()" (input)="expensePaymentMethod.set($any($event.target).value || '')" />
           </div>
           <div class="mb-0">
-            <label class="form-label">Notes</label>
-            <textarea rows="3" class="form-control" (input)="expenseNotes.set($any($event.target).value || '')">{{ expenseNotes() }}</textarea>
+            <label class="form-label" for="billing-expense-notes">Note (facultatif)</label>
+            <textarea id="billing-expense-notes" name="expense-notes" autocomplete="off" rows="3" class="form-control" (input)="expenseNotes.set($any($event.target).value || '')">{{ expenseNotes() }}</textarea>
           </div>
         </div>
         <div class="modal-footer">
-          <button type="button" class="btn btn-outline-secondary" (click)="closeExpenseModal()" title="Fermer" bsTooltip>Annuler</button>
-          <button type="button" class="btn btn-primary" [disabled]="isSaving() || !canManageBilling()" (click)="saveExpense()" title="Enregistrer la dépense" bsTooltip>Enregistrer</button>
+          @if (errorMessage()) {
+            <div id="billing-expense-error" class="alert alert-danger py-2 mb-0 w-100" role="alert">{{ errorMessage() }}</div>
+          }
+          <button type="button" class="btn btn-outline-secondary" (click)="closeExpenseModal()">Annuler</button>
+          <button type="submit" class="btn btn-primary" [disabled]="isSaving() || !canManageBilling()" [attr.aria-busy]="isSaving() ? 'true' : null">
+            @if (isSaving()) {
+              <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Enregistrer la dépense…
+            } @else {
+              Enregistrer la dépense
+            }
+          </button>
         </div>
-      </div>
+      </form>
     </div>
   </div>
-  <div class="modal-backdrop fade show"></div>
+  <div class="modal-backdrop fade show" aria-hidden="true"></div>
 }
 
 @if (isDepositListModalOpen()) {
-  <div class="modal fade show d-block" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="billing-deposit-list-title">
+  <div id="billing-deposit-list-modal" class="modal fade show d-block" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="billing-deposit-list-title" (keydown.escape)="onModalEscape($event, closeDepositListModal)">
     <div class="modal-dialog modal-xl modal-dialog-scrollable">
       <div class="modal-content">
         <div class="modal-header">
-          <h5 id="billing-deposit-list-title" class="modal-title">
-            {{ depositModalType() === 'especes' ? "Remises d'especes" : 'Remises de cheques' }}
-          </h5>
+          <h2 id="billing-deposit-list-title" class="modal-title h5">
+            {{ depositModalType() === 'especes' ? "Remises d'espèces" : 'Remises de chèques' }}
+          </h2>
           <button type="button" class="btn-close" (click)="closeDepositListModal()" aria-label="Fermer" title="Fermer" bsTooltip></button>
         </div>
         <div class="modal-body">
-          <div class="d-flex justify-content-end mb-3">
-            <button type="button" class="btn btn-primary btn-sm" [disabled]="!canManageBilling()" (click)="openDepositEditorModal('create')" title="Ouvrir" bsTooltip>
-              <i class="fa-solid fa-plus me-1"></i>
-              Ajouter un bordereau de remise {{ depositModalType() === 'especes' ? "d'especes" : 'de cheques' }}
+          <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <p class="small text-secondary mb-0">
+              Une remise regroupe les {{ depositModalType() === 'especes' ? 'espèces' : 'chèques' }} que vous déposez à la banque. Le bordereau est le récapitulatif à joindre au dépôt.
+            </p>
+            <button type="button" class="btn btn-primary" [disabled]="!canManageBilling()" (click)="openDepositEditorModal('create')">
+              <i class="fa-solid fa-plus me-1" aria-hidden="true"></i>
+              Créer un bordereau de remise {{ depositModalType() === 'especes' ? "d'espèces" : 'de chèques' }}
             </button>
           </div>
+          @if (errorMessage() && topOpenModalId() === 'billing-deposit-list-modal') {
+            <div class="alert alert-danger py-2" role="alert">{{ errorMessage() }}</div>
+          }
+          @if (successMessage() && topOpenModalId() === 'billing-deposit-list-modal') {
+            <div class="alert alert-success py-2" role="status">{{ successMessage() }}</div>
+          }
           <div class="table-responsive">
             <table class="table table-hover align-middle">
               <thead>
                 <tr>
-                  <th>Code</th>
-                  <th>Date</th>
-                  <th>Banque</th>
-                  <th>Compte</th>
-                  <th>Nb cheques</th>
-                  <th class="text-end">Montant</th>
-                  <th class="text-end">Actions</th>
+                  <th scope="col">Code du bordereau</th>
+                  <th scope="col">Date</th>
+                  <th scope="col">Banque</th>
+                  <th scope="col">Compte</th>
+                  <th scope="col">Nombre de chèques</th>
+                  <th scope="col" class="text-end">Montant</th>
+                  <th scope="col" class="text-end">Actions</th>
                 </tr>
               </thead>
               <tbody>
                 @if (isLoadingDeposits()) {
-                  <tr><td colspan="7" class="text-center text-secondary py-4">Chargement des remises...</td></tr>
+                  <tr><td colspan="7" class="text-center text-secondary py-4" role="status">Chargement des remises…</td></tr>
                 } @else if (deposits().length === 0) {
-                  <tr><td colspan="7" class="text-center text-secondary py-4">Aucune remise.</td></tr>
+                  <tr><td colspan="7" class="text-center text-secondary py-4">
+                    Aucune remise pour le moment. Quand vous déposez des {{ depositModalType() === 'especes' ? 'espèces' : 'chèques' }} à la banque, créez un bordereau avec le bouton ci-dessus.
+                  </td></tr>
                 } @else {
                   @for (deposit of deposits(); track deposit.id) {
                     <tr>
-                      <td>{{ deposit.code || '-' }}</td>
-                      <td>{{ formatDateTime(deposit.occurredAt) }}</td>
-                      <td>{{ deposit.bankName || '-' }}</td>
-                      <td>{{ deposit.accountLabel || '-' }}</td>
-                      <td>{{ depositModalType() === 'cheque' ? deposit.chequeCount : '-' }}</td>
-                      <td class="text-end">{{ formatCurrency(deposit.amountCents, deposit.currency) }}</td>
-                      <td class="text-end">
-                        <button type="button" class="btn btn-outline-secondary btn-sm me-1" [disabled]="!canManageBilling()" (click)="openDepositEditorModal('edit', deposit)" title="Ouvrir" bsTooltip>
-                          <i class="fa-solid fa-pen"></i>
+                      <th scope="row" class="fw-normal tabular-nums text-break">{{ deposit.code || '-' }}</th>
+                      <td class="tabular-nums text-nowrap">{{ formatDateTime(deposit.occurredAt) }}</td>
+                      <td class="text-break">{{ deposit.bankName || '-' }}</td>
+                      <td class="tabular-nums text-break">{{ deposit.accountLabel || '-' }}</td>
+                      <td class="tabular-nums">{{ depositModalType() === 'cheque' ? deposit.chequeCount : '-' }}</td>
+                      <td class="text-end tabular-nums text-nowrap">{{ formatMoney(deposit.amountCents, deposit.currency) }}</td>
+                      <td class="text-end text-nowrap">
+                        <button type="button" class="btn btn-outline-secondary btn-sm me-1" [disabled]="!canManageBilling()" (click)="openDepositEditorModal('edit', deposit)" title="Modifier le bordereau" [attr.aria-label]="'Modifier le bordereau ' + (deposit.code || '')" bsTooltip>
+                          <i class="fa-solid fa-pen" aria-hidden="true"></i>
                         </button>
-                        <button type="button" class="btn btn-outline-primary btn-sm me-1" (click)="downloadDepositPdf(deposit.id)" title="Exporter / Télécharger" bsTooltip>
-                          <i class="fa-solid fa-file-pdf"></i>
+                        <button type="button" class="btn btn-outline-secondary btn-sm me-1" (click)="downloadDepositPdf(deposit.id)" title="Télécharger le bordereau (PDF)" [attr.aria-label]="'Télécharger le bordereau ' + (deposit.code || '') + ' (PDF)'" bsTooltip>
+                          <i class="fa-solid fa-file-pdf" aria-hidden="true"></i>
                         </button>
-                        <button type="button" class="btn btn-outline-danger btn-sm" [disabled]="!canManageBilling()" (click)="deleteDeposit(deposit.id)" title="Supprimer" bsTooltip>
-                          <i class="fa-solid fa-trash-can"></i>
+                        <button type="button" class="btn btn-outline-danger btn-sm" [disabled]="!canManageBilling()" (click)="deleteDeposit(deposit.id)" title="Supprimer le bordereau" [attr.aria-label]="'Supprimer le bordereau ' + (deposit.code || '')" bsTooltip>
+                          <i class="fa-solid fa-trash-can" aria-hidden="true"></i>
                         </button>
                       </td>
                     </tr>
@@ -1086,129 +1244,164 @@
             </table>
           </div>
         </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary" (click)="closeDepositListModal()">Fermer</button>
+        </div>
       </div>
     </div>
   </div>
-  <div class="modal-backdrop fade show"></div>
+  <div class="modal-backdrop fade show" aria-hidden="true"></div>
 }
 
 @if (isDepositEditorModalOpen()) {
-  <div class="modal fade show d-block" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="billing-deposit-editor-title">
+  <div id="billing-deposit-editor-modal" class="modal fade show d-block" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="billing-deposit-editor-title" (keydown.escape)="onModalEscape($event, closeDepositEditorModal)">
     <div class="modal-dialog modal-xl modal-dialog-scrollable">
       <div class="modal-content">
         <div class="modal-header">
-          <h5 id="billing-deposit-editor-title" class="modal-title">
-            {{ editingDepositId() ? 'Modifier le bordereau' : "Ajouter un bordereau" }}
-          </h5>
+          <h2 id="billing-deposit-editor-title" class="modal-title h5">
+            {{ editingDepositId() ? 'Modifier le bordereau' : (depositModalType() === 'especes' ? "Créer un bordereau de remise d'espèces" : 'Créer un bordereau de remise de chèques') }}
+          </h2>
           <button type="button" class="btn-close" (click)="closeDepositEditorModal()" aria-label="Fermer" title="Fermer" bsTooltip></button>
         </div>
         <div class="modal-body">
           @if (editingDepositId()) {
-            <div class="row g-3 mb-3">
+            <!-- Entrée dans un champ enregistre le bordereau (le bouton du bas est rattaché à ce formulaire). -->
+            <form id="billing-deposit-form" class="row g-3 mb-3" novalidate (ngSubmit)="onModalSubmit($event, saveDepositEditor)">
             <div class="col-12 col-lg-2">
-              <label class="form-label">Code</label>
+              <label class="form-label" for="billing-deposit-code">Code du bordereau</label>
               <input
+                id="billing-deposit-code"
                 type="text"
+                name="deposit-code"
+                autocomplete="off"
+                spellcheck="false"
                 class="form-control"
                 [readonly]="!editingDepositId()"
                 [value]="depositCode()"
                 (input)="depositCode.set($any($event.target).value || '')" />
             </div>
             <div class="col-12 col-lg-2">
-              <label class="form-label">Date</label>
-              <app-date-picker
-                mode="datetime"
-                [ngModel]="depositOccurredAt()"
-                (ngModelChange)="onDepositOccurredAtInput($event ?? '')"
-              />
+              <span class="form-label d-block" id="billing-deposit-date-label">Date du dépôt</span>
+              <div role="group" aria-labelledby="billing-deposit-date-label">
+                <app-date-picker
+                  ariaLabel="Date du dépôt"
+                  mode="datetime"
+                  [ngModelOptions]="{ standalone: true }"
+                  [ngModel]="depositOccurredAt()"
+                  (ngModelChange)="onDepositOccurredAtInput($event ?? '')"
+                />
+              </div>
             </div>
             <div class="col-12 col-lg-3">
-              <label class="form-label">Banque</label>
+              <label class="form-label" for="billing-deposit-bank">Banque</label>
               <input
+                id="billing-deposit-bank"
                 type="text"
+                name="deposit-bank"
+                autocomplete="off"
                 class="form-control"
                 [readonly]="!editingDepositId()"
                 [value]="depositBankName()"
                 (input)="depositBankName.set($any($event.target).value || '')" />
             </div>
             <div class="col-12 col-lg-3">
-              <label class="form-label">Numero de compte</label>
+              <label class="form-label" for="billing-deposit-account">Numéro de compte</label>
               <input
+                id="billing-deposit-account"
                 type="text"
+                name="deposit-account"
+                autocomplete="off"
+                spellcheck="false"
                 class="form-control"
                 [readonly]="!editingDepositId()"
                 [value]="depositAccountLabel()"
                 (input)="depositAccountLabel.set($any($event.target).value || '')" />
             </div>
             <div class="col-12 col-lg-2">
-              <label class="form-label">Montant</label>
+              <label class="form-label" for="billing-deposit-amount">Montant (€)</label>
               <input
+                id="billing-deposit-amount"
                 type="number"
+                name="deposit-amount"
+                inputmode="decimal"
+                autocomplete="off"
                 min="0"
                 step="0.01"
-                class="form-control"
+                class="form-control tabular-nums"
                 [readonly]="!editingDepositId()"
                 [value]="depositAmount()"
                 (input)="depositAmount.set($any($event.target).value || '')" />
             </div>
-            </div>
+            </form>
           }
 
-          <h6 class="fw-semibold mb-2">Consultations/paiements eligibles ({{ depositModalType() === 'especes' ? 'especes' : 'cheques' }})</h6>
-          <div class="small text-secondary mb-2">
-            {{ filteredDepositCandidates().length }} resultat(s) compatible(s) sur {{ depositCandidates().length }} paiement(s) charge(s)
+          <h3 class="h6 fw-semibold mb-2">{{ depositModalType() === 'especes' ? 'Paiements en espèces à déposer' : 'Paiements par chèque à déposer' }}</h3>
+          <div class="small text-secondary mb-2 tabular-nums">
+            Cochez les paiements que vous déposez à la banque. {{ filteredDepositCandidates().length }} paiement(s) affiché(s).
           </div>
           <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
             <div class="d-flex align-items-center gap-2">
               <input
+                id="billing-deposit-select-all"
                 type="checkbox"
+                name="deposit-select-all"
                 class="form-check-input"
                 [checked]="isAllFilteredDepositCandidatesSelected()"
                 (change)="toggleSelectAllFilteredDepositCandidates(!!$any($event.target).checked)" />
-              <span class="small text-secondary">Tout sélectionner (résultats filtrés)</span>
+              <label class="small text-secondary" for="billing-deposit-select-all">Tout sélectionner</label>
             </div>
             <input
               type="search"
               class="form-control form-control-sm"
               style="max-width: 280px"
-              placeholder="Rechercher patient/facture/moyen"
+              name="deposit-candidate-search"
+              autocomplete="off"
+              aria-label="Rechercher un paiement par patient ou numéro de facture"
+              placeholder="Rechercher un patient ou une facture…"
               [value]="depositCandidateSearch()"
               (input)="onDepositCandidateSearchInput($any($event.target).value || '')" />
           </div>
           @if (hasIncompatibleSelectedDepositCandidates()) {
             <div class="alert alert-warning py-2 small" role="alert">
-              Certains paiements sélectionnés ne correspondent pas au type de remise courant.
+              Certains paiements cochés ne correspondent pas à ce type de remise. Décochez-les avant d'enregistrer.
             </div>
           }
           <div class="table-responsive">
             <table class="table table-sm align-middle">
-              <thead class="table-light">
+              <thead>
                 <tr>
-                  <th style="width:44px"></th>
-                  <th>Date</th>
-                  <th>Facture</th>
-                  <th>Patient</th>
-                  <th>Consultation</th>
-                  <th>Moyen de paiement</th>
-                  <th class="text-end">Montant</th>
+                  <th scope="col" style="width:44px"><span class="visually-hidden">Sélection</span></th>
+                  <th scope="col">Date</th>
+                  <th scope="col">N° de facture</th>
+                  <th scope="col">Patient</th>
+                  <th scope="col">Consultation</th>
+                  <th scope="col">Moyen de paiement</th>
+                  <th scope="col" class="text-end">Montant</th>
                 </tr>
               </thead>
               <tbody>
                 @if (isLoadingDepositCandidates()) {
-                  <tr><td colspan="7" class="text-center text-secondary py-3">Chargement...</td></tr>
+                  <tr><td colspan="7" class="text-center text-secondary py-3" role="status">Chargement des paiements…</td></tr>
                 } @else if (groupedDepositCandidates().length === 0) {
-                  <tr><td colspan="7" class="text-center text-secondary py-3">Aucun paiement eligible.</td></tr>
+                  <tr><td colspan="7" class="text-center text-secondary py-3">
+                    @if (depositCandidateSearch().trim()) {
+                      Aucun paiement ne correspond à cette recherche.
+                    } @else {
+                      Aucun paiement {{ depositModalType() === 'especes' ? 'en espèces' : 'par chèque' }} en attente de dépôt. Ils apparaissent ici dès qu'un paiement est enregistré sur une facture.
+                    }
+                  </td></tr>
                 } @else {
                   @for (group of groupedDepositCandidates(); track group.groupRef ?? group.invoices[0]?.sourceId) {
                     <tr class="table-active">
                       <td style="width:44px">
                         <input
                           type="checkbox"
+                          [attr.aria-label]="'Sélectionner le paiement de ' + formatMoney(group.totalAmountCents, 'EUR') + ' (' + group.invoices.length + ' facture(s))'"
                           [checked]="group.invoices.every((inv) => depositEditorCandidateIds().includes(inv.operationId))"
                           (change)="toggleDepositGroup(group, !!$any($event.target).checked)"
                           [indeterminate]="group.invoices.some((inv) => depositEditorCandidateIds().includes(inv.operationId)) && !group.invoices.every((inv) => depositEditorCandidateIds().includes(inv.operationId))" />
                       </td>
-                      <td>
+                      <td class="tabular-nums text-nowrap">
                         @if (group.paidAt) {
                           {{ formatDateTime(group.paidAt) }}
                         } @else if (group.invoices[0]) {
@@ -1217,53 +1410,55 @@
                       </td>
                       <td colspan="2" class="fw-semibold">
                         @if (group.groupRef) {
-                          <i class="fa-solid fa-layer-group me-2" title="Paiement groupe"></i>Paiement groupe
+                          <i class="fa-solid fa-layer-group me-2" aria-hidden="true"></i>Paiement groupé
                         } @else {
                           Paiement
                         }
                       </td>
-                      <td class="small text-secondary">
+                      <td class="small text-secondary tabular-nums">
                         {{ group.invoices.length }} facture(s)
                       </td>
-                      <td>{{ group.paymentMethod || '-' }}</td>
-                      <td class="text-end fw-semibold">{{ formatCurrency(group.totalAmountCents, 'EUR') }}</td>
+                      <td class="text-break">{{ group.paymentMethod || '-' }}</td>
+                      <td class="text-end fw-semibold tabular-nums text-nowrap">{{ formatMoney(group.totalAmountCents, 'EUR') }}</td>
                     </tr>
                     @for (invoice of group.invoices; track invoice.operationId) {
                       <tr class="table-borderless">
                         <td style="width:44px; padding-left: 3rem">
                           <input
                             type="checkbox"
+                            [attr.aria-label]="'Sélectionner la facture ' + (invoice.invoiceNumber || '') + ' de ' + invoice.patientName"
                             [checked]="depositEditorCandidateIds().includes(invoice.operationId)"
                             (change)="toggleDepositCandidate(invoice.operationId, !!$any($event.target).checked)" />
                         </td>
-                        <td class="small">{{ formatDateTime(invoice.occurredAt) }}</td>
-                        <td class="small">{{ invoice.invoiceNumber || '-' }}</td>
-                        <td class="small">{{ invoice.patientName }}</td>
+                        <td class="small tabular-nums text-nowrap">{{ formatDateTime(invoice.occurredAt) }}</td>
+                        <td class="small tabular-nums">{{ invoice.invoiceNumber || '-' }}</td>
+                        <td class="small text-break">{{ invoice.patientName }}</td>
                         <td>
                           @if (invoice.patientId) {
                             <a
                               class="btn btn-link btn-sm p-0"
                               [attr.href]="'/patients/' + invoice.patientId + (invoice.consultationId ? '?consultationId=' + invoice.consultationId : '')"
                               target="_blank"
-                              rel="noopener noreferrer">
-                              Ouvrir
+                              rel="noopener noreferrer"
+                              title="S'ouvre dans un nouvel onglet">
+                              Voir la consultation<span class="visually-hidden"> de {{ invoice.patientName }} (nouvel onglet)</span>
                             </a>
                           } @else {
                             <span class="text-secondary">-</span>
                           }
                         </td>
                         <td></td>
-                        <td class="text-end small">{{ formatCurrency(invoice.amountCents, invoice.currency) }}</td>
+                        <td class="text-end small tabular-nums text-nowrap">{{ formatMoney(invoice.amountCents, invoice.currency) }}</td>
                       </tr>
                     }
                     @if (group.groupRef && (group.bankName || group.chequeNumber)) {
                       <tr class="table-borderless">
                         <td colspan="7" class="small text-secondary ps-5">
                           @if (group.bankName) {
-                            <i class="fa-solid fa-university me-1"></i>{{ group.bankName }}
+                            <i class="fa-solid fa-university me-1" aria-hidden="true"></i>{{ group.bankName }}
                           }
                           @if (group.chequeNumber) {
-                            <span class="ms-2"><i class="fa-solid fa-receipt me-1"></i>Cheque #{{ group.chequeNumber }}</span>
+                            <span class="ms-2"><i class="fa-solid fa-receipt me-1" aria-hidden="true"></i>Chèque n° {{ group.chequeNumber }}</span>
                           }
                         </td>
                       </tr>
@@ -1273,25 +1468,41 @@
               </tbody>
             </table>
           </div>
-          <div class="d-flex justify-content-between align-items-center mt-2">
-            <span class="small text-secondary">{{ selectedDepositCandidateCount() }} paiement(s) sélectionné(s)</span>
-            <div class="text-end fw-semibold">
-              Total sélectionné: {{ formatCurrency(selectedDepositCandidateAmountCents(), 'EUR') }}
+          <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mt-2">
+            <span class="small text-secondary tabular-nums" role="status">{{ selectedDepositCandidateCount() }} paiement(s) coché(s)</span>
+            <div class="text-end fw-semibold tabular-nums">
+              Total à déposer&nbsp;: {{ formatMoney(selectedDepositCandidateAmountCents(), 'EUR') }}
             </div>
           </div>
         </div>
         <div class="modal-footer">
-          <button type="button" class="btn btn-outline-secondary" (click)="closeDepositEditorModal()" title="Fermer" bsTooltip>Annuler</button>
-          <button
-            type="button"
-            class="btn btn-primary"
-            [disabled]="isSaving() || !canManageBilling() || (!editingDepositId() && selectedDepositCandidateCount() === 0)"
-            (click)="saveDepositEditor()" title="Enregistrer" bsTooltip>
-            {{ editingDepositId() ? 'Enregistrer' : 'Générer le bordereau' }}
-          </button>
+          @if (errorMessage()) {
+            <div class="alert alert-danger py-2 mb-0 w-100" role="alert">{{ errorMessage() }}</div>
+          } @else if (!editingDepositId() && selectedDepositCandidateCount() === 0) {
+            <p class="small text-secondary mb-0 me-auto">Cochez au moins un paiement pour créer le bordereau.</p>
+          }
+          <button type="button" class="btn btn-outline-secondary" (click)="closeDepositEditorModal()">Annuler</button>
+          <!-- Reste cliquable : sans paiement coché, un clic explique quoi faire au lieu d'un bouton grisé muet. -->
+          @if (editingDepositId()) {
+            <button type="submit" form="billing-deposit-form" class="btn btn-primary" [disabled]="isSaving() || !canManageBilling()" [attr.aria-busy]="isSaving() ? 'true' : null">
+              @if (isSaving()) {
+                <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Enregistrer le bordereau…
+              } @else {
+                Enregistrer le bordereau
+              }
+            </button>
+          } @else {
+            <button type="button" class="btn btn-primary" [disabled]="isSaving() || !canManageBilling()" [attr.aria-busy]="isSaving() ? 'true' : null" (click)="saveDepositEditor()">
+              @if (isSaving()) {
+                <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Créer le bordereau…
+              } @else {
+                Créer le bordereau
+              }
+            </button>
+          }
         </div>
       </div>
     </div>
   </div>
-  <div class="modal-backdrop fade show"></div>
+  <div class="modal-backdrop fade show" aria-hidden="true"></div>
 }

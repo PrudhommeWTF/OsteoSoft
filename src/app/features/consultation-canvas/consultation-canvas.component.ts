@@ -135,7 +135,15 @@ export class ConsultationCanvasComponent implements AfterViewInit, AfterViewChec
   }
 
   toggleEnabled(event: Event): void {
-    const checked = (event.target as HTMLInputElement).checked;
+    const input = event.target as HTMLInputElement;
+    const checked = input.checked;
+    // Décocher la case jette le dessin : on demande avant si quelque chose a été tracé.
+    if (!checked && this.hasDrawing() && !window.confirm(
+      'Retirer le schéma de cette consultation ?\n\nLe dessin que vous avez tracé sera effacé. Si vous recochez la case, le schéma repartira de zéro.'
+    )) {
+      input.checked = true;
+      return;
+    }
     this.enabled.set(checked);
     if (!checked) {
       this.ctx = null;
@@ -296,6 +304,21 @@ export class ConsultationCanvasComponent implements AfterViewInit, AfterViewChec
       this.updateHistoryButtons();
     };
     img.src = dataUrl;
+  }
+
+  /** Vrai si au moins un trait est présent sur le calque de dessin. */
+  private hasDrawing(): boolean {
+    if (!this.ctx) return false;
+    try {
+      const pixels = this.ctx.getImageData(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT).data;
+      for (let i = 3; i < pixels.length; i += 4) {
+        if (pixels[i] !== 0) return true;
+      }
+      return false;
+    } catch {
+      // Lecture impossible : dans le doute, on considère qu'il y a un dessin.
+      return true;
+    }
   }
 
   private pushHistory(): void {

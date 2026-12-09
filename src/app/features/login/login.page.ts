@@ -1,13 +1,13 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { ReactiveFormsModule, Validators, FormBuilder } from '@angular/forms';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 
 import { AuthService } from '../../core/auth.service';
 import { ConfigService } from '../../core/config.service';
 
 @Component({
   selector: 'app-login-page',
-  imports: [ReactiveFormsModule],
+  imports: [ReactiveFormsModule, RouterLink],
   templateUrl: './login.page.html',
   styleUrl: './login.page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush
@@ -22,14 +22,19 @@ export class LoginPage {
   readonly errorMessage = signal('');
 
   readonly form = this.formBuilder.nonNullable.group({
-    username: ['admin', [Validators.required]],
-    password: ['admin', [Validators.required]],
+    username: ['', [Validators.required]],
+    password: ['', [Validators.required]],
     remember: [true]
   });
 
   async submit(): Promise<void> {
-    if (this.form.invalid || this.isSubmitting()) {
+    if (this.isSubmitting()) {
+      return;
+    }
+    if (this.form.invalid) {
       this.form.markAllAsTouched();
+      // Ramener le curseur sur le premier champ à corriger.
+      this.focusField(this.form.controls.username.invalid ? 'username' : 'password');
       return;
     }
 
@@ -42,12 +47,14 @@ export class LoginPage {
     if (result !== 'success') {
       this.errorMessage.set(
         result === 'invalid-credentials'
-          ? 'Identifiants invalides. Utilise admin / admin.'
+          ? 'Identifiant ou mot de passe incorrect. Vérifiez votre saisie (majuscules comprises) puis réessayez.'
           : result === 'account-locked'
-            ? 'Compte temporairement verrouillé. Reessayez plus tard.'
-            : 'API indisponible. Demarre le backend avec npm run start:api ou npm run start:full.'
+            ? 'Trop d’essais : votre compte est bloqué pour quelques minutes. Patientez un peu puis réessayez.'
+            : 'Le logiciel ne répond pas. Vérifiez votre connexion puis réessayez. Si le problème continue, contactez la personne qui a installé OsteoSoft.'
       );
       this.isSubmitting.set(false);
+      // Échec : le curseur revient sur le mot de passe, prêt à être ressaisi.
+      this.focusField('password', true);
       return;
     }
 
@@ -57,5 +64,11 @@ export class LoginPage {
       await this.router.navigateByUrl('/');
     }
     this.isSubmitting.set(false);
+  }
+
+  private focusField(id: 'username' | 'password', select = false): void {
+    const field = document.getElementById(id) as HTMLInputElement | null;
+    field?.focus();
+    if (select) field?.select();
   }
 }

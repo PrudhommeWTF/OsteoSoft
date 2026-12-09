@@ -1,10 +1,15 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  ElementRef,
+  Injector,
   Input,
+  afterNextRender,
   computed,
   forwardRef,
+  inject,
   signal,
+  viewChild,
 } from '@angular/core';
 import { ControlValueAccessor, NG_VALUE_ACCESSOR } from '@angular/forms';
 
@@ -24,7 +29,34 @@ interface DayCell {
   month: number;
   year: number;
   isOtherMonth: boolean;
+  /** Clé 'aaaa-m-j' (attribut data-date, cible du focus clavier). */
+  key: string;
+  /** Date en toutes lettres pour les lecteurs d'écran (« mardi 8 décembre 2026 »). */
+  label: string;
 }
+
+/** Date complète en toutes lettres (fr-FR). */
+const LONG_DATE = new Intl.DateTimeFormat('fr-FR', {
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+  year: 'numeric',
+});
+const LONG_MONTH = new Intl.DateTimeFormat('fr-FR', { month: 'long', year: 'numeric' });
+
+function makeCell(year: number, month: number, day: number, isOtherMonth: boolean): DayCell {
+  return {
+    day,
+    month,
+    year,
+    isOtherMonth,
+    key: `${year}-${month}-${day}`,
+    label: LONG_DATE.format(new Date(year, month - 1, day)),
+  };
+}
+
+/** Compteur d'instances : identifiants uniques pour les liaisons ARIA. */
+let nextUid = 0;
 
 const MONTHS = [
   { value: 1,  label: 'Jan' },
@@ -80,6 +112,37 @@ export class DatePickerComponent implements ControlValueAccessor {
   @Input() minDate?: DateBound;
   @Input() mode: DatePickerMode = 'date';
   @Input() timeStep = 5;
+  /** Nom accessible de secours quand aucun <label for> ne vise ce champ. */
+  @Input() ariaLabel?: string;
+
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
+  private readonly triggerRef = viewChild<ElementRef<HTMLButtonElement>>('trigger');
+  private readonly popupRef = viewChild<ElementRef<HTMLElement>>('popup');
+
+  /** Identifiant unique de l'instance (liaisons aria-labelledby / describedby). */
+  readonly uid = `os-dp-${++nextUid}`;
+
+  /** Id du <label> externe relié au déclencheur (null = libellé de secours). */
+  private readonly externalLabelId = signal<string | null>(null);
+
+  /** Nom accessible du déclencheur : libellé + date choisie. */
+  readonly labelledBy = computed(
+    () => `${this.externalLabelId() ?? this.uid + '-label'} ${this.uid}-value`
+  );
+
+  /**
+   * Id du bouton déclencheur. L'id fourni par l'appelant reste porté par
+   * l'élément hôte (les tests et les styles s'y accrochent) : le bouton prend
+   * donc « <id>-trigger » et le <label for="<id>"> est redirigé vers lui.
+   */
+  get triggerId(): string {
+    return `${this.id || this.uid}-trigger`;
+  }
+
+  constructor() {
+    afterNextRender(() => this.linkLabel());
+  }
 
   // ── Constants exposed to template ──────────────────────────────────────────
   readonly months = MONTHS;
@@ -97,6 +160,13 @@ export class DatePickerComponent implements ControlValueAccessor {
   readonly isDisabled  = signal(false);
   readonly isPanelOpen = signal(false);
   readonly displayValue = signal('');
+  /** Valeur lue par les lecteurs d'écran (date en toutes lettres). */
+  readonly spokenValue = signal('aucune date choisie');
+  /** Message d'erreur de la saisie au clavier. */
+  readonly typedError = signal('');
+
+  /** Jour portant le focus clavier dans la grille. */
+  readonly focusDay = signal<DateBound>(this.today);
 
   // ── Panel navigation ───────────────────────────────────────────────────────
   readonly panelYear      = signal(new Date().getFullYear());
@@ -147,12 +217,12 @@ export class DatePickerComponent implements ControlValueAccessor {
     const prevMonth = month === 1 ? 12 : month - 1;
     const prevYear  = month === 1 ? year - 1 : year;
     for (let i = startOffset - 1; i >= 0; i--) {
-      cells.push({ day: prevMonthDays - i, month: prevMonth, year: prevYear, isOtherMonth: true });
+      cells.push(makeCell(prevYear, prevMonth, prevMonthDays - i, true));
     }
 
     // Current month days
     for (let d = 1; d <= daysInMonth; d++) {
-      cells.push({ day: d, month, year, isOtherMonth: false });
+      cells.push(makeCell(year, month, d, false));
     }
 
     // Trailing cells from next month
@@ -161,10 +231,32 @@ export class DatePickerComponent implements ControlValueAccessor {
     const totalCells = Math.ceil(cells.length / 7) * 7;
     let d = 1;
     while (cells.length < totalCells) {
-      cells.push({ day: d++, month: nextMonth, year: nextYear, isOtherMonth: true });
+      cells.push(makeCell(nextYear, nextMonth, d++, true));
     }
 
     return cells;
+  });
+
+  /** Seul jour atteignable par Tab (les autres le sont avec les flèches). */
+  readonly tabbableDayKey = computed((): string | null => {
+    const cells = this.panelDays().filter((c) => !c.isOtherMonth && !this.isDayDisabled(c));
+    const f = this.focusDay();
+    const hit = cells.find((c) => c.year === f.year && c.month === f.month && c.day === f.day);
+    return (hit ?? cells[0])?.key ?? null;
+  });
+
+  readonly prevLabel = computed(() => {
+    const gran = this.effectiveGran();
+    if (gran === 'day') return 'Mois précédent';
+    if (gran === 'month') return 'Année précédente';
+    return 'Années précédentes';
+  });
+
+  readonly nextLabel = computed(() => {
+    const gran = this.effectiveGran();
+    if (gran === 'day') return 'Mois suivant';
+    if (gran === 'month') return 'Année suivante';
+    return 'Années suivantes';
   });
 
   /** Computed signals for template grid visibility */
@@ -196,6 +288,36 @@ export class DatePickerComponent implements ControlValueAccessor {
     if (this.mode === 'datetime') return 'jj/mm/aaaa hh:mm';
     if (this.mode === 'flexible') return 'jj/mm/aaaa, mm/aaaa ou aaaa';
     return 'jj/mm/aaaa';
+  }
+
+  /** Exemple affiché dans le champ de saisie directe. */
+  get typedPlaceholder(): string {
+    return this.mode === 'flexible' ? 'jj/mm/aaaa, mm/aaaa ou aaaa…' : 'jj/mm/aaaa…';
+  }
+
+  // ── Accessibilité : libellé externe ────────────────────────────────────────
+  /**
+   * Relie le <label> de l'appelant au bouton déclencheur : <label for="<id>">
+   * ou, à défaut, le <label> sans « for » placé juste avant le composant.
+   * Cliquer le libellé ouvre alors le calendrier et le lecteur d'écran annonce
+   * « libellé + date ». Sans effet si déjà relié.
+   */
+  linkLabel(): void {
+    if (this.externalLabelId()) return;
+    const el = this.host.nativeElement;
+    const root = el.getRootNode() as Document | ShadowRoot;
+    let label: HTMLLabelElement | null = null;
+    if (this.id && typeof root.querySelector === 'function') {
+      label = root.querySelector<HTMLLabelElement>(`label[for="${CSS.escape(this.id)}"]`);
+    }
+    if (!label) {
+      const prev = el.previousElementSibling;
+      if (prev instanceof HTMLLabelElement && !prev.htmlFor && !prev.control) label = prev;
+    }
+    if (!label) return;
+    if (!label.id) label.id = `${this.uid}-ext-label`;
+    label.htmlFor = this.triggerId;
+    this.externalLabelId.set(label.id);
   }
 
   // ── Utility ────────────────────────────────────────────────────────────────
@@ -259,12 +381,22 @@ export class DatePickerComponent implements ControlValueAccessor {
       }
     }
 
+    this.typedError.set('');
+    this.syncFocusDayToPanel(this.pendingD());
     this.isPanelOpen.set(true);
     this.onTouched();
+    this.focusActiveCell();
   }
 
   cancelSelection(): void {
+    this.closePanel();
+  }
+
+  /** Ferme le calendrier et rend le focus au bouton déclencheur. */
+  private closePanel(): void {
+    if (!this.isPanelOpen()) return;
     this.isPanelOpen.set(false);
+    this.triggerRef()?.nativeElement.focus();
   }
 
   confirmSelection(): void {
@@ -303,7 +435,7 @@ export class DatePickerComponent implements ControlValueAccessor {
       this.syncDisplayValue(value);
     }
 
-    this.isPanelOpen.set(false);
+    this.closePanel();
   }
 
   // ── Day grid actions ───────────────────────────────────────────────────────
@@ -311,9 +443,12 @@ export class DatePickerComponent implements ControlValueAccessor {
     if (cell.isOtherMonth) {
       this.panelYear.set(cell.year);
       this.panelMonth.set(cell.month);
+      this.focusDay.set({ year: cell.year, month: cell.month, day: cell.day });
+      this.focusActiveCell();
       return;
     }
     if (this.isDayDisabled(cell)) return;
+    this.focusDay.set({ year: cell.year, month: cell.month, day: cell.day });
     this.pendingY.set(cell.year);
     this.pendingM.set(cell.month);
     this.pendingD.set(cell.day);
@@ -328,6 +463,8 @@ export class DatePickerComponent implements ControlValueAccessor {
     if (this.mode === 'flexible') {
       this.flexGran.set('day');
       this.panelMonth.set(month);
+      this.syncFocusDayToPanel(this.pendingD());
+      this.focusActiveCell();
     } else if (this.mode === 'month') {
       this.confirmSelection();
     }
@@ -341,6 +478,7 @@ export class DatePickerComponent implements ControlValueAccessor {
 
     if (this.mode === 'flexible') {
       this.flexGran.set('month');
+      this.focusActiveCell();
     } else if (this.mode === 'year') {
       this.confirmSelection();
     }
@@ -357,6 +495,7 @@ export class DatePickerComponent implements ControlValueAccessor {
       } else {
         this.panelMonth.update(m => m - 1);
       }
+      this.syncFocusDayToPanel(this.focusDay().day);
     } else if (gran === 'month') {
       this.panelYear.update(y => y - 1);
     } else if (gran === 'year') {
@@ -374,11 +513,250 @@ export class DatePickerComponent implements ControlValueAccessor {
       } else {
         this.panelMonth.update(m => m + 1);
       }
+      this.syncFocusDayToPanel(this.focusDay().day);
     } else if (gran === 'month') {
       this.panelYear.update(y => y + 1);
     } else if (gran === 'year') {
       this.panelYearStart.update(s => s + YEAR_PAGE);
     }
+  }
+
+  // ── Clavier ────────────────────────────────────────────────────────────────
+  /** Échap ferme ; Tab reste dans la fenêtre du calendrier (fenêtre modale). */
+  onPopupKeydown(event: KeyboardEvent): void {
+    if (event.key === 'Escape') {
+      // Ne pas fermer aussi une éventuelle fenêtre modale parente.
+      event.preventDefault();
+      event.stopPropagation();
+      this.cancelSelection();
+      return;
+    }
+    if (event.key !== 'Tab') return;
+    const popup = this.popupRef()?.nativeElement;
+    if (!popup) return;
+    const focusables = Array.from(
+      popup.querySelectorAll<HTMLElement>(
+        'button:not(:disabled):not([tabindex="-1"]), select:not(:disabled), input:not(:disabled)'
+      )
+    );
+    if (focusables.length === 0) {
+      event.preventDefault();
+      return;
+    }
+    const first = focusables[0];
+    const last = focusables[focusables.length - 1];
+    const active = document.activeElement;
+    if (event.shiftKey && (active === first || active === popup)) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && active === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  }
+
+  /**
+   * Grille des jours : flèches = jour / semaine, Début / Fin = lundi / dimanche,
+   * Page préc. / suiv. = mois (avec Maj : année), Entrée = choisir.
+   */
+  onDayGridKeydown(event: KeyboardEvent): void {
+    const target = event.target as HTMLElement | null;
+    const key = target?.getAttribute?.('data-date');
+    if (!key) return;
+    const [y, m, d] = key.split('-').map(Number);
+    const date = new Date(y, m - 1, d);
+    const weekday = (date.getDay() + 6) % 7; // 0 = lundi
+
+    switch (event.key) {
+      case 'ArrowLeft':  date.setDate(d - 1); break;
+      case 'ArrowRight': date.setDate(d + 1); break;
+      case 'ArrowUp':    date.setDate(d - 7); break;
+      case 'ArrowDown':  date.setDate(d + 7); break;
+      case 'Home':       date.setDate(d - weekday); break;
+      case 'End':        date.setDate(d + (6 - weekday)); break;
+      case 'PageUp':
+      case 'PageDown': {
+        const step = (event.shiftKey ? 12 : 1) * (event.key === 'PageUp' ? -1 : 1);
+        const first = new Date(y, m - 1 + step, 1);
+        const days = new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate();
+        date.setFullYear(first.getFullYear(), first.getMonth(), Math.min(d, days));
+        break;
+      }
+      case 'Enter': {
+        // Entrée choisit le jour et valide (sauf s'il reste l'heure à régler).
+        event.preventDefault();
+        const cell = makeCell(y, m, d, y !== this.panelYear() || m !== this.panelMonth());
+        if (this.isDayDisabled(cell)) return;
+        this.selectDay(cell);
+        if (!cell.isOtherMonth && this.mode !== 'datetime') this.confirmSelection();
+        return;
+      }
+      default:
+        return;
+    }
+
+    event.preventDefault();
+    const next = this.clampToBounds({
+      year: date.getFullYear(),
+      month: date.getMonth() + 1,
+      day: date.getDate(),
+    });
+    this.focusDay.set(next);
+    this.panelYear.set(next.year);
+    this.panelMonth.set(next.month);
+    this.focusActiveCell();
+  }
+
+  /** Grilles des mois et des années : flèches, Début / Fin, Page préc. / suiv. */
+  onCellGridKeydown(event: KeyboardEvent): void {
+    const grid = event.currentTarget as HTMLElement;
+    const cells = Array.from(grid.querySelectorAll<HTMLButtonElement>('button'));
+    const index = cells.indexOf(event.target as HTMLButtonElement);
+    if (index < 0) return;
+
+    let step = 0;
+    switch (event.key) {
+      case 'ArrowLeft':  step = -1; break;
+      case 'ArrowRight': step = 1; break;
+      case 'ArrowUp':    step = -3; break;
+      case 'ArrowDown':  step = 3; break;
+      case 'Home':       step = -index; break;
+      case 'End':        step = cells.length - 1 - index; break;
+      case 'PageUp':
+        event.preventDefault();
+        this.prevPanel();
+        this.focusActiveCell();
+        return;
+      case 'PageDown':
+        event.preventDefault();
+        this.nextPanel();
+        this.focusActiveCell();
+        return;
+      default:
+        return;
+    }
+
+    event.preventDefault();
+    const next = cells[index + step];
+    if (next && !next.disabled) next.focus();
+  }
+
+  /** Saisie directe : jj/mm/aaaa (et mm/aaaa ou aaaa en mode flexible). */
+  commitTyped(input: HTMLInputElement, confirm: boolean): void {
+    const raw = input.value.trim();
+    if (!raw) {
+      this.typedError.set('');
+      if (confirm) this.confirmSelection();
+      return;
+    }
+
+    const example = 'Saisissez la date sous la forme jj/mm/aaaa, par exemple 08/12/1956.';
+    let parts: number[];
+    if (/^\d{8}$/.test(raw)) {
+      parts = [Number(raw.slice(0, 2)), Number(raw.slice(2, 4)), Number(raw.slice(4))];
+    } else if (/^\d{1,4}([\/.\-\s]+\d{1,4}){0,2}$/.test(raw)) {
+      parts = raw.split(/[\/.\-\s]+/).map(Number);
+    } else {
+      this.typedError.set(example);
+      return;
+    }
+
+    const flexible = this.mode === 'flexible';
+    let year: number;
+    let month: number | null = null;
+    let day: number | null = null;
+    if (parts.length === 3) {
+      [day, month, year] = parts;
+    } else if (flexible && parts.length === 2) {
+      [month, year] = parts;
+    } else if (flexible && parts.length === 1) {
+      [year] = parts;
+    } else {
+      this.typedError.set(example);
+      return;
+    }
+
+    const probe = new Date(year, (month ?? 1) - 1, day ?? 1);
+    const valid =
+      year >= 1000 &&
+      year <= 9999 &&
+      probe.getFullYear() === year &&
+      probe.getMonth() === (month ?? 1) - 1 &&
+      probe.getDate() === (day ?? 1);
+    if (!valid) {
+      this.typedError.set(`Cette date n’existe pas. ${example}`);
+      return;
+    }
+
+    const disabled =
+      day != null && month != null
+        ? this.isDayDisabled(makeCell(year, month, day, false))
+        : month != null
+          ? this.isMonthDisabledIn(year, month)
+          : this.isYearDisabled(year);
+    if (disabled) {
+      this.typedError.set('Cette date n’est pas autorisée pour ce champ.');
+      return;
+    }
+
+    this.typedError.set('');
+    this.pendingY.set(year);
+    this.pendingM.set(month);
+    this.pendingD.set(day);
+    this.panelYear.set(year);
+    this.panelYearStart.set(Math.floor(year / YEAR_PAGE) * YEAR_PAGE);
+    if (month != null) this.panelMonth.set(month);
+    if (flexible) this.flexGran.set(day != null ? 'day' : month != null ? 'month' : 'year');
+    if (day != null && month != null) this.focusDay.set({ year, month, day });
+
+    if (confirm && this.mode !== 'datetime') {
+      this.confirmSelection();
+    } else if (day == null) {
+      // La grille des jours (et ce champ) vient de disparaître : garder le focus.
+      this.focusActiveCell();
+    }
+  }
+
+  /** Place le focus clavier sur un jour du mois affiché. */
+  private syncFocusDayToPanel(preferredDay: number | null): void {
+    const year = this.panelYear();
+    const month = this.panelMonth();
+    const days = new Date(year, month, 0).getDate();
+    const t = this.today;
+    const fallback = t.year === year && t.month === month ? t.day : 1;
+    this.focusDay.set({ year, month, day: Math.min(preferredDay ?? fallback, days) });
+  }
+
+  /** Ramène une date dans l'intervalle [minDate, maxDate]. */
+  private clampToBounds(date: DateBound): DateBound {
+    const rank = (b: DateBound) => b.year * 10000 + b.month * 100 + b.day;
+    if (this.maxDate && rank(date) > rank(this.maxDate)) return { ...this.maxDate };
+    if (this.minDate && rank(date) < rank(this.minDate)) return { ...this.minDate };
+    return date;
+  }
+
+  /** Après le rendu, donne le focus à la cellule active de la grille affichée. */
+  private focusActiveCell(): void {
+    afterNextRender(
+      () => {
+        const popup = this.popupRef()?.nativeElement;
+        if (!popup) return;
+        const target =
+          popup.querySelector<HTMLElement>('.os-dp-day[tabindex="0"]') ??
+          popup.querySelector<HTMLElement>(
+            '.os-dp-month-cell--selected:not(:disabled), .os-dp-year-cell--selected:not(:disabled)'
+          ) ??
+          popup.querySelector<HTMLElement>(
+            '.os-dp-month-cell--current:not(:disabled), .os-dp-year-cell--current:not(:disabled)'
+          ) ??
+          popup.querySelector<HTMLElement>(
+            '.os-dp-month-cell:not(:disabled), .os-dp-year-cell:not(:disabled)'
+          ) ??
+          popup;
+        target.focus();
+      },
+      { injector: this.injector }
+    );
   }
 
   // ── Selection state helpers ────────────────────────────────────────────────
@@ -429,7 +807,10 @@ export class DatePickerComponent implements ControlValueAccessor {
   }
 
   isMonthDisabled(month: number): boolean {
-    const year = this.panelYear();
+    return this.isMonthDisabledIn(this.panelYear(), month);
+  }
+
+  private isMonthDisabledIn(year: number, month: number): boolean {
     const max = this.maxDate;
     const min = this.minDate;
     if (max) {
@@ -479,6 +860,7 @@ export class DatePickerComponent implements ControlValueAccessor {
 
   // ── Private helpers ────────────────────────────────────────────────────────
   private syncDisplayValue(val: string | null): void {
+    this.spokenValue.set(this.toSpokenValue(val));
     if (!val) {
       this.displayValue.set('');
       return;
@@ -520,6 +902,20 @@ export class DatePickerComponent implements ControlValueAccessor {
       const [y, m, d] = val.split('-');
       this.displayValue.set(y && m && d ? `${d.padStart(2, '0')}/${m.padStart(2, '0')}/${y}` : val);
     }
+  }
+
+  /** Valeur en toutes lettres pour les lecteurs d'écran. */
+  private toSpokenValue(val: string | null): string {
+    if (!val) return 'aucune date choisie';
+    const tIdx = val.indexOf('T');
+    const datePart = tIdx >= 0 ? val.substring(0, tIdx) : val;
+    const timePart = tIdx >= 0 ? val.substring(tIdx + 1, tIdx + 6) : '';
+    const [y, m, d] = datePart.split('-').map(Number);
+    if (!y) return val;
+    if (!m) return String(y);
+    if (!d) return LONG_MONTH.format(new Date(y, m - 1, 1));
+    const spoken = LONG_DATE.format(new Date(y, m - 1, d));
+    return timePart ? `${spoken} à ${timePart.replace(':', ' h ')}` : spoken;
   }
 
   /** Sync flexGran + panelYearStart from an existing value string. */

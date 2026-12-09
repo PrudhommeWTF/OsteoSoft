@@ -20,6 +20,8 @@
   padding: 0;
   font-family: inherit;
   transition: color 0.15s;
+  // Vrai lien <a routerLink> : même rendu que l'ancien bouton.
+  text-decoration: none;
 
   &:hover { color: var(--text); }
   i { font-size: 11px; }
@@ -79,7 +81,7 @@
   font-size: 12px;
   flex-shrink: 0;
 
-  &.text-danger { color: #e07a85 !important; }
+  &.text-danger { color: var(--danger) !important; }
   &.text-primary { color: var(--accent) !important; }
   &.text-secondary { color: var(--text-soft) !important; }
 }
@@ -143,8 +145,47 @@
   white-space: nowrap;
   transition: filter 0.15s;
 
+  text-decoration: none;
+
   &:hover { filter: brightness(1.06); color: var(--accent-contrast); }
   &:disabled { opacity: 0.55; cursor: default; }
+}
+
+/* Bandeau affiché à l'arrivée sur une fiche tout juste créée */
+.pd-welcome {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 14px;
+  padding: 14px 18px;
+  margin-bottom: 16px;
+  background: var(--ok-soft);
+  border: 1px solid var(--ok);
+  border-radius: var(--radius);
+}
+
+.pd-welcome-icon {
+  font-size: 22px;
+  color: var(--ok);
+  line-height: 1;
+}
+
+.pd-welcome-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 220px;
+  font-size: 14px;
+  color: var(--text);
+
+  span { color: var(--text-soft); font-size: 13px; }
+}
+
+.pd-welcome-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
 .pd-btn-outline {
@@ -163,7 +204,9 @@
   white-space: nowrap;
   transition: background 0.15s;
 
-  &:hover { background: var(--surface-2); }
+  &:hover { background: var(--surface-2);   text-decoration: none;
+}
+  &.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
 }
 
 .pd-btn-icon {
@@ -257,7 +300,7 @@
 
 .pd-edit-error {
   font-size: 12.5px;
-  color: #dc3545;
+  color: var(--danger-text, var(--danger));
 }
 
 .pd-edit-panel-body {
@@ -307,6 +350,9 @@
   font-size: 12.5px;
   font-weight: 700;
   color: var(--text);
+  // Titre de section (<h3>) : pas de marge de titre.
+  margin: 0;
+  line-height: 1.5;
 
   i { color: var(--accent); font-size: 12px; }
 }
@@ -419,8 +465,8 @@
   padding: 8px 10px;
 
   &.important {
-    border-color: #f1a1a1;
-    background: #fff8f8;
+    border-color: var(--danger);
+    background: var(--danger-soft);
   }
 }
 
@@ -442,8 +488,8 @@
   width: 15px;
   height: 15px;
   border-radius: 50%;
-  background: #dc3545;
-  color: white;
+  background: var(--danger);
+  color: var(--accent-contrast);
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -488,10 +534,10 @@
 .pd-btn-icon-only { padding: 3px 6px; }
 
 .pd-btn-danger {
-  color: #dc3545;
-  border-color: #fca5a5;
+  color: var(--danger-text, var(--danger));
+  border-color: var(--danger);
 
-  &:hover { background: #fff0f0; }
+  &:hover { background: var(--danger-soft); }
 }
 
 /* ── Upload zone ── */
@@ -525,7 +571,24 @@
   text-decoration: underline;
 }
 
-.pd-upload-input { display: none; }
+// Masqué visuellement mais atteignable au clavier : le libellé « choisir un fichier » porte l'anneau de focus.
+.pd-upload-input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.pd-upload-zone:has(.pd-upload-input:focus-visible) .pd-upload-label {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
 
 .pd-upload-progress {
   font-size: 12px;
@@ -656,7 +719,7 @@
   font-size: 13.5px;
   text-align: center;
 
-  i { font-size: 24px; opacity: 0.4; }
+  > i { font-size: 24px; opacity: 0.4; }
 }
 
 /* Placeholder tab */
@@ -728,6 +791,9 @@
   border-radius: var(--radius-sm);
   overflow: hidden;
   background: var(--surface);
+  // Historique long, non paginé : le navigateur ne calcule le rendu que des cartes visibles.
+  content-visibility: auto;
+  contain-intrinsic-size: auto 66px;
 
   &--expanded {
     border-color: var(--accent);
@@ -745,7 +811,11 @@
   cursor: pointer;
   text-align: left;
   font-family: inherit;
-  transition: background 0.12s;
+  transition: background-color 0.12s;
+  min-width: 0;
+
+  // La carte rogne ce qui dépasse : l'anneau de focus est dessiné à l'intérieur.
+  &:focus-visible { outline-offset: -2px; }
 
   &:hover { background: var(--surface-2); }
 }
@@ -792,7 +862,7 @@
 }
 
 .pd-consult-star {
-  color: #f59e0b;
+  color: var(--warn);
   font-size: 11px;
   margin-left: 5px;
 }
@@ -828,7 +898,7 @@
 
   &--paid    { background: var(--ok-soft);   color: var(--ok); }
   &--partial { background: var(--warn-soft);  color: var(--warn); }
-  &--pending { background: #fee2e2;           color: #dc2626; }
+  &--pending { background: var(--danger-soft); color: var(--danger-text, var(--danger)); }
 }
 
 /* Chevron */
@@ -859,6 +929,7 @@
   letter-spacing: 0.4px;
   color: var(--text-soft);
   margin: 14px 0 5px;
+  line-height: 1.5;
 }
 
 .pd-consult-section-content {
@@ -980,7 +1051,7 @@
 
   &--ok { background: var(--ok-soft); color: var(--ok); }
   &--warn { background: var(--warn-soft); color: var(--warn); }
-  &--danger { background: #fee2e2; color: #dc2626; }
+  &--danger { background: var(--danger-soft); color: var(--danger-text, var(--danger)); }
 }
 
 /* ── Autocomplete (used in edit form) ── */
@@ -992,28 +1063,31 @@
   z-index: 1200;
   max-height: 220px;
   overflow-y: auto;
-  background: #fff;
-  border: 1px solid #ced4da;
+  overscroll-behavior: contain;
+  background: var(--surface);
+  border: 1px solid var(--border);
   border-radius: 0.5rem;
 }
 
 .autocomplete-list .list-group-item {
-  background: #fff;
-  color: #1e2d3d;
+  background: var(--surface);
+  color: var(--text);
   cursor: pointer;
   font-size: 0.9rem;
+  text-align: left;
 }
 
-.autocomplete-list .list-group-item:hover {
-  background: #f1f5f9;
+.autocomplete-list .list-group-item:hover,
+.autocomplete-list .list-group-item:focus-visible {
+  background: var(--surface-2);
 }
 
 /* ── Edit form helpers ── */
 .age-badge {
   display: inline-flex;
   align-items: center;
-  background: #e8f1f8;
-  color: #2f7cb8;
+  background: var(--accent-soft);
+  color: var(--accent);
   border-radius: 20px;
   padding: 0.35rem 0.85rem;
   font-size: 0.9rem;
@@ -1052,18 +1126,18 @@
   cursor: pointer;
 }
 
+// L'anneau de focus global (:focus-visible) reste visible : pas de outline: none ici.
 .sex-card:hover,
 .sex-card:focus-visible {
-  border-color: #86b7fe;
-  box-shadow: 0 0 0 0.2rem rgb(13 110 253 / 15%);
-  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 0.2rem var(--accent-soft);
 }
 
 .sex-card.active {
-  border-color: #0d6efd;
-  box-shadow: 0 0 0 0.2rem rgb(13 110 253 / 15%);
-  background: #eef5ff;
-  color: #0a58ca;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 0.2rem var(--accent-soft);
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 /* ── Consultation modal styles ── */
@@ -1094,9 +1168,8 @@
 
 .wysiwyg-editor:focus,
 .rich-editor:focus {
-  outline: none;
-  border-color: #86b7fe;
-  box-shadow: 0 0 0 0.2rem rgb(13 110 253 / 20%);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 0.2rem var(--accent-soft);
 }
 
 .physio-kpi {
@@ -1119,6 +1192,42 @@
   white-space: pre-wrap;
   word-break: break-word;
   max-width: 340px;
+}
+
+// Historique des modifications : le défilement reste dans la fenêtre.
+.pd-audit-modal,
+.pd-audit-modal .modal-body {
+  overscroll-behavior: contain;
+}
+
+// Selects natifs : couleurs issues des jetons (mode sombre).
+.pd-edit-panel select,
+.antecedent-modal select {
+  background-color: var(--surface);
+  color: var(--text);
+}
+
+// Contenus longs saisis par l'utilisateur : jamais de débordement.
+.pd-consult-info,
+.pd-doc-info,
+.pd-summary-info {
+  min-width: 0;
+}
+
+.pd-patient-name,
+.pd-consult-section-content,
+.pd-antecedent-desc,
+.pd-info-remark,
+.pd-technique-pill,
+.pd-tag {
+  overflow-wrap: anywhere;
+}
+
+.related-pill {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  text-align: left;
 }
 
 .eva-detail {
@@ -1235,15 +1344,15 @@
   align-items: center;
   justify-content: center;
   min-height: 200px;
-  border: 1px dashed #ced8e3;
+  border: 1px dashed var(--border);
   border-radius: 0.75rem;
   text-align: center;
   padding: 1.5rem;
 }
 
-.empty-tab-state i { font-size: 1.8rem; color: #7b8c9b; margin-bottom: 0.5rem; }
+.empty-tab-state i { font-size: 1.8rem; color: var(--text-soft); margin-bottom: 0.5rem; }
 .empty-tab-state h3 { font-size: 1.05rem; font-weight: 700; margin-bottom: 0.35rem; }
-.empty-tab-state p { color: #5f7080; margin-bottom: 0; }
+.empty-tab-state p { color: var(--text-soft); margin-bottom: 0; }
 
 .eva-range {
   --eva-range-background: linear-gradient(90deg, #28a745 0%, #28a745 0%, #d9e2ec 0%, #d9e2ec 100%);
@@ -1277,6 +1386,12 @@
 }
 
 /* ── Antecedent modal ── */
+// Le défilement reste dans la fenêtre et son pied ne recouvre pas le champ actif.
+.antecedent-modal-body {
+  overscroll-behavior: contain;
+  scroll-padding-block: 1rem;
+}
+
 .antecedent-modal-backdrop {
   position: fixed;
   inset: 0;
@@ -1320,7 +1435,12 @@
 /* ── Responsive ── */
 @media (max-width: 900px) {
   .pd-layout {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .pd-main,
+  .pd-sidebar {
+    min-width: 0;
   }
 
   .pd-summary-stats {
@@ -1366,5 +1486,19 @@
   .antecedent-modal {
     width: min(680px, calc(100vw - 1rem));
     max-height: calc(100vh - 1rem);
+  }
+}
+
+/* Téléphone : les actions de la fiche passent sur toute la largeur */
+@media (max-width: 600px) {
+  .pd-summary-actions,
+  .pd-welcome-actions {
+    width: 100%;
+
+    .pd-btn-primary,
+    .pd-btn-outline {
+      flex: 1 1 100%;
+      justify-content: center;
+    }
   }
 }

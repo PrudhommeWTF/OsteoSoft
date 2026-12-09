@@ -38,6 +38,7 @@ import {
   UserAgendaPreferences
 } from '../../core/api.types';
 import { AuthService } from '../../core/auth.service';
+import { DialogFocusDirective } from '../../core/dialog-focus.directive';
 import { HtmlSanitizerService } from '../../core/html-sanitizer.service';
 import { TopbarService } from '../../core/topbar.service';
 import { BsTooltipDirective } from '../../core/bs-tooltip.directive';
@@ -124,9 +125,23 @@ Suite à la consultation ostéopathique du {$DATECONSULTATION}, il apparaît que
 
 Je vous remercie par avance, et vous prie d'agréer mes sincères salutations.`;
 
+type PatientTab = 'consultations' | 'corps' | 'facturation';
+
+// Valeurs du paramètre d'URL ?onglet= (l'onglet Consultations est celui par défaut, sans paramètre).
+const PATIENT_TAB_TO_PARAM: Record<PatientTab, string> = {
+  consultations: 'consultations',
+  corps: 'suivi',
+  facturation: 'facturation'
+};
+const PATIENT_TAB_FROM_PARAM: Record<string, PatientTab | undefined> = {
+  consultations: 'consultations',
+  suivi: 'corps',
+  facturation: 'facturation'
+};
+
 @Component({
   selector: 'app-patient-detail-page',
-  imports: [RouterLink, ReactiveFormsModule, BsTooltipDirective, DatePickerComponent],
+  imports: [RouterLink, ReactiveFormsModule, BsTooltipDirective, DatePickerComponent, DialogFocusDirective],
   templateUrl: './patient-detail.page.html',
   styleUrl: './patient-detail.page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -226,7 +241,7 @@ export class PatientDetailPage implements OnInit, OnDestroy {
   readonly autosaveToastVisible = signal(false);
   readonly autosaveToastMessage = signal('');
 
-  readonly activePatientTab = signal<'consultations' | 'corps' | 'facturation'>('consultations');
+  readonly activePatientTab = signal<PatientTab>('consultations');
   readonly isEditPanelOpen = signal(false);
   readonly expandedGroups = signal<Record<string, boolean>>({});
   readonly expandedConsultationIds = signal<Set<number>>(new Set());
@@ -249,6 +264,7 @@ export class PatientDetailPage implements OnInit, OnDestroy {
   readonly antecedentDatePrecision = signal<AntecedentPrecision>('date');
   readonly antecedentDateDisplay = signal('');
   readonly antecedentDateCtrl = new FormControl<string | null>(null);
+  private antecedentModalBaseline: string | null = null;
   readonly todayNgbDate: DateBound = (() => {
     const d = new Date();
     return { year: d.getFullYear(), month: d.getMonth() + 1, day: d.getDate() };
@@ -383,6 +399,9 @@ export class PatientDetailPage implements OnInit, OnDestroy {
   readonly canEditPatient = computed(() => this.authService.hasPermission('create-patient-record'));
   readonly canDeletePatient = computed(() => this.authService.hasPermission('delete-patient-record'));
   readonly canCreateConsultation = computed(() => this.authService.hasPermission('create-consultation'));
+  readonly canCreateAppointment = computed(() => this.authService.hasPermission('create-appointment') && this.authService.hasPermission('read-agenda'));
+  /** Vrai quand on arrive juste après la création de la fiche (bandeau « et maintenant ? »). */
+  readonly isJustCreated = signal(false);
   readonly canInvoiceConsultation = computed(() => this.authService.hasPermission('invoice-consultation'));
   readonly canCancelInvoice = computed(() => this.authService.hasPermission('cancel-invoice'));
   readonly canManagePayments = computed(() => this.authService.hasPermission('mark-payment'));
@@ -428,7 +447,7 @@ export class PatientDetailPage implements OnInit, OnDestroy {
       age -= 1;
     }
 
-    return age >= 0 ? `${age} ans` : '';
+    return age >= 0 ? `${age}\u00a0ans` : '';
   });
 
   readonly antecedents = computed(() => {
@@ -550,7 +569,7 @@ export class PatientDetailPage implements OnInit, OnDestroy {
   readonly patientTotalPaidLabel = computed(() => {
     const total = Object.values(this.consultationBillingStates())
       .reduce((sum, s) => sum + s.payments.reduce((ps, pmt) => ps + (Number(pmt.amount) || 0), 0), 0);
-    return this.formatAmountFr(total) + ' €';
+    return this.formatAmountFr(total) + '\u00a0€';
   });
 
   readonly patientTotalDueLabel = computed(() => {
@@ -559,7 +578,7 @@ export class PatientDetailPage implements OnInit, OnDestroy {
         const paid = s.payments.reduce((ps, pmt) => ps + (Number(pmt.amount) || 0), 0);
         return sum + Math.max(0, s.totalAmount - paid);
       }, 0);
-    return this.formatAmountFr(total) + ' €';
+    return this.formatAmountFr(total) + '\u00a0€';
   });
 
   readonly invoiceRows = computed(() =>
@@ -571,7 +590,7 @@ export class PatientDetailPage implements OnInit, OnDestroy {
           consultationId: s.consultationId,
           invoiceNumber: s.invoiceNumber || `#${s.billingInvoiceId}`,
           issuedAt: this.formatShortDate(s.issuedAt),
-          amount: this.formatAmountFr(s.totalAmount) + ' €',
+          amount: this.formatAmountFr(s.totalAmount) + '\u00a0€',
           statusLabel: s.paymentStatus === 'paid' ? 'Réglée' : s.paymentStatus === 'partial' ? 'Partiel' : 'En attente',
           statusCls: s.paymentStatus === 'paid' ? 'ok' : s.paymentStatus === 'partial' ? 'warn' : 'danger'
         };
@@ -847,6 +866,12 @@ export class PatientDetailPage implements OnInit, OnDestroy {
     const consultationIdRaw = this.route.snapshot.queryParamMap.get('consultationId');
     const consultationId = Number(consultationIdRaw);
     this.pendingFocusedConsultationId = Number.isInteger(consultationId) && consultationId > 0 ? consultationId : null;
+    this.isJustCreated.set(this.route.snapshot.queryParamMap.get('nouveau') === '1');
+    // Onglet porté par l'URL (?onglet=facturation) : lien partagé, rechargement et bouton Précédent y reviennent.
+    const tabFromUrl = PATIENT_TAB_FROM_PARAM[String(this.route.snapshot.queryParamMap.get('onglet') ?? '')];
+    if (tabFromUrl) {
+      this.activePatientTab.set(tabFromUrl);
+    }
 
     this.topbar.set([]);
 
@@ -912,14 +937,78 @@ export class PatientDetailPage implements OnInit, OnDestroy {
     this.showCitySuggestions.set(Boolean(value.trim()) && this.citySuggestions().length > 0);
   }
 
-  onPostalCodeBlur(): void {
+  onPostalCodeBlur(event?: FocusEvent): void {
     this.syncCityFromPostalCode(this.editForm.controls.postalCode.value);
+    // Au clavier, le focus passe dans la liste de suggestions : on la laisse ouverte.
+    if (this.isFocusMovingToSuggestions(event)) return;
     setTimeout(() => this.showPostalCodeSuggestions.set(false), 120);
   }
 
-  onCityBlur(): void {
+  onCityBlur(event?: FocusEvent): void {
     this.syncPostalCodeFromCity(this.editForm.controls.city.value);
+    if (this.isFocusMovingToSuggestions(event)) return;
     setTimeout(() => this.showCitySuggestions.set(false), 120);
+  }
+
+  onPrimaryDoctorBlur(event?: FocusEvent): void {
+    if (this.isFocusMovingToSuggestions(event)) return;
+    this.primaryDoctorSuggestions.set([]);
+  }
+
+  private isFocusMovingToSuggestions(event?: FocusEvent): boolean {
+    return Boolean((event?.relatedTarget as HTMLElement | null)?.closest('.autocomplete-list'));
+  }
+
+  /** Ferme une liste de suggestions quand le focus clavier la quitte. */
+  onSuggestionsFocusOut(event: FocusEvent, kind: 'postalCode' | 'city' | 'primaryDoctor'): void {
+    const list = event.currentTarget as HTMLElement;
+    if (list.contains(event.relatedTarget as Node | null)) return;
+    if (kind === 'postalCode') {
+      this.showPostalCodeSuggestions.set(false);
+    } else if (kind === 'city') {
+      this.showCitySuggestions.set(false);
+    } else {
+      this.primaryDoctorSuggestions.set([]);
+    }
+  }
+
+  /** Change d'onglet et l'inscrit dans l'URL (l'onglet par défaut n'écrit rien). */
+  selectPatientTab(tab: PatientTab): void {
+    this.activePatientTab.set(tab);
+    void this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { onglet: tab === 'consultations' ? null : PATIENT_TAB_TO_PARAM[tab] },
+      queryParamsHandling: 'merge',
+      replaceUrl: true
+    });
+  }
+
+  /** Flèches gauche/droite, Début, Fin : navigation clavier dans la barre d'onglets. */
+  onPatientTabKeydown(event: KeyboardEvent): void {
+    const order: PatientTab[] = ['consultations', 'corps', 'facturation'];
+    const index = order.indexOf(this.activePatientTab());
+    let next = index;
+    if (event.key === 'ArrowRight') next = (index + 1) % order.length;
+    else if (event.key === 'ArrowLeft') next = (index - 1 + order.length) % order.length;
+    else if (event.key === 'Home') next = 0;
+    else if (event.key === 'End') next = order.length - 1;
+    else return;
+
+    event.preventDefault();
+    this.selectPatientTab(order[next]);
+    const tablist = event.currentTarget as HTMLElement;
+    setTimeout(() => tablist.querySelector<HTMLElement>(`#pd-tab-${order[next]}`)?.focus(), 0);
+  }
+
+  /** Bouton « Enregistrer » ou touche Entrée : signale un champ mal rempli au lieu de rester muet. */
+  async submitEdit(): Promise<void> {
+    if (this.editForm.invalid) {
+      this.editForm.markAllAsTouched();
+      this.saveError.set('Un champ est mal rempli (adresse e-mail, par exemple). Vérifiez votre saisie.');
+      setTimeout(() => document.querySelector<HTMLElement>('#patient-edit-form .ng-invalid:not(form)')?.focus(), 0);
+      return;
+    }
+    await this.saveEdit();
   }
 
   applyPostalCodeSuggestion(postalCode: string): void {
@@ -944,6 +1033,20 @@ export class PatientDetailPage implements OnInit, OnDestroy {
 
   goBack(): void {
     void this.router.navigate(['/patients']);
+  }
+
+  /** Ouvre l'agenda avec la fenêtre « Nouveau rendez-vous » déjà remplie pour ce patient. */
+  async bookAppointment(): Promise<void> {
+    const patient = this.patient();
+    if (!patient) {
+      return;
+    }
+    await this.router.navigate(['/agenda']);
+    this.topbar.requestNewAppointment({
+      id: patient.id,
+      fullName: patient.fullName,
+      phone: patient.mobilePhone || patient.landlinePhone || patient.phone || ''
+    });
   }
 
   getConsultationDateParts(startedAt: string): { day: string; mon: string; time: string } {
@@ -1005,6 +1108,7 @@ export class PatientDetailPage implements OnInit, OnDestroy {
     this.antecedentCategory.set('');
     this.antecedentDescription.set('');
     this.antecedentImportant.set(false);
+    this.antecedentModalBaseline = this.buildAntecedentModalSnapshot();
   }
 
   openAntecedentEditModal(id: string): void {
@@ -1033,9 +1137,28 @@ export class PatientDetailPage implements OnInit, OnDestroy {
     this.antecedentCategory.set(current.category);
     this.antecedentDescription.set(current.description === 'Détail non renseigné' ? '' : current.description);
     this.antecedentImportant.set(current.important);
+    this.antecedentModalBaseline = this.buildAntecedentModalSnapshot();
   }
 
-  closeAntecedentModal(): void {
+  /** Contenu de la fenêtre « antécédent », pour savoir si quelque chose a été saisi depuis son ouverture. */
+  private buildAntecedentModalSnapshot(): string {
+    return JSON.stringify([
+      this.antecedentDatePrecision(),
+      this.antecedentDateDisplay().trim(),
+      this.antecedentCategory().trim(),
+      this.antecedentDescription().trim(),
+      this.antecedentImportant()
+    ]);
+  }
+
+  closeAntecedentModal(forceClose = false): void {
+    if (!forceClose && this.antecedentModalBaseline !== null
+      && this.antecedentModalBaseline !== this.buildAntecedentModalSnapshot()
+      && !window.confirm('Fermer sans enregistrer ?\n\nCe que vous avez saisi sera perdu.')) {
+      return;
+    }
+
+    this.antecedentModalBaseline = null;
     this.isAntecedentModalOpen.set(false);
     this.antecedentError.set('');
     this.editingAntecedentId.set(null);
@@ -1063,6 +1186,11 @@ export class PatientDetailPage implements OnInit, OnDestroy {
 
     if (!dateDisplay || !category) {
       this.antecedentError.set('La date et le type d\'antécédent sont obligatoires.');
+      const fieldId = dateDisplay ? 'antecedentCategory' : 'antecedentDateInput';
+      setTimeout(() => {
+        const host = document.getElementById(fieldId);
+        (host?.matches('input') ? host : host?.querySelector<HTMLElement>('button, input'))?.focus();
+      }, 0);
       return;
     }
 
@@ -1093,11 +1221,18 @@ export class PatientDetailPage implements OnInit, OnDestroy {
 
     this.syncMedicalHistoryFromAntecedents(items);
     this.ensureAntecedentOption(category);
-    this.closeAntecedentModal();
+    this.closeAntecedentModal(true);
   }
 
   removeAntecedent(id: string): void {
     if (!this.canEditPatient()) {
+      return;
+    }
+    const target = this.antecedents().find((item) => item.id === id);
+    if (target && !window.confirm(
+      `Supprimer l'antécédent « ${target.category} »${target.dateDisplay ? ` (${this.getAntecedentDateLabel(target)})` : ''} ?\n\n`
+      + 'Sa description sera effacée de la fiche du patient. Cette action est définitive.'
+    )) {
       return;
     }
     const next = this.antecedents().filter((item) => item.id !== id);
@@ -1188,6 +1323,13 @@ export class PatientDetailPage implements OnInit, OnDestroy {
   }
 
   removeRelatedPatient(patientId: number): void {
+    const person = this.selectedRelatedPatients().find((item) => item.id === patientId);
+    if (person && !window.confirm(
+      `Retirer ${this.formatRelatedPatientLabel(person)} des proches de ce patient ?\n\n`
+      + 'Seul le lien entre les deux fiches est retiré : la fiche de cette personne n\'est pas supprimée, et vous pourrez la rajouter avec la recherche.'
+    )) {
+      return;
+    }
     this.selectedRelatedPatients.update((items) => items.filter((item) => item.id !== patientId));
     this.syncRelatedPeopleField();
   }
@@ -1277,6 +1419,13 @@ export class PatientDetailPage implements OnInit, OnDestroy {
   async withdrawConsent(): Promise<void> {
     const patientId = this.patient()?.id;
     if (!patientId) {
+      return;
+    }
+
+    if (!window.confirm(
+      'Enregistrer le retrait du consentement de ce patient ?\n\n'
+      + 'La date du retrait sera notée dans son dossier. Cette action ne peut pas être annulée depuis cet écran.'
+    )) {
       return;
     }
 
@@ -1640,7 +1789,7 @@ export class PatientDetailPage implements OnInit, OnDestroy {
           }))
         );
 
-        const updatedAtMs = Number(new Date(draft.updatedAt));
+        const updatedAtMs = Number(new Date(String(draft.updatedAt ?? '').replace(/^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2})$/, '$1T$2Z')));
         if (!Number.isNaN(updatedAtMs)) {
           this.consultationLastSavedAt.set(updatedAtMs);
           this.consultationAutosaveState.set('saved');
@@ -2756,7 +2905,7 @@ export class PatientDetailPage implements OnInit, OnDestroy {
   }
 
   getRelatedPatientMeta(patient: Patient): string {
-    const ageText = patient.age === null ? 'Âge inconnu' : `${patient.age} ans`;
+    const ageText = patient.age === null ? 'Âge inconnu' : `${patient.age}\u00a0ans`;
     const consultationText = `${patient.consultationCount} consultation${patient.consultationCount > 1 ? 's' : ''}`;
     return `${ageText} - ${consultationText}`;
   }
@@ -2776,7 +2925,7 @@ export class PatientDetailPage implements OnInit, OnDestroy {
     }
 
     const namePart = [lastName, firstName].filter(Boolean).join(' ').trim() || normalizedFullName || 'INCONNU';
-    const agePart = patient.age === null ? 'Age inconnu' : `${patient.age} ans`;
+    const agePart = patient.age === null ? 'Âge inconnu' : `${patient.age}\u00a0ans`;
     return `${namePart} - ${agePart}`;
   }
 

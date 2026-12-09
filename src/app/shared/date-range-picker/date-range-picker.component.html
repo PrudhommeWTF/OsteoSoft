@@ -1,15 +1,15 @@
 <div class="os-drp-wrapper">
   <div class="row g-2">
     <div class="col-12 col-sm-6">
-      <label class="form-label mb-1 fw-semibold">Du</label>
-      <app-date-picker [formControl]="fromCtrl" mode="flexible" />
+      <label class="form-label mb-1 fw-semibold" [for]="uid + '-from'">Du</label>
+      <app-date-picker [id]="uid + '-from'" [formControl]="fromCtrl" mode="flexible" ariaLabel="Début de la période" />
     </div>
     <div class="col-12 col-sm-6">
-      <label class="form-label mb-1 fw-semibold">Au</label>
-      <app-date-picker [formControl]="toCtrl" mode="flexible" />
+      <label class="form-label mb-1 fw-semibold" [for]="uid + '-to'">Au</label>
+      <app-date-picker [id]="uid + '-to'" [formControl]="toCtrl" mode="flexible" ariaLabel="Fin de la période" />
     </div>
   </div>
-  <div class="os-drp-presets">
+  <div class="os-drp-presets" role="group" aria-label="Périodes prédéfinies">
     @for (preset of presets; track preset.id) {
       <button type="button" class="os-drp-preset-btn" (click)="applyPreset(preset.id)">
         {{ preset.label }}

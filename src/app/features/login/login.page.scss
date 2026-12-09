@@ -34,7 +34,7 @@
   justify-content: center;
   font-size: 22px;
   margin-bottom: 14px;
-  box-shadow: 0 4px 16px rgba(63, 111, 176, 0.35);
+  box-shadow: 0 4px 16px color-mix(in srgb, var(--accent) 35%, transparent);
 }
 
 .login-app-name {
@@ -98,7 +98,6 @@
   font-size: 13.5px;
   color: var(--text);
   font-family: inherit;
-  outline: none;
   transition: border-color 0.15s, box-shadow 0.15s;
   appearance: none;
 
@@ -170,11 +169,12 @@
   transition: filter 0.15s, opacity 0.15s;
   margin-top: 4px;
 
-  &:hover:not(:disabled) {
+  &:hover:not(:disabled):not(.lf-submit-busy) {
     filter: brightness(1.08);
   }
 
-  &:disabled {
+  &:disabled,
+  &.lf-submit-busy {
     opacity: 0.65;
     cursor: default;
   }
@@ -185,12 +185,15 @@
   text-align: center;
   font-size: 12.5px;
   color: var(--text-soft);
-  cursor: pointer;
+  line-height: 1.45;
+}
 
-  &:hover {
-    color: var(--accent);
-    text-decoration: underline;
-  }
+/* Message sous un champ laissé vide */
+.lf-field-error {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--danger-text);
 }
 
 /* ── Below-card links ── */

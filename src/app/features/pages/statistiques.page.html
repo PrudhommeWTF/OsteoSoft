@@ -1,94 +1,96 @@
 <div class="stats-page-header">
-  <h1 class="stats-page-title">Statistiques</h1>
-  <p class="stats-page-subtitle">Vue analytique des patients, consultations, paiements et utilisateurs selon le périmètre autorisé.</p>
+  <h2 class="stats-page-title">Statistiques</h2>
+  <p class="stats-page-subtitle">Les chiffres de votre activité&nbsp;: vos patients, vos consultations et vos recettes.</p>
 </div>
 
-<section class="card mb-3">
-  <div class="card-header">
-    <h2 class="h6 mb-0">Filtres</h2>
+<section class="stats-filters" aria-label="Choix de la période et des données affichées">
+  <!-- La période est le premier réglage, bien visible -->
+  <div class="stats-filter stats-filter--period">
+    <label class="stats-filter-label" for="stats-years">
+      <i class="fa-solid fa-calendar-days" aria-hidden="true"></i>Période affichée
+    </label>
+    <select id="stats-years" name="stats-years" class="form-select" [value]="years()" (change)="onYearsChange($any($event.target).value)">
+      @for (yearCount of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]; track yearCount) {
+        <option [value]="yearCount">{{ yearCount > 1 ? 'Les ' + yearCount + ' dernières années' : 'Cette année' }}</option>
+      }
+    </select>
   </div>
-  <div class="card-body">
-    <div class="row g-3 align-items-end">
-      <div class="col-12 col-md-3">
-        <label class="form-label mb-1">Perimetre</label>
-        <select class="form-select" [value]="scopeMode()" (change)="onScopeModeChange($any($event.target).value)">
-          <option value="active-office">Cabinet actif</option>
-          <option value="consolidated">Tous les cabinets accessibles</option>
-        </select>
-      </div>
 
-      <div class="col-12 col-md-3">
-        <label class="form-label mb-1">Cabinet</label>
-        <select class="form-select" [disabled]="scopeMode() === 'consolidated'" [value]="selectedOfficeId() ?? ''" (change)="onOfficeChange($any($event.target).value)">
-          <option value="">Cabinet actif</option>
+  <div class="stats-filter">
+    <label class="stats-filter-label" for="stats-granularity">Compter les consultations</label>
+    <select id="stats-granularity" name="stats-granularity" class="form-select" [value]="consultationGranularity()" (change)="onGranularityChange($any($event.target).value)">
+      <option value="month">Par mois</option>
+      <option value="quarter">Par trimestre</option>
+      <option value="year">Par année</option>
+    </select>
+  </div>
+
+  <!-- Les choix de cabinet ne sont proposés que s'il y a plusieurs cabinets -->
+  @if (officeOptions().length > 1) {
+    <div class="stats-filter">
+      <label class="stats-filter-label" for="stats-scope">Cabinets pris en compte</label>
+      <select id="stats-scope" name="stats-scope" class="form-select" [value]="scopeMode()" (change)="onScopeModeChange($any($event.target).value)">
+        <option value="active-office">Un seul cabinet</option>
+        <option value="consolidated">Tous mes cabinets réunis</option>
+      </select>
+    </div>
+
+    @if (scopeMode() !== 'consolidated') {
+      <div class="stats-filter">
+        <label class="stats-filter-label" for="stats-office">Cabinet</label>
+        <select id="stats-office" name="stats-office" class="form-select" [value]="selectedOfficeId() ?? ''" (change)="onOfficeChange($any($event.target).value)">
+          <option value="">Cabinet en cours</option>
           @for (office of officeOptions(); track office.id) {
             <option [value]="office.id">{{ office.name }}</option>
           }
         </select>
       </div>
-
-      <div class="col-12 col-md-2">
-        <label class="form-label mb-1">Fenêtre annuelle</label>
-        <select class="form-select" [value]="years()" (change)="onYearsChange($any($event.target).value)">
-          @for (yearCount of [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]; track yearCount) {
-            <option [value]="yearCount">{{ yearCount }} an{{ yearCount > 1 ? 's' : '' }}</option>
-          }
-        </select>
-      </div>
-
-      <div class="col-12 col-md-2">
-        <label class="form-label mb-1">Granularité consultations</label>
-        <select class="form-select" [value]="consultationGranularity()" (change)="onGranularityChange($any($event.target).value)">
-          <option value="month">Mois</option>
-          <option value="quarter">Trimestre</option>
-          <option value="year">Année</option>
-        </select>
-      </div>
-
-      <div class="col-12 col-md-2">
-        <label class="form-label mb-1">Utilisateur</label>
-        <select class="form-select" [value]="selectedUserId() ?? ''" (change)="onUserChange($any($event.target).value)">
-          @for (user of userOptions(); track user.id) {
-            <option [value]="user.id">{{ user.displayName }}</option>
-          }
-        </select>
-      </div>
-    </div>
-
-    @if (!canViewPeerStatistics()) {
-      <p class="small text-secondary mt-3 mb-0">Le bloc Utilisateurs reste borné à votre propre périmètre de statistiques.</p>
     }
-  </div>
+  }
+
+  <!-- Le choix du praticien n'est proposé que s'il y en a plusieurs -->
+  @if (userOptions().length > 1) {
+    <div class="stats-filter">
+      <label class="stats-filter-label" for="stats-user">Praticien (onglet «&nbsp;Par praticien&nbsp;»)</label>
+      <select id="stats-user" name="stats-user" class="form-select" [value]="selectedUserId() ?? ''" (change)="onUserChange($any($event.target).value)">
+        @for (user of userOptions(); track user.id) {
+          <option [value]="user.id">{{ user.displayName }}</option>
+        }
+      </select>
+    </div>
+  }
 </section>
 
-<div class="stats-tabs" role="tablist" aria-label="Navigation des sections statistiques">
+<div class="stats-tabs" role="tablist" aria-label="Rubriques des statistiques" (keydown)="onTabKeydown($event)">
   @for (tab of sectionTabs(); track tab.section) {
     <button
       type="button"
       class="stats-tab"
       role="tab"
+      [id]="'stats-tab-' + tab.section"
       [class.active]="isSectionActive(tab.section)"
       [attr.aria-selected]="isSectionActive(tab.section)"
       [attr.aria-controls]="'stats-section-' + tab.section"
+      [attr.tabindex]="isSectionActive(tab.section) ? 0 : -1"
       (click)="showSection(tab.section)">
       <i [class]="tab.icon" aria-hidden="true"></i>
-      {{ tab.section }}
-      <span class="stats-tab-count">{{ tab.count }}</span>
+      {{ tab.label }}
     </button>
   }
 </div>
 
+@if (activeSection() === 'Utilisateurs' && !canViewPeerStatistics() && !isLoading() && !errorMessage()) {
+  <p class="stats-note">Cette rubrique affiche uniquement vos propres chiffres.</p>
+}
+
 @if (isLoading()) {
   <section class="card">
-    <div class="card-header">
-      <h2 class="h6 mb-0">Etat</h2>
-    </div>
     <div class="card-body py-4">
       <div class="d-flex align-items-center gap-2 mb-3" role="status" aria-live="polite">
         <div class="spinner-border spinner-border-sm text-primary" aria-hidden="true"></div>
-        <span>Chargement des statistiques...</span>
+        <span>Chargement des statistiques…</span>
       </div>
-      <div class="placeholder-glow">
+      <div class="placeholder-glow" aria-hidden="true">
         <span class="placeholder col-12 mb-2"></span>
         <span class="placeholder col-9 mb-2"></span>
         <span class="placeholder col-7"></span>
@@ -97,19 +99,31 @@
   </section>
 } @else if (errorMessage()) {
   <section class="card">
-    <div class="card-header">
-      <h2 class="h6 mb-0">Etat</h2>
-    </div>
     <div class="card-body">
-      <div class="alert alert-danger mb-0">{{ errorMessage() }}</div>
+      <div class="alert alert-danger mb-3" role="alert">{{ errorMessage() }}</div>
+      <button type="button" class="btn btn-primary" (click)="refresh()">
+        <i class="fa-solid fa-rotate-right me-2" aria-hidden="true"></i>Réessayer
+      </button>
     </div>
   </section>
 } @else {
-  <section #pageRoot class="row g-3" [attr.id]="'stats-section-' + activeSection()" aria-label="Tableau de bord statistiques">
+  <!-- Annonce vocale des déplacements de blocs -->
+  <p class="visually-hidden" role="status" aria-live="polite">{{ reorderMessage() }}</p>
+
+  <section
+    #pageRoot
+    class="row g-3"
+    role="tabpanel"
+    [attr.id]="'stats-section-' + activeSection()"
+    [attr.aria-labelledby]="'stats-tab-' + activeSection()"
+    [class.stats-dragging]="draggedCardId() !== null"
+    (keydown.escape)="clearCardMaximization()">
     @for (card of visibleCards(); track card.id) {
       <article
         class="col-12 col-lg-6"
         [attr.data-card-id]="card.id"
+        [attr.aria-labelledby]="'stats-card-title-' + card.id"
+        [class.stats-card-maximized]="isCardMaximized(card.id)"
         [class.col-lg-12]="card.layout === 'full'"
         [class.position-fixed]="isCardMaximized(card.id)"
         [class.top-0]="isCardMaximized(card.id)"
@@ -127,8 +141,11 @@
         (drop)="onCardDrop($event, card.id)">
         <div class="card h-100">
         <div class="card-header d-flex flex-wrap align-items-start justify-content-between gap-3">
-          <div>
-            <h2 class="h5 mb-1">{{ card.title }}</h2>
+          <div class="stats-card-heading">
+            <h3 class="h5 mb-1" [id]="'stats-card-title-' + card.id">{{ card.title }}</h3>
+            @if (card.help) {
+              <p class="stats-card-help">{{ card.help }}</p>
+            }
           </div>
 
           <div class="card-actions d-flex flex-wrap gap-2">
@@ -136,16 +153,39 @@
               <button
                 type="button"
                 class="btn btn-outline-secondary btn-sm"
-                [title]="isCardMaximized(card.id) ? 'Reduire le graphique' : 'Maximiser le graphique aux bords'"
-                [attr.aria-label]="isCardMaximized(card.id) ? 'Reduire le graphique' : 'Maximiser le graphique aux bords'"
-                title="Basculer" bsTooltip
+                [attr.aria-label]="(isCardMaximized(card.id) ? 'Réduire le graphique\u00a0: ' : 'Agrandir le graphique\u00a0: ') + card.title"
+                [attr.aria-pressed]="isCardMaximized(card.id)"
                 (click)="toggleCardMaximization(card.id)">
-                <i [class]="isCardMaximized(card.id) ? 'fa-solid fa-compress' : 'fa-solid fa-expand'"></i>
+                <i [class]="isCardMaximized(card.id) ? 'fa-solid fa-compress' : 'fa-solid fa-expand'" aria-hidden="true"></i>
+                <span class="ms-1">{{ isCardMaximized(card.id) ? 'Réduire' : 'Agrandir' }}</span>
+              </button>
+            }
+            <!-- Changer l'ordre sans glisser-déposer : clavier, écran tactile, lecteur d'écran -->
+            @if (!isCardMaximized(card.id) && visibleCards().length > 1) {
+              <button
+                type="button"
+                class="btn btn-outline-secondary btn-sm stats-move-btn"
+                data-move="up"
+                [attr.aria-label]="'Monter le bloc\u00a0: ' + card.title"
+                title="Monter ce bloc"
+                [disabled]="$first"
+                (click)="moveCard(card.id, -1)">
+                <i class="fa-solid fa-arrow-up" aria-hidden="true"></i>
+              </button>
+              <button
+                type="button"
+                class="btn btn-outline-secondary btn-sm stats-move-btn"
+                data-move="down"
+                [attr.aria-label]="'Descendre le bloc\u00a0: ' + card.title"
+                title="Descendre ce bloc"
+                [disabled]="$last"
+                (click)="moveCard(card.id, 1)">
+                <i class="fa-solid fa-arrow-down" aria-hidden="true"></i>
               </button>
             }
             <span
-              class="btn btn-outline-secondary btn-sm disabled"
-              title="Glisser pour reordonner"
+              class="btn btn-outline-secondary btn-sm disabled stats-drag-handle"
+              title="Faites glisser ce bloc pour changer l’ordre d’affichage"
               aria-hidden="true">
               <i class="fa-solid fa-grip-vertical"></i>
             </span>
@@ -157,35 +197,35 @@
             @switch (card.id) {
               @case ('patients-sex') {
                 @if (hasDistributionData(patientStats()?.bySex ?? EMPTY_DISTRIBUTION)) {
-                  <div class="chart-wrap"><canvas data-chart-key="patients-sex-chart" aria-label="Graphique patients par sexe"></canvas></div>
+                  <div class="chart-wrap"><canvas role="img" data-chart-key="patients-sex-chart" aria-label="Graphique&nbsp;: Graphique patients par sexe. Les valeurs sont reprises dans le tableau qui suit."></canvas></div>
                 } @else {
-                  <p class="text-secondary mb-0">Aucune donnée disponible sur la répartition par sexe.</p>
+                  <p class="text-secondary mb-0">Pas encore de patients à compter.</p>
                 }
               }
               @case ('patients-age') {
                 @if (hasAgeSeriesData(patientStats()?.byAgeRangeAndSex ?? EMPTY_AGE_POINTS)) {
-                  <div class="chart-wrap"><canvas data-chart-key="patients-age-chart" aria-label="Graphique patients par tranche d'âge et sexe"></canvas></div>
+                  <div class="chart-wrap"><canvas role="img" data-chart-key="patients-age-chart" aria-label="Graphique&nbsp;: Âge des patients, femmes et hommes. Les valeurs sont reprises dans le tableau qui suit."></canvas></div>
                 } @else {
-                  <p class="text-secondary mb-0">Aucune donnée disponible sur les tranches d'âge.</p>
+                  <p class="text-secondary mb-0">Pas encore de date de naissance renseignée dans les fiches patients.</p>
                 }
               }
               @case ('patients-followed') {
                 <div class="table-responsive">
                   <table class="table table-hover align-middle mb-0">
                     <thead>
-                      <tr><th>#</th><th>Nom</th><th>Prénom</th><th>Âge</th><th class="text-end">Consultations</th></tr>
+                      <tr><th scope="col">Rang</th><th scope="col">Nom</th><th scope="col">Prénom</th><th scope="col">Âge</th><th scope="col" class="text-end">Consultations</th></tr>
                     </thead>
                     <tbody>
                       @for (item of patientStats()?.topFollowedPatients ?? EMPTY_PATIENT_ROWS; track item.patientId) {
                         <tr>
-                          <td>{{ item.rank }}</td>
+                          <td class="tabular-nums">{{ item.rank }}</td>
                           <td><a [routerLink]="['/patients', item.patientId]">{{ item.lastName }}</a></td>
-                          <td>{{ item.firstName || '-' }}</td>
-                          <td>{{ formatAge(item.age) }}</td>
-                          <td class="text-end">{{ item.count }}</td>
+                          <td>{{ item.firstName || '—' }}</td>
+                          <td class="tabular-nums">{{ formatAge(item.age) }}</td>
+                          <td class="text-end tabular-nums">{{ item.count }}</td>
                         </tr>
                       } @empty {
-                        <tr><td colspan="5" class="text-center py-4 text-secondary">Aucun patient dans ce classement.</td></tr>
+                        <tr><td colspan="5" class="text-center py-4 text-secondary">Pas encore de consultation enregistrée.</td></tr>
                       }
                     </tbody>
                   </table>
@@ -195,19 +235,19 @@
                 <div class="table-responsive">
                   <table class="table table-hover align-middle mb-0">
                     <thead>
-                      <tr><th>#</th><th>Nom</th><th>Prénom</th><th>Âge</th><th class="text-end">RDV manqués</th></tr>
+                      <tr><th scope="col">Rang</th><th scope="col">Nom</th><th scope="col">Prénom</th><th scope="col">Âge</th><th scope="col" class="text-end">Rendez-vous manqués</th></tr>
                     </thead>
                     <tbody>
                       @for (item of patientStats()?.topMissedAppointments ?? EMPTY_PATIENT_ROWS; track item.patientId) {
                         <tr>
-                          <td>{{ item.rank }}</td>
+                          <td class="tabular-nums">{{ item.rank }}</td>
                           <td><a [routerLink]="['/patients', item.patientId]">{{ item.lastName }}</a></td>
-                          <td>{{ item.firstName || '-' }}</td>
-                          <td>{{ formatAge(item.age) }}</td>
-                          <td class="text-end">{{ item.count }}</td>
+                          <td>{{ item.firstName || '—' }}</td>
+                          <td class="tabular-nums">{{ formatAge(item.age) }}</td>
+                          <td class="text-end tabular-nums">{{ item.count }}</td>
                         </tr>
                       } @empty {
-                        <tr><td colspan="5" class="text-center py-4 text-secondary">Aucun rendez-vous manqué pour cette sélection.</td></tr>
+                        <tr><td colspan="5" class="text-center py-4 text-secondary">Bonne nouvelle&nbsp;: aucun rendez-vous manqué.</td></tr>
                       }
                     </tbody>
                   </table>
@@ -217,18 +257,18 @@
                 <div class="table-responsive">
                   <table class="table table-hover align-middle mb-0">
                     <thead>
-                      <tr><th>#</th><th>Profil</th><th>Motif</th><th class="text-end">Consultations</th></tr>
+                      <tr><th scope="col">Rang</th><th scope="col">Type de patient</th><th scope="col">Motif</th><th scope="col" class="text-end">Consultations</th></tr>
                     </thead>
                     <tbody>
                       @for (item of patientStats()?.topConsultationReasons ?? EMPTY_REASON_ROWS; track item.rank) {
                         <tr>
-                          <td>{{ item.rank }}</td>
+                          <td class="tabular-nums">{{ item.rank }}</td>
                           <td>{{ item.profile }}</td>
                           <td>{{ item.reason }}</td>
-                          <td class="text-end">{{ item.consultationCount }}</td>
+                          <td class="text-end tabular-nums">{{ item.consultationCount }}</td>
                         </tr>
                       } @empty {
-                        <tr><td colspan="4" class="text-center py-4 text-secondary">Aucun motif exploitable pour cette sélection.</td></tr>
+                        <tr><td colspan="4" class="text-center py-4 text-secondary">Pas encore de motif de consultation enregistré.</td></tr>
                       }
                     </tbody>
                   </table>
@@ -238,18 +278,18 @@
                 <div class="table-responsive">
                   <table class="table table-hover align-middle mb-0">
                     <thead>
-                      <tr><th>#</th><th>Ville</th><th>Code postal</th><th class="text-end">Patients</th></tr>
+                      <tr><th scope="col">Rang</th><th scope="col">Ville</th><th scope="col">Code postal</th><th scope="col" class="text-end">Patients</th></tr>
                     </thead>
                     <tbody>
                       @for (item of patientStats()?.topCities ?? EMPTY_CITY_ROWS; track item.rank) {
                         <tr>
-                          <td>{{ item.rank }}</td>
+                          <td class="tabular-nums">{{ item.rank }}</td>
                           <td>{{ item.city }}</td>
-                          <td>{{ item.postalCode || '-' }}</td>
-                          <td class="text-end">{{ item.patientCount }}</td>
+                          <td class="tabular-nums">{{ item.postalCode || '—' }}</td>
+                          <td class="text-end tabular-nums">{{ item.patientCount }}</td>
                         </tr>
                       } @empty {
-                        <tr><td colspan="4" class="text-center py-4 text-secondary">Aucune ville remontée pour cette sélection.</td></tr>
+                        <tr><td colspan="4" class="text-center py-4 text-secondary">Pas encore de ville renseignée dans les fiches patients.</td></tr>
                       }
                     </tbody>
                   </table>
@@ -259,18 +299,18 @@
                 <div class="table-responsive">
                   <table class="table table-hover align-middle mb-0">
                     <thead>
-                      <tr><th>#</th><th>Type</th><th>Antecedent</th><th class="text-end">Patients</th></tr>
+                      <tr><th scope="col">Rang</th><th scope="col">Type</th><th scope="col">Antécédent</th><th scope="col" class="text-end">Patients</th></tr>
                     </thead>
                     <tbody>
                       @for (item of patientStats()?.topAntecedents ?? EMPTY_ANTECEDENT_ROWS; track item.rank) {
                         <tr>
-                          <td>{{ item.rank }}</td>
+                          <td class="tabular-nums">{{ item.rank }}</td>
                           <td>{{ item.category }}</td>
                           <td>{{ item.label }}</td>
-                          <td class="text-end">{{ item.patientCount }}</td>
+                          <td class="text-end tabular-nums">{{ item.patientCount }}</td>
                         </tr>
                       } @empty {
-                        <tr><td colspan="4" class="text-center py-4 text-secondary">Aucun antécédent structuré pour cette sélection.</td></tr>
+                        <tr><td colspan="4" class="text-center py-4 text-secondary">Pas encore d’antécédent renseigné dans les fiches patients.</td></tr>
                       }
                     </tbody>
                   </table>
@@ -280,17 +320,17 @@
                 <div class="table-responsive">
                   <table class="table table-hover align-middle mb-0">
                     <thead>
-                      <tr><th>#</th><th>Origine du patient</th><th class="text-end">Patients</th></tr>
+                      <tr><th scope="col">Rang</th><th scope="col">Comment le patient vous a connu</th><th scope="col" class="text-end">Patients</th></tr>
                     </thead>
                     <tbody>
                       @for (item of patientStats()?.topReferrals ?? EMPTY_REFERRAL_ROWS; track item.rank) {
                         <tr>
-                          <td>{{ item.rank }}</td>
+                          <td class="tabular-nums">{{ item.rank }}</td>
                           <td>{{ item.source }}</td>
-                          <td class="text-end">{{ item.patientCount }}</td>
+                          <td class="text-end tabular-nums">{{ item.patientCount }}</td>
                         </tr>
                       } @empty {
-                        <tr><td colspan="3" class="text-center py-4 text-secondary">Aucune origine patient remontée pour cette sélection.</td></tr>
+                        <tr><td colspan="3" class="text-center py-4 text-secondary">Cette information n’est pas encore renseignée dans les fiches patients.</td></tr>
                       }
                     </tbody>
                   </table>
@@ -298,116 +338,143 @@
               }
               @case ('consultations-evolution') {
                 @if (hasValueSeriesData(consultationStats()?.evolution ?? EMPTY_VALUE_POINTS)) {
-                  <div class="chart-wrap"><canvas data-chart-key="consultations-evolution-chart" aria-label="Évolution des consultations"></canvas></div>
+                  <div class="chart-wrap"><canvas role="img" data-chart-key="consultations-evolution-chart" aria-label="Graphique&nbsp;: Évolution des consultations. Les valeurs sont reprises dans le tableau qui suit."></canvas></div>
                 } @else {
-                  <p class="text-secondary mb-0">Aucune consultation sur la fenêtre sélectionnée.</p>
+                  <p class="text-secondary mb-0">Aucune consultation sur la période affichée.</p>
                 }
               }
               @case ('consultations-monthly') {
                 @if (hasYearSeriesData(consultationStats()?.monthlyByYear ?? EMPTY_YEAR_SERIES)) {
-                  <div class="chart-wrap"><canvas data-chart-key="consultations-monthly-combined" aria-label="Consultations mensuelles multi années"></canvas></div>
+                  <div class="chart-wrap"><canvas role="img" data-chart-key="consultations-monthly-combined" aria-label="Graphique&nbsp;: Consultations mois par mois, une courbe par année. Les valeurs sont reprises dans le tableau qui suit."></canvas></div>
                 } @else {
-                  <p class="text-secondary mb-0">Aucune série mensuelle à afficher.</p>
+                  <p class="text-secondary mb-0">Aucune consultation sur la période affichée.</p>
                 }
               }
               @case ('consultations-type') {
                 @if (hasDistributionData(consultationStats()?.byType ?? EMPTY_DISTRIBUTION)) {
-                  <div class="chart-wrap"><canvas data-chart-key="consultations-type-chart" aria-label="Types de consultations"></canvas></div>
+                  <div class="chart-wrap"><canvas role="img" data-chart-key="consultations-type-chart" aria-label="Graphique&nbsp;: Types de consultations. Les valeurs sont reprises dans le tableau qui suit."></canvas></div>
                 } @else {
-                  <p class="text-secondary mb-0">Aucun type de consultation remonté.</p>
+                  <p class="text-secondary mb-0">Pas encore de consultation enregistrée.</p>
                 }
               }
               @case ('consultations-users') {
                 @if (hasDistributionData(consultationStats()?.byUser ?? EMPTY_DISTRIBUTION)) {
-                  <div class="chart-wrap"><canvas data-chart-key="consultations-users-chart" aria-label="Consultations par utilisateur"></canvas></div>
+                  <div class="chart-wrap"><canvas role="img" data-chart-key="consultations-users-chart" aria-label="Graphique&nbsp;: Consultations par praticien. Les valeurs sont reprises dans le tableau qui suit."></canvas></div>
                 } @else {
-                  <p class="text-secondary mb-0">Aucune ventilation par utilisateur disponible.</p>
+                  <p class="text-secondary mb-0">Pas encore de consultation enregistrée.</p>
                 }
               }
               @case ('payments-revenue-evolution') {
                 @if (hasValueSeriesData(paymentStats()?.revenueEvolution ?? EMPTY_VALUE_POINTS)) {
-                  <div class="chart-wrap"><canvas data-chart-key="payments-revenue-evolution-chart" aria-label="Évolution du chiffre d'affaires"></canvas></div>
+                  <div class="chart-wrap"><canvas role="img" data-chart-key="payments-revenue-evolution-chart" aria-label="Graphique&nbsp;: Évolution du chiffre d’affaires. Les valeurs sont reprises dans le tableau qui suit."></canvas></div>
                 } @else {
-                  <p class="text-secondary mb-0">Aucun chiffre d'affaires sur la fenêtre sélectionnée.</p>
+                  <p class="text-secondary mb-0">Aucune recette enregistrée sur la période affichée.</p>
                 }
               }
               @case ('payments-revenue-monthly') {
                 @if (hasYearSeriesData(paymentStats()?.revenueMonthlyByYear ?? EMPTY_YEAR_SERIES)) {
-                  <div class="chart-wrap"><canvas data-chart-key="payments-revenue-monthly-combined" aria-label="Chiffre d'affaires mensuel multi années"></canvas></div>
+                  <div class="chart-wrap"><canvas role="img" data-chart-key="payments-revenue-monthly-combined" aria-label="Graphique&nbsp;: Chiffre d’affaires mois par mois, une courbe par année. Les valeurs sont reprises dans le tableau qui suit."></canvas></div>
                 } @else {
-                  <p class="text-secondary mb-0">Aucune série mensuelle de chiffre d'affaires disponible.</p>
+                  <p class="text-secondary mb-0">Aucune recette enregistrée sur la période affichée.</p>
                 }
               }
               @case ('payments-profit-evolution') {
                 @if (hasValueSeriesData(paymentStats()?.profitEvolution ?? EMPTY_VALUE_POINTS)) {
-                  <div class="chart-wrap"><canvas data-chart-key="payments-profit-evolution-chart" aria-label="Évolution des bénéfices"></canvas></div>
+                  <div class="chart-wrap"><canvas role="img" data-chart-key="payments-profit-evolution-chart" aria-label="Graphique&nbsp;: Évolution des bénéfices. Les valeurs sont reprises dans le tableau qui suit."></canvas></div>
                 } @else {
-                  <p class="text-secondary mb-0">Aucun bénéfice calculé sur la fenêtre sélectionnée.</p>
+                  <p class="text-secondary mb-0">Aucune recette ni dépense enregistrée sur la période affichée.</p>
                 }
               }
               @case ('payments-profit-monthly') {
                 @if (hasYearSeriesData(paymentStats()?.profitMonthlyByYear ?? EMPTY_YEAR_SERIES)) {
-                  <div class="chart-wrap"><canvas data-chart-key="payments-profit-monthly-combined" aria-label="Bénéfices mensuels multi années"></canvas></div>
+                  <div class="chart-wrap"><canvas role="img" data-chart-key="payments-profit-monthly-combined" aria-label="Graphique&nbsp;: Bénéfices mois par mois, une courbe par année. Les valeurs sont reprises dans le tableau qui suit."></canvas></div>
                 } @else {
-                  <p class="text-secondary mb-0">Aucune série mensuelle de bénéfices disponible.</p>
+                  <p class="text-secondary mb-0">Aucune recette ni dépense enregistrée sur la période affichée.</p>
                 }
               }
               @case ('payments-methods') {
                 @if (hasDistributionData(paymentStats()?.paymentMethods ?? EMPTY_DISTRIBUTION)) {
-                  <div class="chart-wrap"><canvas data-chart-key="payments-methods-chart" aria-label="Répartition des types de paiement"></canvas></div>
+                  <div class="chart-wrap"><canvas role="img" data-chart-key="payments-methods-chart" aria-label="Graphique&nbsp;: Moyens de paiement. Les valeurs sont reprises dans le tableau qui suit."></canvas></div>
                 } @else {
-                  <p class="text-secondary mb-0">Aucune ventilation de paiement disponible.</p>
+                  <p class="text-secondary mb-0">Pas encore de paiement enregistré.</p>
                 }
               }
               @case ('user-revenue-evolution') {
                 @if (hasValueSeriesData(userStats()?.revenueEvolution ?? EMPTY_VALUE_POINTS)) {
-                  <div class="chart-wrap"><canvas data-chart-key="user-revenue-evolution-chart" aria-label="Évolution du chiffre d'affaires utilisateur"></canvas></div>
+                  <div class="chart-wrap"><canvas role="img" data-chart-key="user-revenue-evolution-chart" aria-label="Graphique&nbsp;: Chiffre d’affaires du praticien année après année. Les valeurs sont reprises dans le tableau qui suit."></canvas></div>
                 } @else {
                   <p class="text-secondary mb-0">{{ getUserCardEmptyMessage() }}</p>
                 }
               }
               @case ('user-revenue-monthly') {
                 @if (hasYearSeriesData(userStats()?.revenueMonthlyByYear ?? EMPTY_YEAR_SERIES)) {
-                  <div class="chart-wrap"><canvas data-chart-key="user-revenue-monthly-combined" aria-label="Chiffre d affaires mensuel utilisateur multi années"></canvas></div>
+                  <div class="chart-wrap"><canvas role="img" data-chart-key="user-revenue-monthly-combined" aria-label="Graphique&nbsp;: Chiffre d’affaires du praticien mois par mois. Les valeurs sont reprises dans le tableau qui suit."></canvas></div>
                 } @else {
                   <p class="text-secondary mb-0">{{ getUserCardEmptyMessage() }}</p>
                 }
               }
               @case ('user-profit-evolution') {
                 @if (hasValueSeriesData(userStats()?.profitEvolution ?? EMPTY_VALUE_POINTS)) {
-                  <div class="chart-wrap"><canvas data-chart-key="user-profit-evolution-chart" aria-label="Évolution des bénéfices utilisateur"></canvas></div>
+                  <div class="chart-wrap"><canvas role="img" data-chart-key="user-profit-evolution-chart" aria-label="Graphique&nbsp;: Bénéfices du praticien année après année. Les valeurs sont reprises dans le tableau qui suit."></canvas></div>
                 } @else {
                   <p class="text-secondary mb-0">{{ getUserCardEmptyMessage() }}</p>
                 }
               }
               @case ('user-profit-monthly') {
                 @if (hasYearSeriesData(userStats()?.profitMonthlyByYear ?? EMPTY_YEAR_SERIES)) {
-                  <div class="chart-wrap"><canvas data-chart-key="user-profit-monthly-combined" aria-label="Bénéfices mensuels utilisateur multi années"></canvas></div>
+                  <div class="chart-wrap"><canvas role="img" data-chart-key="user-profit-monthly-combined" aria-label="Graphique&nbsp;: Bénéfices du praticien mois par mois. Les valeurs sont reprises dans le tableau qui suit."></canvas></div>
                 } @else {
                   <p class="text-secondary mb-0">{{ getUserCardEmptyMessage() }}</p>
                 }
               }
               @case ('user-consultations-evolution') {
                 @if (hasValueSeriesData(userStats()?.consultationEvolution ?? EMPTY_VALUE_POINTS)) {
-                  <div class="chart-wrap"><canvas data-chart-key="user-consultations-evolution-chart" aria-label="Évolution des consultations utilisateur"></canvas></div>
+                  <div class="chart-wrap"><canvas role="img" data-chart-key="user-consultations-evolution-chart" aria-label="Graphique&nbsp;: Consultations du praticien au fil du temps. Les valeurs sont reprises dans le tableau qui suit."></canvas></div>
                 } @else {
                   <p class="text-secondary mb-0">{{ getUserCardEmptyMessage() }}</p>
                 }
               }
               @case ('user-consultations-monthly') {
                 @if (hasYearSeriesData(userStats()?.consultationMonthlyByYear ?? EMPTY_YEAR_SERIES)) {
-                  <div class="chart-wrap"><canvas data-chart-key="user-consultations-monthly-combined" aria-label="Consultations mensuelles utilisateur multi années"></canvas></div>
+                  <div class="chart-wrap"><canvas role="img" data-chart-key="user-consultations-monthly-combined" aria-label="Graphique&nbsp;: Consultations du praticien mois par mois. Les valeurs sont reprises dans le tableau qui suit."></canvas></div>
                 } @else {
                   <p class="text-secondary mb-0">{{ getUserCardEmptyMessage() }}</p>
                 }
               }
               @case ('user-payment-methods') {
                 @if (hasDistributionData(userStats()?.paymentMethods ?? EMPTY_DISTRIBUTION)) {
-                  <div class="chart-wrap"><canvas data-chart-key="user-payment-methods-chart" aria-label="Types de paiement utilisateur"></canvas></div>
+                  <div class="chart-wrap"><canvas role="img" data-chart-key="user-payment-methods-chart" aria-label="Graphique&nbsp;: Moyens de paiement du praticien. Les valeurs sont reprises dans le tableau qui suit."></canvas></div>
                 } @else {
                   <p class="text-secondary mb-0">{{ getUserCardEmptyMessage() }}</p>
                 }
               }
+            }
+
+            <!-- Mêmes valeurs que le graphique, en tableau, pour les lecteurs d'écran -->
+            @if (chartTables()[card.id]; as table) {
+              <table class="visually-hidden">
+                <caption>{{ card.title }}</caption>
+                <thead>
+                  <tr>
+                    @for (header of table.headers; track $index) {
+                      <th scope="col">{{ header }}</th>
+                    }
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (row of table.rows; track $index) {
+                    <tr>
+                      @for (cell of row; track $index) {
+                        @if ($first) {
+                          <th scope="row">{{ cell }}</th>
+                        } @else {
+                          <td>{{ cell }}</td>
+                        }
+                      }
+                    </tr>
+                  }
+                </tbody>
+              </table>
             }
           </div>
         }
@@ -419,9 +486,8 @@
       <button
         type="button"
         class="position-fixed top-0 start-0 w-100 h-100 border-0 p-0 m-0 bg-dark opacity-50 z-2"
-        aria-label="Fermer la vue maximisee"
-        title="Fermer la vue maximisée"
-        bsTooltip
+        aria-label="Réduire le graphique"
+        title="Cliquez pour réduire le graphique"
         (click)="clearCardMaximization()"></button>
     }
   </section>

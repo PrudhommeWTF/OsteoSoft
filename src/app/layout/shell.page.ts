@@ -35,7 +35,6 @@ type NavItem = {
 };
 
 const PAGE_TITLE_MAP: Record<string, string> = {
-  Accueil: 'Tableau de bord',
   Facturation: 'Facturation & comptabilité',
 };
 
@@ -72,13 +71,15 @@ export class ShellPage implements OnInit, OnDestroy {
 
   readonly topbarSearch = signal('');
   readonly topbarSearchResults = signal<Patient[]>([]);
+  /** Suggestion surlignée au clavier dans la recherche (-1 : aucune). */
+  readonly searchActiveIndex = signal(-1);
   readonly isSearchingPatients = signal(false);
 
   private clockTimer: ReturnType<typeof setInterval> | null = null;
   private searchDebounceId: ReturnType<typeof setTimeout> | null = null;
   private searchRequestId = 0;
 
-  readonly currentPageTitle = signal<string>('Tableau de bord');
+  readonly currentPageTitle = signal<string>('Accueil');
   readonly currentUrl = signal<string>(this.router.url);
 
   readonly topbarSubtitle = computed(() => {
@@ -123,12 +124,13 @@ export class ShellPage implements OnInit, OnDestroy {
   readonly navItems = signal<NavItem[]>([
     { path: '/accueil', label: 'Accueil', icon: 'fa-solid fa-house', exact: true, requiredPermission: 'read-dashboard', group: 'pilotage' },
     { path: '/agenda', label: 'Agenda', icon: 'fa-solid fa-calendar-days', exact: true, requiredPermission: 'read-agenda', badge: '...', group: 'pilotage' },
-    { path: '/patients', label: 'Listing patients', icon: 'fa-solid fa-list-ul', exact: false, requiredPermission: 'read-patient-list', badge: '...', group: 'pilotage' },
+    { path: '/patients', label: 'Patients', icon: 'fa-solid fa-users', exact: false, requiredPermission: 'read-patient-list', badge: '...', group: 'pilotage' },
     { path: '/facturation', label: 'Facturation', icon: 'fa-solid fa-file-invoice-dollar', requiredPermission: 'read-billing-kpis', group: 'pilotage' },
     { path: '/statistiques', label: 'Statistiques', icon: 'fa-solid fa-chart-column', requiredPermission: 'read-advanced-statistics', group: 'pilotage' },
     { path: '/repertoire', label: 'Répertoire', icon: 'fa-solid fa-address-book', exact: true, requiredPermission: 'read-directory', group: 'cabinet' },
     { path: '/parametres', label: 'Paramètres', icon: 'fa-solid fa-gear', exact: true, adminOnly: true, group: 'cabinet' },
     { path: '/administration-cabinet', label: 'Administration', icon: 'fa-solid fa-building', exact: true, requiredPermission: 'read-office-settings', group: 'cabinet' },
+    { path: '/aide', label: 'Aide', icon: 'fa-solid fa-circle-question', exact: false, group: 'cabinet' },
   ]);
 
   readonly isAdmin = computed(() => this.role() === 'admin' || this.authService.isSuperAdmin());
@@ -218,6 +220,20 @@ export class ShellPage implements OnInit, OnDestroy {
     this.isMenuOpen.set(false);
   }
 
+  /** Échap referme le menu ouvert sur téléphone. */
+  @HostListener('document:keydown.escape')
+  onEscape(): void {
+    if (this.isMenuOpen()) this.closeMenu();
+  }
+
+  /** Lien « Aller au contenu » : place le focus au début de la page, sans changer l'adresse. */
+  focusMain(event: Event): void {
+    event.preventDefault();
+    const main = document.getElementById('contenu');
+    main?.focus();
+    main?.scrollTo?.({ top: 0 });
+  }
+
   toggleQuickTheme(): void {
     this.themeService.toggleQuickTheme();
   }
@@ -228,7 +244,7 @@ export class ShellPage implements OnInit, OnDestroy {
 
   async navigateToNewAppointment(): Promise<void> {
     await this.router.navigate(['/agenda']);
-    this.topbar.openCreateAppointmentRequest.update((n) => n + 1);
+    this.topbar.requestNewAppointment();
   }
 
   onTopbarSearchChange(value: string): void {
@@ -252,10 +268,34 @@ export class ShellPage implements OnInit, OnDestroy {
 
   clearSearchResults(): void {
     this.topbarSearchResults.set([]);
+    this.searchActiveIndex.set(-1);
+  }
+
+  /** Recherche au clavier : flèches pour parcourir, Entrée pour ouvrir la fiche, Échap pour fermer. */
+  onSearchKeydown(event: KeyboardEvent): void {
+    const results = this.topbarSearchResults();
+    if (event.key === 'Escape') {
+      if (results.length > 0) { event.preventDefault(); this.clearSearchResults(); }
+      return;
+    }
+    if (results.length === 0) return;
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const step = event.key === 'ArrowDown' ? 1 : -1;
+      const current = this.searchActiveIndex();
+      const next = current < 0 ? (step === 1 ? 0 : results.length - 1) : (current + step + results.length) % results.length;
+      this.searchActiveIndex.set(next);
+    } else if (event.key === 'Enter') {
+      event.preventDefault();
+      // Entrée sans surlignage ouvre le premier résultat : c'est le cas le plus courant.
+      const target = results[Math.max(0, this.searchActiveIndex())];
+      if (target) void this.openPatientFromSearch(target.id);
+    }
   }
 
   async openPatientFromSearch(patientId: number): Promise<void> {
     this.topbarSearch.set('');
+    this.searchActiveIndex.set(-1);
     this.topbarSearchResults.set([]);
     this.isSearchingPatients.set(false);
     await this.router.navigate(['/patients', patientId]);
@@ -302,6 +342,7 @@ export class ShellPage implements OnInit, OnDestroy {
       const patients = await this.api.getPatients(term);
       if (requestId !== this.searchRequestId) return;
       this.topbarSearchResults.set(patients.slice(0, 8));
+      this.searchActiveIndex.set(-1);
     } catch {
       if (requestId === this.searchRequestId) this.topbarSearchResults.set([]);
     } finally {
@@ -326,9 +367,9 @@ export class ShellPage implements OnInit, OnDestroy {
   private async refreshPatientsBadge(): Promise<void> {
     try {
       const count = await this.api.getPatientCount();
-      this.updateNavBadge('Listing patients',String(count));
+      this.updateNavBadge('Patients',String(count));
     } catch {
-      this.updateNavBadge('Listing patients','');
+      this.updateNavBadge('Patients','');
     }
   }
 

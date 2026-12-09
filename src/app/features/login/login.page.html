@@ -6,7 +6,7 @@
       <i class="fa-solid fa-spa"></i>
     </div>
     <h1 class="login-app-name">OsteoSoft</h1>
-    <p class="login-app-sub">Gestion de cabinet d'ostéopathie</p>
+    <p class="login-app-sub">Gestion de cabinet d’ostéopathie</p>
   </div>
 
   <!-- Form card -->
@@ -23,9 +23,18 @@
           class="lf-input"
           [class.lf-input-error]="form.controls.username.invalid && form.controls.username.touched"
           formControlName="username"
+          name="username"
           autocomplete="username"
-          placeholder="admin"
+          autocapitalize="none"
+          autocorrect="off"
+          spellcheck="false"
+          placeholder="Votre identifiant…"
+          [attr.aria-invalid]="form.controls.username.invalid && form.controls.username.touched"
+          [attr.aria-describedby]="form.controls.username.invalid && form.controls.username.touched ? 'username-error' : null"
         />
+        @if (form.controls.username.invalid && form.controls.username.touched) {
+          <p id="username-error" class="lf-field-error">Saisissez votre identifiant.</p>
+        }
       </div>
 
       <div class="lf-field">
@@ -36,14 +45,20 @@
           class="lf-input"
           [class.lf-input-error]="form.controls.password.invalid && form.controls.password.touched"
           formControlName="password"
+          name="password"
           autocomplete="current-password"
-          placeholder="••••••••"
+          placeholder="Votre mot de passe…"
+          [attr.aria-invalid]="form.controls.password.invalid && form.controls.password.touched"
+          [attr.aria-describedby]="form.controls.password.invalid && form.controls.password.touched ? 'password-error' : null"
         />
+        @if (form.controls.password.invalid && form.controls.password.touched) {
+          <p id="password-error" class="lf-field-error">Saisissez votre mot de passe.</p>
+        }
       </div>
 
       <label class="lf-check">
-        <input type="checkbox" formControlName="remember" />
-        <span>Rester connecté·e</span>
+        <input type="checkbox" formControlName="remember" name="remember" />
+        <span>Rester connecté·e sur cet ordinateur</span>
       </label>
 
       @if (errorMessage()) {
@@ -53,25 +68,33 @@
         </div>
       }
 
-      <button type="submit" class="lf-submit" [disabled]="isSubmitting()">
+      <!-- Le bouton reste actif et garde son libellé : pendant l'envoi il passe
+           en « occupé » (aria-busy), submit() ignore les clics en double. -->
+      <button
+        type="submit"
+        class="lf-submit"
+        [class.lf-submit-busy]="isSubmitting()"
+        [attr.aria-busy]="isSubmitting() ? 'true' : null"
+        [attr.aria-disabled]="isSubmitting() ? 'true' : null"
+      >
         @if (isSubmitting()) {
           <i class="fa-solid fa-circle-notch fa-spin" aria-hidden="true"></i>
-          Connexion…
         } @else {
           <i class="fa-solid fa-right-to-bracket" aria-hidden="true"></i>
-          Se connecter
         }
+        Se connecter
       </button>
+      <span class="visually-hidden" role="status">{{ isSubmitting() ? 'Connexion en cours…' : '' }}</span>
 
-      <p class="lf-forgot">Mot de passe oublié ?</p>
+      <p class="lf-forgot">Mot de passe oublié&nbsp;? Demandez à l’administrateur de votre cabinet de vous en créer un nouveau.</p>
     </form>
   </section>
 
   <!-- Setup link -->
   <p class="login-setup-link">
-    Première utilisation ?
-    <a href="/installation" class="login-setup-btn">Lancer l'installation</a>
+    Première utilisation du logiciel&nbsp;?
+    <a routerLink="/installation" class="login-setup-btn">Lancer l’installation</a>
   </p>
 
-  <p class="login-meta">{{ configService.getAppName() }} v{{ configService.getVersion() }}</p>
+  <p class="login-meta tabular-nums">{{ configService.getAppName() }} v{{ configService.getVersion() }}</p>
 </main>

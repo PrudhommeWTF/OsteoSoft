@@ -111,8 +111,8 @@ export async function pickCalendarDay(page: Page, hostId: string, day = '15'): P
 }
 
 /**
- * Cree un patient via l'assistant (5 etapes ; seule l'etape 1 est obligatoire).
- * Termine sur la liste des patients.
+ * Cree un patient via l'assistant (4 etapes ; seule l'etape 1 est obligatoire et
+ * la fiche peut etre enregistree des cette etape). Termine sur la fiche du patient.
  */
 export async function createPatient(
   page: Page,
@@ -129,17 +129,15 @@ export async function createPatient(
   await pickBirthDate(page);
   await page.locator('#consentSigned').check();
 
-  // Etapes 2 a 5 : facultatives, on avance jusqu'a la derniere. Apres chaque
-  // clic on attend l'entete de l'etape suivante : cela synchronise avec le rendu
-  // Angular (un minuteur rafraichit l'indicateur de brouillon chaque seconde) et
-  // evite de cliquer pendant un re-rendu. exact:true evite que getByRole('Suivant')
-  // attrape les libelles "...suivante" par sous-chaine.
-  const nextHeadings = ['Coordonnées', 'Autres informations', 'Antécédents', 'Premiere consultation'];
+  // Etapes 2 a 4 : facultatives, on les parcourt pour verifier la navigation.
+  // Apres chaque clic on attend l'entete de l'etape suivante (synchronisation
+  // avec le rendu Angular).
+  const nextHeadings = ['Coordonnées', 'Autres informations', 'Antécédents'];
   for (const heading of nextHeadings) {
-    await page.getByRole('button', { name: 'Suivant', exact: true }).click();
+    await page.getByRole('button', { name: 'Continuer', exact: true }).click();
     await expect(page.getByRole('heading', { name: heading })).toBeVisible();
   }
 
-  await page.getByRole('button', { name: 'Creer le patient' }).click();
-  await page.waitForURL('**/patients');
+  await page.getByRole('button', { name: 'Enregistrer la fiche', exact: true }).click();
+  await page.waitForURL(/\/patients\/\d+\?nouveau=1$/);
 }

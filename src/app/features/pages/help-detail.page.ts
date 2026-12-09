@@ -12,12 +12,18 @@ import { HELP_GUIDES } from './help-content';
       <section class="help-detail-hero card mb-3 border-0 shadow-sm">
         <div class="card-body p-4 p-lg-5">
           <a class="btn btn-sm btn-outline-secondary mb-3" routerLink="/aide">
-            <i class="fa-solid fa-arrow-left me-2"></i>Retour à l'index de l'aide
+            <i class="fa-solid fa-arrow-left me-2" aria-hidden="true"></i>Toutes les pages d’aide
           </a>
 
-          <p class="help-detail-eyebrow mb-2">Aide détaillée</p>
-          <h1 class="h3 mb-2">{{ currentGuide.title }}</h1>
+          <p class="help-detail-eyebrow mb-2">Aide</p>
+          <h2 class="h3 mb-2">{{ currentGuide.title }}</h2>
           <p class="text-secondary mb-0">{{ currentGuide.summary }}</p>
+          <!-- Lien direct vers la page décrite, quand elle s'ouvre sans choisir un patient -->
+          @if (!currentGuide.appRoute.includes(':')) {
+            <a class="btn btn-primary btn-sm mt-3" [routerLink]="currentGuide.appRoute">
+              Ouvrir la page {{ currentGuide.title }}<i class="fa-solid fa-arrow-right ms-2" aria-hidden="true"></i>
+            </a>
+          }
         </div>
       </section>
 
@@ -25,7 +31,7 @@ import { HELP_GUIDES } from './help-content';
         <img
           class="detail-screenshot"
           [ngSrc]="currentGuide.screenshot"
-          [alt]="'Capture d’écran - ' + currentGuide.title"
+          [alt]="'Capture d’écran de la page ' + currentGuide.title + ', telle qu’elle apparaît dans OsteoSoft'"
           width="2880"
           height="1800"
           priority
@@ -36,20 +42,20 @@ import { HELP_GUIDES } from './help-content';
         @for (action of currentGuide.actions; track action.title; let actionIndex = $index) {
           <article class="card border-0 shadow-sm">
             <div class="card-body p-4">
-              <h2 class="h5 mb-3">Action {{ actionIndex + 1 }}: {{ action.title }}</h2>
+              <h3 class="h5 mb-3">{{ actionIndex + 1 }}. {{ action.title }}</h3>
 
               <div class="help-columns">
                 <section>
-                  <h3 class="h6 text-secondary mb-2">Manipulations</h3>
-                  <ul class="help-list mb-0">
+                  <h4 class="h6 text-secondary mb-2">Comment faire</h4>
+                  <ol class="help-list mb-0">
                     @for (step of action.manipulations; track step) {
                       <li>{{ step }}</li>
                     }
-                  </ul>
+                  </ol>
                 </section>
 
                 <section>
-                  <h3 class="h6 text-secondary mb-2">Cas d'usage</h3>
+                  <h4 class="h6 text-secondary mb-2">Quand l’utiliser</h4>
                   <ul class="help-list mb-0">
                     @for (usage of action.useCases; track usage) {
                       <li>{{ usage }}</li>
@@ -64,11 +70,11 @@ import { HELP_GUIDES } from './help-content';
     } @else {
       <section class="card border-0 shadow-sm">
         <div class="card-body p-4">
-          <h1 class="h4 mb-2">Écran d'aide introuvable</h1>
+          <h2 class="h4 mb-2">Cette page d’aide n’existe pas</h2>
           <p class="text-secondary mb-3">
-            L'écran demandé n'existe pas dans la documentation actuelle.
+            Le lien utilisé n’est plus valable. Retrouvez toutes les pages d’aide dans la liste.
           </p>
-          <a class="btn btn-outline-primary btn-sm" routerLink="/aide">Retour à l'index de l'aide</a>
+          <a class="btn btn-primary btn-sm" routerLink="/aide">Voir toutes les pages d’aide</a>
         </div>
       </section>
     }
@@ -81,8 +87,8 @@ import { HELP_GUIDES } from './help-content';
 
       .help-detail-hero {
         background:
-          radial-gradient(circle at top right, rgba(41, 128, 185, 0.12), transparent 46%),
-          radial-gradient(circle at bottom left, rgba(39, 174, 96, 0.12), transparent 42%),
+          radial-gradient(circle at top right, color-mix(in srgb, var(--bs-primary) 12%, transparent), transparent 46%),
+          radial-gradient(circle at bottom left, color-mix(in srgb, var(--ok) 12%, transparent), transparent 42%),
           var(--bs-body-bg);
       }
 
@@ -102,7 +108,7 @@ import { HELP_GUIDES } from './help-content';
 
       .help-columns {
         display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+        grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
         gap: 1rem;
       }
 

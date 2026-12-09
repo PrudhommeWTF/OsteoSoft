@@ -3,7 +3,7 @@
   <div class="col-12 col-xl-5">
     <article class="upd-card h-100">
       <p class="upd-eyebrow mb-2">Version en service</p>
-      <p class="upd-version mb-3" data-testid="update-current">{{ info()?.current ?? '...' }}</p>
+      <p class="upd-version tabular-nums mb-3" data-testid="update-current">{{ info()?.current ?? '…' }}</p>
 
       <fieldset class="mb-3" [disabled]="isSavingChannel() || !info()">
         <legend class="upd-legend mb-1">Canal de mise à jour</legend>
@@ -44,7 +44,7 @@
         <i class="fa-solid fa-rotate me-1" [class.fa-spin]="updates.isChecking()" aria-hidden="true"></i>Vérifier maintenant
       </button>
       @if (checkedAtLabel()) {
-        <p class="small text-secondary mt-2 mb-0">Dernière vérification : {{ checkedAtLabel() }}</p>
+        <p class="small text-secondary mt-2 mb-0">Dernière vérification&nbsp;: {{ checkedAtLabel() }}</p>
       }
     </article>
   </div>
@@ -58,13 +58,13 @@
 
       @if (!info()) {
         @if (!updates.checkError()) {
-          <p class="text-secondary mb-0">Vérification en cours...</p>
+          <p class="text-secondary mb-0">Vérification en cours…</p>
         }
       } @else if (!info()!.checkEnabled) {
         <p class="upd-eyebrow mb-2">Vérification désactivée</p>
         <p class="mb-0">
           La vérification des mises à jour est désactivée sur ce serveur (<code>UPDATE_CHECK=false</code>).
-          Mettez à jour depuis le conteneur : <code>bash deploy/lxc/install.sh</code>.
+          Mettez à jour depuis le conteneur&nbsp;: <code>bash deploy/lxc/install.sh</code>.
         </p>
       } @else if (info()!.error) {
         <p class="upd-eyebrow mb-2">Vérification impossible</p>
@@ -90,7 +90,7 @@
         }
         @if (info()!.url) {
           <p class="small mb-3">
-            <a [href]="info()!.url" target="_blank" rel="noopener noreferrer">Voir la version sur GitHub</a>
+            <a [href]="info()!.url" target="_blank" rel="noopener noreferrer">Voir la version sur GitHub<span class="visually-hidden"> (nouvel onglet)</span></a>
           </p>
         }
 
@@ -105,14 +105,14 @@
             } @else {
               Ce serveur n'a pas le dispositif de mise à jour en un clic.
             }
-            Mettez à jour depuis le conteneur : <code>bash deploy/lxc/install.sh</code>
+            Mettez à jour depuis le conteneur&nbsp;: <code>bash deploy/lxc/install.sh</code>
             (une fois fait, le bouton apparaîtra ici).
           </div>
         } @else if (!isBusy()) {
           <form class="upd-install" (ngSubmit)="install()">
             <p class="small mb-2">
               L'application sera indisponible une à trois minutes. La base est sauvegardée avant
-              l'installation ; si la nouvelle version ne démarre pas, l'ancienne est remise en place
+              l'installation&nbsp;; si la nouvelle version ne démarre pas, l'ancienne est remise en place
               automatiquement (code et base).
             </p>
             <label class="form-label mb-1" for="update-password">Votre mot de passe, pour confirmer</label>
@@ -123,6 +123,8 @@
                 type="password"
                 class="form-control upd-password"
                 autocomplete="current-password"
+                [attr.aria-invalid]="installError() ? 'true' : null"
+                [attr.aria-describedby]="installError() ? 'update-install-error' : null"
                 [ngModel]="password()"
                 (ngModelChange)="password.set($event)"
                 required />
@@ -131,7 +133,7 @@
               </button>
             </div>
             @if (installError()) {
-              <div class="alert alert-danger py-2 mt-2 mb-0" role="alert">{{ installError() }}</div>
+              <div id="update-install-error" class="alert alert-danger py-2 mt-2 mb-0" role="alert">{{ installError() }}</div>
             }
           </form>
         }
@@ -149,10 +151,10 @@
           @if (p.state === 'running') {
             <div class="alert alert-primary py-2 mb-0 d-flex align-items-center gap-2" role="status">
               <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
-              <span>{{ p.message || 'Mise à jour en cours...' }}</span>
+              <span>{{ p.message || 'Mise à jour en cours…' }}</span>
             </div>
             <p class="small text-secondary mt-2 mb-0">
-              L'application redémarre pendant l'installation : cette page reprend le suivi toute seule.
+              L'application redémarre pendant l'installation&nbsp;: cette page reprend le suivi toute seule.
             </p>
           } @else if (p.state === 'done') {
             <div class="alert alert-success py-2 mb-0" role="status">
@@ -167,7 +169,7 @@
         </div>
       } @else if (lastResult(); as last) {
         <p class="small text-secondary mt-3 mb-0">
-          Dernière mise à jour : {{ last.message || (last.state === 'done' ? 'terminée' : 'en échec') }}
+          Dernière mise à jour&nbsp;: {{ last.message || (last.state === 'done' ? 'terminée' : 'en échec') }}
         </p>
       }
     </article>

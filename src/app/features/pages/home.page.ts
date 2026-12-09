@@ -24,7 +24,7 @@ import {
   PointElement,
   Tooltip
 } from 'chart.js';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 
 import { ApiService } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
@@ -76,6 +76,7 @@ export class HomePage implements AfterViewInit, OnDestroy {
   private readonly api = inject(ApiService);
   private readonly authService = inject(AuthService);
   private readonly topbar = inject(TopbarService);
+  private readonly router = inject(Router);
   private readonly injector = inject(Injector);
   private readonly eurFormatter = new Intl.NumberFormat('fr-FR', {
     style: 'currency',
@@ -89,6 +90,8 @@ export class HomePage implements AfterViewInit, OnDestroy {
   readonly greetingFirstName = signal('');
   readonly currentUserUsername = signal('');
   readonly todayEvents = signal<DashboardEvent[]>([]);
+  readonly canCreateConsultation = computed(() => this.authService.hasPermission('create-consultation'));
+  readonly canCreateAppointment = computed(() => this.authService.hasPermission('create-appointment') && this.authService.hasPermission('read-agenda'));
   readonly nextAppointment = signal<DashboardEvent | null>(null);
   readonly teamMembers = signal<TeamMember[]>([]);
   readonly agendaSessionMinutes = signal(60);
@@ -100,7 +103,7 @@ export class HomePage implements AfterViewInit, OnDestroy {
   readonly kpiActivePatients = signal(0);
   readonly kpiMonthlyRevenue = signal(0);
   readonly kpiMonthlyRevenueLabel = computed(() =>
-    new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 }).format(this.kpiMonthlyRevenue()) + ' €'
+    new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(this.kpiMonthlyRevenue())
   );
 
   /* KPI trend badges */
@@ -126,7 +129,7 @@ export class HomePage implements AfterViewInit, OnDestroy {
     const count = this.pendingTotalCount();
     const amount = this.pendingTotalAmount();
     if (count === 0) return '';
-    const amountStr = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 }).format(amount) + ' €';
+    const amountStr = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR', maximumFractionDigits: 0 }).format(amount);
     return `${count} · ${amountStr}`;
   });
 
@@ -212,13 +215,31 @@ export class HomePage implements AfterViewInit, OnDestroy {
   });
 
   async ngAfterViewInit(): Promise<void> {
-    this.topbar.setPage('Tableau de bord');
+    this.topbar.setPage('Accueil');
     await this.load();
+  }
+
+  /** Ouvre l'agenda avec la fenêtre « Nouveau rendez-vous ». */
+  async newAppointment(): Promise<void> {
+    await this.router.navigate(['/agenda']);
+    this.topbar.requestNewAppointment();
   }
 
   ngOnDestroy(): void {
     this.monthlyChart?.destroy();
     this.topbar.clearPage();
+  }
+
+  /** Libellés renvoyés sans accent par le serveur : on les affiche en français correct. */
+  displayLabel(value: string): string {
+    const labels: Record<string, string> = {
+      impayee: 'Impayée',
+      payee: 'Payée',
+      partiellement_payee: 'Payée en partie',
+      annulee: 'Annulée',
+      'Non renseigne': 'Non renseigné'
+    };
+    return labels[value] ?? value;
   }
 
   formatTime(isoOrTime: string): string {
@@ -234,9 +255,9 @@ export class HomePage implements AfterViewInit, OnDestroy {
     if (minutes >= 60) {
       const h = Math.floor(minutes / 60);
       const m = minutes % 60;
-      return m > 0 ? `${h}h${String(m).padStart(2, '0')}` : `${h}h`;
+      return m > 0 ? `${h}\u00a0h\u00a0${String(m).padStart(2, '0')}` : `${h}\u00a0h`;
     }
-    return `${minutes} min`;
+    return `${minutes}\u00a0min`;
   }
 
   formatDueAt(dueAt: string): string {
@@ -317,7 +338,7 @@ export class HomePage implements AfterViewInit, OnDestroy {
         let retro: string | null = null;
         if (isAdmin) {
           const pct = u.retrocessionPercent ?? 0;
-          retro = isYou ? '—' : pct > 0 ? `${pct}%` : '—';
+          retro = isYou ? '—' : pct > 0 ? `${pct}\u00a0%` : '—';
         }
         return { id: u.id, displayName, role: u.role, cabinet, retro, isYou };
       });
@@ -406,16 +427,16 @@ export class HomePage implements AfterViewInit, OnDestroy {
   private computeTodayVs30dAvg(): KpiBadge {
     const monthly = this.pendingPayload()?.monthlyConsultations ?? [];
     // Need a completed month before the current one to estimate daily average
-    if (monthly.length < 2) return { text: 'Moy. 30j', icon: null, cls: 'kpi-badge--neutral' };
+    if (monthly.length < 2) return { text: 'Moy. 30\u00a0j', icon: null, cls: 'kpi-badge--neutral' };
     // Use the second-to-last entry as the last complete month
     const lastCompleteCount = monthly[monthly.length - 2].count;
     const dailyAvg = lastCompleteCount / 30;
     const today = this.kpiConsultationsToday();
     const delta = today - Math.round(dailyAvg);
-    if (dailyAvg === 0) return { text: 'Moy. 30j', icon: null, cls: 'kpi-badge--neutral' };
+    if (dailyAvg === 0) return { text: 'Moy. 30\u00a0j', icon: null, cls: 'kpi-badge--neutral' };
     const sign = delta >= 0 ? '+' : '';
     return {
-      text: `${sign}${delta} vs moy. 30j`,
+      text: `${sign}${delta} vs moy. 30\u00a0j`,
       icon: delta > 0 ? 'fa-arrow-up' : delta < 0 ? 'fa-arrow-down' : null,
       cls: delta > 0 ? 'kpi-badge--ok' : delta < 0 ? 'kpi-badge--danger' : 'kpi-badge--neutral'
     };
@@ -451,7 +472,7 @@ export class HomePage implements AfterViewInit, OnDestroy {
     const delta = Math.round(((curr - prev) / prev) * 100);
     const sign = delta >= 0 ? '+' : '';
     return {
-      text: `${sign}${delta}% vs mois préc.`,
+      text: `${sign}${delta}\u00a0% vs mois préc.`,
       icon: delta > 0 ? 'fa-arrow-up' : delta < 0 ? 'fa-arrow-down' : null,
       cls: delta > 0 ? 'kpi-badge--ok' : delta < 0 ? 'kpi-badge--danger' : 'kpi-badge--neutral'
     };
