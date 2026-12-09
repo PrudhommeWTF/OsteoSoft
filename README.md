@@ -1,77 +1,127 @@
-# OsteoSoft
+<p align="center">
+  <img src="public/logo-osteosoft.svg" alt="OsteoSoft" width="96">
+</p>
 
-OsteoSoft est une application web de gestion de cabinet (ostéopathie et professions de soin) qui centralise le suivi patient, l’agenda, la facturation, les statistiques, le répertoire de contacts et l’administration.
+<h1 align="center">OsteoSoft</h1>
 
-Le projet est composé de:
-- un frontend Angular (SPA) dans `src/`
-- une API Node.js/Express dans `server/index.mjs`
-- une base SQLite locale (`server/data/osteo.db`)
+<p align="center">
+  <strong>Le logiciel de cabinet pour ostéopathes, hébergé chez vous.</strong><br>
+  Dossiers patients, agenda, consultations, facturation et comptabilité dans une seule application web,<br>
+  sans abonnement et sans que vos données quittent votre cabinet.
+</p>
 
-## Dernières mises à jour (v0.1.0)
+<p align="center">
+  <a href="https://github.com/PrudhommeWTF/OsteoSoft/actions/workflows/ci.yml"><img src="https://github.com/PrudhommeWTF/OsteoSoft/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
+  <a href="https://github.com/PrudhommeWTF/OsteoSoft/releases"><img src="https://img.shields.io/github/v/release/PrudhommeWTF/OsteoSoft?label=version%20stable" alt="Dernière version stable"></a>
+</p>
 
-Basé sur le changelog du `2026-05-15`, les évolutions majeures récentes incluent:
+![Tableau de bord d'OsteoSoft : consultations du jour, rendez-vous à venir, encaissements et paiements en attente](public/help/accueil.png)
 
-- Import WebOsteo amélioré (patients, consultations, paiements) + endpoint/API dédiés
-- Renforcement RGPD (consentement, anonymisation, rétention automatique)
-- Sécurité renforcée (chiffrement étendu des données sensibles, rate limiting, hardening API)
-- Refonte de la génération PDF via `PdfBuilderService` et personnalisation des templates
-- Améliorations UI/UX (date picker modernisé, tooltips Bootstrap, dashboard enrichi)
-- Remplacement de `xlsx` par `exceljs`
-- Versioning applicatif avec changelog et endpoint `/api/changelog`
+<p align="center"><em>Captures réalisées sur l'instance de démonstration : toutes les données sont fictives.</em></p>
 
-## Site vitrine statique (Bootstrap) hébergé sur GitHub Pages
+## Pourquoi OsteoSoft
 
-Un site vitrine commercial statique est disponible dans `docs/`:
+- **Vos données restent chez vous.** L'application tourne sur votre propre serveur (un mini-PC, un NAS, un Proxmox). Aucun service tiers n'est appelé, aucune donnée de patient ne part dans le cloud.
+- **Tout le cabinet au même endroit.** Du rendez-vous à la facture réglée, sans ressaisie : un rendez-vous devient une consultation, une consultation devient une facture.
+- **Pensé pour la pratique quotidienne.** Sauvegarde automatique pendant la saisie, schéma corporel, profils de consultation (adulte, enfant, nourrisson…), mode sombre.
+- **Vous venez de WebOsteo ?** L'import reprend patients, consultations, rendez-vous, factures, règlements, remises en banque, dépenses et paramètres du cabinet.
 
-- Fichier principal: `docs/index.html`
-- Framework CSS: Bootstrap 5 (CDN)
-- Version bilingue: FR/EN avec bascule intégrée
-- Section commerciale: Contact / Demande de démo
-- URL de publication attendue: `https://prudhommewtf.github.io/OsteoSoft/`
+## Ce que fait l'application
 
-Le déploiement GitHub Pages est automatisé via workflow (`.github/workflows/deploy-pages.yml`).
+### Agenda
 
-## Fonctionnalités principales
+Vues jour, 3 jours, semaine et mois, plusieurs calendriers, horaires d'ouverture par cabinet. Les absences se posent sur un ou plusieurs créneaux en un geste, et un rendez-vous se transforme en consultation d'un clic.
 
-- Installation guidée au premier démarrage (création du cabinet ou restauration)
-- Authentification et gestion de session utilisateur
-- Gestion avancée des droits d'accès (profils, permissions fines par module)
-- Agenda des rendez-vous et gestion patient complète
-- Facturation, paiements, exports et indicateurs d’activité
-- Répertoire de contacts et espace aide intégré
-- Paramétrage global du cabinet et administration
+![Agenda en vue jour, avec le résumé de la journée et le taux de remplissage](public/help/agenda.png)
 
-## Stack technique
+### Dossier patient et consultations
 
-- Frontend: Angular 21, Bootstrap 5, Chart.js
-- Backend: Node.js, Express
-- Base de données: SQLite (`better-sqlite3`)
-- Sécurité: JWT, Argon2, Helmet, rate limiting
+Coordonnées, antécédents, documents joints, liens de parenté, historique complet. La consultation se rédige par sections, avec un schéma corporel annotable, des modèles de courrier et un export PDF.
 
-## Prérequis
+![Fiche patient : coordonnées, informations médicales, documents et historique des consultations](public/help/fiche-patient.png)
 
-- Node.js 22+
-- npm 10+
-- macOS, Linux ou Windows
+### Facturation et comptabilité
+
+- Factures numérotées, PDF personnalisable, annulations tracées.
+- Règlements par moyen de paiement, remises de chèques et d'espèces, dépenses.
+- Livre de recettes, relances d'impayés, exports Excel.
+- Tarifs par cabinet, dont un tarif enfant proposé automatiquement pour les mineurs.
+
+### Statistiques
+
+Activité par mois, répartition des patients par âge et par sexe, chiffre d'affaires, motifs de consultation.
+
+### Plusieurs praticiens, plusieurs cabinets
+
+Chaque utilisateur a son profil et ses droits, module par module. Les données sont cloisonnées par cabinet, avec rétrocession entre praticiens.
+
+### Intégration Doctolib
+
+Une extension pour Chrome, Edge et Safari ajoute un menu « OsteoSoft » sur vos rendez-vous Doctolib Pro : elle indique si le patient existe déjà et crée le patient, le rendez-vous ou la consultation sans ressaisie. Elle se télécharge depuis *Paramètres → Intégrations*, et aucun identifiant Doctolib n'est stocké par OsteoSoft.
+
+## Sécurité et confidentialité
+
+OsteoSoft manipule des données de santé : la protection n'est pas une option.
+
+| | |
+|---|---|
+| **Chiffrement** | Les données sensibles sont chiffrées en base (AES-256-GCM) ; les sauvegardes peuvent l'être aussi. |
+| **Accès** | Mots de passe hachés avec Argon2, sessions sécurisées, limitation des tentatives, permissions fines par profil. |
+| **Traçabilité** | Journal d'audit de toutes les actions, avec contrôle d'intégrité. |
+| **RGPD** | Recueil du consentement, durée de conservation calculée par patient, anonymisation. |
+| **Aucun appel tiers** | Polices, icônes et scripts sont servis par votre instance ; la politique de sécurité du navigateur bloque le reste. |
 
 ## Installation
 
-### 1) Cloner le projet
+### Proxmox (recommandé pour un cabinet)
+
+Un script crée le conteneur et installe l'application en un seul service. Sur l'hôte Proxmox, en root :
+
+```bash
+git clone https://github.com/PrudhommeWTF/OsteoSoft.git
+cd OsteoSoft/deploy/lxc
+./proxmox-create-lxc.sh
+```
+
+L'application se met ensuite à jour depuis son propre écran *Paramètres → Mises à jour*, sur le canal stable ou préversions. Détails : [deploy/lxc/README.md](deploy/lxc/README.md).
+
+### Docker
 
 ```bash
 git clone https://github.com/PrudhommeWTF/OsteoSoft.git
 cd OsteoSoft
+docker compose up -d --build
 ```
 
-### 2) Installer les dépendances
+### Premier démarrage
+
+Ouvrez l'application dans votre navigateur : l'assistant d'installation se lance tout seul. Il propose de créer votre cabinet, de restaurer une sauvegarde ou de charger une instance de démonstration avec des données fictives.
+
+Le guide complet (variables d'environnement, clé de chiffrement, sauvegardes, dépannage) est dans [INSTALLATION.md](INSTALLATION.md).
+
+## Versions
+
+| Type | Format | Exemple |
+|---|---|---|
+| Stable | `vX.Y.Z` | `v0.4.0` |
+| Préversion | `vX.Y.Z-rc.N` | `v0.4.1-rc.4` |
+
+Chaque [release](https://github.com/PrudhommeWTF/OsteoSoft/releases) est accompagnée de ses notes et des paquets de l'extension Doctolib. L'historique complet est dans [CHANGELOG.md](CHANGELOG.md).
+
+## Développement
+
+<details>
+<summary>Lancer le projet en local</summary>
+
+Prérequis : Node.js 22 ou plus récent, npm 10 ou plus récent.
 
 ```bash
+git clone https://github.com/PrudhommeWTF/OsteoSoft.git
+cd OsteoSoft
 npm install
 ```
 
-### 3) Configurer l'environnement
-
-Créer un fichier `.env` à la racine du projet. Exemple minimal:
+Créez un fichier `.env` à la racine :
 
 ```env
 API_PORT=4199
@@ -79,83 +129,44 @@ JWT_SECRET=change-me-in-production
 NODE_ENV=development
 ```
 
-Variables utiles:
-- `ALLOW_REMOTE_SETUP=false`
-- `MAX_PATIENT_DOCUMENT_BYTES`
-- `MAX_BACKUP_RESTORE_PAYLOAD_BYTES`
-
-## Lancement de l'application
-
-### Option A - Démarrage complet (frontend + API)
+Puis démarrez l'interface et l'API ensemble :
 
 ```bash
 npm run start:full
 ```
 
-Puis:
-- Frontend: http://localhost:4200
-- API: http://localhost:4199
+- Interface : http://localhost:4200
+- API : http://localhost:4199
 
-### Option B - Démarrage séparé
+</details>
 
-Terminal 1:
+<details>
+<summary>Scripts utiles</summary>
 
-```bash
-npm run start:api
-```
+| Commande | Rôle |
+|---|---|
+| `npm run start:full` | Interface et API en développement |
+| `npm run start:api` | API seule |
+| `npm run build` | Compilation de l'interface |
+| `npm run test:api` | Tests de l'API |
+| `npm run test:e2e` | Tests navigateur (Playwright) |
+| `npm run typecheck` | Contrôle de types du serveur |
+| `npm run seed:fakename` | Patients fictifs générés localement |
+| `npm run package:extension` | Paquets de l'extension Doctolib |
+| `npm run release` | Nouvelle version et changelog |
 
-Terminal 2:
+</details>
 
-```bash
-npm start
-```
+<details>
+<summary>Architecture</summary>
 
-### Option C - Docker Compose
+| Dossier | Contenu |
+|---|---|
+| `src/` | Interface Angular 21 (Bootstrap 5, Chart.js) |
+| `server/` | API Node.js / Express, base SQLite (`better-sqlite3`) |
+| `extension/` | Extension Doctolib (Chrome, Edge, Safari) |
+| `deploy/lxc/` | Déploiement Proxmox et mise à jour intégrée |
+| `e2e/` | Tests de bout en bout |
+| `public/help/` | Aide intégrée à l'application |
 
-```bash
-docker compose up -d --build
-```
-
-Arrêt:
-
-```bash
-docker compose down
-```
-
-Arrêt + suppression des données persistantes:
-
-```bash
-docker compose down -v
-```
-
-Voir le guide complet: [INSTALLATION.md](INSTALLATION.md).
-
-## Scripts utiles
-
-- `npm start`
-- `npm run start:api`
-- `npm run start:full`
-- `npm run build`
-- `npm test`
-- `npm run test:watch`
-- `npm run test:e2e` (tests navigateur Playwright)
-- `npm run e2e:scenarios` (scenarios HTTP sans interface)
-- `npm run e2e:backup`
-- `npm run e2e:rights`
-- `npm run e2e:clinical`
-- `npm run seed:directory`
-- `npm run seed:fakename` (patients fictifs generes localement, sans reseau)
-
-## Structure du projet
-
-- `src/`: application Angular
-- `server/`: API Express
-- `server/data/`: base SQLite et données locales
-- `public/help/`: contenus d’aide statiques
-- `docs/`: site vitrine commercial GitHub Pages
-
-## Documentation complémentaire
-
-- Guide d'installation complet: `INSTALLATION.md`
-- Déploiement Docker: `docker-compose.yml`
-- Historique des versions: `CHANGELOG.md`
+</details>
