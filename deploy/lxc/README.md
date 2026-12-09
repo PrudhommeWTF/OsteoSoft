@@ -49,7 +49,7 @@ API_PORT=4199 DOMAIN=osteosoft.example.com \
 ./proxmox-create-lxc.sh
 ```
 
-Défauts : `CT_HOSTNAME=osteosoft`, `STORAGE=local-lvm`, `DISK_GB=8`, `CORES=2`,
+Défauts : `CT_HOSTNAME=osteosoft`, `STORAGE` = `local-lvm` s'il existe, sinon le premier stockage actif acceptant des conteneurs, `DISK_GB=8`, `CORES=2`,
 `RAM_MB=2048`, `BRIDGE=vmbr0`, `IP=dhcp`, `API_PORT=4199`. Le `CTID` est
 auto-attribué si absent.
 
