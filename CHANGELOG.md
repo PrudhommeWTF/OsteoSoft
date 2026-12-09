@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [0.4.1-rc.6](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.5...v0.4.1-rc.6) (2026-12-09)
+
+
+### Corrections de bugs
+
+* **lxc:** choisir un stockage existant quand STORAGE n'est pas fourni ([47eb467](https://github.com/PrudhommeWTF/OsteoSoft/commit/47eb467c28ac2479728b0423dae229bb897d28c3))
+
+
+### Nouvelles fonctionnalités
+
+* **webosteo:** rattacher les consultations à l'agenda à l'import ([2c9a28d](https://github.com/PrudhommeWTF/OsteoSoft/commit/2c9a28dbf7d2ce6ee9ebe671c390dd16112bd03b))
+* **webosteo:** reprendre les profils de consultation et leurs motifs ([98ee084](https://github.com/PrudhommeWTF/OsteoSoft/commit/98ee084b2207f54398a3eed7671d694d0178e15d))
+
 ### [0.4.1-rc.5](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.4...v0.4.1-rc.5) (2026-12-09)
 
 
