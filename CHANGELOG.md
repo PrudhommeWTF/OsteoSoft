@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [0.4.1-rc.8](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.7...v0.4.1-rc.8) (2026-12-09)
+
+
+### Nouvelles fonctionnalités
+
+* **webosteo:** reprendre assurance, mutuelle, mémo, décès et n° de sécurité sociale ([072fde9](https://github.com/PrudhommeWTF/OsteoSoft/commit/072fde986003aba5f5395d26280dcbe2eceffc4c))
+* **webosteo:** reprendre avoirs, rétrocession, chèques et factures orphelines ([0146cbc](https://github.com/PrudhommeWTF/OsteoSoft/commit/0146cbc331015ac8aca52d1a0ce0536cc9496e79))
+* **webosteo:** reprendre créneaux personnels, rendez-vous récurrents et réglages du cabinet ([aae3f78](https://github.com/PrudhommeWTF/OsteoSoft/commit/aae3f78517b927d3012327eb05aeb5a710484ad5))
+* **webosteo:** reprendre la latéralité des patients ([139c3c2](https://github.com/PrudhommeWTF/OsteoSoft/commit/139c3c28f42a93eeaebbaff44c39786989dc6556))
+* **webosteo:** reprendre la signature des praticiens et les bordereaux de remise d'origine ([07c76d3](https://github.com/PrudhommeWTF/OsteoSoft/commit/07c76d304593016423c0f1c2980845d7a40f335a))
+* **webosteo:** reprendre les commentaires sur la situation familiale et les enfants ([202fee1](https://github.com/PrudhommeWTF/OsteoSoft/commit/202fee13ed4b10521bd4bcbb897a42509613be24))
+* **webosteo:** reprendre préférences des praticiens, pays, listes de référence et courrier sortant ([3990aff](https://github.com/PrudhommeWTF/OsteoSoft/commit/3990affabdfe0fbc955c906807b17121315cdbe4))
+
 ### [0.4.1-rc.7](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.6...v0.4.1-rc.7) (2026-12-09)
 
 
