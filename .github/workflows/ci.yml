@@ -56,7 +56,10 @@ jobs:
 
   e2e:
     name: Tests end-to-end (navigateur)
-    runs-on: ubuntu-latest
+    # Épinglé sur 24.04 : Playwright 1.56.1 ne sait pas installer Chromium sur
+    # l'image ubuntu-latest (26.04). À rétablir sur ubuntu-latest quand Playwright
+    # supporte 26.04.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
