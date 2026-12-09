@@ -84,13 +84,17 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           # Section « ## [X.Y.Z] » (ou « ### [X.Y.Z] » pour un correctif) jusqu'a
-          # la version suivante.
+          # la version suivante. Pour une version stable, les sections de ses
+          # preversions (X.Y.Z-rc.N) suivent, chacune sous son titre : les notes
+          # couvrent ainsi tout ce qui a change depuis la stable precedente.
           awk -v v="$VERSION" '
             /^###? \[[0-9]+\.[0-9]+\.[0-9]+/ {
-              if (found) exit
-              if (index($0, "[" v "]")) { found = 1; next }
+              ver = $0; sub(/^###? \[/, "", ver); sub(/\].*/, "", ver)
+              take = (ver == v) || (v !~ /-/ && index(ver, v "-") == 1)
+              if (take && ver != v) print "\n## Préversion " ver "\n"
+              next
             }
-            found { print }
+            take { print }
           ' CHANGELOG.md > release-notes.md
           if [ ! -s release-notes.md ]; then
             echo "Aucune section $VERSION dans CHANGELOG.md : lancez npm run release." >&2
