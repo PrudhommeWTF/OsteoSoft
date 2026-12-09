@@ -1305,6 +1305,25 @@ export type WebosteoImportResult = {
   listing?: WebosteoListingStats | null;
 };
 
+// Jetons d'intégration Doctolib (extension navigateur). Le clair n'est renvoyé
+// qu'à la création (DoctolibTokenCreated.token).
+export type DoctolibToken = {
+  id: number;
+  officeId: number | null;
+  label: string;
+  createdAt: string | null;
+  lastUsedAt: string | null;
+  revoked: boolean;
+};
+
+export type DoctolibTokenCreated = {
+  id: number;
+  token: string;
+  label: string;
+  officeId: number | null;
+  createdAt: string | null;
+};
+
 export type UpdatePatientPayload = {
   lastName?: string;
   firstName?: string;

@@ -19,6 +19,7 @@ import {
   DataImportFormat,
   DataImportResult,
   WebosteoImportResult,
+  DoctolibToken,
   GeneralSettingsPayload,
   InvoiceTemplateBlockId,
   InvoiceTemplateBlockLayout,
@@ -43,6 +44,7 @@ type SettingsSectionId =
   | 'user-management'
   | 'roles-and-access'
   | 'offices'
+  | 'integrations'
   | 'updates';
 
 /** `/parametres?section=mises-a-jour` ouvre directement la section (lien de la cloche). */
@@ -475,6 +477,17 @@ export class SettingsPage implements OnDestroy {
   readonly webosteoImportResult = signal<WebosteoImportResult | null>(null);
   readonly webosteoTargetOfficeId = signal<number | null>(null);
   readonly webosteoImportConfirmOpen = signal(false);
+
+  // Intégration Doctolib : jetons d'accès pour l'extension navigateur.
+  readonly doctolibTokens = signal<DoctolibToken[]>([]);
+  readonly isLoadingDoctolibTokens = signal(false);
+  readonly isCreatingDoctolibToken = signal(false);
+  readonly doctolibTokenLabel = signal('');
+  readonly doctolibTokenOfficeId = signal<number | null>(null);
+  // Clair affiché une seule fois, juste après la création.
+  readonly doctolibCreatedToken = signal<string | null>(null);
+  readonly doctolibCopied = signal(false);
+  readonly doctolibError = signal('');
   readonly activeCleanupTabId = signal<DataCleanupKind>('cities');
   readonly cleanupRows = signal<DataCleanupRow[]>([]);
   readonly cleanupDoctorSuggestions = signal<string[]>([]);
@@ -780,14 +793,18 @@ export class SettingsPage implements OnDestroy {
     this.offices().some((office) => String(office.name ?? '').toLowerCase().includes('demo'))
   );
 
-  readonly visibleSections = computed(() => {
-    if (this.isOfficeAdminOnlyMode()) {
-      return this.sections.filter((section) =>
-        section.id === 'offices' || (section.id === 'data-management' && this.canAccessDataManagement())
-      );
-    }
+  // L'intégration Doctolib crée des rendez-vous et des patients : réservée à qui
+  // peut déjà le faire dans OsteoSoft.
+  readonly canUseDoctolibIntegration = computed(() => this.auth.hasPermission('create-appointment'));
 
-    return this.sections;
+  readonly visibleSections = computed(() => {
+    const base = this.isOfficeAdminOnlyMode()
+      ? this.sections.filter((section) =>
+        section.id === 'offices' || (section.id === 'data-management' && this.canAccessDataManagement())
+      )
+      : this.sections;
+
+    return base.filter((section) => section.id !== 'integrations' || this.canUseDoctolibIntegration());
   });
 
   /**
@@ -1004,6 +1021,14 @@ export class SettingsPage implements OnDestroy {
       summary: 'Qui a fait quoi, et quand.',
       description: 'Le journal d\'audit\u00a0: la liste de qui a fait quoi et quand dans le logiciel. À consulter en cas de doute ou de contrôle.',
       items: ['Historique des actions', 'Filtrage des derniers événements', 'Suivi des opérations sensibles']
+    },
+    {
+      id: 'integrations',
+      label: 'Intégrations',
+      icon: 'fa-solid fa-plug',
+      summary: 'Connecter Doctolib et d\'autres outils.',
+      description: 'Reliez OsteoSoft à des outils externes. Générez un jeton d\'accès pour l\'extension Doctolib, qui ajoute un bouton « Créer dans OsteoSoft » depuis vos rendez-vous Doctolib.',
+      items: ['Jetons d\'accès pour l\'extension Doctolib', 'Génération et révocation à tout moment', 'Aucun identifiant Doctolib stocké']
     }
   ];
 
@@ -1338,7 +1363,99 @@ export class SettingsPage implements OnDestroy {
       void this.loadSetupSecurityLogs();
     }
 
+    if (sectionId === 'integrations') {
+      if (this.offices().length === 0 && !this.isOfficesLoading()) {
+        void this.loadOffices();
+      }
+      void this.loadDoctolibTokens();
+    }
+
     this.syncStateToUrl();
+  }
+
+  async loadDoctolibTokens(): Promise<void> {
+    this.isLoadingDoctolibTokens.set(true);
+    this.doctolibError.set('');
+    try {
+      this.doctolibTokens.set(await this.api.getDoctolibTokens());
+    } catch {
+      this.doctolibError.set('Impossible de charger les jetons Doctolib.');
+    } finally {
+      this.isLoadingDoctolibTokens.set(false);
+    }
+  }
+
+  async createDoctolibToken(): Promise<void> {
+    if (this.isCreatingDoctolibToken()) {
+      return;
+    }
+    this.isCreatingDoctolibToken.set(true);
+    this.doctolibError.set('');
+    this.doctolibCopied.set(false);
+    try {
+      const created = await this.api.createDoctolibToken({
+        label: this.doctolibTokenLabel().trim(),
+        officeId: this.doctolibTokenOfficeId()
+      });
+      this.doctolibCreatedToken.set(created.token);
+      this.doctolibTokenLabel.set('');
+      await this.loadDoctolibTokens();
+    } catch {
+      this.doctolibError.set('La génération du jeton a échoué.');
+    } finally {
+      this.isCreatingDoctolibToken.set(false);
+    }
+  }
+
+  async revokeDoctolibToken(id: number): Promise<void> {
+    this.doctolibError.set('');
+    try {
+      await this.api.revokeDoctolibToken(id);
+      this.doctolibCreatedToken.set(null);
+      this.doctolibCopied.set(false);
+      await this.loadDoctolibTokens();
+    } catch {
+      this.doctolibError.set('La révocation du jeton a échoué.');
+    }
+  }
+
+  async copyDoctolibToken(): Promise<void> {
+    const token = this.doctolibCreatedToken();
+    if (!token) {
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(token);
+      this.doctolibCopied.set(true);
+    } catch {
+      this.doctolibCopied.set(false);
+    }
+  }
+
+  dismissDoctolibCreatedToken(): void {
+    this.doctolibCreatedToken.set(null);
+    this.doctolibCopied.set(false);
+  }
+
+  doctolibOfficeName(officeId: number | null): string {
+    if (officeId == null) {
+      return 'Tous les cabinets';
+    }
+    return this.offices().find((office) => Number(office.id) === officeId)?.name ?? `Cabinet #${officeId}`;
+  }
+
+  formatDoctolibDate(iso: string | null, withTime = false): string {
+    if (!iso) {
+      return withTime ? 'Jamais' : '—';
+    }
+    const date = new Date(iso);
+    if (Number.isNaN(date.getTime())) {
+      return '—';
+    }
+    const day = date.toLocaleDateString('fr-FR');
+    return withTime
+      ? `${day} ${date.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`
+      : day;
   }
 
   selectDataManagementTab(tabId: DataManagementTabId): void {
