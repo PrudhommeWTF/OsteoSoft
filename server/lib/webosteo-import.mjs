@@ -467,7 +467,8 @@ export function createWebOsteoImport(db, {
           primaryDoctor: str(wp.medecin),
           socialSecurityNumber,
           referredBy: str(wp.envoye_par),
-          manualPreference: 'Non renseigne',
+          // WebOsteo : « d » droitier, « g » gaucher ; « dg » (ambidextre) n'a pas d'équivalent.
+          manualPreference: { d: 'Droitier', g: 'Gaucher' }[str(wp.preference_manuelle).toLowerCase()] ?? 'Non renseigne',
           isDeceased: Number(wp.decede) === 1
         };
 

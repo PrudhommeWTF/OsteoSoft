@@ -70,6 +70,8 @@ function buildWebosteoBase64() {
            INSERT INTO motif VALUES ('m1', 'Lombalgie WebOsteo', 1, '1'), ('m2', 'Coliques', 1, '3'), ('m3', 'Sommeil', 2, '3');
            INSERT INTO motif_consultation VALUES (1, 'm2', 'depuis la naissance', '1'), (1, 'm3', '', '');
            UPDATE consultation SET type_motifs = '3' WHERE id = 1;
+           ALTER TABLE patient ADD COLUMN preference_manuelle TEXT;
+           UPDATE patient SET preference_manuelle = 'g';
            ALTER TABLE consultation ADD COLUMN etat_facturation TEXT;
            UPDATE consultation SET etat_facturation = 'facturee' WHERE id = 1;
            UPDATE consultation SET etat_facturation = 'non_facturable' WHERE id = 2;`);
@@ -205,6 +207,9 @@ describe('Import WebOsteo', () => {
     const profiles = JSON.parse(db.prepare('SELECT consultation_profiles_json j FROM offices WHERE id = ?').get(officeId).j);
     db.close();
     assert.deepEqual(consultations.map((c) => c.profile), ['Nourrisson', 'Adulte']);
+    // Latéralité du patient (« g » dans WebOsteo).
+    const patient = await admin.get(`/api/patients/${consultations[0].patient_id}`);
+    assert.match(JSON.stringify(patient.body), /"manualPreference":"Gaucher"/);
     assert.deepEqual(items.map((i) => [i.label, i.important]), [['Coliques', 1], ['Sommeil', 0]]);
     assert.deepEqual(profiles.find((p) => p.name === 'Nourrisson')?.reasons, ['Coliques', 'Sommeil']);
     // Le profil « Adulte » existe une seule fois, complété du motif WebOsteo.
