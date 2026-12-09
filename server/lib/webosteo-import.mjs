@@ -58,6 +58,39 @@ export function parseWeoDateTime(raw) {
 }
 
 /**
+ * Déroule une récurrence WebOsteo (RRULE iCalendar : FREQ, INTERVAL, BYDAY, UNTIL, COUNT)
+ * en dates de début, la première comprise. Sans fin déclarée, la série s'arrête après deux ans.
+ * @param {string} startIso début de la première occurrence (ISO, heure locale notée en Z)
+ * @param {any} rrule
+ * @returns {string[]}
+ */
+export function expandWeoRecurrence(startIso, rrule) {
+  const rule = Object.fromEntries(str(rrule).toUpperCase().split(';').map((part) => part.split('=')).filter((kv) => kv.length === 2));
+  const step = { DAILY: 'day', WEEKLY: 'week', MONTHLY: 'month', YEARLY: 'year' }[/** @type {string} */ (rule.FREQ)];
+  const start = new Date(startIso);
+  if (!step || Number.isNaN(start.getTime())) return [startIso];
+  const interval = Math.max(1, Number.parseInt(rule.INTERVAL, 10) || 1);
+  const until = /^\d{8}/.test(rule.UNTIL ?? '')
+    ? new Date(`${rule.UNTIL.slice(0, 4)}-${rule.UNTIL.slice(4, 6)}-${rule.UNTIL.slice(6, 8)}T${rule.UNTIL.length >= 15 ? `${rule.UNTIL.slice(9, 11)}:${rule.UNTIL.slice(11, 13)}` : '23:59'}:59.000Z`)
+    : new Date(Date.UTC(start.getUTCFullYear() + 2, start.getUTCMonth(), start.getUTCDate()));
+  const count = Number.parseInt(rule.COUNT, 10) || 1000; // garde-fou : jamais plus de 1000 occurrences
+  const weekdays = step === 'week' && rule.BYDAY ? rule.BYDAY.split(',').map((/** @type {string} */ d) => ['SU', 'MO', 'TU', 'WE', 'TH', 'FR', 'SA'].indexOf(d)) : null;
+  const out = [];
+  for (let n = 0; out.length < Math.min(count, 1000); n += 1) {
+    const d = new Date(start);
+    if (step === 'day' || weekdays) d.setUTCDate(d.getUTCDate() + n * (weekdays ? 1 : interval));
+    else if (step === 'week') d.setUTCDate(d.getUTCDate() + 7 * n * interval);
+    else if (step === 'month') d.setUTCMonth(d.getUTCMonth() + n * interval);
+    else d.setUTCFullYear(d.getUTCFullYear() + n * interval);
+    if (d > until) break;
+    // BYDAY : jour par jour, en ne gardant que les jours cochés des semaines retenues par INTERVAL.
+    if (weekdays && (!weekdays.includes(d.getUTCDay()) || Math.floor((n + start.getUTCDay()) / 7) % interval !== 0)) continue;
+    out.push(d.toISOString());
+  }
+  return out.length ? out : [startIso];
+}
+
+/**
  * Traduit le statut marital WebOsteo vers le vocabulaire OsteoSoft.
  * @param {any} raw
  * @returns {string}
@@ -141,6 +174,7 @@ export function parseWeoAddress(raw) {
  *   syncUserOffices: (userId: any, officeIds: any) => any,
  *   storeAntecedentTypes: (labels: any) => any,
  *   replaceConsultationSections: (consultationId: any, sections: any) => any,
+ *   findOrCreatePrivatePlaceholderPatient?: (officeId: any) => any,
  *   CURRENT_CONSENT_FORM_VERSION: string
  * }} deps
  */
@@ -155,6 +189,7 @@ export function createWebOsteoImport(db, {
   syncUserOffices,
   storeAntecedentTypes,
   replaceConsultationSections,
+  findOrCreatePrivatePlaceholderPatient,
   CURRENT_CONSENT_FORM_VERSION
 }) {
   /**
@@ -289,6 +324,7 @@ export function createWebOsteoImport(db, {
          letter_footer = CASE WHEN letter_footer = '' THEN ? ELSE letter_footer END,
          name_suffix_text = CASE WHEN name_suffix_text = '' THEN ? ELSE name_suffix_text END,
          signature_text = CASE WHEN signature_text = '' THEN ? ELSE signature_text END,
+         default_service = CASE WHEN default_service IN ('', 'Aucune prestation') AND ? <> '' THEN ? ELSE default_service END,
          country = CASE WHEN upper(country) = upper(?) THEN ? ELSE country END
        WHERE username = ?`
     );
@@ -297,16 +333,26 @@ export function createWebOsteoImport(db, {
       const file = weoDocumentFiles?.get(`signature/${str(wu.signature_url).split('/').pop()}`);
       return file && file.mimeType.startsWith('image/') ? `data:${file.mimeType};base64,${file.base64}` : '';
     };
+    // Prestation par défaut : WebOsteo range l'identifiant d'une prestation, OsteoSoft son libellé.
+    const defaultServiceLabel = (/** @type {any} */ wu) => {
+      try {
+        const row = /** @type {any} */ (weoDb.prepare('SELECT libelle FROM prestation WHERE id = ?').get(str(wu.prestations_defaut).split(',')[0].trim()));
+        return str(row?.libelle).slice(0, 200);
+      } catch { return ''; }
+    };
     const applyUserPreferences = (/** @type {any} */ wu) => fillUserPreferences.run(
       str(wu.rib_banque) ? encryptSensitiveField(str(wu.rib_banque)) : '',
       str(wu.rib_compte) ? encryptSensitiveField(str(wu.rib_compte)) : '',
       str(wu.footer),
       str(wu.texte_after_nom),
       signatureDataUrl(wu),
+      defaultServiceLabel(wu), defaultServiceLabel(wu),
       str(wu.pays), countryName(wu.pays),
       str(wu.login)
     );
     const agendaViews = { mois: 'Mois', semaine: 'Semaine', '3jours': '3 jours', jour: 'Jour' };
+    /** @type {number[]} comptes créés par cet import : eux seuls reçoivent les réglages d'affichage de WebOsteo */
+    const createdUserIds = [];
 
     // userPreparedData: Map<login, { hash, tempPassword, isActive, retro }>
     const userPreparedData = new Map();
@@ -411,6 +457,7 @@ export function createWebOsteoImport(db, {
           `INSERT OR REPLACE INTO office_user_delegations (office_id, user_id, profile_id) VALUES (?, ?, 'cabinet-member')`
         ).run(officeId, newUserId);
 
+        createdUserIds.push(newUserId);
         applyUserPreferences(wu);
         // La vue de l'agenda n'est reprise qu'à la création du compte : ensuite, c'est le choix de l'utilisateur.
         const agendaView = agendaViews[/** @type {keyof typeof agendaViews} */ (str(wu.agenda_vue).toLowerCase())];
@@ -764,17 +811,17 @@ export function createWebOsteoImport(db, {
     );
     for (const wa of weoAgenda) {
       try {
-        const patientId = weoPatientIdToOsteoId.get(str(wa.patient));
+        // Sans patient, c'est un créneau personnel (congés, réunion…) : rendez-vous privé d'OsteoSoft.
+        const isPrivate = !str(wa.patient) && Boolean(findOrCreatePrivatePlaceholderPatient);
+        const patientId = isPrivate ? findOrCreatePrivatePlaceholderPatient?.(officeId) : weoPatientIdToOsteoId.get(str(wa.patient));
         if (!patientId) continue;
 
-        const startsAt = parseWeoDateTime(wa.start_rdv);
-        if (!startsAt) continue;
+        // Journée entière : OsteoSoft n'a pas ce type de créneau, il est posé en début de journée et signalé.
+        const isAllDay = ['1', 'true', 'oui'].includes(str(wa.allday).toLowerCase());
+        const firstStart = parseWeoDateTime(isAllDay ? str(wa.start_rdv).slice(0, 8) : wa.start_rdv);
+        if (!firstStart) continue;
 
-        // Idempotency: skip if this appointment was already imported
-        const existingAppt = findExistingAppointment.get(patientId, startsAt, officeId);
-        if (existingAppt) continue;
-
-        const libelle = str(wa.libelle);
+        const libelle = [str(wa.libelle), isAllDay && '(journée entière)'].filter(Boolean).join(' ');
         const statut = str(wa.statut).toLowerCase();
         let status = 'Confirme';
         if (statut === 'deleted') status = 'Annule'; // rendez-vous supprimé dans WebOsteo
@@ -782,23 +829,29 @@ export function createWebOsteoImport(db, {
           status = 'Absent';
         }
 
-        db.prepare(
-          `INSERT INTO appointments (patient_id, starts_at, reason_cipher, status, office_id, local_calendar_id, consultation_id, practitioner, user_id, is_private)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-        ).run(
-          patientId,
-          startsAt,
-          encryptSensitiveField(libelle),
-          status,
-          officeId,
-          null,
-          null,
-          str(wa.createdby).slice(0, 100),
-          resolveUserIdFromPractitionerText(str(wa.createdby)),
-          0
-        );
-
-        importedAppointments += 1;
+        // Un rendez-vous récurrent devient un rendez-vous par occurrence ; une série supprimée
+        // n'est gardée qu'une fois, comme trace.
+        for (const startsAt of str(wa.rrule) && status !== 'Annule' ? expandWeoRecurrence(firstStart, wa.rrule) : [firstStart]) {
+          // Idempotency: skip if this appointment was already imported
+          if (findExistingAppointment.get(patientId, startsAt, officeId)) continue;
+          db.prepare(
+            `INSERT INTO appointments (patient_id, starts_at, reason_cipher, status, office_id, local_calendar_id, consultation_id, practitioner, user_id, is_private, private_label_cipher)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          ).run(
+            patientId,
+            startsAt,
+            encryptSensitiveField(isPrivate ? str(wa.comment) : libelle),
+            status,
+            officeId,
+            null,
+            null,
+            str(wa.createdby).slice(0, 100),
+            resolveUserIdFromPractitionerText(str(wa.createdby)),
+            isPrivate ? 1 : 0,
+            encryptSensitiveField(isPrivate ? libelle || 'Indisponible' : '')
+          );
+          importedAppointments += 1;
+        }
       } catch (err) {
         errors.push({ entity: 'agenda', message: `ID ${str(wa.id)}: ${err instanceof Error ? err.message : 'Erreur'}` });
       }
@@ -810,7 +863,7 @@ export function createWebOsteoImport(db, {
     // Une consultation sans rendez-vous en reçoit un, pour apparaître dans l'agenda.
     const findAppointmentForConsultation = db.prepare(
       `SELECT id FROM appointments
-       WHERE patient_id = ? AND office_id = ? AND consultation_id IS NULL AND status NOT IN ('Absent', 'Annule')
+       WHERE patient_id = ? AND office_id = ? AND consultation_id IS NULL AND is_private = 0 AND status NOT IN ('Absent', 'Annule')
          AND date(starts_at) = date(?)
        ORDER BY abs(julianday(starts_at) - julianday(?)) LIMIT 1`
     );
@@ -1434,6 +1487,53 @@ export function createWebOsteoImport(db, {
         if (!value || str(office?.[column])) continue;
         db.prepare(`UPDATE offices SET ${column} = ? WHERE id = ?`).run(value, officeId);
         importedSettings += 1;
+      }
+
+      // Réglages à valeur par défaut : repris seulement si le cabinet est encore sur le défaut d'OsteoSoft.
+      const flag = (/** @type {string} */ key) => config(key) === '1';
+      const duration = Number.parseInt(config('agenda_duree_defaut'), 10);
+      const defaults = [
+        ['default_session_duration_minutes', 60, duration >= 5 && duration <= 480 ? duration : 60],
+        ['invoice_show_insurance_fields', 0, flag('facture_force_secu') ? 1 : 0],
+        ['invoice_hide_vat_mention', 0, flag('facture_skip_tva') ? 1 : 0],
+        ['devise', 'EUR', /^[A-Z]{3}$/.test(config('devise')) ? config('devise') : 'EUR'],
+        // Seul format WebOsteo connu : année + mois puis compteur remis à zéro chaque mois.
+        ['invoice_number_format', 'AAAA-XXXXXX', config('format_num_facture') === 'AAAAMM' ? 'AAAAMM-XXXX : RAZ mensuelle (déconseillé)' : 'AAAA-XXXXXX']
+      ];
+      for (const [column, defaultValue, value] of defaults) {
+        if (value === defaultValue || office?.[column] !== defaultValue) continue;
+        db.prepare(`UPDATE offices SET ${column} = ? WHERE id = ?`).run(value, officeId);
+        importedSettings += 1;
+      }
+
+      // Réglages d'affichage : communs au cabinet dans WebOsteo, propres à chaque utilisateur dans
+      // OsteoSoft. Ils sont donnés aux comptes créés par cet import, jamais à un compte existant.
+      if (weoConfig.size > 0) {
+        const bounded = (/** @type {string} */ key, /** @type {number} */ min, /** @type {number} */ max, /** @type {number} */ fallback) => {
+          const n = Number.parseInt(config(key), 10);
+          return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
+        };
+        const shown = (/** @type {string} */ key, /** @type {number} */ fallback) => (weoConfig.has(key) ? (flag(key) ? 1 : 0) : fallback);
+        const setPreferences = db.prepare(
+          `INSERT INTO user_preference (user_id, slot_duration_minutes, display_height, consultation_order, group_consultations_by_year_from,
+             show_weekend, show_patient_sex, show_patient_mobile_phone, show_patient_landline_phone, show_appointment_comment, patient_remarks_display)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(user_id) DO NOTHING`
+        );
+        for (const id of createdUserIds) {
+          setPreferences.run(
+            id,
+            bounded('agenda_duree_creneau', 5, 50, 15),
+            bounded('agenda_hauteur_creneau', 14, 35, 14),
+            weoConfig.has('consult_tri_decroissant') && !flag('consult_tri_decroissant') ? 'Chronologique' : 'Antichronologique',
+            bounded('group_consult', 0, 200, 10),
+            shown('agenda_weekend', 0),
+            shown('agenda_display_sexe', 1),
+            shown('agenda_display_telephone', 1),
+            shown('agenda_display_telephone2', 0),
+            shown('agenda_display_comment', 1),
+            new Map([['write', 'edit'], ['read', 'readonly']]).get(config('agenda_remarques_patient')) ?? 'hidden'
+          );
+        }
       }
 
       // Lettres types : les relances 2 et 3 et les lettres patients, si le cabinet n'en a aucune.
