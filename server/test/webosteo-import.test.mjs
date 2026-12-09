@@ -72,6 +72,9 @@ function buildWebosteoBase64() {
            UPDATE consultation SET type_motifs = '3' WHERE id = 1;
            ALTER TABLE patient ADD COLUMN preference_manuelle TEXT;
            UPDATE patient SET preference_manuelle = 'g';
+           ALTER TABLE patient ADD COLUMN statut_marital_comment TEXT;
+           ALTER TABLE patient ADD COLUMN nombre_enfant_comment TEXT;
+           UPDATE patient SET statut_marital_comment = 'en instance de divorce', nombre_enfant_comment = 'jumeaux de 4 ans';
            ALTER TABLE consultation ADD COLUMN etat_facturation TEXT;
            UPDATE consultation SET etat_facturation = 'facturee' WHERE id = 1;
            UPDATE consultation SET etat_facturation = 'non_facturable' WHERE id = 2;`);
@@ -210,6 +213,8 @@ describe('Import WebOsteo', () => {
     // Latéralité du patient (« g » dans WebOsteo).
     const patient = await admin.get(`/api/patients/${consultations[0].patient_id}`);
     assert.match(JSON.stringify(patient.body), /"manualPreference":"Gaucher"/);
+    // Commentaires familiaux, rangés dans les remarques avec leur intitulé.
+    assert.match(JSON.stringify(patient.body), /Situation familiale : en instance de divorce\\nEnfants : jumeaux de 4 ans/);
     assert.deepEqual(items.map((i) => [i.label, i.important]), [['Coliques', 1], ['Sommeil', 0]]);
     assert.deepEqual(profiles.find((p) => p.name === 'Nourrisson')?.reasons, ['Coliques', 'Sommeil']);
     // Le profil « Adulte » existe une seule fois, complété du motif WebOsteo.
