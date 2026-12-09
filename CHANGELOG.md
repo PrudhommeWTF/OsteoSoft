@@ -2,6 +2,39 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [0.4.1-rc.5](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.4...v0.4.1-rc.5) (2026-12-09)
+
+
+### Corrections de bugs
+
+* **agenda:** un rendez-vous qui a sa consultation n'est plus « À confirmer » ([685b030](https://github.com/PrudhommeWTF/OsteoSoft/commit/685b030d03872843192c087dbd4515c192985096))
+* **deps:** bump Angular à 21.2.27 (audit prod 1 -> 0) ([c625908](https://github.com/PrudhommeWTF/OsteoSoft/commit/c625908164cc273f1c814a0bbe8ea7a68e934265))
+* **deps:** corriger 5 vulnérabilités prod sans changement cassant ([b848dae](https://github.com/PrudhommeWTF/OsteoSoft/commit/b848dae4b5f38a809a9c21a255efee267b24c394))
+* **deps:** corriger la chaîne exceljs via overrides (audit prod 9 -> 1) ([ed664e0](https://github.com/PrudhommeWTF/OsteoSoft/commit/ed664e049d640f2470fda3e602e164de325b43e0))
+* **deps:** forcer cross-spawn >=7.1.1 pour corriger la vulnérabilité critique ([22c963f](https://github.com/PrudhommeWTF/OsteoSoft/commit/22c963f5877fffe3c24fd759b96818e401521898))
+* **deps:** réparer npm run release (minimatch pour dotgitignore) ([0b8f0f7](https://github.com/PrudhommeWTF/OsteoSoft/commit/0b8f0f7174df0bc49304ff446671fb3fafb97059))
+* **login:** retirer le lien « Lancer l'installation » de la page de connexion ([0df7fe2](https://github.com/PrudhommeWTF/OsteoSoft/commit/0df7fe222137ad26edd6a274740409945fdf9e98))
+* **login:** retirer le numéro de version de la page de connexion ([399a9ab](https://github.com/PrudhommeWTF/OsteoSoft/commit/399a9ab86eddbe0335be31b76471c751b0f06830))
+* **webosteo:** factures réglées, datées avec heure ou de numéro en double ([999505b](https://github.com/PrudhommeWTF/OsteoSoft/commit/999505bf0b77ebca151b62e3f5218f3545de097f))
+
+
+### Nouvelles fonctionnalités
+
+* **agenda:** absences sur plusieurs créneaux ([f6b5ae5](https://github.com/PrudhommeWTF/OsteoSoft/commit/f6b5ae5af6cf4666d747a97a9ca7d3e3ed99308e))
+* **consultation:** prestation liée au profil, tarif enfant, bouton Enregistrer ([0fdafd3](https://github.com/PrudhommeWTF/OsteoSoft/commit/0fdafd33dc42b61f4e8b834b94f6e2a2a9df343a))
+* **doctolib:** auth par jeton pour l'intégration navigateur (routes serveur) ([e5ce23b](https://github.com/PrudhommeWTF/OsteoSoft/commit/e5ce23b18187de167ed2117a114c81f882460ad6))
+* **doctolib:** menu de l'extension au rendu du site vitrine ([ef184c5](https://github.com/PrudhommeWTF/OsteoSoft/commit/ef184c512ae8af7dc773434ddf17b75b495d2026))
+* **doctolib:** menu OsteoSoft dans Doctolib, anti-doublon et icônes ([6325870](https://github.com/PrudhommeWTF/OsteoSoft/commit/63258703034e47dc456225102a9d9e9c3c2ad2af))
+* **doctolib:** paquets téléchargeables de l'extension depuis les réglages ([5d10f17](https://github.com/PrudhommeWTF/OsteoSoft/commit/5d10f17e4b5ed6a85e01df69c97e252240b13abf))
+* **doctolib:** squelette de l'extension navigateur (MV3) ([c8d4a92](https://github.com/PrudhommeWTF/OsteoSoft/commit/c8d4a9244c40d7a704e4d7a3a37815f30e9ef5ea)), closes [#164](https://github.com/PrudhommeWTF/OsteoSoft/issues/164) [#165](https://github.com/PrudhommeWTF/OsteoSoft/issues/165)
+* **doctolib:** UI Réglages pour gérer les jetons d'intégration ([bfe434a](https://github.com/PrudhommeWTF/OsteoSoft/commit/bfe434a1bfd71a88d431c03724eeaf15daa072da))
+* **doctolib:** une seule adresse pour l'interface et l'API ([6e2652b](https://github.com/PrudhommeWTF/OsteoSoft/commit/6e2652b78041d800ae4424d847acf3b962153594))
+* refonte UX accessible + récupération d'import WebOsteo ([4c2ea7a](https://github.com/PrudhommeWTF/OsteoSoft/commit/4c2ea7ac6eb339d20ad0c9c27558528998bae865))
+* **site:** site vitrine GitHub Pages ([f42e454](https://github.com/PrudhommeWTF/OsteoSoft/commit/f42e454898451641ebb225b59cd6f1a0b2e63815))
+* **ui:** favicon au lotus du logo ([3841ed2](https://github.com/PrudhommeWTF/OsteoSoft/commit/3841ed2d5060abd5d540358dc3d95b5d2eeeabae))
+* **webosteo:** import des dépenses ([3617321](https://github.com/PrudhommeWTF/OsteoSoft/commit/3617321303ed42a0e5798b6ceadb6b25297a5d96))
+* **webosteo:** import des paramètres du cabinet ([047008e](https://github.com/PrudhommeWTF/OsteoSoft/commit/047008ef5bc00f0d4c8c83f65282dd4731a06327))
+
 ### [0.4.1-rc.4](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.3...v0.4.1-rc.4) (2026-09-25)
 
 
