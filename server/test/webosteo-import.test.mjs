@@ -61,6 +61,15 @@ function buildWebosteoBase64() {
   rdv.run(1, 1, '202401151700', 'Loin', '', '', 'Dr Test');
   rdv.run(2, 1, '202401150930', 'Proche', '', '', 'Dr Test');
   rdv.run(3, 1, '202403010900', 'Supprimé', 'deleted', '', 'Dr Test');
+  // Profils et motifs : la consultation 1 est « Nourrisson », avec un motif coché et commenté.
+  db.exec(`CREATE TABLE type_motif (id TEXT, nom TEXT, ordre INTEGER);
+           CREATE TABLE motif (id TEXT, nom TEXT, ordre INTEGER, type TEXT);
+           CREATE TABLE motif_consultation (consultation INTEGER, motif TEXT, comment TEXT, important TEXT);
+           ALTER TABLE consultation ADD COLUMN type_motifs TEXT;
+           INSERT INTO type_motif VALUES ('1', 'Adulte', 1), ('3', 'Nourrisson', 2);
+           INSERT INTO motif VALUES ('m1', 'Lombalgie WebOsteo', 1, '1'), ('m2', 'Coliques', 1, '3'), ('m3', 'Sommeil', 2, '3');
+           INSERT INTO motif_consultation VALUES (1, 'm2', 'depuis la naissance', '1'), (1, 'm3', '', '');
+           UPDATE consultation SET type_motifs = '3' WHERE id = 1;`);
   db.prepare('INSERT INTO personne VALUES (?,?,?)').run(1, 'patient', 1);
   db.prepare('INSERT INTO facture VALUES (?,?,?,?,?,?,?,?)').run(1, 1, '20240115', 50.0, 'paye', 'WEO-0001', 'EUR', 1);
   db.prepare('INSERT INTO facture_ligne VALUES (?,?,?,?,?,?)').run(1, 'Consultation', 1, 50.0, 0, 0);
@@ -97,6 +106,7 @@ function tableCounts() {
   const counts = {
     patients: one('SELECT COUNT(*) n FROM patients'),
     consultations: one('SELECT COUNT(*) n FROM consultations'),
+    reasonItems: one('SELECT COUNT(*) n FROM consultation_reason_items'),
     appointments: one('SELECT COUNT(*) n FROM appointments'),
     linkedAppointments: one('SELECT COUNT(*) n FROM appointments WHERE consultation_id IS NOT NULL'),
     invoices: one('SELECT COUNT(*) n FROM invoices'),
@@ -183,6 +193,26 @@ describe('Import WebOsteo', () => {
     assert.equal(r.body.importedSettings, filled + 1 + 2);
   });
 
+  test('profils, motifs du profil et motifs cochés sont repris', async () => {
+    const db = openTestDb(server);
+    const consultations = db.prepare('SELECT id, patient_id, profile FROM consultations ORDER BY started_at').all();
+    const items = db.prepare(
+      'SELECT label, important FROM consultation_reason_items WHERE consultation_id = ? ORDER BY display_order'
+    ).all(consultations[0].id);
+    const profiles = JSON.parse(db.prepare('SELECT consultation_profiles_json j FROM offices WHERE id = ?').get(officeId).j);
+    db.close();
+    assert.deepEqual(consultations.map((c) => c.profile), ['Nourrisson', 'Adulte']);
+    assert.deepEqual(items.map((i) => [i.label, i.important]), [['Coliques', 1], ['Sommeil', 0]]);
+    assert.deepEqual(profiles.find((p) => p.name === 'Nourrisson')?.reasons, ['Coliques', 'Sommeil']);
+    // Le profil « Adulte » existe une seule fois, complété du motif WebOsteo.
+    const adults = profiles.filter((p) => p.name === 'Adulte');
+    assert.equal(adults.length, 1);
+    assert.ok(adults[0].reasons.includes('Lombalgie WebOsteo'));
+    // La précision du motif coché est relue en clair par l'API.
+    const r = await admin.get(`/api/patients/${consultations[0].patient_id}/consultations`);
+    assert.match(JSON.stringify(r.body), /depuis la naissance/);
+  });
+
   test('les consultations sont rattachées à l agenda, ou y reçoivent un rendez-vous', () => {
     const db = openTestDb(server);
     const rows = db.prepare(
@@ -198,11 +228,20 @@ describe('Import WebOsteo', () => {
   });
 
   test('un second import du même fichier ne crée aucun doublon', async () => {
+    const profilesBefore = (() => {
+      const db = openTestDb(server);
+      const json = db.prepare('SELECT consultation_profiles_json j FROM offices WHERE id = ?').get(officeId).j;
+      db.close();
+      return json;
+    })();
     const before = tableCounts();
     const r = await importWebosteo();
     assert.equal(r.status, 200);
     const after = tableCounts();
     assert.deepEqual(after, before, 'les effectifs doivent être identiques après un second import (idempotence)');
+    const db = openTestDb(server);
+    assert.equal(db.prepare('SELECT consultation_profiles_json j FROM offices WHERE id = ?').get(officeId).j, profilesBefore);
+    db.close();
   });
 
   test('un cabinet déjà peuplé refuse l import sans confirmReplace (409), sans rien effacer', async () => {
