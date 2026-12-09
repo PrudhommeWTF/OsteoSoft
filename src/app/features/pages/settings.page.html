@@ -3705,9 +3705,9 @@
                 <i class="fa-solid fa-calendar-check me-2" aria-hidden="true"></i>Extension Doctolib
               </h3>
               <p class="text-body-secondary mb-3">
-                Installez l'extension Doctolib dans votre navigateur, puis collez-y un jeton généré ici. Un bouton
-                « Créer dans OsteoSoft » apparaîtra sur vos rendez-vous Doctolib : il vérifie si le patient existe
-                déjà, puis crée le patient et/ou le rendez-vous dans OsteoSoft.
+                Installez l'extension dans votre navigateur, puis collez-y un jeton généré ici. Un menu « OsteoSoft »
+                apparaîtra sur vos rendez-vous Doctolib : il indique si le patient existe déjà, et permet de créer le
+                patient, le rendez-vous ou la consultation dans OsteoSoft.
               </p>
               <div class="alert alert-warning d-flex gap-2" role="note">
                 <i class="fa-solid fa-triangle-exclamation mt-1" aria-hidden="true"></i>
@@ -3717,6 +3717,67 @@
                   identifiant Doctolib n'est stocké par OsteoSoft.
                 </div>
               </div>
+
+              <h4 class="h6">1. Installer l'extension</h4>
+              <div class="btn-group mb-3" role="group" aria-label="Navigateur">
+                <input type="radio" class="btn-check" name="doctolib-browser" id="doctolib-browser-chrome"
+                  [checked]="doctolibBrowser() === 'chrome'" (change)="doctolibBrowser.set('chrome')" />
+                <label class="btn btn-outline-primary" for="doctolib-browser-chrome">
+                  <i class="fa-brands fa-chrome me-1" aria-hidden="true"></i>Chrome / Edge
+                </label>
+                <input type="radio" class="btn-check" name="doctolib-browser" id="doctolib-browser-safari"
+                  [checked]="doctolibBrowser() === 'safari'" (change)="doctolibBrowser.set('safari')" />
+                <label class="btn btn-outline-primary" for="doctolib-browser-safari">
+                  <i class="fa-brands fa-safari me-1" aria-hidden="true"></i>Safari (Mac)
+                </label>
+              </div>
+
+              @if (doctolibBrowser() === 'chrome') {
+                <ol id="doctolib-install-chrome" class="mb-2">
+                  <li class="mb-2">
+                    <a class="btn btn-sm btn-primary" href="downloads/osteosoft-doctolib-chrome.zip" download>
+                      <i class="fa-solid fa-download me-1" aria-hidden="true"></i>Télécharger l'extension pour Chrome / Edge
+                    </a>
+                  </li>
+                  <li>Décompressez le fichier, puis rangez le dossier <code>osteosoft-doctolib</code> à un endroit où il restera (par exemple <em>Documents</em>). Le navigateur le relit à chaque démarrage : ne le supprimez pas.</li>
+                  <li>Dans la barre d'adresse, ouvrez <code>chrome://extensions</code> (Edge : <code>edge://extensions</code>) et activez le <strong>Mode développeur</strong>.</li>
+                  <li>Cliquez sur <strong>Charger l'extension non empaquetée</strong> (Edge : <strong>Charger l'élément décompressé</strong>) et choisissez le dossier <code>osteosoft-doctolib</code>.</li>
+                  <li>Épinglez l'extension : icône en forme de pièce de puzzle, puis l'épingle à côté de « OsteoSoft - Doctolib integration ».</li>
+                </ol>
+                <p class="small text-body-secondary">
+                  Au démarrage, Chrome peut proposer de désactiver les extensions en mode développeur : conservez-la.
+                  Pour mettre à jour : téléchargez à nouveau, remplacez le contenu du dossier, puis cliquez sur la flèche
+                  « Actualiser » de l'extension dans la page des extensions.
+                </p>
+              } @else {
+                <ol id="doctolib-install-safari" class="mb-2">
+                  <li class="mb-2">
+                    <a class="btn btn-sm btn-primary" href="downloads/osteosoft-doctolib-safari.zip" download>
+                      <i class="fa-solid fa-download me-1" aria-hidden="true"></i>Télécharger l'extension pour Safari
+                    </a>
+                  </li>
+                  <li>Décompressez le fichier, puis glissez « OsteoSoft - Doctolib integration » dans le dossier <strong>Applications</strong>.</li>
+                  <li>Ouvrez l'application. macOS la bloque la première fois : allez dans <strong>Réglages Système → Confidentialité et sécurité</strong>, cliquez sur <strong>Ouvrir quand même</strong>, puis fermez l'application.</li>
+                  <li>Dans Safari : <strong>Safari → Réglages → Avancées</strong>, cochez <strong>Afficher les fonctionnalités pour les développeurs web</strong>.</li>
+                  <li>Toujours dans les réglages de Safari, onglet <strong>Développeur</strong> : cochez <strong>Autoriser les extensions non signées</strong> et saisissez votre mot de passe.</li>
+                  <li>Onglet <strong>Extensions</strong> : cochez « OsteoSoft - Doctolib integration », puis autorisez-la sur <code>pro.doctolib.fr</code>.</li>
+                </ol>
+                <p class="small text-body-secondary">
+                  Nécessite macOS 12 ou plus récent. Safari désactive les extensions non signées chaque fois qu'il est
+                  quitté : il faut alors recocher « Autoriser les extensions non signées ». Pour mettre à jour :
+                  téléchargez à nouveau et remplacez l'application.
+                </p>
+              }
+
+              <h4 class="h6">2. Relier l'extension à OsteoSoft</h4>
+              <ol class="mb-4">
+                <li>Générez un jeton ci-dessous et copiez-le.</li>
+                <li>Cliquez sur l'icône de l'extension (le lotus) dans la barre d'outils du navigateur : sa page de réglages s'ouvre.</li>
+                <li>Dans « Adresse d'OsteoSoft », saisissez <code id="doctolib-server-url">{{ doctolibServerUrl }}</code>, collez le jeton, enregistrez et acceptez l'autorisation demandée.</li>
+                <li>Ouvrez un rendez-vous sur Doctolib Pro : le bouton « OsteoSoft » apparaît à gauche du bouton « Annuler ».</li>
+              </ol>
+
+              <h4 class="h6">3. Jetons d'accès</h4>
 
               @if (doctolibError()) {
                 <div class="alert alert-danger" role="alert">{{ doctolibError() }}</div>

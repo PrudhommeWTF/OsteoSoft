@@ -74,3 +74,12 @@ RDV → `POST /api/appointments` : `start_date` → `startsAt`, `status` → `'A
 - Le jeton est révocable à tout moment depuis OsteoSoft.
 - ⚠️ L'accès automatisé à Doctolib peut contrevenir à ses CGU (risque de suspension
   de compte). L'action reste manuelle, un RDV à la fois.
+
+## Paquets téléchargeables
+
+Les praticiens installent l'extension depuis OsteoSoft (Réglages → Intégrations), qui propose deux paquets
+servis depuis `public/downloads/` : un zip pour Chrome / Edge et une app macOS pour Safari.
+
+Après toute modification de ce dossier, régénérez-les avec `npm run package:extension` (sur macOS avec Xcode,
+sinon le paquet Safari n'est pas reconstruit). Le test `server/test/extension-packages.test.mjs` échoue tant
+que les paquets ne correspondent pas aux sources.

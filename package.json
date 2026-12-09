@@ -15,6 +15,7 @@
     "test:e2e": "npm run build && playwright test",
     "test:e2e:ui": "playwright test --ui",
     "test:api": "node --test server/test/*.test.mjs",
+    "package:extension": "node extension/package.mjs",
     "typecheck": "tsc -p server/tsconfig.json",
     "build": "ng build",
     "watch": "ng build --watch --configuration development",
