@@ -282,6 +282,7 @@ export function buildDefaultPatientNotes() {
     hobbies: '',
     primaryDoctor: '',
     socialSecurityNumber: '',
+    insuranceNumber: '',
     referredBy: '',
     manualPreference: 'Non renseigne',
     isDeceased: false

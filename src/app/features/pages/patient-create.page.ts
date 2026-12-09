@@ -226,6 +226,7 @@ export class PatientCreatePage implements OnInit, OnDestroy {
     hobbies: ['', [Validators.maxLength(500)]],
     primaryDoctor: ['', [Validators.maxLength(160)]],
     socialSecurityNumber: ['', [Validators.maxLength(32)]],
+    insuranceNumber: ['', [Validators.maxLength(120)]],
     referredBy: ['', [Validators.maxLength(160)]],
     manualPreference: this.formBuilder.nonNullable.control<'Non renseigne' | 'Droitier' | 'Gaucher'>('Non renseigne'),
     generalRemarks: ['', [Validators.maxLength(5000)]],

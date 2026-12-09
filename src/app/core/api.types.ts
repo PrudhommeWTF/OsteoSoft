@@ -284,6 +284,7 @@ export type CreatePatientPayload = {
   hobbies: string;
   primaryDoctor: string;
   socialSecurityNumber: string;
+  insuranceNumber?: string;
   referredBy: string;
   manualPreference: 'Non renseigne' | 'Droitier' | 'Gaucher';
   generalRemarks: string;
@@ -1067,6 +1068,7 @@ export type PatientDetail = {
   hobbies: string;
   primaryDoctor: string;
   socialSecurityNumber: string;
+  insuranceNumber?: string;
   referredBy: string;
   manualPreference: 'Non renseigne' | 'Droitier' | 'Gaucher';
   generalRemarks: string;
@@ -1358,6 +1360,7 @@ export type UpdatePatientPayload = {
   hobbies?: string;
   primaryDoctor?: string;
   socialSecurityNumber?: string;
+  insuranceNumber?: string;
   referredBy?: string;
   manualPreference?: 'Non renseigne' | 'Droitier' | 'Gaucher';
   generalRemarks?: string;
