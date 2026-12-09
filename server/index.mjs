@@ -691,6 +691,7 @@ db.exec(`
     eva_before INTEGER NOT NULL DEFAULT 0,
     eva_after INTEGER NOT NULL DEFAULT 0,
     profile TEXT NOT NULL DEFAULT 'Adulte',
+    not_billable INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY(patient_id) REFERENCES patients(id),
     FOREIGN KEY(office_id) REFERENCES offices(id) ON DELETE SET NULL,
@@ -3725,6 +3726,8 @@ async function ensureSeedData() {
   ensureColumn('offices', 'invoice_hide_vat_mention', 'invoice_hide_vat_mention INTEGER NOT NULL DEFAULT 0');
   ensureColumn('offices', 'opening_hours_json', `opening_hours_json TEXT NOT NULL DEFAULT '{"monday":[],"tuesday":[],"wednesday":[],"thursday":[],"friday":[],"saturday":[],"sunday":[]}'`);
   ensureColumn('offices', 'consultation_profiles_json', "consultation_profiles_json TEXT NOT NULL DEFAULT '[]'");
+  // Consultation gratuite ou non facturable : elle ne compte pas parmi les paiements en attente.
+  ensureColumn('consultations', 'not_billable', 'not_billable INTEGER NOT NULL DEFAULT 0');
   ensureColumn('offices', 'payment_reminder_letter_title', "payment_reminder_letter_title TEXT NOT NULL DEFAULT ''");
   ensureColumn('offices', 'payment_reminder_letter_content', "payment_reminder_letter_content TEXT NOT NULL DEFAULT ''");
   ensureColumn('offices', 'patient_letters_json', "patient_letters_json TEXT NOT NULL DEFAULT '[]'");
@@ -10812,7 +10815,7 @@ app.get('/api/patients/:id/consultations', authMiddleware, requirePermission('re
     consultationRows = db
       .prepare(
         `SELECT c.id, c.started_at, c.practitioner, c.title, c.important, c.height_cm, c.weight_kg,
-                eva_before, eva_after, profile,
+                eva_before, eva_after, profile, c.not_billable,
                 (
                   SELECT i.id
                   FROM invoices i
@@ -10855,7 +10858,8 @@ app.get('/api/patients/:id/consultations', authMiddleware, requirePermission('re
       treatmentsHtml: sections.treatmentsHtml,
       remarksHtml: sections.remarksHtml,
       status: 'Termine',
-      billingInvoiceId: row.billing_invoice_id != null ? Number(row.billing_invoice_id) : null
+      billingInvoiceId: row.billing_invoice_id != null ? Number(row.billing_invoice_id) : null,
+      notBillable: Boolean(row.not_billable)
     };
   });
 
@@ -10889,6 +10893,25 @@ app.get('/api/patients/:id/consultations', authMiddleware, requirePermission('re
   );
 
   return res.json({ consultations: all });
+});
+
+// Marque une consultation comme gratuite / non facturable (ou la remet à facturer).
+app.put('/api/consultations/:id/billable', authMiddleware, requirePermission('create-consultation'), (req, res) => {
+  const consultationId = Number(req.params.id);
+  const parsed = z.object({ notBillable: z.boolean() }).safeParse(req.body);
+  if (!Number.isInteger(consultationId) || consultationId <= 0 || !parsed.success) {
+    return res.status(400).json({ message: 'Payload invalide' });
+  }
+  const consultation = db.prepare('SELECT id, patient_id FROM consultations WHERE id = ? LIMIT 1').get(consultationId);
+  if (!consultation) {
+    return res.status(404).json({ message: 'Consultation introuvable' });
+  }
+  if (!canUserAccessPatient(Number(consultation.patient_id), req.userAccess)) {
+    return res.status(403).json({ error: 'Access denied' });
+  }
+  db.prepare('UPDATE consultations SET not_billable = ? WHERE id = ?').run(parsed.data.notBillable ? 1 : 0, consultationId);
+  writeAuditLog(req.user.sub, 'UPDATE_CONSULTATION_BILLABLE', 'consultation', consultationId, { notBillable: parsed.data.notBillable });
+  return res.json({ notBillable: parsed.data.notBillable });
 });
 
 app.patch('/api/consultations/:id', authMiddleware, requirePermission('create-consultation'), (req, res) => {
@@ -12511,6 +12534,7 @@ app.get('/api/dashboard', authMiddleware, requirePermission('read-dashboard'), (
        FROM consultations c
        INNER JOIN patients p ON p.id = c.patient_id
        WHERE p.is_deleted = 0
+         AND c.not_billable = 0
          AND NOT EXISTS (
            SELECT 1
            FROM invoices i

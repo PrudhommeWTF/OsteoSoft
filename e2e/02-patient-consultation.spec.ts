@@ -93,4 +93,27 @@ test.describe.serial('Creation patient et consultation', () => {
     await expect(page).toHaveURL(/\/patients\/\d+$/);
     await expect(page.locator('.pd-consult-card')).toHaveCount(before + 1);
   });
+
+  test('une consultation marquee gratuite le reste apres rechargement', async ({ page }) => {
+    await page.goto('/patients');
+    await page.locator('input.pat-search-input').fill(LAST_NAME);
+    await page.getByRole('link', { name: new RegExp(LAST_NAME, 'i') }).click();
+    await page.getByRole('link', { name: 'Nouvelle consultation' }).click();
+    await page.locator('.cw-title-input').fill('Seance offerte');
+    await page.getByRole('button', { name: 'Enregistrer et continuer' }).click();
+    await expect(page).toHaveURL(/\/consultations\/\d+$/);
+
+    // Onglet de paiement : le choix « gratuite » est enregistre sur la consultation.
+    await page.goto(`${page.url()}?onglet=paiement`);
+    const free = page.getByRole('button', { name: 'Consultation gratuite' });
+    const saved = page.waitForResponse((r) => r.url().endsWith('/billable') && r.ok());
+    await free.click();
+    await saved;
+    await page.reload();
+    await expect(free).toHaveAttribute('aria-pressed', 'true');
+
+    // Le dossier du patient le signale.
+    await page.goto(page.url().replace(/\/consultations\/.*$/, ''));
+    await expect(page.locator('.pd-billing-pill--free')).toHaveText('Gratuite');
+  });
 });

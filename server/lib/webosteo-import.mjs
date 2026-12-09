@@ -661,6 +661,11 @@ export function createWebOsteoImport(db, {
           remarksHtml: str(wc.remarques)
         });
 
+        // « non_facturable » dans WebOsteo : la consultation ne doit pas rester « à facturer ».
+        if (str(wc.etat_facturation).toLowerCase() === 'non_facturable') {
+          db.prepare('UPDATE consultations SET not_billable = 1 WHERE id = ?').run(consultationId);
+        }
+
         for (const [index, item] of (checkedReasonsByConsultation.get(str(wc.id)) ?? []).entries()) {
           insertReasonItem.run(consultationId, item.label, encryptSensitiveField(item.value), item.important ? 1 : 0, index + 1);
         }

@@ -739,6 +739,10 @@ export class ApiService {
     return response.consultations;
   }
 
+  async setConsultationNotBillable(id: number, notBillable: boolean): Promise<void> {
+    await firstValueFrom(this.http.put(`${this.baseUrl}/consultations/${id}/billable`, { notBillable }));
+  }
+
   async updateConsultation(id: number, payload: ConsultationUpdatePayload): Promise<ConsultationRecord> {
     const response = await firstValueFrom(
       this.http.patch<{ consultation: ConsultationRecord }>(`${this.baseUrl}/consultations/${id}`, payload)
