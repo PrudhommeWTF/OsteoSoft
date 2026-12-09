@@ -38,6 +38,7 @@
     [initialView]="defaultAgendaView()"
     (visibleEventsChange)="onVisibleEventsChange($event)"
     (freeSlotClick)="onFreeSlotClick($event)"
+    (slotRangeSelect)="onSlotRangeSelect($event)"
     (appointmentChanged)="reloadAppointments()"
   ></app-week-calendar>
 }
@@ -273,6 +274,34 @@
                   }
                 </div>
               </div>
+
+              @if (createAppointmentForm.controls.isPrivate.value) {
+                <div class="ag-form-field">
+                  <label class="ag-form-label" for="create-slot-end-time">Jusqu'à <span class="ag-form-optional">facultatif · pour une absence sur plusieurs créneaux</span></label>
+                  <input
+                    id="create-slot-end-time"
+                    type="time"
+                    name="create-slot-end-time"
+                    class="ag-form-input tabular-nums"
+                    step="900"
+                    autocomplete="off"
+                    [value]="selectedSlotEndTime()"
+                    (input)="selectedSlotEndTime.set($any($event.target).value)"
+                    [disabled]="isCreatingAppointment()"
+                    aria-describedby="create-slot-end-hint"
+                  />
+                  <span id="create-slot-end-hint" class="ag-form-hint" aria-live="polite">
+                    @if (privateSlotRange().length > 1) {
+                      {{ privateSlotRange().length }} créneaux de {{ sessionDurationLabel() }} seront bloqués, de {{ privateSlotRange()[0].time }} à {{ selectedSlotEndTime() }}.
+                      @if (privateOccupiedCount() > 0) {
+                        {{ privateOccupiedCount() }} déjà pris&nbsp;: ils ne seront pas modifiés.
+                      }
+                    } @else {
+                      Sans heure de fin, un seul créneau de {{ sessionDurationLabel() }} est bloqué.
+                    }
+                  </span>
+                </div>
+              }
 
               @if (availableTimeSlots().length > 0) {
                 <div class="ag-slot-block">

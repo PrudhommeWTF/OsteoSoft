@@ -96,6 +96,8 @@ export class AgendaPage implements OnDestroy {
 
   readonly selectedSlotDate = signal<string>('');
   readonly selectedSlotTime = signal<string>('');
+  /** Fin (exclue) d'un créneau personnel étendu sur plusieurs créneaux ; vide = un seul créneau. */
+  readonly selectedSlotEndTime = signal<string>('');
   readonly showManualTime = signal(false);
 
   readonly availableTimeSlots = computed((): Array<{ time: string; label: string; occupied: boolean }> => {
@@ -144,6 +146,37 @@ export class AgendaPage implements OnDestroy {
     }
     return slots;
   });
+
+  /**
+   * Créneaux couverts par un créneau personnel (absence) : un par durée de séance, du début
+   * jusqu'à l'heure de fin. Les rendez-vous n'ayant pas de durée propre, une absence longue
+   * est une suite de créneaux personnels ; ceux déjà pris sont signalés et laissés tels quels.
+   */
+  readonly privateSlotRange = computed((): Array<{ time: string; occupied: boolean }> => {
+    const date = this.selectedSlotDate();
+    const start = this.parseTimeToMinutes(this.selectedSlotTime());
+    if (!date || start < 0 || !this.selectedSlotTime()) return [];
+    const s = this.agendaSettings();
+    const sessionMin = s?.defaultSessionDurationMinutes ?? s?.slotDurationMinutes ?? 30;
+    const end = this.selectedSlotEndTime() ? this.parseTimeToMinutes(this.selectedSlotEndTime()) : -1;
+    const appointments = this.appointments() ?? [];
+    const range: Array<{ time: string; occupied: boolean }> = [];
+    // Toujours au moins le créneau de départ, même sans heure de fin (ou avec une fin incohérente).
+    for (let m = start; m === start || m < end; m += sessionMin) {
+      const time = `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+      const slotStart = new Date(`${date}T${time}`);
+      const slotEnd = new Date(slotStart.getTime() + sessionMin * 60_000);
+      const occupied = appointments.some((appt) => {
+        if (!appt.startsAt) return false;
+        const apptStart = new Date(appt.startsAt);
+        return apptStart < slotEnd && new Date(apptStart.getTime() + sessionMin * 60_000) > slotStart;
+      });
+      range.push({ time, occupied });
+    }
+    return range;
+  });
+
+  readonly privateOccupiedCount = computed((): number => this.privateSlotRange().filter((slot) => slot.occupied).length);
 
   /** Durée d'une séance telle que réglée pour le cabinet (les rendez-vous n'ont pas de durée propre). */
   readonly sessionDurationLabel = computed((): string => {
@@ -326,6 +359,7 @@ export class AgendaPage implements OnDestroy {
     this.selectedCreatePatient.set(null);
     this.selectedSlotDate.set('');
     this.selectedSlotTime.set('');
+    this.selectedSlotEndTime.set('');
     this.showManualTime.set(false);
     this.createPatientMode.set('existing');
     this.createAppointmentForm.reset({
@@ -454,6 +488,7 @@ export class AgendaPage implements OnDestroy {
       this.createAppointmentForm.controls.patientLastName.setValue('');
     } else {
       this.createAppointmentForm.controls.privateReason.setValue('');
+      this.selectedSlotEndTime.set('');
     }
   }
 
@@ -470,6 +505,16 @@ export class AgendaPage implements OnDestroy {
     if (slot.time) {
       this.selectTimeSlot(slot.time);
     }
+  }
+
+  /** Plage balayée dans la grille (semaine, 3 jours) : fenêtre ouverte sur un créneau personnel prérempli. */
+  onSlotRangeSelect(range: { date: string; startTime: string; endTime: string }): void {
+    this.openCreateModal();
+    if (!this.isCreateModalOpen()) return;
+    this.createAppointmentForm.controls.slotDate.setValue(range.date);
+    this.onCreatePrivateToggle(true);
+    this.selectTimeSlot(range.startTime);
+    this.selectedSlotEndTime.set(range.endTime);
   }
 
   onSlotDateChange(date: string): void {
@@ -601,22 +646,35 @@ export class AgendaPage implements OnDestroy {
       const calendarForOffice = this.localCalendars().find(
         (c) => c.officeId !== null && c.officeId === activeOfficeId
       ) ?? null;
-      await this.api.createAppointment({
-        patientId: Number(raw.patientId) > 0 ? Number(raw.patientId) : null,
-        patientFirstName: raw.patientFirstName.trim(),
-        patientLastName: raw.patientLastName.trim(),
-        isPrivate,
-        privateReason: raw.privateReason.trim(),
-        practitioner: raw.practitioner.trim(),
-        durationMinutes: Number(raw.durationMinutes) || 30,
-        startsAt: raw.startsAt ? new Date(raw.startsAt).toISOString() : raw.startsAt,
-        reason: raw.reason,
-        status: raw.status || 'A confirmer',
-        localCalendarId: calendarForOffice?.id ?? null,
-        officeId: activeOfficeId
-      });
+      // Créneau personnel étendu : un créneau par séance sur la plage, hors horaires déjà pris.
+      const startsAtList = isPrivate
+        ? this.privateSlotRange().filter((slot) => !slot.occupied).map((slot) => `${this.selectedSlotDate()}T${slot.time}`)
+        : [raw.startsAt];
+      if (startsAtList.length === 0) {
+        this.createAppointmentError.set('Tous les horaires de cette plage sont déjà pris.');
+        this.isCreatingAppointment.set(false);
+        return;
+      }
+      for (const startsAt of startsAtList) {
+        await this.api.createAppointment({
+          patientId: Number(raw.patientId) > 0 ? Number(raw.patientId) : null,
+          patientFirstName: raw.patientFirstName.trim(),
+          patientLastName: raw.patientLastName.trim(),
+          isPrivate,
+          privateReason: raw.privateReason.trim(),
+          practitioner: raw.practitioner.trim(),
+          durationMinutes: Number(raw.durationMinutes) || 30,
+          startsAt: startsAt ? new Date(startsAt).toISOString() : startsAt,
+          reason: raw.reason,
+          status: raw.status || 'A confirmer',
+          localCalendarId: calendarForOffice?.id ?? null,
+          officeId: activeOfficeId
+        });
+      }
 
-      this.createAppointmentSuccess.set('Rendez-vous créé avec succès.');
+      this.createAppointmentSuccess.set(
+        startsAtList.length > 1 ? `${startsAtList.length} créneaux personnels créés.` : 'Rendez-vous créé avec succès.'
+      );
       setTimeout(() => {
         this.isCreatingAppointment.set(false);
         this.closeCreateModal(true);
@@ -625,6 +683,8 @@ export class AgendaPage implements OnDestroy {
     } catch (error) {
       this.createAppointmentError.set('Le rendez-vous n\'a pas pu être enregistré. Vérifiez que l\'horaire est libre, puis réessayez.');
       this.isCreatingAppointment.set(false);
+      // Une plage peut avoir été créée en partie : l'agenda affiche ce qui existe réellement.
+      if (isPrivate) void this.load();
     }
   }
 

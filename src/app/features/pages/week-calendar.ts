@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, input, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, HostListener, computed, effect, inject, input, output, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
@@ -102,6 +102,10 @@ export class WeekCalendar {
   readonly initialView = input<string>('Jour');
   readonly visibleEventsChange = output<DashboardEvent[]>();
   readonly freeSlotClick = output<{ date: string; time: string | null }>();
+  /** Plage de créneaux balayée à la souris (vues semaine et 3 jours) ; endTime est exclu. */
+  readonly slotRangeSelect = output<{ date: string; startTime: string; endTime: string }>();
+  /** Balayage en cours : jour et indices (dans timeSlots) du créneau de départ et du créneau survolé. */
+  readonly slotDrag = signal<{ day: string; from: number; to: number } | null>(null);
   readonly appointmentChanged = output<void>();
   readonly now = signal(new Date());
 
@@ -1413,6 +1417,43 @@ export class WeekCalendar {
 
     return { consultations, freeSlots, fillRate, fillWidth: `${fillRate}%` };
   });
+
+  // ── Sélection d'une plage de créneaux à la souris ─────────────────────────
+  // Au clavier, la même plage se saisit dans la fenêtre de création (champ « Jusqu'à »).
+
+  onSlotMouseDown(day: string, index: number, event: MouseEvent): void {
+    if (event.button === 0) {
+      this.slotDrag.set({ day, from: index, to: index });
+    }
+  }
+
+  onSlotMouseEnter(day: string, index: number): void {
+    const drag = this.slotDrag();
+    if (drag && drag.day === day && drag.to !== index) {
+      this.slotDrag.set({ ...drag, to: index });
+    }
+  }
+
+  isSlotInDrag(day: string, index: number): boolean {
+    const drag = this.slotDrag();
+    return !!drag && drag.day === day && drag.from !== drag.to
+      && index >= Math.min(drag.from, drag.to) && index <= Math.max(drag.from, drag.to);
+  }
+
+  @HostListener('document:mouseup')
+  onSlotDragEnd(): void {
+    const drag = this.slotDrag();
+    this.slotDrag.set(null);
+    // Un seul créneau : c'est un clic ordinaire, traité par (click).
+    if (!drag || drag.from === drag.to) return;
+    const slots = this.timeSlots();
+    const first = Math.min(drag.from, drag.to);
+    const last = Math.max(drag.from, drag.to);
+    const [h, m] = slots[last].split(':').map(Number);
+    const endMin = h * 60 + m + this.settings().slotDurationMinutes;
+    const endTime = `${String(Math.floor(endMin / 60)).padStart(2, '0')}:${String(endMin % 60).padStart(2, '0')}`;
+    this.slotRangeSelect.emit({ date: drag.day, startTime: slots[first], endTime });
+  }
 
   selectDayViewDate(date: Date): void {
     this.referenceDate.set(date);
