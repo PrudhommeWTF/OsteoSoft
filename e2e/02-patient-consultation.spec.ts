@@ -92,12 +92,10 @@ test.describe.serial('Creation patient et consultation', () => {
     await page.getByRole('button', { name: 'Enregistrer et fermer' }).click();
     await expect(page).toHaveURL(/\/patients\/\d+$/);
     await expect(page.locator('.pd-consult-card')).toHaveCount(before + 1);
-  });
 
-  test('une consultation marquee gratuite le reste apres rechargement', async ({ page }) => {
-    await page.goto('/patients');
-    await page.locator('input.pat-search-input').fill(LAST_NAME);
-    await page.getByRole('link', { name: new RegExp(LAST_NAME, 'i') }).click();
+    // Une consultation marquee gratuite le reste apres rechargement. Meme scenario que
+    // ci-dessus, et non un test a part : chaque test se reconnecte, et la suite complete
+    // doit rester sous la limite de 15 connexions par 10 minutes.
     await page.getByRole('link', { name: 'Nouvelle consultation' }).click();
     await page.locator('.cw-title-input').fill('Seance offerte');
     await page.getByRole('button', { name: 'Enregistrer et continuer' }).click();
