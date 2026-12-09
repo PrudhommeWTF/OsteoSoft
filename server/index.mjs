@@ -7992,6 +7992,7 @@ const { importWebOsteoDatabase } = createWebOsteoImport(db, {
   syncUserOffices,
   storeAntecedentTypes,
   replaceConsultationSections,
+  findOrCreatePrivatePlaceholderPatient,
   CURRENT_CONSENT_FORM_VERSION
 });
 

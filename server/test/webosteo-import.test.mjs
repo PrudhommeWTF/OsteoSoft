@@ -10,6 +10,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startTestServer, setupCleanInstance, openTestDb } from './helpers/harness.mjs';
+import { expandWeoRecurrence } from '../lib/webosteo-import.mjs';
 
 // Construit une base WebOsteo minimale (patient, consultation, facture, paiement,
 // remise chèque) et renvoie son contenu en base64.
@@ -41,6 +42,7 @@ function buildWebosteoBase64() {
            ALTER TABLE utilisateur ADD COLUMN footer TEXT; ALTER TABLE utilisateur ADD COLUMN texte_after_nom TEXT;
            ALTER TABLE utilisateur ADD COLUMN agenda_vue TEXT; ALTER TABLE utilisateur ADD COLUMN pays TEXT;
            ALTER TABLE utilisateur ADD COLUMN signature_url TEXT; UPDATE utilisateur SET signature_url = '/documents/signature/tampon.png';
+           ALTER TABLE utilisateur ADD COLUMN prestations_defaut TEXT; UPDATE utilisateur SET prestations_defaut = 'base';
            UPDATE utilisateur SET rib_banque = 'Banque Test', rib_compte = '00012345678', footer = 'Pied de page test',
              texte_after_nom = 'Ostéopathe D.O.', agenda_vue = '3jours', pays = 'FR';
            CREATE TABLE pays (id TEXT, label TEXT);
@@ -57,7 +59,9 @@ function buildWebosteoBase64() {
     ['entete_adresse1_1', '1 rue du Test'], ['entete_site_1', 'exemple.test'],
     ['objet_lettre_relance_1', 'Relance WebOsteo'], ['contenu_lettre_relance_1', 'Bonjour {$CIVILITE}'],
     ['objet_lettre_relance_2', '2ème relance'], ['contenu_lettre_relance_2', 'Deuxième relance'],
-    ['objet_lettre_patient_1', 'Exemple de lettre type'], ['contenu_lettre_patient_1', 'Modèle de démonstration']
+    ['objet_lettre_patient_1', 'Exemple de lettre type'], ['contenu_lettre_patient_1', 'Modèle de démonstration'],
+    ['agenda_duree_defaut', '45'], ['facture_force_secu', '1'], ['format_num_facture', 'AAAAMM'], ['devise', 'EUR'],
+    ['agenda_duree_creneau', '20'], ['consult_tri_decroissant', '0'], ['agenda_weekend', '1'], ['agenda_remarques_patient', 'write']
   ]) db.prepare('INSERT INTO config VALUES (?,?)').run(nom, valeur);
   db.prepare('INSERT INTO prestation VALUES (?,?,?,?,?,?)').run('base', 'Consultation WebOsteo', 60, 0, 0, 0);
   db.prepare('INSERT INTO prestation VALUES (?,?,?,?,?,?)').run('enf', 'Consultation WebOsteo pour enfant', 55, 0, 1, 0);
@@ -78,6 +82,10 @@ function buildWebosteoBase64() {
   rdv.run(1, 1, '202401151700', 'Loin', '', '', 'Dr Test');
   rdv.run(2, 1, '202401150930', 'Proche', '', '', 'Dr Test');
   rdv.run(3, 1, '202403010900', 'Supprimé', 'deleted', '', 'Dr Test');
+  // Créneau personnel sans patient, sur la journée entière, répété trois jours.
+  db.exec(`ALTER TABLE agenda ADD COLUMN allday TEXT; ALTER TABLE agenda ADD COLUMN rrule TEXT; ALTER TABLE agenda ADD COLUMN comment TEXT;
+           INSERT INTO agenda (id, patient, start_rdv, libelle, statut, createdby, allday, rrule)
+             VALUES (4, '', '202405060000', 'Congés', '', 'Dr Test', '1', 'FREQ=DAILY;INTERVAL=1;UNTIL=20240508T220000Z');`);
   // Profils et motifs : la consultation 1 est « Nourrisson », avec un motif coché et commenté.
   db.exec(`CREATE TABLE type_motif (id TEXT, nom TEXT, ordre INTEGER);
            CREATE TABLE motif (id TEXT, nom TEXT, ordre INTEGER, type TEXT);
@@ -247,7 +255,7 @@ describe('Import WebOsteo', () => {
       ['Consultation WebOsteo', 6000], ['Consultation WebOsteo pour enfant', 5500]
     ]);
     assert.equal(services.filter((s) => s.is_child === 1).length, 1);
-    assert.equal(r.body.importedSettings, filled + 1 + 2 + 1); // + le moyen de paiement « Virement »
+    assert.equal(r.body.importedSettings, filled + 1 + 2 + 1 + 3); // + « Virement », + durée, assurance et format de numéro
   });
 
   test('profils, motifs du profil et motifs cochés sont repris', async () => {
@@ -323,6 +331,14 @@ describe('Import WebOsteo', () => {
     const letter = db.prepare("SELECT file_name, mime_type, size_bytes FROM patient_documents WHERE document_ref = 'doc-weo-sortant-1'").get();
     const patientId = db.prepare('SELECT id FROM patients ORDER BY id LIMIT 1').get().id;
     db.close();
+    const dbs = openTestDb(server);
+    const office = dbs.prepare('SELECT default_session_duration_minutes d, invoice_show_insurance_fields s, invoice_hide_vat_mention v, invoice_number_format f FROM offices WHERE id = ?').get(officeId);
+    const prefs = dbs.prepare("SELECT slot_duration_minutes s, consultation_order o, show_weekend w, patient_remarks_display r FROM user_preference WHERE user_id = (SELECT id FROM users WHERE username = 'Dr Test')").get();
+    const service = dbs.prepare("SELECT default_service s FROM users WHERE username = 'Dr Test'").get().s;
+    dbs.close();
+    assert.deepEqual({ ...office }, { d: 45, s: 1, v: 0, f: 'AAAAMM-XXXX : RAZ mensuelle (déconseillé)' });
+    assert.deepEqual({ ...prefs }, { s: 20, o: 'Chronologique', w: 1, r: 'edit' });
+    assert.equal(service, 'Consultation WebOsteo');
     assert.deepEqual({ ...user }, {
       letter_footer: 'Pied de page test', name_suffix_text: 'Ostéopathe D.O.', default_agenda_view: '3 jours', country: 'France', bank: 1, iban: 1
     });
@@ -345,8 +361,18 @@ describe('Import WebOsteo', () => {
       ['2024-01-15T09:30', 'Termine', '2024-01-15T10:00'],
       ['2024-01-15T17:00', 'Confirme', null],
       ['2024-02-20T14:00', 'Termine', '2024-02-20T14:00'],
-      ['2024-03-01T09:00', 'Annule', null] // supprimé dans WebOsteo
+      ['2024-03-01T09:00', 'Annule', null], // supprimé dans WebOsteo
+      // Créneau personnel sur la journée entière, répété jusqu'au 8 mai : un rendez-vous privé par jour.
+      ['2024-05-06T08:00', 'Confirme', null], ['2024-05-07T08:00', 'Confirme', null], ['2024-05-08T08:00', 'Confirme', null]
     ]);
+    const dbp = openTestDb(server);
+    assert.equal(dbp.prepare('SELECT COUNT(*) n FROM appointments WHERE is_private = 1').get().n, 3);
+    dbp.close();
+    // Récurrences : hebdomadaire sur deux jours, une semaine sur deux, limitée par COUNT.
+    assert.deepEqual(expandWeoRecurrence('2024-01-01T09:00:00.000Z', 'FREQ=WEEKLY;BYDAY=MO,WE;INTERVAL=2;COUNT=4').map((d) => d.slice(0, 10)),
+      ['2024-01-01', '2024-01-03', '2024-01-15', '2024-01-17']);
+    assert.deepEqual(expandWeoRecurrence('2024-01-31T09:00:00.000Z', 'FREQ=YEARLY;COUNT=2').map((d) => d.slice(0, 4)), ['2024', '2025']);
+    assert.deepEqual(expandWeoRecurrence('2024-01-01T09:00:00.000Z', 'illisible'), ['2024-01-01T09:00:00.000Z']);
   });
 
   test('un second import du même fichier ne crée aucun doublon', async () => {
