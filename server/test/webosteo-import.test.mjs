@@ -75,10 +75,20 @@ function buildWebosteoBase64() {
            ALTER TABLE patient ADD COLUMN statut_marital_comment TEXT;
            ALTER TABLE patient ADD COLUMN nombre_enfant_comment TEXT;
            UPDATE patient SET statut_marital_comment = 'en instance de divorce', nombre_enfant_comment = 'jumeaux de 4 ans';
+           ALTER TABLE patient ADD COLUMN assurance TEXT;
+           ALTER TABLE patient ADD COLUMN memo TEXT;
+           ALTER TABLE patient ADD COLUMN decede_date TEXT;
+           UPDATE patient SET assurance = 'Assurance fictive 123', memo = 'rappeler', decede_date = '20240301';
+           ALTER TABLE personne ADD COLUMN numero_secu TEXT;
+           ALTER TABLE personne ADD COLUMN numero_mutuelle TEXT;
+           ALTER TABLE personne ADD COLUMN created TEXT;
+           ALTER TABLE personne ADD COLUMN updated TEXT;
+           INSERT INTO personne VALUES (90, 'patient', 1, '1 90 01 75 000 000 00', 'Ancienne mutuelle', '20230101', ''),
+                                       (91, 'patient', 1, '', 'Mutuelle fictive 456', '20240101', '');
            ALTER TABLE consultation ADD COLUMN etat_facturation TEXT;
            UPDATE consultation SET etat_facturation = 'facturee' WHERE id = 1;
            UPDATE consultation SET etat_facturation = 'non_facturable' WHERE id = 2;`);
-  db.prepare('INSERT INTO personne VALUES (?,?,?)').run(1, 'patient', 1);
+  db.prepare('INSERT INTO personne (id, type_entite, id_entite) VALUES (?,?,?)').run(1, 'patient', 1);
   db.prepare('INSERT INTO facture VALUES (?,?,?,?,?,?,?,?)').run(1, 1, '20240115', 50.0, 'paye', 'WEO-0001', 'EUR', 1);
   db.prepare('INSERT INTO facture_ligne VALUES (?,?,?,?,?,?)').run(1, 'Consultation', 1, 50.0, 0, 0);
   // Cas réels : état « payee », date avec heure (14 chiffres) et numéro en double.
@@ -215,6 +225,10 @@ describe('Import WebOsteo', () => {
     assert.match(JSON.stringify(patient.body), /"manualPreference":"Gaucher"/);
     // Commentaires familiaux, rangés dans les remarques avec leur intitulé.
     assert.match(JSON.stringify(patient.body), /Situation familiale : en instance de divorce\\nEnfants : jumeaux de 4 ans/);
+    // Assurance, mutuelle la plus récente, décès et mémo dans les remarques ; n° de sécurité sociale repris de la fiche de facturation.
+    assert.match(JSON.stringify(patient.body), /Assurance : Assurance fictive 123\\nMutuelle : Mutuelle fictive 456\\nDécès : 01\/03\/2024\\nMémo : rappeler/);
+    assert.match(JSON.stringify(patient.body), /"socialSecurityNumber":"1 90 01 75 000 000 00"/);
+    assert.match(JSON.stringify(patient.body), /"isDeceased":true/);
     assert.deepEqual(items.map((i) => [i.label, i.important]), [['Coliques', 1], ['Sommeil', 0]]);
     assert.deepEqual(profiles.find((p) => p.name === 'Nourrisson')?.reasons, ['Coliques', 'Sommeil']);
     // Le profil « Adulte » existe une seule fois, complété du motif WebOsteo.

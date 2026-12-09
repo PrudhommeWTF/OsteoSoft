@@ -227,6 +227,23 @@ export function createWebOsteoImport(db, {
 
     const paymentRecovery = buildPaymentRecoveryMap();
 
+    // Fiches de facturation (table personne) : numéros de sécurité sociale et de mutuelle
+    // en clair, une fiche par facture. La valeur non vide la plus récente l'emporte.
+    const billingCards = new Map(); // WebOsteo patient.id -> { secu?, mutuelle? }
+    try {
+      const rows = weoDb.prepare(
+        "SELECT id_entite, numero_secu, numero_mutuelle FROM personne WHERE type_entite = 'patient' "
+        + "AND (COALESCE(numero_secu, '') != '' OR COALESCE(numero_mutuelle, '') != '') "
+        + "ORDER BY COALESCE(NULLIF(updated, ''), NULLIF(created, ''), '') ASC"
+      ).all();
+      for (const /** @type {any} */ row of rows) {
+        const entry = billingCards.get(str(row.id_entite)) || {};
+        if (str(row.numero_secu)) entry.secu = str(row.numero_secu);
+        if (str(row.numero_mutuelle)) entry.mutuelle = str(row.numero_mutuelle);
+        billingCards.set(str(row.id_entite), entry);
+      }
+    } catch { /* table ou colonnes absentes : ignoré */ }
+
     /** @type {Array<{ entity: string, message: string }>} */
     const errors = [];
     /** @type {Record<string, string>} */
@@ -445,7 +462,14 @@ export function createWebOsteoImport(db, {
         const address2 = listed ? str(listed.adresse2) : '';
         const postalCode = listed ? str(listed.code_postal) : (paidAddress ? paidAddress.postalCode : '');
         const city = listed ? str(listed.ville) : (paidAddress ? paidAddress.city : '');
-        const socialSecurityNumber = listed ? str(listed.secu) : (paid && paid.secu ? str(paid.secu) : '');
+        const billingCard = billingCards.get(pid) || {};
+        const socialSecurityNumber = (
+          (listed ? str(listed.secu) : '') || (paid && paid.secu ? str(paid.secu) : '') || str(billingCard.secu)
+        ).slice(0, 32);
+        // Assurance, mutuelle, mémo et date de décès n'ont pas de champ propre dans OsteoSoft.
+        const insurance = str(wp.assurance);
+        const mutuelle = str(billingCard.mutuelle);
+        const deathDate = parseWeoDate(str(wp.decede_date).slice(0, 8));
 
         const medicalRecord = {
           // Les commentaires de WebOsteo sur la situation familiale et les enfants n'ont pas de
@@ -454,7 +478,11 @@ export function createWebOsteoImport(db, {
             str(wp.remarques_antecedents),
             str(wp.remarques),
             str(wp.statut_marital_comment) && `Situation familiale : ${str(wp.statut_marital_comment)}`,
-            str(wp.nombre_enfant_comment) && `Enfants : ${str(wp.nombre_enfant_comment)}`
+            str(wp.nombre_enfant_comment) && `Enfants : ${str(wp.nombre_enfant_comment)}`,
+            insurance && `Assurance : ${insurance}`,
+            mutuelle && mutuelle !== insurance && `Mutuelle : ${mutuelle}`,
+            deathDate && `Décès : ${deathDate.split('-').reverse().join('/')}`,
+            str(wp.memo) && `Mémo : ${str(wp.memo)}`
           ].filter(Boolean).join('\n').trim(),
           medicalHistory: '',
           consultationNote: '',
@@ -476,7 +504,7 @@ export function createWebOsteoImport(db, {
           referredBy: str(wp.envoye_par),
           // WebOsteo : « d » droitier, « g » gaucher ; « dg » (ambidextre) n'a pas d'équivalent.
           manualPreference: { d: 'Droitier', g: 'Gaucher' }[str(wp.preference_manuelle).toLowerCase()] ?? 'Non renseigne',
-          isDeceased: Number(wp.decede) === 1
+          isDeceased: Number(wp.decede) === 1 || Boolean(deathDate)
         };
 
         const inserted = db.prepare(
