@@ -97,6 +97,12 @@ describe('Routes intégration Doctolib (auth par jeton)', () => {
     const before = await q('2027-01-15T09:00:00+01:00');
     assert.equal(before.body?.exists, true);
     assert.equal(before.body?.consultationId, null, 'pas encore de consultation');
+    const agendaStatuses = async () => {
+      const dashboard = await admin.get('/api/dashboard');
+      const list = await admin.get('/api/appointments');
+      return [dashboard.body.events, list.body.appointments].map((items) => items.find((a) => a.id === r.body.appointment.id)?.status);
+    };
+    assert.deepEqual(await agendaStatuses(), ['A confirmer', 'A confirmer']);
     assert.equal((await q('2027-01-15T10:00:00+01:00')).body?.exists, false);
 
     // Une consultation du patient ce jour-là est signalée, avec son id pour le lien direct.
@@ -106,6 +112,8 @@ describe('Routes intégration Doctolib (auth par jeton)', () => {
     assert.equal(c.status, 201, c.raw?.slice(0, 300));
     assert.equal((await q('2027-01-15T09:00:00+01:00')).body?.consultationId, c.body.consultation.id);
     assert.equal((await q('2027-01-16T09:00:00+01:00')).body?.consultationId, null, 'autre jour : aucune');
+    // Dans l'agenda, le RDV n'est plus « À confirmer » une fois sa consultation créée.
+    assert.deepEqual(await agendaStatuses(), ['Termine', 'Termine']);
   });
 
   test('un jeton révoqué est refusé (401)', async () => {

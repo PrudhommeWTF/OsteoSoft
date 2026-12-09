@@ -11687,7 +11687,11 @@ app.get('/api/appointments', authMiddleware, requirePermission('read-agenda'), (
 
   const rows = db
     .prepare(
-      `SELECT a.id, a.starts_at, a.reason_cipher, a.status, a.local_calendar_id,
+      // Même règle que le tableau de bord : « À confirmer » devient « Terminé » dès qu'une consultation existe.
+      `SELECT a.id, a.starts_at, a.reason_cipher, a.local_calendar_id,
+              CASE WHEN a.status = 'A confirmer' AND (a.consultation_id IS NOT NULL OR EXISTS (
+                SELECT 1 FROM consultations c WHERE c.patient_id = a.patient_id AND date(c.started_at) = date(a.starts_at)
+              )) THEN 'Termine' ELSE a.status END AS status,
               a.is_private, a.private_label_cipher,
               p.cipher_full_name
        FROM appointments a
@@ -12236,7 +12240,9 @@ app.get('/api/dashboard', authMiddleware, requirePermission('read-dashboard'), (
 
   const appointmentRows = db
     .prepare(
-      `SELECT a.id, a.starts_at, a.reason_cipher, a.status, a.local_calendar_id,
+      // Un RDV « À confirmer » qui a sa consultation (liée, ou du même jour) est affiché « Terminé ».
+      `SELECT a.id, a.starts_at, a.reason_cipher, a.local_calendar_id,
+              CASE WHEN c.id IS NOT NULL AND a.status = 'A confirmer' THEN 'Termine' ELSE a.status END AS status,
               a.is_private, a.private_label_cipher, a.practitioner,
               a.patient_id,
               p.cipher_full_name, p.cipher_phone, p.cipher_medical_notes, p.sex,
