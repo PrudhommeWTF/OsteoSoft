@@ -5875,7 +5875,7 @@ export class SettingsPage implements OnDestroy {
         ? ` Identité en clair posée sur ${result.listing.matched}/${result.listing.total} fiche(s) via l'export.`
         : '';
       this.dataManagementSuccess.set(
-        `Import WebOsteo terminé: ${result.importedPatients} patient(s), ${result.importedConsultations} consultation(s), ${result.importedAppointments} rendez-vous, ${result.importedInvoices} facture(s), ${result.importedContacts} contact(s), ${result.importedDeposits} remise(s), ${result.updatedRelatedPeople} lien(s) de parenté.${listingNote}`
+        `Import WebOsteo terminé: ${result.importedPatients} patient(s), ${result.importedConsultations} consultation(s), ${result.importedAppointments} rendez-vous, ${result.importedInvoices} facture(s), ${result.importedContacts} contact(s), ${result.importedDeposits} remise(s), ${result.importedExpenses} dépense(s), ${result.updatedRelatedPeople} lien(s) de parenté.${listingNote}`
       );
     } catch (error) {
       if (error instanceof HttpErrorResponse) {

@@ -26,7 +26,16 @@ function buildWebosteoBase64() {
     CREATE TABLE paiement_facture (id_facture INTEGER, id_paiement INTEGER);
     CREATE TABLE remise_cheque (id INTEGER, montant_cheques REAL, date_remise TEXT, banque TEXT, reference TEXT);
     CREATE TABLE remise_especes (id INTEGER, montant REAL, date_remise TEXT);
+    CREATE TABLE operation (id INTEGER, type_operation TEXT, date_operation TEXT, nom TEXT, createdby TEXT, paiement_moyen TEXT, paiement_comment TEXT);
+    CREATE TABLE operation_prestation (operation INTEGER, libelle TEXT, quantite REAL, montant_ht REAL, tva REAL, ordre INTEGER);
   `);
+  // Deux dépenses (libellé saisi / libellé d'exemple laissé par WebOsteo) et une opération d'un autre type.
+  db.prepare('INSERT INTO operation VALUES (?,?,?,?,?,?,?)').run(10, 'depense', '20240109', 'Prlv Sepa Assurance', 'Dr Test', 'cb', '');
+  db.prepare('INSERT INTO operation_prestation VALUES (?,?,?,?,?,?)').run(10, 'Assurance pro', 1, 100, 20, 0);
+  db.prepare('INSERT INTO operation VALUES (?,?,?,?,?,?,?)').run(11, 'depense', '20240110', 'Prlv Sepa Logiciel', 'Dr Test', 'cheque', '');
+  db.prepare('INSERT INTO operation_prestation VALUES (?,?,?,?,?,?)').run(11, "Libellé de l'opération", 1, 77.75, 0, 0);
+  db.prepare('INSERT INTO operation VALUES (?,?,?,?,?,?,?)').run(12, 'recette', '20240111', 'Autre', 'Dr Test', 'cb', '');
+  db.prepare('INSERT INTO operation_prestation VALUES (?,?,?,?,?,?)').run(12, 'Autre', 1, 10, 0, 0);
   db.prepare('INSERT INTO patient VALUES (?,?,?,?,?)').run(1, 'Testpatient', 'Fictif', '19900101', 'f');
   db.prepare('INSERT INTO consultation VALUES (?,?,?,?,?,?,?)').run(1, 1, '202401151000', 'Consultation test', 'Motif fictif', 'Traitement fictif', 'Dr Test');
   db.prepare('INSERT INTO personne VALUES (?,?,?)').run(1, 'patient', 1);
@@ -65,7 +74,8 @@ function tableCounts() {
     consultations: one('SELECT COUNT(*) n FROM consultations'),
     invoices: one('SELECT COUNT(*) n FROM invoices'),
     invoicePayments: one('SELECT COUNT(*) n FROM invoice_payments'),
-    accountingDeposits: one('SELECT COUNT(*) n FROM accounting_deposits')
+    accountingDeposits: one('SELECT COUNT(*) n FROM accounting_deposits'),
+    accountingExpenses: one('SELECT COUNT(*) n FROM accounting_expenses')
   };
   db.close();
   return counts;
@@ -92,6 +102,16 @@ describe('Import WebOsteo', () => {
     assert.ok(r.body.importedInvoices >= 1, 'au moins une facture importée');
     assert.ok(r.body.importedDeposits >= 1, 'au moins une remise importée');
     assert.equal((r.body.errors ?? []).length, 0, 'aucune erreur d import');
+
+    // Dépenses : seules les opérations « depense » sont reprises, montant TTC, titre lisible.
+    assert.equal(r.body.importedExpenses, 2);
+    const db = openTestDb(server);
+    const expenses = db.prepare('SELECT title, amount_cents, payment_method, notes, occurred_at FROM accounting_expenses ORDER BY occurred_at').all();
+    db.close();
+    assert.deepEqual(expenses.map((e) => [e.title, e.amount_cents, e.payment_method, e.notes, e.occurred_at.slice(0, 10)]), [
+      ['Assurance pro', 12000, 'cb', 'Prlv Sepa Assurance', '2024-01-09'],
+      ['Prlv Sepa Logiciel', 7775, 'cheque', '', '2024-01-10']
+    ]);
   });
 
   test('un second import du même fichier ne crée aucun doublon', async () => {
