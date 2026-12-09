@@ -274,6 +274,14 @@
   &--lunch {
     background: rgba(255, 193, 7, 0.08);
   }
+
+  // Plage en cours de sélection à la souris (créneau personnel sur plusieurs créneaux).
+  &--selecting,
+  &--selecting:hover {
+    background: var(--accent-soft);
+    opacity: 1;
+    box-shadow: inset 3px 0 0 var(--accent);
+  }
 }
 
 .wc-closed-zone {

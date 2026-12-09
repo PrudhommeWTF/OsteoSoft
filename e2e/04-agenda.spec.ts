@@ -72,4 +72,46 @@ test.describe.serial('Agenda et rendez-vous', () => {
     await page.locator('.ag-modal-wrap').getByRole('button', { name: 'Annuler' }).click();
     await expect(title).toBeHidden();
   });
+
+  test('une absence sur plusieurs creneaux cree un creneau personnel par seance', async ({ page }) => {
+    await page.goto('/agenda');
+    await page.getByRole('button', { name: 'Nouveau rendez-vous' }).click();
+    await page.getByRole('button', { name: 'Créneau personnel' }).click();
+    await page.locator('#create-private-reason').fill(`Absence ${SUFFIX}`);
+    await pickCalendarDay(page, 'create-slot-date', '16');
+    await page.locator('#create-slot-time').fill('14:00');
+    await page.locator('#create-slot-end-time').fill('18:00');
+
+    // L'aide annonce le nombre de creneaux avant la creation.
+    await expect(page.locator('#create-slot-end-hint')).toContainText(/\d+ créneaux de .+ seront bloqués, de 14:00 à 18:00/);
+    await page.getByRole('button', { name: 'Créer le rendez-vous' }).click();
+    await expect(page.getByText(/^\s*\d+ créneaux personnels créés\.\s*$/)).toBeVisible();
+  });
+
+  test('balayer des creneaux en vue semaine ouvre un creneau personnel sur la plage', async ({ page }) => {
+    await page.goto('/agenda');
+    await page.getByRole('button', { name: 'Semaine', exact: true }).click();
+
+    // Premiere colonne de la semaine : du 1er au 4e creneau.
+    const slots = page.locator('.wc-day-col').first().locator('.wc-slot');
+    const start = await slots.nth(0).getAttribute('data-slot-time');
+    const from = await slots.nth(0).boundingBox();
+    const to = await slots.nth(3).boundingBox();
+    if (!from || !to || !start) throw new Error('creneaux de la grille introuvables');
+    await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 8 });
+    await expect(page.locator('.wc-slot--selecting')).toHaveCount(4);
+    await page.mouse.up();
+
+    await expect(page.locator('#create-appointment-modal-title')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Créneau personnel' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('#create-slot-time')).toHaveValue(start);
+    // Fin exclue : apres le dernier creneau balaye, donc strictement apres le debut.
+    const end = await page.locator('#create-slot-end-time').inputValue();
+    expect(end > start).toBe(true);
+
+    page.once('dialog', (dialog) => void dialog.accept());
+    await page.locator('.ag-modal-wrap').getByRole('button', { name: 'Annuler' }).click();
+  });
 });

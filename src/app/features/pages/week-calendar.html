@@ -262,10 +262,13 @@
           [attr.aria-label]="day.fullLabel + (day.isToday ? ' (aujourd\'hui)' : '')"
         >
           <!-- Lignes de créneaux -->
-          @for (slotInfo of timeSlotsWithLunch(); track slotInfo.time) {
+          @for (slotInfo of timeSlotsWithLunch(); track slotInfo.time; let slotIndex = $index) {
             <button
               type="button"
               class="wc-slot"
+              [class.wc-slot--selecting]="isSlotInDrag(day.dateStr, slotIndex)"
+              (mousedown)="onSlotMouseDown(day.dateStr, slotIndex, $event)"
+              (mouseenter)="onSlotMouseEnter(day.dateStr, slotIndex)"
               [style.height.px]="settings().displayHeight"
               [class.wc-slot--lunch]="slotInfo.isLunch"
               [class.wc-slot--full-hour]="slotInfo.isFullHour"
