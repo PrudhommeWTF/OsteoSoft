@@ -353,6 +353,16 @@
                       formControlName="invoiceMentions"
                     ></textarea>
                   </div>
+
+                  <div class="col-12 profile-horizontal-field">
+                    <label class="form-label" for="profile-default-service">Prestation proposée par défaut à la facturation</label>
+                    <select id="profile-default-service" name="default-service" class="form-select" formControlName="defaultService">
+                      <option value="Aucune prestation">Aucune prestation</option>
+                      @for (label of serviceOptions(); track label) {
+                        <option [value]="label">{{ label }}</option>
+                      }
+                    </select>
+                  </div>
                 </div>
               </div>
             </div>

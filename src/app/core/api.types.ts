@@ -51,6 +51,8 @@ export type AccessManagedUser = {
   retrocessionPercent: number;
   retrocessionRecipient: string;
   defaultAgendaView: string;
+  /** Libellé de la prestation proposée par défaut à la facturation ; « Aucune prestation » si aucune. */
+  defaultService?: string;
   defaultYearsForStatistics: number;
   invoiceMentions: string;
   includeFreeConsultations: boolean;
@@ -86,6 +88,8 @@ export type UserAccountPayload = {
   bankName: string;
   iban: string;
   defaultAgendaView: string;
+  /** Libellé de la prestation proposée par défaut à la facturation ; « Aucune prestation » si aucune. */
+  defaultService?: string;
   defaultYearsForStatistics: number;
   invoiceMentions: string;
   includeFreeConsultations: boolean;
@@ -137,6 +141,8 @@ export type ConsultationContextPayload = {
   profiles: OfficeConsultationProfile[];
   serviceTypes?: Array<{ label: string; amountHt: number; vatRate: number; displayOrder: number; isChild?: boolean }>;
   paymentMethods?: string[];
+  /** Prestation par défaut de l'utilisateur connecté. */
+  defaultService?: string;
 };
 
 export type Appointment = {

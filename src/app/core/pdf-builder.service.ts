@@ -107,6 +107,7 @@ export class PdfBuilderService {
     const writerNameSuffix = String(profile?.nameSuffixText ?? '').trim();
     const writerLine = [writerName, writerNameSuffix].filter(Boolean).join(' ');
     const officePhone = String(office?.phoneMobile ?? '').trim() || String(office?.phoneLandline ?? '').trim();
+    const officeFax = String(office?.phoneFax ?? '').trim();
     const officeEmail = String(office?.email ?? '').trim();
     const officeWebsite = String(office?.website ?? '').trim().replace(/^https?:\/\//i, '');
     const addressParts = [
@@ -149,6 +150,7 @@ export class PdfBuilderService {
     const infoLines = [
       addressLine,
       officePhone ? `Port. : ${officePhone}` : '',
+      officeFax ? `Fax : ${officeFax}` : '',
       officeEmail,
       officeWebsite
     ].filter(Boolean);
@@ -329,8 +331,11 @@ export class PdfBuilderService {
     drawSection('Informations facture', margin, y, leftInfoW, blockH, [
       `N° facture : ${invoiceNumber}`,
       `Date facture : ${this.formatShortDate(issuedAtIso)}`,
-      `N° Sécu: ${String(rawData.socialSecurityNumber ?? '').trim() || '-'}`,
-      `N° Mutuelle: ${String(rawData.insurance ?? '').trim() || '-'}`
+      // Lignes vides : imprimées seulement si le cabinet a choisi de toujours les afficher.
+      ...[['N° Sécu', rawData.socialSecurityNumber], ['N° Mutuelle', rawData.insurance]]
+        .map(([label, value]) => [label, String(value ?? '').trim()])
+        .filter(([, value]) => value || office?.alwaysShowSocialSecurityAndMutuelle)
+        .map(([label, value]) => `${label}: ${value || '-'}`)
     ]);
 
     const patientLines = [

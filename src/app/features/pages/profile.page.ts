@@ -30,6 +30,7 @@ const ACCOUNT_CONTROL_TABS: Readonly<Record<string, ProfileTab>> = {
   letterFooter: 'documents',
   signatureText: 'documents',
   invoiceMentions: 'documents',
+  defaultService: 'documents',
   defaultYearsForStatistics: 'compta',
   defaultAgendaView: 'agenda'
 };
@@ -109,6 +110,8 @@ export class ProfilePage {
   ];
 
   readonly agendaViewOptions = ['Mois', 'Semaine', '3 jours', 'Jour'] as const;
+  /** Prestations du cabinet, pour choisir celle proposée par défaut à la facturation. */
+  readonly serviceOptions = signal<string[]>([]);
 
   readonly consultationOrderOptions = ['Chronologique', 'Antichronologique'] as const;
 
@@ -137,6 +140,7 @@ export class ProfilePage {
     defaultAgendaView: ['Semaine', [Validators.maxLength(80)]],
     defaultYearsForStatistics: [5, [Validators.required, Validators.min(2), Validators.max(10)]],
     invoiceMentions: ['', [Validators.maxLength(2000)]],
+    defaultService: ['Aucune prestation', [Validators.maxLength(120)]],
     includeFreeConsultations: [true],
     showConsultationHour: [true]
   });
@@ -228,10 +232,14 @@ export class ProfilePage {
     this.error.set('');
 
     try {
-      const [profile, preferences] = await Promise.all([
+      const [profile, preferences, context] = await Promise.all([
         this.api.getMyUserProfile(),
-        this.api.getMyAgendaPreferences().catch(() => null)
+        this.api.getMyAgendaPreferences().catch(() => null),
+        this.api.getConsultationContext().catch(() => null)
       ]);
+      // La prestation enregistrée reste proposée même si elle a quitté les tarifs du cabinet.
+      this.serviceOptions.set([...new Set([...(context?.serviceTypes ?? []).map((s) => String(s.label ?? '').trim()), String(profile.defaultService ?? '').trim()])]
+        .filter((label) => label && label !== 'Aucune prestation'));
 
       this.lockedRole.set(profile.role || 'Inconnu');
       this.lockedIsActive.set(Boolean(profile.isActive));
@@ -265,6 +273,7 @@ export class ProfilePage {
         defaultAgendaView: profile.defaultAgendaView || 'Semaine',
         defaultYearsForStatistics: profile.defaultYearsForStatistics ?? 5,
         invoiceMentions: profile.invoiceMentions || '',
+        defaultService: profile.defaultService || 'Aucune prestation',
         includeFreeConsultations: profile.includeFreeConsultations ?? true,
         showConsultationHour: profile.showConsultationHour ?? true
       });
@@ -392,6 +401,7 @@ export class ProfilePage {
       defaultAgendaView: raw.defaultAgendaView.trim() || 'Semaine',
       defaultYearsForStatistics: Number(raw.defaultYearsForStatistics) || 5,
       invoiceMentions: raw.invoiceMentions.trim(),
+      defaultService: raw.defaultService.trim() || 'Aucune prestation',
       includeFreeConsultations: raw.includeFreeConsultations,
       showConsultationHour: raw.showConsultationHour
     };
