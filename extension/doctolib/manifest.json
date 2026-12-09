@@ -1,0 +1,40 @@
+{
+  "manifest_version": 3,
+  "name": "OsteoSoft - Doctolib integration",
+  "version": "0.1.0",
+  "description": "Ajoute un bouton « Créer dans OsteoSoft » sur vos rendez-vous Doctolib Pro.",
+  "permissions": ["storage"],
+  "host_permissions": ["https://pro.doctolib.fr/*"],
+  "optional_host_permissions": ["http://*/*", "https://*/*"],
+  "background": {
+    "service_worker": "src/background.js"
+  },
+  "options_page": "src/options.html",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png",
+    "512": "icons/icon-512.png"
+  },
+  "action": {
+    "default_title": "Ouvrir OsteoSoft (réglages : clic droit → Options)",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": ["https://pro.doctolib.fr/*"],
+      "js": ["src/content.js"],
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": ["src/injected.js"],
+      "matches": ["https://pro.doctolib.fr/*"]
+    }
+  ]
+}

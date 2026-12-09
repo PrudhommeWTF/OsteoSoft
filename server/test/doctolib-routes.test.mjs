@@ -80,6 +80,40 @@ describe('Routes intégration Doctolib (auth par jeton)', () => {
       officeId
     });
     assert.equal(r.status, 201, r.raw?.slice(0, 300));
+
+    // Re-clic : même patient, même instant (écrit en UTC) -> refusé, pas de doublon.
+    const again = await bearer('POST', '/api/appointments', {
+      patientId,
+      startsAt: '2027-01-15T08:00:00Z',
+      status: 'A confirmer',
+      reason: 'Import Doctolib',
+      officeId
+    });
+    assert.equal(again.status, 409, again.raw?.slice(0, 300));
+
+    // Pré-vérification à l'ouverture du RDV : présent à cet instant, absent une heure après.
+    const q = (startsAt) => bearer('GET',
+      `/api/integrations/doctolib/appointment-exists?patientId=${patientId}&startsAt=${encodeURIComponent(startsAt)}`);
+    const before = await q('2027-01-15T09:00:00+01:00');
+    assert.equal(before.body?.exists, true);
+    assert.equal(before.body?.consultationId, null, 'pas encore de consultation');
+    const agendaStatuses = async () => {
+      const dashboard = await admin.get('/api/dashboard');
+      const list = await admin.get('/api/appointments');
+      return [dashboard.body.events, list.body.appointments].map((items) => items.find((a) => a.id === r.body.appointment.id)?.status);
+    };
+    assert.deepEqual(await agendaStatuses(), ['A confirmer', 'A confirmer']);
+    assert.equal((await q('2027-01-15T10:00:00+01:00')).body?.exists, false);
+
+    // Une consultation du patient ce jour-là est signalée, avec son id pour le lien direct.
+    const c = await admin.post(`/api/patients/${patientId}/consultations`, {
+      startedAt: '2027-01-15T08:05:00.000Z', officeId
+    });
+    assert.equal(c.status, 201, c.raw?.slice(0, 300));
+    assert.equal((await q('2027-01-15T09:00:00+01:00')).body?.consultationId, c.body.consultation.id);
+    assert.equal((await q('2027-01-16T09:00:00+01:00')).body?.consultationId, null, 'autre jour : aucune');
+    // Dans l'agenda, le RDV n'est plus « À confirmer » une fois sa consultation créée.
+    assert.deepEqual(await agendaStatuses(), ['Termine', 'Termine']);
   });
 
   test('un jeton révoqué est refusé (401)', async () => {

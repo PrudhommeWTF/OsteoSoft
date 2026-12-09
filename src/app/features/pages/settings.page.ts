@@ -3,6 +3,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { environment } from '../../../environments/environment';
 
 import { ApiService } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
@@ -488,6 +489,10 @@ export class SettingsPage implements OnDestroy {
   readonly doctolibCreatedToken = signal<string | null>(null);
   readonly doctolibCopied = signal(false);
   readonly doctolibError = signal('');
+  // Paquet d'extension proposé au téléchargement, avec sa procédure d'installation.
+  readonly doctolibBrowser = signal<'chrome' | 'safari'>('chrome');
+  // Adresse à saisir dans l'extension : celle de l'API (identique à l'interface hors développement).
+  readonly doctolibServerUrl = new URL(environment.apiUrl, window.location.origin).origin;
   readonly activeCleanupTabId = signal<DataCleanupKind>('cities');
   readonly cleanupRows = signal<DataCleanupRow[]>([]);
   readonly cleanupDoctorSuggestions = signal<string[]>([]);

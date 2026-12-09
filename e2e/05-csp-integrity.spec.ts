@@ -1,4 +1,8 @@
+import { readFileSync } from 'node:fs';
+
 import { test, expect } from '@playwright/test';
+
+import { ensureLoggedIn } from './helpers/app';
 
 // Parcours 5 : integrite CSP / feuille de style du frontend servi par l'API.
 //
@@ -44,4 +48,25 @@ test('le frontend se charge sans violation CSP et avec ses styles', async ({ pag
   expect(failedCss, failedCss.join(' || ')).toHaveLength(0);
   expect(mainCssMedia === '' || mainCssMedia === 'all').toBeTruthy();
   expect(bsPrimary.length).toBeGreaterThan(0);
+});
+
+// Réglages → Intégrations : les deux paquets de l'extension Doctolib se téléchargent, chacun avec sa procédure.
+test('l extension Doctolib se telecharge pour Chrome / Edge et pour Safari', async ({ page }) => {
+  await ensureLoggedIn(page);
+  await page.goto('/parametres?section=integrations');
+
+  await expect(page.locator('#doctolib-server-url')).toHaveText(new URL(page.url()).origin);
+
+  await expect(page.locator('#doctolib-install-chrome')).toContainText('Charger l\'extension non empaquetée');
+  const chrome = page.waitForEvent('download');
+  await page.getByRole('link', { name: /Télécharger l'extension pour Chrome/ }).click();
+  expect((await chrome).suggestedFilename()).toBe('osteosoft-doctolib-chrome.zip');
+
+  await page.getByText('Safari (Mac)').click();
+  await expect(page.locator('#doctolib-install-safari')).toContainText('Autoriser les extensions non signées');
+  const safari = page.waitForEvent('download');
+  await page.getByRole('link', { name: /Télécharger l'extension pour Safari/ }).click();
+  const file = await (await safari).path();
+  // Un vrai zip, pas la page d'accueil renvoyée par défaut pour une adresse inconnue.
+  expect(readFileSync(file).subarray(0, 2).toString()).toBe('PK');
 });
