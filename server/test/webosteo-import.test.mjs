@@ -41,6 +41,8 @@ function buildWebosteoBase64() {
   db.prepare('INSERT INTO personne VALUES (?,?,?)').run(1, 'patient', 1);
   db.prepare('INSERT INTO facture VALUES (?,?,?,?,?,?,?,?)').run(1, 1, '20240115', 50.0, 'paye', 'WEO-0001', 'EUR', 1);
   db.prepare('INSERT INTO facture_ligne VALUES (?,?,?,?,?,?)').run(1, 'Consultation', 1, 50.0, 0, 0);
+  // Cas réels : état « payee », date avec heure (14 chiffres) et numéro en double.
+  db.prepare('INSERT INTO facture VALUES (?,?,?,?,?,?,?,?)').run(2, 1, '20240116103000', 60.0, 'payee', 'WEO-0001', 'EUR', null);
   db.prepare('INSERT INTO paiement VALUES (?,?,?,?,?,?,?)').run(1, '20240115', 50.0, 'cheque', 'Banque Test', '12345', 1);
   db.prepare('INSERT INTO paiement_facture VALUES (?,?)').run(1, 1);
   db.prepare('INSERT INTO remise_cheque VALUES (?,?,?,?,?)').run(1, 50.0, '20240116', 'Banque Test', 'REM-0001');
@@ -102,6 +104,14 @@ describe('Import WebOsteo', () => {
     assert.ok(r.body.importedInvoices >= 1, 'au moins une facture importée');
     assert.ok(r.body.importedDeposits >= 1, 'au moins une remise importée');
     assert.equal((r.body.errors ?? []).length, 0, 'aucune erreur d import');
+
+    // Factures : la seconde garde son numéro, suffixé, et les deux sont réglées.
+    const dbf = openTestDb(server);
+    const invoices = dbf.prepare('SELECT invoice_number, status, substr(issued_at, 1, 10) AS day FROM invoices ORDER BY id').all();
+    dbf.close();
+    assert.deepEqual(invoices.map((i) => [i.invoice_number, i.status, i.day]), [
+      ['WEO-0001', 'payee', '2024-01-15'], ['WEO-0001-2', 'payee', '2024-01-16']
+    ]);
 
     // Dépenses : seules les opérations « depense » sont reprises, montant TTC, titre lisible.
     assert.equal(r.body.importedExpenses, 2);

@@ -702,6 +702,9 @@ export function createWebOsteoImport(db, {
       paiementsByFacture.get(key).push(pf);
     }
 
+    // Numéros déjà pris (toutes origines) : WebOsteo contient de vrais doublons de numéro.
+    const usedInvoiceNumbers = new Set(db.prepare('SELECT invoice_number FROM invoices').all().map((/** @type {any} */ r) => String(r.invoice_number)));
+
     for (const wf of weoFactures) {
       try {
         // Find patient via personne
@@ -712,19 +715,26 @@ export function createWebOsteoImport(db, {
         }
         if (!patientId) continue;
 
-        const issuedAt = parseWeoDate(wf.date_facture);
+        // date_facture vaut YYYYMMDD ou YYYYMMDDHHMMSS selon la version de WebOsteo.
+        const issuedAt = parseWeoDate(str(wf.date_facture).slice(0, 8));
         if (!issuedAt) continue;
 
         const amountCents = Math.round(num(wf.montant_ttc) * 100);
         const etatPaiement = str(wf.etat_paiement).toLowerCase();
         const etat = str(wf.etat).toLowerCase();
         let invoiceStatus = 'impayee';
-        if (etatPaiement === 'paye') invoiceStatus = 'payee';
-        else if (etat === 'annulee') invoiceStatus = 'annulee';
+        // « payee » (ou « paye » dans d'anciens schémas) ; un trop-perçu est une facture réglée.
+        if (etatPaiement.startsWith('paye') || etatPaiement === 'troppercu') invoiceStatus = 'payee';
+        // Un avoir (montant négatif) solde la facture qu'il annule : ce n'est pas un impayé.
+        else if (etat === 'annulee' || str(wf.famille).toLowerCase() === 'avoirs') invoiceStatus = 'annulee';
 
         const consultationId = weoConsultationIdToOsteoId.get(str(wf.id_consultation)) ?? null;
         // Use formatted number if available, otherwise raw number, otherwise generate unique fallback
-        const invoiceNumber = str(wf.numero_formatte) || str(wf.numero) || `WEO-${str(wf.id)}`;
+        const baseInvoiceNumber = str(wf.numero_formatte) || str(wf.numero) || `WEO-${str(wf.id)}`;
+        // Le numéro est unique dans OsteoSoft : un doublon WebOsteo garde son numéro, suffixé (-2, -3…).
+        let invoiceNumber = baseInvoiceNumber;
+        for (let n = 2; usedInvoiceNumbers.has(invoiceNumber); n += 1) invoiceNumber = `${baseInvoiceNumber}-${n}`;
+        usedInvoiceNumbers.add(invoiceNumber);
         // mode_paiement does not exist on the facture table in WebOsteo — derive from the first payment record
         const firstPfEntry = paiementsByFacture.get(str(wf.id))?.[0];
         const firstPaiementData = firstPfEntry ? paiementById.get(str(firstPfEntry.id_paiement)) : null;
