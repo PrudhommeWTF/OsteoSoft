@@ -96,6 +96,23 @@ function buildWebosteoBase64() {
   db.prepare('INSERT INTO paiement VALUES (?,?,?,?,?,?,?)').run(1, '20240115', 50.0, 'cheque', 'Banque Test', '12345', 1);
   db.prepare('INSERT INTO paiement_facture VALUES (?,?)').run(1, 1);
   db.prepare('INSERT INTO remise_cheque VALUES (?,?,?,?,?)').run(1, 50.0, '20240116', 'Banque Test', 'REM-0001');
+  // Avoir, rétrocession, commentaire interne, n° de chèque, facture d'un patient supprimé, facture sans date.
+  db.exec(`ALTER TABLE facture ADD COLUMN etat TEXT; ALTER TABLE facture ADD COLUMN famille TEXT;
+           ALTER TABLE facture ADD COLUMN id_facture_origine INTEGER; ALTER TABLE facture ADD COLUMN commentaire_interne TEXT;
+           ALTER TABLE facture ADD COLUMN retro_taux REAL; ALTER TABLE facture ADD COLUMN retro_destinataire TEXT;
+           ALTER TABLE facture ADD COLUMN date_consultation TEXT;
+           ALTER TABLE paiement ADD COLUMN reference TEXT;
+           UPDATE paiement SET reference = 'CHQ-777', cheque_emetteur = 'M. Payeur';
+           UPDATE facture SET retro_taux = 30, retro_destinataire = 'Dr Test', commentaire_interne = 'note interne' WHERE id = 1;
+           INSERT INTO facture (id, personne_client, date_facture, montant_ttc, etat_paiement, numero_formatte, etat)
+             VALUES (3, 1, '20240201', 70, 'attente', 'WEO-0003', 'annulee');
+           INSERT INTO facture (id, personne_client, date_facture, montant_ttc, numero_formatte, etat, famille, id_facture_origine)
+             VALUES (4, 1, '20240202', -70, 'AV-0001', 'finalisee', 'avoirs', 3);
+           INSERT INTO personne (id, type_entite, id_entite) VALUES (50, 'patient', 999);
+           INSERT INTO facture (id, personne_client, date_facture, montant_ttc, etat_paiement, numero_formatte)
+             VALUES (5, 50, '20200303', 45, 'payee', 'WEO-0005');
+           INSERT INTO facture (id, personne_client, date_facture, montant_ttc, etat_paiement, numero_formatte, date_consultation)
+             VALUES (6, 1, '', 40, 'payee', 'WEO-0006', '202404041000');`);
   // remise_especes reste vide, mais doit exister pour l'approche deux-tables.
   db.close();
   const b64 = readFileSync(p).toString('base64');
@@ -171,7 +188,10 @@ describe('Import WebOsteo', () => {
     const invoices = dbf.prepare('SELECT invoice_number, status, substr(issued_at, 1, 10) AS day FROM invoices ORDER BY id').all();
     dbf.close();
     assert.deepEqual(invoices.map((i) => [i.invoice_number, i.status, i.day]), [
-      ['WEO-0001', 'payee', '2024-01-15'], ['WEO-0001-2', 'payee', '2024-01-16']
+      ['WEO-0001', 'payee', '2024-01-15'], ['WEO-0001-2', 'payee', '2024-01-16'],
+      ['WEO-0003', 'annulee', '2024-02-01'], ['AV-0001', 'annulee', '2024-02-02'],
+      ['WEO-0005', 'payee', '2020-03-03'], // patient supprimé dans WebOsteo
+      ['WEO-0006', 'payee', '2024-04-04'] // sans date de facture : date de la consultation
     ]);
 
     // Dépenses : seules les opérations « depense » sont reprises, montant TTC, titre lisible.
@@ -258,6 +278,24 @@ describe('Import WebOsteo', () => {
     assert.equal((await admin.put(`/api/consultations/${free.id}/billable`, { notBillable: 'oui' })).status, 400);
   });
 
+  test('avoirs, rétrocession, commentaire interne, chèque et factures de patients supprimés sont repris', async () => {
+    const db = openTestDb(server);
+    const id = (number) => db.prepare('SELECT id FROM invoices WHERE invoice_number = ?').get(number).id;
+    const meta = db.prepare("SELECT retrocession_percent p, retrocession_recipient r FROM accounting_operation_meta WHERE source_type = 'invoice'").all();
+    const payment = db.prepare('SELECT cheque_number, reference, notes FROM invoice_payments WHERE invoice_id = ?').get(id('WEO-0001'));
+    const holders = db.prepare('SELECT COUNT(*) n FROM patients p JOIN invoices i ON i.patient_id = p.id WHERE i.invoice_number = ?').get('WEO-0005').n;
+    const ids = { first: id('WEO-0001'), cancelled: id('WEO-0003'), creditNote: id('AV-0001') };
+    db.close();
+    assert.equal(meta.length, 1);
+    assert.equal(meta[0].p, 30);
+    assert.deepEqual([payment.cheque_number, payment.reference, payment.notes], ['CHQ-777', 'CHQ-777', 'Émetteur : M. Payeur']);
+    assert.equal(holders, 1);
+    const notes = async (invoiceId) => JSON.stringify((await admin.get(`/api/billing/invoices/${invoiceId}`)).body);
+    assert.match(await notes(ids.first), /note interne/);
+    assert.match(await notes(ids.cancelled), /Annulée par l'avoir AV-0001/);
+    assert.match(await notes(ids.creditNote), /Avoir annulant la facture WEO-0003/);
+  });
+
   test('les consultations sont rattachées à l agenda, ou y reçoivent un rendez-vous', () => {
     const db = openTestDb(server);
     const rows = db.prepare(
@@ -268,7 +306,8 @@ describe('Import WebOsteo', () => {
     assert.deepEqual(rows, [
       ['2024-01-15T09:30', 'Termine', '2024-01-15T10:00'],
       ['2024-01-15T17:00', 'Confirme', null],
-      ['2024-02-20T14:00', 'Termine', '2024-02-20T14:00']
+      ['2024-02-20T14:00', 'Termine', '2024-02-20T14:00'],
+      ['2024-03-01T09:00', 'Annule', null] // supprimé dans WebOsteo
     ]);
   });
 
