@@ -243,6 +243,7 @@ export function createWebOsteoImport(db, {
     let importedInvoices = 0;
     let importedContacts = 0;
     let importedDeposits = 0;
+    let importedExpenses = 0;
     let importedDocuments = 0;
     let updatedRelatedPeople = 0;
 
@@ -302,6 +303,8 @@ export function createWebOsteoImport(db, {
       // import créerait des doublons (elles n'ont ni identifiant source ni upsert).
       // Les accounting_deposit_items disparaissent par cascade (ON DELETE CASCADE).
       db.prepare('DELETE FROM accounting_deposits WHERE office_id = ?').run(officeId);
+      // Même raison pour les dépenses : pas d'identifiant source, donc remplacement.
+      db.prepare('DELETE FROM accounting_expenses WHERE office_id = ?').run(officeId);
 
     // ---- Utilisateurs ----
     for (const wu of weoUsers) {
@@ -1094,6 +1097,57 @@ export function createWebOsteoImport(db, {
         }
       }
     }
+
+    // ---- Dépenses (comptabilité) ----
+    // WebOsteo : table operation (type_operation = 'depense') + ses lignes operation_prestation.
+    // Les deux tables sont absentes des anciens schémas : dans ce cas, rien à importer.
+    let weoOperations = [];
+    let weoOperationLines = [];
+    try {
+      weoOperations = weoDb.prepare('SELECT * FROM operation').all();
+      weoOperationLines = weoDb.prepare('SELECT * FROM operation_prestation').all();
+    } catch { /* tables absentes */ }
+
+    const linesByOperation = new Map();
+    for (const line of weoOperationLines) {
+      const key = str(line.operation);
+      if (!linesByOperation.has(key)) linesByOperation.set(key, []);
+      linesByOperation.get(key).push(line);
+    }
+
+    for (const op of weoOperations) {
+      try {
+        if (str(op.type_operation).toLowerCase() !== 'depense') continue;
+        const occurredAt = parseWeoDate(op.date_operation);
+        if (!occurredAt) continue;
+
+        const lines = linesByOperation.get(str(op.id)) ?? [];
+        const amountCents = Math.round(
+          lines.reduce((/** @type {number} */ sum, /** @type {any} */ line) => sum + num(line.quantite || 1) * num(line.montant_ht) * (1 + num(line.tva) / 100), 0) * 100
+        );
+        if (amountCents <= 0) continue;
+
+        // Le libellé de la ligne est le nom donné par le praticien ; WebOsteo y laisse son
+        // texte d'exemple quand il n'a pas été rempli. « nom » est l'intitulé du relevé bancaire.
+        const bankLabel = str(op.nom);
+        const lineLabel = lines.map((/** @type {any} */ line) => str(line.libelle)).filter((/** @type {string} */ label) => label && label !== 'Libellé de l\'opération').join(', ');
+        const title = (lineLabel || bankLabel || 'Dépense').slice(0, 200);
+        const notes = [lineLabel ? bankLabel : '', str(op.paiement_comment)].filter(Boolean).join(' — ');
+
+        const createdByLogin = str(op.createdby);
+        const ownerUser = createdByLogin ? db.prepare('SELECT id FROM users WHERE username = ?').get(createdByLogin) : null;
+        const ownerUserId = ownerUser ? ownerUser.id : null;
+
+        db.prepare(
+          `INSERT INTO accounting_expenses
+            (occurred_at, office_id, owner_user_id, title, amount_cents, currency, payment_method, notes, created_by)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        ).run(`${occurredAt}T10:00:00.000Z`, officeId, ownerUserId, title, amountCents, 'EUR', str(op.paiement_moyen), notes, ownerUserId);
+        importedExpenses += 1;
+      } catch (err) {
+        errors.push({ entity: 'depense', message: `ID ${str(op.id ?? '')}: ${err instanceof Error ? err.message : 'Erreur'}` });
+      }
+    }
     })(); // end of atomic import transaction
 
     return {
@@ -1104,6 +1158,7 @@ export function createWebOsteoImport(db, {
       importedInvoices,
       importedContacts,
       importedDeposits,
+      importedExpenses,
       importedDocuments,
       updatedRelatedPeople,
       errors,

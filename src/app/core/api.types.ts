@@ -1297,6 +1297,7 @@ export type WebosteoImportResult = {
   importedInvoices: number;
   importedContacts: number;
   importedDeposits: number;
+  importedExpenses: number;
   importedDocuments: number;
   updatedRelatedPeople: number;
   // Nombre total de lignes en erreur ; errors en liste au plus 100 d'entre elles.
