@@ -448,7 +448,14 @@ export function createWebOsteoImport(db, {
         const socialSecurityNumber = listed ? str(listed.secu) : (paid && paid.secu ? str(paid.secu) : '');
 
         const medicalRecord = {
-          generalRemarks: [str(wp.remarques_antecedents), str(wp.remarques)].filter(Boolean).join('\n').trim(),
+          // Les commentaires de WebOsteo sur la situation familiale et les enfants n'ont pas de
+          // champ propre : ils rejoignent les remarques, précédés de leur intitulé.
+          generalRemarks: [
+            str(wp.remarques_antecedents),
+            str(wp.remarques),
+            str(wp.statut_marital_comment) && `Situation familiale : ${str(wp.statut_marital_comment)}`,
+            str(wp.nombre_enfant_comment) && `Enfants : ${str(wp.nombre_enfant_comment)}`
+          ].filter(Boolean).join('\n').trim(),
           medicalHistory: '',
           consultationNote: '',
           relatedPeople: '',
