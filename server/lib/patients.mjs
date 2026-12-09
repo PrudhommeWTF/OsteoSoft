@@ -38,6 +38,8 @@ export function normalizeOfficeConsultationProfiles(/** @type {any} */ rawProfil
         id,
         name,
         reasons,
+        // Prestation liée, désignée par son libellé (clé des prestations côté facturation) ; '' = aucune.
+        serviceLabel: String(profile.serviceLabel ?? '').trim().slice(0, 200),
         displayOrder: index + 1
       };
     })

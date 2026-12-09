@@ -116,6 +116,8 @@ type EditableConsultationProfile = {
   id: string;
   name: string;
   reasons: EditableConsultationReason[];
+  /** tempKey de la prestation liée ('' = aucune) : insensible au renommage en cours de saisie. */
+  serviceTempKey: string;
 };
 
 type EditableOfficeUserDelegation = {
@@ -1794,6 +1796,13 @@ export class SettingsPage implements OnDestroy {
   updateServiceTypeLabel(tempKey: string, value: string): void {
     this.serviceTypes.update((items) =>
       items.map((item) => (item.tempKey === tempKey ? { ...item, label: value } : item))
+    );
+  }
+
+  /** Une seule tarification enfant par cabinet : cocher une ligne décoche les autres. */
+  setChildServiceType(tempKey: string, checked: boolean): void {
+    this.serviceTypes.update((items) =>
+      items.map((item) => ({ ...item, isChild: checked && item.tempKey === tempKey }))
     );
   }
 
@@ -4236,7 +4245,8 @@ export class SettingsPage implements OnDestroy {
           tempKey: this.createTempKey('profile'),
           id: this.createTempKey('profile-id'),
           name: `Profil ${nextIndex}`,
-          reasons: []
+          reasons: [],
+          serviceTempKey: ''
         }
       ];
     });
@@ -4402,6 +4412,14 @@ export class SettingsPage implements OnDestroy {
     }
 
     this.consultationProfiles.update((profiles) => profiles.filter((profile) => profile.tempKey !== profileTempKey));
+  }
+
+  updateConsultationProfileService(profileTempKey: string, serviceTempKey: string): void {
+    this.consultationProfiles.update((profiles) =>
+      profiles.map((profile) =>
+        profile.tempKey === profileTempKey ? { ...profile, serviceTempKey } : profile
+      )
+    );
   }
 
   updateConsultationProfileName(profileTempKey: string, value: string): void {
@@ -4994,6 +5012,7 @@ export class SettingsPage implements OnDestroy {
           amountHt: Number(item?.amountHt) || 0,
           vatRate: 0,
           displayOrder: index + 1,
+          isChild: item?.isChild === true,
           tempKey: this.createTempKey('srv')
         }))
         : []
@@ -5376,7 +5395,8 @@ export class SettingsPage implements OnDestroy {
         label: item.label.trim(),
         amountHt: Number(item.amountHt) || 0,
         vatRate: Number(item.vatRate) || 0,
-        displayOrder: index + 1
+        displayOrder: index + 1,
+        isChild: item.isChild === true
       })),
       paymentMethods: this.paymentMethods().map((item, index) => ({
         id: typeof item.id === 'number' && item.id > 0 ? item.id : null,
@@ -5623,10 +5643,14 @@ export class SettingsPage implements OnDestroy {
       return [];
     }
 
+    // Les prestations du cabinet sont chargées avant ses profils : le libellé enregistré
+    // est converti en tempKey de la ligne correspondante.
+    const serviceTypes = this.serviceTypes();
     return profiles.map((profile, profileIndex) => ({
       tempKey: this.createTempKey('profile'),
       id: String(profile?.id ?? '').trim() || this.createTempKey('profile-id'),
       name: String(profile?.name ?? '').trim() || `Profil ${profileIndex + 1}`,
+      serviceTempKey: serviceTypes.find((item) => item.label.trim() === String(profile?.serviceLabel ?? '').trim() && item.label.trim())?.tempKey ?? '',
       reasons: Array.isArray(profile?.reasons)
         ? profile.reasons.map((reason, reasonIndex) => ({
           tempKey: this.createTempKey('reason'),
@@ -5637,10 +5661,13 @@ export class SettingsPage implements OnDestroy {
   }
 
   private toOfficeConsultationProfiles(): OfficeConsultationProfile[] {
+    const serviceTypes = this.serviceTypes();
     return this.consultationProfiles()
       .map((profile, profileIndex) => ({
         id: profile.id,
         name: profile.name.trim() || `Profil ${profileIndex + 1}`,
+        // Prestation supprimée entre-temps : le lien retombe à « aucune ».
+        serviceLabel: serviceTypes.find((item) => item.tempKey === profile.serviceTempKey)?.label.trim() ?? '',
         reasons: profile.reasons
           .map((reason) => reason.label.trim())
           .filter((reason) => reason.length > 0),

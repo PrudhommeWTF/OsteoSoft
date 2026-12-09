@@ -2133,6 +2133,7 @@
                                           <tr>
                                             <th scope="col">Nom de la prestation</th>
                                             <th scope="col">Montant HT</th>
+                                            <th scope="col">Tarif enfant</th>
                                             <th scope="col" class="text-end">Actions</th>
                                           </tr>
                                         </thead>
@@ -2144,6 +2145,9 @@
                                               </td>
                                               <td>
                                                 <input type="number" autocomplete="off" inputmode="decimal" class="form-control form-control-sm" step="0.01" min="0" aria-label="Montant hors taxes" [value]="serviceType.amountHt" (input)="updateServiceTypeAmount(serviceType.tempKey, $any($event.target).value || '0')" />
+                                              </td>
+                                              <td>
+                                                <input type="checkbox" class="form-check-input" [attr.aria-label]="'Tarif enfant : ' + serviceType.label" [checked]="serviceType.isChild === true" (change)="setChildServiceType(serviceType.tempKey, $any($event.target).checked)" />
                                               </td>
                                               <td class="text-end">
                                                 <button type="button" class="btn btn-sm btn-outline-danger" (click)="removeServiceType(serviceType.tempKey)" aria-label="Supprimer la prestation" title="Supprimer la prestation" bsTooltip>
@@ -2365,6 +2369,13 @@
                                         </button>
                                       </div>
                                       <div class="card-body p-2">
+                                        <label class="form-label small mb-1" [attr.for]="'profile-service-create-' + profile.tempKey">Prestation proposée par défaut</label>
+                                        <select class="form-select form-select-sm mb-2" [id]="'profile-service-create-' + profile.tempKey" (change)="updateConsultationProfileService(profile.tempKey, $any($event.target).value)">
+                                          <option value="" [selected]="!profile.serviceTempKey">Aucune</option>
+                                          @for (serviceType of serviceTypes(); track serviceType.tempKey) {
+                                            <option [value]="serviceType.tempKey" [selected]="serviceType.tempKey === profile.serviceTempKey">{{ serviceType.label }}</option>
+                                          }
+                                        </select>
                                         @if (profile.reasons.length === 0) {
                                           <div class="p-3 text-muted small text-center">
                                             Aucun motif dans ce profil. Utilisez le bouton + ci-dessus pour en ajouter.
@@ -2622,6 +2633,7 @@
                                           <th scope="col">Nom de la prestation</th>
                                           <th scope="col">Montant HT</th>
                                           <th scope="col">TVA</th>
+                                          <th scope="col">Tarif enfant</th>
                                           <th scope="col" class="text-end">Actions</th>
                                         </tr>
                                       </thead>
@@ -2640,6 +2652,9 @@
                                                   <option [value]="rate">{{ rate }}&nbsp;%</option>
                                                 }
                                               </select>
+                                            </td>
+                                            <td>
+                                              <input type="checkbox" class="form-check-input" [attr.aria-label]="'Tarif enfant : ' + serviceType.label" [checked]="serviceType.isChild === true" (change)="setChildServiceType(serviceType.tempKey, $any($event.target).checked)" />
                                             </td>
                                             <td class="text-end">
                                               <div class="d-inline-flex gap-1">
@@ -3284,6 +3299,13 @@
                                       </button>
                                     </div>
                                     <div class="card-body p-2">
+                                      <label class="form-label small mb-1" [attr.for]="'profile-service-edit-' + profile.tempKey">Prestation proposée par défaut</label>
+                                      <select class="form-select form-select-sm mb-2" [id]="'profile-service-edit-' + profile.tempKey" (change)="updateConsultationProfileService(profile.tempKey, $any($event.target).value)">
+                                        <option value="" [selected]="!profile.serviceTempKey">Aucune</option>
+                                        @for (serviceType of serviceTypes(); track serviceType.tempKey) {
+                                          <option [value]="serviceType.tempKey" [selected]="serviceType.tempKey === profile.serviceTempKey">{{ serviceType.label }}</option>
+                                        }
+                                      </select>
                                       @if (profile.reasons.length === 0) {
                                         <div class="p-3 text-muted small text-center">
                                           Aucun motif dans ce profil. Utilisez le bouton + ci-dessus pour en ajouter.

@@ -135,7 +135,7 @@ export type ConsultationContextPayload = {
   officeName: string | null;
   practitioners: Practitioner[];
   profiles: OfficeConsultationProfile[];
-  serviceTypes?: Array<{ label: string; amountHt: number; vatRate: number; displayOrder: number }>;
+  serviceTypes?: Array<{ label: string; amountHt: number; vatRate: number; displayOrder: number; isChild?: boolean }>;
   paymentMethods?: string[];
 };
 
@@ -1182,6 +1182,8 @@ export type ServiceTypeSetting = {
   amountHt: number;
   vatRate: number;
   displayOrder: number;
+  /** Tarification enfant : une seule par cabinet. */
+  isChild?: boolean;
 };
 
 export type PaymentMethodSetting = {
@@ -1393,6 +1395,8 @@ export type OfficeConsultationProfile = {
   id: string;
   name: string;
   reasons: string[];
+  /** Libellé de la prestation proposée par défaut pour ce profil ; vide = aucune. */
+  serviceLabel?: string;
   displayOrder: number;
 };
 
