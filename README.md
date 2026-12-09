@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="public/logo-osteosoft.svg" alt="OsteoSoft" width="96">
+  <img src="public/favicon.svg" alt="OsteoSoft" width="96">
 </p>
 
 <h1 align="center">OsteoSoft</h1>
