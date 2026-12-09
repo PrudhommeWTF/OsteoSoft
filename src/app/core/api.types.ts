@@ -1298,6 +1298,8 @@ export type WebosteoImportResult = {
   importedContacts: number;
   importedDeposits: number;
   importedExpenses: number;
+  // Paramètres du cabinet repris (champs vides remplis, lettres types et tarifs ajoutés).
+  importedSettings: number;
   importedDocuments: number;
   updatedRelatedPeople: number;
   // Nombre total de lignes en erreur ; errors en liste au plus 100 d'entre elles.

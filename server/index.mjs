@@ -8123,6 +8123,7 @@ app.post('/api/data-management/webosteo-import', heavyOperationLimiter, authMidd
       importedContacts: result.importedContacts,
       importedDeposits: result.importedDeposits,
       importedExpenses: result.importedExpenses,
+      importedSettings: result.importedSettings,
       importedDocuments: result.importedDocuments,
       updatedRelatedPeople: result.updatedRelatedPeople,
       errorCount: result.errors.length,
@@ -8138,6 +8139,7 @@ app.post('/api/data-management/webosteo-import', heavyOperationLimiter, authMidd
       importedContacts: result.importedContacts,
       importedDeposits: result.importedDeposits,
       importedExpenses: result.importedExpenses,
+      importedSettings: result.importedSettings,
       importedDocuments: result.importedDocuments,
       updatedRelatedPeople: result.updatedRelatedPeople,
       // errorCount = total reel ; errors est tronque a 100 pour la reponse.

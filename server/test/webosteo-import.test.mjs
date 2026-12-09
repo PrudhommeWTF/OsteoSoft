@@ -29,6 +29,21 @@ function buildWebosteoBase64() {
     CREATE TABLE operation (id INTEGER, type_operation TEXT, date_operation TEXT, nom TEXT, createdby TEXT, paiement_moyen TEXT, paiement_comment TEXT);
     CREATE TABLE operation_prestation (operation INTEGER, libelle TEXT, quantite REAL, montant_ht REAL, tva REAL, ordre INTEGER);
   `);
+  // Paramètres du cabinet : en-tête du cabinet 1 (les clés sans suffixe sont les exemples d'usine), lettres, tarifs.
+  db.exec(`CREATE TABLE config (nom TEXT, valeur TEXT);
+           CREATE TABLE prestation (id TEXT, libelle TEXT, montant_ht REAL, tva REAL, ordre INTEGER, deleted INTEGER);
+           CREATE TABLE utilisateur (login TEXT, cabinet INTEGER);`);
+  db.prepare('INSERT INTO utilisateur VALUES (?,?)').run('Dr Test', 1);
+  for (const [nom, valeur] of [
+    ['entete_ville', 'Votre ville'], ['entete_ville_1', 'Ville WebOsteo'], ['entete_cp_1', '75001'],
+    ['entete_adresse1_1', '1 rue du Test'], ['entete_site_1', 'exemple.test'],
+    ['objet_lettre_relance_1', 'Relance WebOsteo'], ['contenu_lettre_relance_1', 'Bonjour {$CIVILITE}'],
+    ['objet_lettre_relance_2', '2ème relance'], ['contenu_lettre_relance_2', 'Deuxième relance'],
+    ['objet_lettre_patient_1', 'Exemple de lettre type'], ['contenu_lettre_patient_1', 'Modèle de démonstration']
+  ]) db.prepare('INSERT INTO config VALUES (?,?)').run(nom, valeur);
+  db.prepare('INSERT INTO prestation VALUES (?,?,?,?,?,?)').run('base', 'Consultation WebOsteo', 60, 0, 0, 0);
+  db.prepare('INSERT INTO prestation VALUES (?,?,?,?,?,?)').run('enf', 'Consultation WebOsteo pour enfant', 55, 0, 1, 0);
+  db.prepare('INSERT INTO prestation VALUES (?,?,?,?,?,?)').run('old', 'Ancien tarif', 40, 0, 2, 1);
   // Deux dépenses (libellé saisi / libellé d'exemple laissé par WebOsteo) et une opération d'un autre type.
   db.prepare('INSERT INTO operation VALUES (?,?,?,?,?,?,?)').run(10, 'depense', '20240109', 'Prlv Sepa Assurance', 'Dr Test', 'cb', '');
   db.prepare('INSERT INTO operation_prestation VALUES (?,?,?,?,?,?)').run(10, 'Assurance pro', 1, 100, 20, 0);
@@ -41,6 +56,8 @@ function buildWebosteoBase64() {
   db.prepare('INSERT INTO personne VALUES (?,?,?)').run(1, 'patient', 1);
   db.prepare('INSERT INTO facture VALUES (?,?,?,?,?,?,?,?)').run(1, 1, '20240115', 50.0, 'paye', 'WEO-0001', 'EUR', 1);
   db.prepare('INSERT INTO facture_ligne VALUES (?,?,?,?,?,?)').run(1, 'Consultation', 1, 50.0, 0, 0);
+  // Cas réels : état « payee », date avec heure (14 chiffres) et numéro en double.
+  db.prepare('INSERT INTO facture VALUES (?,?,?,?,?,?,?,?)').run(2, 1, '20240116103000', 60.0, 'payee', 'WEO-0001', 'EUR', null);
   db.prepare('INSERT INTO paiement VALUES (?,?,?,?,?,?,?)').run(1, '20240115', 50.0, 'cheque', 'Banque Test', '12345', 1);
   db.prepare('INSERT INTO paiement_facture VALUES (?,?)').run(1, 1);
   db.prepare('INSERT INTO remise_cheque VALUES (?,?,?,?,?)').run(1, 50.0, '20240116', 'Banque Test', 'REM-0001');
@@ -75,7 +92,8 @@ function tableCounts() {
     invoices: one('SELECT COUNT(*) n FROM invoices'),
     invoicePayments: one('SELECT COUNT(*) n FROM invoice_payments'),
     accountingDeposits: one('SELECT COUNT(*) n FROM accounting_deposits'),
-    accountingExpenses: one('SELECT COUNT(*) n FROM accounting_expenses')
+    accountingExpenses: one('SELECT COUNT(*) n FROM accounting_expenses'),
+    serviceTypes: one('SELECT COUNT(*) n FROM service_types')
   };
   db.close();
   return counts;
@@ -95,6 +113,13 @@ after(async () => {
 
 describe('Import WebOsteo', () => {
   test('le premier import crée les entités attendues', async () => {
+    const officeBefore = (() => {
+      const db = openTestDb(server);
+      const row = db.prepare('SELECT * FROM offices WHERE id = ?').get(officeId);
+      const services = db.prepare('SELECT COUNT(*) n FROM service_types WHERE office_id = ?').get(officeId).n;
+      db.close();
+      return { row, services };
+    })();
     const r = await importWebosteo();
     assert.equal(r.status, 200, `import échoué: ${r.raw?.slice(0, 200)}`);
     assert.ok(r.body.importedPatients >= 1, 'au moins un patient importé');
@@ -102,6 +127,14 @@ describe('Import WebOsteo', () => {
     assert.ok(r.body.importedInvoices >= 1, 'au moins une facture importée');
     assert.ok(r.body.importedDeposits >= 1, 'au moins une remise importée');
     assert.equal((r.body.errors ?? []).length, 0, 'aucune erreur d import');
+
+    // Factures : la seconde garde son numéro, suffixé, et les deux sont réglées.
+    const dbf = openTestDb(server);
+    const invoices = dbf.prepare('SELECT invoice_number, status, substr(issued_at, 1, 10) AS day FROM invoices ORDER BY id').all();
+    dbf.close();
+    assert.deepEqual(invoices.map((i) => [i.invoice_number, i.status, i.day]), [
+      ['WEO-0001', 'payee', '2024-01-15'], ['WEO-0001-2', 'payee', '2024-01-16']
+    ]);
 
     // Dépenses : seules les opérations « depense » sont reprises, montant TTC, titre lisible.
     assert.equal(r.body.importedExpenses, 2);
@@ -112,6 +145,32 @@ describe('Import WebOsteo', () => {
       ['Assurance pro', 12000, 'cb', 'Prlv Sepa Assurance', '2024-01-09'],
       ['Prlv Sepa Logiciel', 7775, 'cheque', '', '2024-01-10']
     ]);
+
+    // Paramètres du cabinet : un champ vide est rempli, un champ déjà réglé est conservé.
+    const db2 = openTestDb(server);
+    const office = db2.prepare('SELECT * FROM offices WHERE id = ?').get(officeId);
+    const services = db2.prepare('SELECT label, amount_ht_cents, is_child FROM service_types WHERE office_id = ? ORDER BY id').all(officeId);
+    db2.close();
+    const expected = {
+      city: 'Ville WebOsteo', postal_code: '75001', address_line1: '1 rue du Test', website: 'exemple.test',
+      payment_reminder_letter_title: 'Relance WebOsteo', payment_reminder_letter_content: 'Bonjour {$CIVILITE}'
+    };
+    let filled = 0;
+    for (const [column, value] of Object.entries(expected)) {
+      const before = String(officeBefore.row[column] ?? '').trim();
+      assert.equal(office[column], before || value, column);
+      if (!before) filled += 1;
+    }
+    assert.ok(filled >= 1, 'au moins un champ vide a été rempli');
+    assert.equal(office.phone_mobile, officeBefore.row.phone_mobile, 'aucune valeur WebOsteo : champ intact');
+    // Lettres : la 2e relance est reprise, le modèle de démonstration non.
+    assert.deepEqual(JSON.parse(office.patient_letters_json), [{ title: '2ème relance', content: 'Deuxième relance' }]);
+    // Tarifs : les deux prestations actives sont ajoutées, la supprimée non ; un seul tarif enfant.
+    assert.deepEqual(services.slice(officeBefore.services).map((s) => [s.label, s.amount_ht_cents]), [
+      ['Consultation WebOsteo', 6000], ['Consultation WebOsteo pour enfant', 5500]
+    ]);
+    assert.equal(services.filter((s) => s.is_child === 1).length, 1);
+    assert.equal(r.body.importedSettings, filled + 1 + 2);
   });
 
   test('un second import du même fichier ne crée aucun doublon', async () => {

@@ -244,6 +244,7 @@ export function createWebOsteoImport(db, {
     let importedContacts = 0;
     let importedDeposits = 0;
     let importedExpenses = 0;
+    let importedSettings = 0;
     let importedDocuments = 0;
     let updatedRelatedPeople = 0;
 
@@ -702,6 +703,9 @@ export function createWebOsteoImport(db, {
       paiementsByFacture.get(key).push(pf);
     }
 
+    // Numéros déjà pris (toutes origines) : WebOsteo contient de vrais doublons de numéro.
+    const usedInvoiceNumbers = new Set(db.prepare('SELECT invoice_number FROM invoices').all().map((/** @type {any} */ r) => String(r.invoice_number)));
+
     for (const wf of weoFactures) {
       try {
         // Find patient via personne
@@ -712,19 +716,26 @@ export function createWebOsteoImport(db, {
         }
         if (!patientId) continue;
 
-        const issuedAt = parseWeoDate(wf.date_facture);
+        // date_facture vaut YYYYMMDD ou YYYYMMDDHHMMSS selon la version de WebOsteo.
+        const issuedAt = parseWeoDate(str(wf.date_facture).slice(0, 8));
         if (!issuedAt) continue;
 
         const amountCents = Math.round(num(wf.montant_ttc) * 100);
         const etatPaiement = str(wf.etat_paiement).toLowerCase();
         const etat = str(wf.etat).toLowerCase();
         let invoiceStatus = 'impayee';
-        if (etatPaiement === 'paye') invoiceStatus = 'payee';
-        else if (etat === 'annulee') invoiceStatus = 'annulee';
+        // « payee » (ou « paye » dans d'anciens schémas) ; un trop-perçu est une facture réglée.
+        if (etatPaiement.startsWith('paye') || etatPaiement === 'troppercu') invoiceStatus = 'payee';
+        // Un avoir (montant négatif) solde la facture qu'il annule : ce n'est pas un impayé.
+        else if (etat === 'annulee' || str(wf.famille).toLowerCase() === 'avoirs') invoiceStatus = 'annulee';
 
         const consultationId = weoConsultationIdToOsteoId.get(str(wf.id_consultation)) ?? null;
         // Use formatted number if available, otherwise raw number, otherwise generate unique fallback
-        const invoiceNumber = str(wf.numero_formatte) || str(wf.numero) || `WEO-${str(wf.id)}`;
+        const baseInvoiceNumber = str(wf.numero_formatte) || str(wf.numero) || `WEO-${str(wf.id)}`;
+        // Le numéro est unique dans OsteoSoft : un doublon WebOsteo garde son numéro, suffixé (-2, -3…).
+        let invoiceNumber = baseInvoiceNumber;
+        for (let n = 2; usedInvoiceNumbers.has(invoiceNumber); n += 1) invoiceNumber = `${baseInvoiceNumber}-${n}`;
+        usedInvoiceNumbers.add(invoiceNumber);
         // mode_paiement does not exist on the facture table in WebOsteo — derive from the first payment record
         const firstPfEntry = paiementsByFacture.get(str(wf.id))?.[0];
         const firstPaiementData = firstPfEntry ? paiementById.get(str(firstPfEntry.id_paiement)) : null;
@@ -1148,6 +1159,85 @@ export function createWebOsteoImport(db, {
         errors.push({ entity: 'depense', message: `ID ${str(op.id ?? '')}: ${err instanceof Error ? err.message : 'Erreur'}` });
       }
     }
+
+    // ---- Paramètres du cabinet ----
+    // Seuls les champs encore vides du cabinet sont remplis : rien de ce qui a déjà été
+    // réglé dans OsteoSoft n'est écrasé, et un second import ne change plus rien.
+    try {
+      const weoConfig = new Map();
+      try {
+        for (const row of weoDb.prepare('SELECT nom, valeur FROM config').all()) weoConfig.set(str(row.nom), str(row.valeur).replace(/\r/g, ''));
+      } catch { /* table absente */ }
+      const config = (/** @type {string} */ key) => weoConfig.get(key) ?? '';
+
+      // En-tête : WebOsteo suffixe les clés par le numéro du cabinet (entete_ville_1). Les clés
+      // sans suffixe gardent les valeurs d'exemple d'usine (« Votre ville », « 00000 »), à ignorer.
+      const cabinetId = str(weoUsers.map((/** @type {any} */ u) => u.cabinet).find((/** @type {any} */ c) => str(c)));
+      const hasCabinetHeader = cabinetId !== '' && [...weoConfig.keys()].some((k) => k.startsWith('entete_') && k.endsWith(`_${cabinetId}`));
+      const header = (/** @type {string} */ key) => {
+        if (hasCabinetHeader) return config(`entete_${key}_${cabinetId}`);
+        const raw = config(`entete_${key}`);
+        return /^Votre |^[0 .]+$/.test(raw) ? '' : raw;
+      };
+
+      const office = db.prepare('SELECT * FROM offices WHERE id = ?').get(officeId);
+      const candidates = {
+        address_line1: header('adresse1'),
+        address_line2: header('adresse2'),
+        postal_code: header('cp'),
+        city: header('ville'),
+        phone_mobile: header('telephone_port'),
+        phone_landline: header('telephone_fixe'),
+        phone_fax: header('fax'),
+        email: header('email'),
+        website: header('site'),
+        siret: header('siret'),
+        adeli_code: header('adeli'),
+        ape_naf_code: header('ape'),
+        payment_reminder_letter_title: config('objet_lettre_relance_1'),
+        payment_reminder_letter_content: config('contenu_lettre_relance_1')
+      };
+      for (const [column, value] of Object.entries(candidates)) {
+        if (!value || str(office?.[column])) continue;
+        db.prepare(`UPDATE offices SET ${column} = ? WHERE id = ?`).run(value, officeId);
+        importedSettings += 1;
+      }
+
+      // Lettres types : les relances 2 et 3 et les lettres patients, si le cabinet n'en a aucune.
+      // « Exemple de lettre type » est le modèle de démonstration livré avec WebOsteo.
+      let existingLetters = [];
+      try { existingLetters = JSON.parse(str(office?.patient_letters_json) || '[]'); } catch { /* JSON invalide : traité comme vide */ }
+      if (!Array.isArray(existingLetters) || existingLetters.length === 0) {
+        const letters = ['relance_2', 'relance_3', 'patient_1', 'patient_2', 'patient_3', 'patient_4', 'patient_5']
+          .map((key) => ({ title: config(`objet_lettre_${key}`).slice(0, 200), content: config(`contenu_lettre_${key}`).slice(0, 20000) }))
+          .filter((letter) => letter.title && letter.content && letter.title !== 'Exemple de lettre type');
+        if (letters.length) {
+          db.prepare('UPDATE offices SET patient_letters_json = ? WHERE id = ?').run(JSON.stringify(letters), officeId);
+          importedSettings += letters.length;
+        }
+      }
+
+      // Tarifs : les prestations WebOsteo dont le libellé n'existe pas encore dans le cabinet.
+      let weoPrestations = [];
+      try { weoPrestations = weoDb.prepare('SELECT * FROM prestation ORDER BY ordre').all(); } catch { /* table absente */ }
+      const existingServices = db.prepare('SELECT label, is_child FROM service_types WHERE office_id = ?').all(officeId);
+      const knownLabels = new Set(existingServices.map((/** @type {any} */ s) => str(s.label).toLowerCase()));
+      let hasChildService = existingServices.some((/** @type {any} */ s) => Number(s.is_child) === 1);
+      for (const prestation of weoPrestations) {
+        const label = str(prestation.libelle).slice(0, 200);
+        if (!label || num(prestation.deleted) === 1 || knownLabels.has(label.toLowerCase())) continue;
+        // Un seul tarif enfant par cabinet : le premier libellé « enfant », si aucun n'est déjà désigné.
+        const isChild = !hasChildService && /enfant/i.test(label);
+        db.prepare(
+          `INSERT INTO service_types (office_id, label, amount_ht_cents, vat_rate, display_order, is_child) VALUES (?, ?, ?, ?, ?, ?)`
+        ).run(officeId, label, Math.round(num(prestation.montant_ht) * 100), num(prestation.tva), knownLabels.size, isChild ? 1 : 0);
+        knownLabels.add(label.toLowerCase());
+        hasChildService = hasChildService || isChild;
+        importedSettings += 1;
+      }
+    } catch (err) {
+      errors.push({ entity: 'parametres', message: err instanceof Error ? err.message : 'Erreur' });
+    }
     })(); // end of atomic import transaction
 
     return {
@@ -1159,6 +1249,7 @@ export function createWebOsteoImport(db, {
       importedContacts,
       importedDeposits,
       importedExpenses,
+      importedSettings,
       importedDocuments,
       updatedRelatedPeople,
       errors,
