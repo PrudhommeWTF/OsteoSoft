@@ -2,6 +2,8 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [0.4.1-rc.12](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.11...v0.4.1-rc.12) (2026-12-10)
+
 ### [0.4.1-rc.11](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.10...v0.4.1-rc.11) (2026-12-10)
 
 
