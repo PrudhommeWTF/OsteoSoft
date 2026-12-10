@@ -49,9 +49,10 @@
 .set-rail-item {
 	display: flex;
 	align-items: center;
-	gap: 12px;
+	gap: 8px;
 	width: 100%;
-	padding: 10px 12px;
+	min-height: 36px;
+	padding: 4px 8px;
 	background: none;
 	border: none;
 	border-radius: calc(var(--radius) - 2px);
@@ -78,8 +79,8 @@
 }
 
 .set-rail-icon {
-	width: 34px;
-	height: 34px;
+	width: 28px;
+	height: 28px;
 	border-radius: var(--radius-sm);
 	background: var(--surface-2);
 	color: var(--text-soft);
@@ -627,9 +628,18 @@
 
 	.set-rail-nav {
 		position: static;
+		max-height: none;
+	}
+
+	.set-rail-group {
 		flex-direction: row;
 		flex-wrap: wrap;
 		gap: 4px;
+
+		.set-rail-group-title,
+		.set-rail-office {
+			flex: 1 1 100%;
+		}
 	}
 
 	.set-rail-item {
@@ -754,4 +764,125 @@ select {
 	width: auto;
 	height: auto;
 	max-height: 7.5rem;
+}
+
+/* ── Menu rangé par sujet : recherche, groupes, cabinet à régler ── */
+.set-rail-nav {
+	max-height: calc(100vh - 96px);
+	overflow-y: auto;
+}
+
+.set-rail-search {
+	margin-bottom: 4px;
+}
+
+.set-rail-group {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+
+	& + & {
+		margin-top: 12px;
+	}
+}
+
+.set-rail-group-title {
+	margin: 0;
+	padding: 4px 8px;
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--text-soft);
+	overflow-wrap: anywhere;
+}
+
+.set-rail-office {
+	margin-bottom: 4px;
+	font-weight: 600;
+}
+
+.set-rail-empty {
+	margin: 0;
+	padding: 8px;
+	font-size: 13px;
+	color: var(--text-soft);
+}
+
+.set-panel-office {
+	margin-left: auto;
+	padding: 4px 10px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-sm);
+	font-size: 13px;
+	font-weight: 600;
+	color: var(--text);
+	white-space: nowrap;
+}
+
+/* ── Vue d'ensemble ── */
+.set-overview-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+	gap: 16px;
+	align-items: start;
+}
+
+.set-overview-list {
+	list-style: none;
+	margin: 8px 0 0;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.set-overview-link {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	width: 100%;
+	padding: 8px;
+	background: none;
+	border: none;
+	border-radius: var(--radius-sm);
+	text-align: left;
+	font-family: inherit;
+	color: var(--text);
+	transition: background 0.15s;
+
+	&:hover {
+		background: var(--surface-2);
+	}
+}
+
+.set-overview-link-label {
+	font-size: 13.5px;
+	font-weight: 600;
+}
+
+.set-overview-link-hint {
+	font-size: 12.5px;
+	color: var(--text-soft);
+}
+
+/* ── Cabinet ouvert dans la page (plus dans une fenêtre) ── */
+.set-office-editor {
+	form {
+		border-top: 0 !important;
+	}
+
+	.modal-body {
+		padding: 0;
+	}
+
+	/* La barre d'enregistrement reste visible en bas de l'écran. */
+	.modal-footer {
+		position: sticky;
+		bottom: 0;
+		z-index: 4;
+		gap: 8px;
+		margin-top: 20px;
+		padding: 12px 0 0;
+		border-top: 1px solid var(--border);
+		background: var(--bs-body-bg);
+	}
 }

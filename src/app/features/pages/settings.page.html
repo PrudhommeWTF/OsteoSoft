@@ -4,46 +4,132 @@
 
 <div class="set-layout" aria-label="Configuration de l'application">
 
-  <!-- Rail nav -->
-  <nav class="set-rail-nav" role="tablist" aria-orientation="vertical" aria-label="Sections des paramètres">
-    @for (section of visibleSections(); track section.id) {
-      <button
-        type="button"
-        class="set-rail-item"
-        role="tab"
-        [class.active]="activeSectionId() === section.id"
-        [attr.aria-selected]="activeSectionId() === section.id"
-        [attr.aria-controls]="section.id + '-panel'"
-        [id]="section.id + '-tab'"
-        (click)="selectSection(section.id)">
-        <span class="set-rail-icon" aria-hidden="true"><i [class]="section.icon"></i></span>
-        <span class="set-rail-text">
-          <span class="set-rail-label">{{ section.label }}</span>
-          <span class="set-rail-summary">{{ section.summary }}</span>
-        </span>
-      </button>
+  <!-- Menu rangé par sujet -->
+  <nav class="set-rail-nav" aria-label="Rubriques des paramètres">
+    @if (!isOfficeAdminOnlyMode()) {
+      <input
+        type="search"
+        class="form-control form-control-sm set-rail-search"
+        placeholder="Chercher un réglage"
+        aria-label="Chercher un réglage"
+        [value]="navSearch()"
+        (input)="navSearch.set($any($event.target).value)" />
+    }
+    @for (group of navGroups(); track group.id) {
+      <div class="set-rail-group">
+        @if (group.id === 'office' && offices().length > 1) {
+          <select
+            #navOfficeSelect
+            class="form-select form-select-sm set-rail-office"
+            aria-label="Cabinet à régler"
+            (change)="switchNavOffice(navOfficeSelect)">
+            @for (office of offices(); track office.id) {
+              <option [value]="office.id" [selected]="office.id === navOffice()?.id">{{ office.name }}</option>
+            }
+          </select>
+        } @else {
+          <p class="set-rail-group-title">{{ group.title }}</p>
+        }
+        @for (item of group.items; track item.id) {
+          <button
+            type="button"
+            class="set-rail-item"
+            [class.active]="activeNavItem().id === item.id"
+            [attr.aria-current]="activeNavItem().id === item.id ? 'page' : null"
+            (click)="selectNavItem(item)">
+            <span class="set-rail-icon" aria-hidden="true"><i [class]="item.icon"></i></span>
+            <span class="set-rail-label">{{ item.label }}</span>
+          </button>
+        }
+      </div>
+    } @empty {
+      <p class="set-rail-empty" role="status">Aucun réglage ne correspond à «&nbsp;{{ navSearch() }}&nbsp;».</p>
     }
   </nav>
 
   <!-- Content panel -->
-  <article
-    class="set-panel"
-    role="tabpanel"
-    [attr.aria-labelledby]="activeSection().id + '-tab'"
-    [id]="activeSection().id + '-panel'"
-  >
-    <div class="set-panel-header">
-      <span class="set-panel-icon" aria-hidden="true"><i [class]="activeSection().icon"></i></span>
-      <div>
-        <h2 class="set-panel-title">{{ activeSection().label }}</h2>
-        <p class="set-panel-desc">{{ activeSection().description }}</p>
+  <article class="set-panel" [attr.aria-label]="activeNavItem().label">
+    @if (activeSection().id !== 'account') {
+      <div class="set-panel-header">
+        <span class="set-panel-icon" aria-hidden="true"><i [class]="activeNavItem().icon"></i></span>
+        <div>
+          <h2 class="set-panel-title">{{ activeNavItem().label }}</h2>
+          <p class="set-panel-desc">{{ activeNavItem().hint }}</p>
+        </div>
+        @if (activeNavItem().officeTabs && navOffice(); as office) {
+          <span class="set-panel-office"><i class="fa-solid fa-building me-1" aria-hidden="true"></i>{{ office.name }}</span>
+        }
       </div>
-    </div>
+    }
     <div class="set-panel-body">
+      @if (activeNavSections().length > 1) {
+        <nav class="mb-3" aria-label="Rubriques de cette page">
+          <div class="nav nav-pills flex-row flex-wrap gap-2">
+            @for (section of activeNavSections(); track section.id) {
+              <button
+                type="button"
+                class="nav-link"
+                [class.active]="activeSectionId() === section.id"
+                [attr.aria-current]="activeSectionId() === section.id ? 'page' : null"
+                (click)="selectSection(section.id)">
+                {{ section.label }}
+              </button>
+            }
+          </div>
+        </nav>
+        <p class="settings-card-copy mb-3">{{ activeSection().description }}</p>
+      }
+
+      @if (activeSection().id === 'overview') {
+        <section class="settings-card mb-4" aria-labelledby="overview-todos-title">
+          <h3 id="overview-todos-title" class="settings-card-title">À terminer</h3>
+          @if (overviewTodos().length === 0) {
+            <p class="settings-card-copy mb-0"><i class="fa-solid fa-circle-check text-success me-1" aria-hidden="true"></i>Rien à signaler&nbsp;: vos cabinets ont une adresse et des tarifs, et une sauvegarde a déjà été téléchargée.</p>
+          } @else {
+            <ul class="set-overview-list">
+              @for (todo of overviewTodos(); track todo.label) {
+                <li>
+                  <button type="button" class="set-overview-link" (click)="openNavById(todo.navId, todo.officeId)">
+                    <span class="set-overview-link-label">{{ todo.label }}</span>
+                    <span class="set-overview-link-hint">{{ todo.detail }}</span>
+                  </button>
+                </li>
+              }
+            </ul>
+          }
+        </section>
+
+        <div class="set-overview-grid">
+          @for (group of overviewGroups(); track group.id) {
+            <section class="settings-card" [attr.aria-label]="group.title">
+              <h3 class="settings-card-title">{{ group.title }}</h3>
+              @if (group.id === 'office' && offices().length > 1) {
+                <p class="settings-card-copy mb-2">Chaque cabinet a ses propres réglages. Changez de cabinet avec la liste du menu.</p>
+              }
+              <ul class="set-overview-list">
+                @for (item of group.items; track item.id) {
+                  <li>
+                    <button type="button" class="set-overview-link" (click)="selectNavItem(item)">
+                      <span class="set-overview-link-label"><i [class]="item.icon + ' me-2'" aria-hidden="true"></i>{{ item.label }}</span>
+                      <span class="set-overview-link-hint">{{ item.hint }}</span>
+                    </button>
+                  </li>
+                }
+              </ul>
+            </section>
+          }
+        </div>
+      }
+
+      @if (activeSection().id === 'account') {
+        <app-profile-page [embedded]="true" />
+      }
+
       @if (activeSection().id === 'data-management') {
+        @if (navDataTabs().length > 1) {
         <nav class="mb-3" aria-label="Onglets de gestion des données">
           <div class="nav nav-pills flex-row flex-wrap gap-2" role="tablist" aria-orientation="horizontal">
-            @for (tab of visibleDataManagementTabs(); track tab.id) {
+            @for (tab of navDataTabs(); track tab.id) {
               <button
                 type="button"
                 class="nav-link"
@@ -58,6 +144,7 @@
             }
           </div>
         </nav>
+        }
 
         <div class="settings-feedback" aria-live="polite">
           @if (dataManagementError()) {
@@ -1775,23 +1862,13 @@
           </div>
           <div class="modal-backdrop fade show" aria-hidden="true" (click)="closeUserModal()"></div>
         }
-      } @else if (activeSection().id !== 'offices' && activeSection().id !== 'updates') {
-        <div class="row g-3 mb-4" aria-label="Champs à prévoir">
-          @for (item of activeSection().items; track item) {
-            <div class="col-12 col-md-6 col-xl-4">
-              <section class="settings-card h-100">
-                <p class="settings-card-status mb-2">À configurer</p>
-                <h3 class="settings-card-title">{{ item }}</h3>
-                <p class="settings-card-copy mb-0">Cette zone est prête à accueillir la logique métier correspondante.</p>
-              </section>
-            </div>
-          }
-        </div>
       }
 
       @if (activeSection().id === 'offices') {
         <section class="settings-card mb-4" aria-label="Gestion des cabinets">
-          @if (isOfficesLoading()) {
+          @if (isEditingOffice()) {
+            <!-- Le cabinet ouvert remplace la liste. -->
+          } @else if (isOfficesLoading()) {
             <p class="text-secondary mb-0" role="status">Chargement des cabinets…</p>
           } @else if (!canReadOfficeSettings()) {
             <div class="alert alert-warning mb-0" role="alert">Vous n'avez pas le droit de consulter les réglages des cabinets. Demandez à l'administrateur du logiciel.</div>
@@ -1820,7 +1897,7 @@
               </div>
             } @else {
               @if (canUpdateOfficeSettings()) {
-                <p class="small text-secondary mb-2">Cliquez sur un cabinet pour modifier ses coordonnées, ses horaires, ses tarifs ou son agenda.</p>
+                <p class="small text-secondary mb-2">Cliquez sur un cabinet pour l'ouvrir&nbsp;: ses rubriques (coordonnées, horaires, tarifs…) apparaissent dans le menu.</p>
               }
               <div class="table-responsive">
                 <table class="table table-sm align-middle">
@@ -1838,7 +1915,7 @@
                       <tr [class.settings-clickable-row]="canUpdateOfficeSettings()" (click)="canUpdateOfficeSettings() && openOfficeModal(office.id)">
                         <td class="fw-semibold">
                           @if (canUpdateOfficeSettings()) {
-                            <button type="button" class="btn btn-link p-0 text-decoration-none fw-semibold text-start" [attr.aria-label]="'Modifier le cabinet ' + office.name" (click)="$event.stopPropagation(); openOfficeModal(office.id)">
+                            <button type="button" class="btn btn-link p-0 text-decoration-none fw-semibold text-start" [attr.aria-label]="'Ouvrir le cabinet ' + office.name" (click)="$event.stopPropagation(); openOfficeModal(office.id)">
                               {{ office.name }}
                             </button>
                           } @else {
@@ -1875,22 +1952,22 @@
 
           <!-- Office Modal -->
           @if (isOfficeModalOpen()) {
-            <div class="modal d-block settings-modal-overlay" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="office-modal-title">
-              <div class="modal-dialog modal-xl">
-                <div class="modal-content">
+            <div
+              [class]="editingOfficeId() ? 'set-office-editor' : 'modal d-block settings-modal-overlay'"
+              [attr.tabindex]="editingOfficeId() ? null : -1"
+              [attr.role]="editingOfficeId() ? null : 'dialog'"
+              [attr.aria-modal]="editingOfficeId() ? null : 'true'"
+              [attr.aria-labelledby]="editingOfficeId() ? null : 'office-modal-title'">
+              <div [class]="editingOfficeId() ? '' : 'modal-dialog modal-xl'">
+                <div [class]="editingOfficeId() ? '' : 'modal-content'">
+                  @if (!editingOfficeId()) {
                   <div class="modal-header">
-                    <h3 id="office-modal-title" class="h5 modal-title">
-                      @if (editingOfficeId()) {
-                        Modifier le cabinet
-                      } @else {
-                        Ajouter un cabinet
-                      }
-                    </h3>
+                    <h3 id="office-modal-title" class="h5 modal-title">Ajouter un cabinet</h3>
                     <button type="button" class="btn-close" aria-label="Fermer" (click)="closeOfficeModal()" title="Fermer" bsTooltip></button>
                   </div>
 
                   <div class="modal-body pb-0">
-                    @if (!editingOfficeId()) {
+
                       <div class="office-wizard-progress mb-3">
                         <div class="progress-step" [class.active]="officeCreateStep() >= 1" [class.done]="officeCreateStep() > 1">
                           <div class="step-circle">
@@ -1941,81 +2018,8 @@
                       <div class="office-draft-indicator px-1 pb-2" role="status">
                         <i class="fa-solid fa-floppy-disk me-1" aria-hidden="true"></i>{{ officeDraftStatusText() }}
                       </div>
-                    } @else {
-                      <nav class="nav nav-pills flex-wrap gap-2 mb-3" role="tablist" aria-label="Onglets des réglages du cabinet">
-                        <button
-                          type="button"
-                          class="nav-link"
-                          [class.active]="officeModalTab() === 'general'"
-                          role="tab"
-                          [attr.aria-selected]="officeModalTab() === 'general'"
-                          [attr.aria-controls]="'office-tab-general'"
-                          (click)="selectOfficeModalTab('general')" bsTooltip>
-                          Identité
-                        </button>
-                        <button
-                          type="button"
-                          class="nav-link"
-                          [class.active]="officeModalTab() === 'contact-details'"
-                          role="tab"
-                          [attr.aria-selected]="officeModalTab() === 'contact-details'"
-                          [attr.aria-controls]="'office-tab-contact-details'"
-                          (click)="selectOfficeModalTab('contact-details')" bsTooltip>
-                          Coordonnées
-                        </button>
-                        <button
-                          type="button"
-                          class="nav-link"
-                          [class.active]="officeModalTab() === 'billing'"
-                          role="tab"
-                          [attr.aria-selected]="officeModalTab() === 'billing'"
-                          [attr.aria-controls]="'office-tab-billing'"
-                          (click)="selectOfficeModalTab('billing')" bsTooltip>
-                          Tarifs et facturation
-                        </button>
-                        <button
-                          type="button"
-                          class="nav-link"
-                          [class.active]="officeModalTab() === 'agendas'"
-                          role="tab"
-                          [attr.aria-selected]="officeModalTab() === 'agendas'"
-                          [attr.aria-controls]="'office-tab-agendas'"
-                          (click)="selectOfficeModalTab('agendas')" bsTooltip>
-                          Horaires et agenda
-                        </button>
-                        <button
-                          type="button"
-                          class="nav-link"
-                          [class.active]="officeModalTab() === 'users-profiles'"
-                          role="tab"
-                          [attr.aria-selected]="officeModalTab() === 'users-profiles'"
-                          [attr.aria-controls]="'office-tab-users-profiles'"
-                          (click)="selectOfficeModalTab('users-profiles')" bsTooltip>
-                          Utilisateurs et accès
-                        </button>
-                        <button
-                          type="button"
-                          class="nav-link"
-                          [class.active]="officeModalTab() === 'consultation-reasons'"
-                          role="tab"
-                          [attr.aria-selected]="officeModalTab() === 'consultation-reasons'"
-                          [attr.aria-controls]="'office-tab-consultation-reasons'"
-                          (click)="selectOfficeModalTab('consultation-reasons')" bsTooltip>
-                          Motifs de consultation
-                        </button>
-                        <button
-                          type="button"
-                          class="nav-link"
-                          [class.active]="officeModalTab() === 'patient-letters'"
-                          role="tab"
-                          [attr.aria-selected]="officeModalTab() === 'patient-letters'"
-                          [attr.aria-controls]="'office-tab-patient-letters'"
-                          (click)="selectOfficeModalTab('patient-letters')" bsTooltip>
-                          Lettres types
-                        </button>
-                      </nav>
-                    }
                   </div>
+                  }
 
                   <form [formGroup]="officeForm" (ngSubmit)="saveOffice()" novalidate class="border-top">
                     <p class="visually-hidden" role="status" aria-live="polite">{{ reorderAnnouncement() }}</p>
@@ -2431,8 +2435,8 @@
                             <div class="alert alert-light border mb-0"><strong>Prestations&nbsp;:</strong> {{ serviceTypes().length }} — <strong>Moyens de paiement&nbsp;:</strong> {{ paymentMethods().length }}</div>
                           </div>
                         }
-                      } @else if (officeModalTab() === 'general') {
-                        <div id="office-tab-general" role="tabpanel">
+                      } @else if (officeModalTab() === 'general' || officeModalTab() === 'contact-details') {
+                        <div id="office-tab-general">
                           <div class="mb-3">
                             <label for="office-name" class="form-label">Nom du cabinet <span class="text-danger">*</span></label>
                             <input
@@ -2494,8 +2498,8 @@
                             <small class="text-secondary">Image PNG, JPG ou GIF, 2&nbsp;Mo maximum. Le logo apparaît sur vos factures et courriers.</small>
                           </div>
                         </div>
-                      } @else if (officeModalTab() === 'contact-details') {
-                        <div id="office-tab-contact-details" role="tabpanel">
+                        <div id="office-tab-contact-details">
+                          <h4 class="h6 mt-4 mb-3">Coordonnées</h4>
                           <div class="row g-2">
                             <div class="col-12 col-md-6">
                               <label for="office-address-line1" class="form-label">Adresse</label>
@@ -2602,7 +2606,7 @@
                           </div>
                         </div>
                       } @else if (officeModalTab() === 'billing') {
-                        <div id="office-tab-billing" role="tabpanel">
+                        <div id="office-tab-billing">
                           <div class="accordion settings-accordion" id="office-billing-edit-accordion">
                             <div class="accordion-item">
                               <h4 class="accordion-header" id="office-edit-billing-services-head">
@@ -3003,7 +3007,7 @@
                           </div>
                         </div>
                       } @else if (officeModalTab() === 'agendas') {
-                        <div id="office-tab-agendas" role="tabpanel">
+                        <div id="office-tab-agendas">
                           <div class="mt-3 mb-4">
                             <input type="hidden" formControlName="openingHoursJson" />
                             <div class="d-flex align-items-center justify-content-between mb-2">
@@ -3164,7 +3168,7 @@
                           }
                         </div>
                       } @else if (officeModalTab() === 'users-profiles') {
-                        <div id="office-tab-users-profiles" role="tabpanel">
+                        <div id="office-tab-users-profiles">
                           <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-3">
                             <div>
                               <h4 class="h6 settings-card-title mb-1">Utilisateurs de ce cabinet</h4>
@@ -3249,7 +3253,7 @@
                           }
                         </div>
                       } @else if (officeModalTab() === 'consultation-reasons') {
-                        <div id="office-tab-consultation-reasons" role="tabpanel">
+                        <div id="office-tab-consultation-reasons">
                           <div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-3">
                             <div>
                               <h4 class="h6 settings-card-title mb-1">Motifs de consultation par profil de patient</h4>
@@ -3353,7 +3357,7 @@
                           }
                         </div>
                       } @else if (officeModalTab() === 'patient-letters') {
-                        <div id="office-tab-patient-letters" role="tabpanel">
+                        <div id="office-tab-patient-letters">
                           <div class="d-flex flex-column gap-3">
 
                             <!-- Variables reference panel (at top) -->
@@ -3571,11 +3575,14 @@
                       @if (officesError()) {
                         <div class="alert alert-danger py-2 mb-2 w-100" role="alert">{{ officesError() }}</div>
                       }
-                      @if (editingOfficeId() && !officeForm.valid) {
-                        <p class="small text-danger w-100 mb-2" role="alert">Un champ obligatoire est vide ou incorrect&nbsp;: vérifiez le nom du cabinet dans l'onglet « Identité ».</p>
+                      @if (editingOfficeId() && officesSuccess()) {
+                        <div class="alert alert-success py-2 mb-2 w-100" role="status">{{ officesSuccess() }}</div>
                       }
-                      <button type="button" class="btn btn-outline-secondary" (click)="closeOfficeModal()">Annuler</button>
+                      @if (editingOfficeId() && !officeForm.valid) {
+                        <p class="small text-danger w-100 mb-2" role="alert">Un champ obligatoire est vide ou incorrect&nbsp;: vérifiez le nom du cabinet dans la rubrique «&nbsp;Identité et coordonnées&nbsp;».</p>
+                      }
                       @if (!editingOfficeId()) {
+                        <button type="button" class="btn btn-outline-secondary" (click)="closeOfficeModal()">Annuler</button>
                         <button type="button" class="btn btn-outline-primary" [disabled]="officeCreateStep() <= 1" (click)="previousOfficeCreateStep()">
                           <i class="fa-solid fa-arrow-left me-1" aria-hidden="true"></i>Étape précédente
                         </button>
@@ -3590,6 +3597,11 @@
                           </button>
                         }
                       } @else {
+                        @let officeDirty = hasOfficeFormUnsavedChanges();
+                        @if (officeDirty) {
+                          <span class="me-auto small fw-semibold" role="status"><i class="fa-solid fa-circle text-warning me-1" aria-hidden="true"></i>Modifications non enregistrées</span>
+                        }
+                        <button type="button" class="btn btn-outline-secondary" [disabled]="!officeDirty" (click)="discardOfficeChanges()">Annuler les modifications</button>
                         <button
                           type="submit"
                           class="btn btn-primary"

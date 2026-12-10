@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, Injector, afterNextRender, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, Injector, afterNextRender, inject, input, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 
@@ -54,6 +54,8 @@ const PREFERENCES_CONTROL_TABS: Readonly<Record<string, ProfileTab>> = {
   changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class ProfilePage {
+  /** Affichée dans les paramètres (« Mon compte ») : le titre de page est porté par le menu. */
+  readonly embedded = input(false);
   private readonly api = inject(ApiService);
   readonly authService = inject(AuthService);
   private readonly fb = inject(FormBuilder);
