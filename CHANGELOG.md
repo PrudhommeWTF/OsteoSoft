@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [0.4.1-rc.10](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.9...v0.4.1-rc.10) (2026-12-10)
+
+
+### Nouvelles fonctionnalités
+
+* **installation:** installer OsteoSoft directement depuis une sauvegarde WebOsteo ([5df73e8](https://github.com/PrudhommeWTF/OsteoSoft/commit/5df73e81d83d0c3d33f6227a018421b739c0437f))
+* **patient:** champ Mutuelle dans la fiche, imprimé sur les factures et repris de WebOsteo ([403a694](https://github.com/PrudhommeWTF/OsteoSoft/commit/403a6949c7bd20317e2948465ca848e7ca496c24))
+
 ### [0.4.1-rc.9](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.8...v0.4.1-rc.9) (2026-12-09)
 
 
