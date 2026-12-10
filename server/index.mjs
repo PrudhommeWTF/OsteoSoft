@@ -1272,6 +1272,31 @@ try {
   console.warn('Sensitive field encryption migration v2 failed:', err.message);
 }
 
+// Réparation : jusqu'à la 0.4.1-rc.12, l'import WebOsteo chiffrait deux fois le motif des
+// rendez-vous créés pour les consultations sans rendez-vous. Un motif dont le clair est
+// lui-même déchiffrable est ramené à un seul chiffrement.
+try {
+  if (getConfigValue('repair_double_encrypted_appointment_reason', '0') !== '1') {
+    db.transaction(() => {
+      const update = db.prepare('UPDATE appointments SET reason_cipher = ? WHERE id = ?');
+      let repaired = 0;
+      for (const row of db.prepare('SELECT id, reason_cipher FROM appointments WHERE consultation_id IS NOT NULL').all()) {
+        try {
+          const title = decryptSensitiveField(decryptSensitiveField(row.reason_cipher));
+          update.run(encryptSensitiveField(title || 'Consultation'), row.id);
+          repaired += 1;
+        } catch { /* motif chiffré une seule fois : rien à faire */ }
+      }
+      db.prepare(
+        "INSERT OR REPLACE INTO config (key, value) VALUES ('repair_double_encrypted_appointment_reason', '1')"
+      ).run();
+      if (repaired > 0) console.log(`✓ Repaired ${repaired} double-encrypted appointment reasons`);
+    })();
+  }
+} catch (err) {
+  console.warn('Appointment reason repair failed:', err.message);
+}
+
 // Migration: add tamper-evidence hash chain column to audit_logs (RGPD Art. 30).
 try {
   const cols = db.prepare('PRAGMA table_info(audit_logs)').all().map((c) => c.name);
