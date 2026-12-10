@@ -800,70 +800,25 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
       const startedAtIso = this.fromDateTimeLocal(raw.startedAtLocal) ?? new Date().toISOString();
       const consultationDate = this.formatConsultationDate(startedAtIso);
 
-      const pdf = new jsPDF({ unit: 'mm', format: 'a4' });
-      const pageWidth = pdf.internal.pageSize.getWidth();
-      const pageHeight = pdf.internal.pageSize.getHeight();
-      const margin = 14;
-      const contentWidth = pageWidth - margin * 2;
-
-      let y = this.pdfBuilder.writeUnifiedHeader(pdf, { office, profile, officeFallbackName: this.officeName() });
-
-      const ensureSpace = (h: number): void => {
-        if (y + h > pageHeight - margin) { pdf.addPage(); y = margin; }
-      };
-
-      const writeParagraph = (text: string, fontSize = 10.8, after = 4): void => {
-        const normalized = this.normalizeText(text);
-        if (!normalized) return;
-        pdf.setFont('helvetica', 'normal');
-        pdf.setFontSize(fontSize);
-        const lines = pdf.splitTextToSize(normalized, contentWidth - 2) as string[];
-        ensureSpace(lines.length * 5 + after);
-        pdf.text(lines, margin + 2, y);
-        y += lines.length * 5 + after;
-      };
-
-      const writeSection = (title: string, body: string): void => {
-        if (!body?.trim()) return;
-        ensureSpace(14);
-        pdf.setFont('helvetica', 'bold');
-        pdf.setFontSize(11.5);
-        pdf.text(title, margin + 2, y);
-        y += 6;
-        writeParagraph(body);
-        y += 2;
-      };
-
-      // Patient header
-      y += 6;
-      pdf.setFont('helvetica', 'bold');
-      pdf.setFontSize(14);
-      pdf.text(patient.fullName, margin + 2, y);
-      y += 7;
-      writeParagraph(`Date : ${consultationDate} · Praticien : ${raw.practitioner || '-'}`);
-      if (raw.title?.trim()) { pdf.setFont('helvetica', 'bold'); pdf.setFontSize(12); pdf.text(raw.title, margin + 2, y); y += 7; }
-
-      const selectedReasons = this.selectedReasonItems()
-        .map((item) => `${item.label}${item.value ? ` : ${item.value}` : ''}${item.important ? ' ⚠' : ''}`)
-        .join('\n');
-
-      writeSection('Informations cliniques', [
-        `Profil : ${raw.profile || '-'}`,
-        `Taille : ${raw.heightCm || '-'}`,
-        `Poids : ${raw.weightKg || '-'}`,
-        `EVA début : ${Number(raw.evaBefore) || 0}/10`,
-        `EVA fin : ${Number(raw.evaAfter) || 0}/10`
-      ].join('\n'));
-      writeSection('Motifs sélectionnés', selectedReasons || 'Aucun motif sélectionné');
-      writeSection('Motif principal', this.htmlToPlain(this.motifMainHtml()));
-      writeSection('Tests', this.htmlToPlain(this.testsHtml()));
-      const schemaText = this.schemaToPlain(this.schemaHtml());
-      if (schemaText) writeSection('Schéma', schemaText);
-      writeSection('Traitements proposés', this.htmlToPlain(this.treatmentsHtml()));
-      writeSection('Remarques', this.htmlToPlain(this.remarksHtml()));
+      const pdf = this.pdfBuilder.buildConsultationReportPdf({
+        patientName: patient.fullName,
+        startedAt: startedAtIso,
+        practitioner: raw.practitioner,
+        title: raw.title,
+        profile: raw.profile,
+        heightCm: raw.heightCm,
+        weightKg: raw.weightKg,
+        evaBefore: Number(raw.evaBefore),
+        evaAfter: Number(raw.evaAfter),
+        reasons: this.selectedReasonItems(),
+        motifMain: this.htmlToPlain(this.motifMainHtml()),
+        tests: this.htmlToPlain(this.testsHtml()),
+        schema: this.schemaToPlain(this.schemaHtml()),
+        treatments: this.htmlToPlain(this.treatmentsHtml()),
+        remarks: this.htmlToPlain(this.remarksHtml())
+      }, office, profile, this.officeName());
 
       const filename = `${this.toSlug(patient.fullName)}_consultation_${this.toSlug(consultationDate) || 'date'}.pdf`;
-      this.pdfBuilder.writeUnifiedFooter(pdf, { margin, pageWidth, pageHeight, profile, office });
 
       if (preferDownload) {
         pdf.save(filename);

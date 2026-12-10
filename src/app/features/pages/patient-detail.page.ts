@@ -2155,7 +2155,8 @@ export class PatientDetailPage implements OnInit, OnDestroy {
     await this.persistNewConsultationDraft({ manual: true });
   }
 
-  async generateConsultationSummaryPdf(): Promise<void> {
+  /** Ouvre (ou télécharge) le compte rendu PDF d'une consultation enregistrée. */
+  async generateConsultationSummaryPdf(consultation: ConsultationRecord): Promise<void> {
     const patient = this.patient();
     if (!patient || this.isGeneratingConsultationPdf()) {
       return;
@@ -2174,103 +2175,28 @@ export class PatientDetailPage implements OnInit, OnDestroy {
         this.api.getMyUserProfile(),
         this.api.getOffices().catch(() => [] as Office[])
       ]);
-      const office = this.resolveConsultationBillingOffice(offices);
-      const raw = this.consultationEditForm.getRawValue();
-      const startedAtIso = this.fromDateTimeLocalValue(raw.startedAtLocal) ?? new Date().toISOString();
-      const consultationDate = this.formatConsultationDate(startedAtIso);
+      const officeId = this.consultationOfficeId() ?? this.authService.activeOfficeId();
+      const office = offices.find((item) => item.id === Number(officeId)) ?? (offices.length === 1 ? offices[0] : null);
 
-      const pdf = new jsPDF({ unit: 'mm', format: 'a4' });
-      const pageWidth = pdf.internal.pageSize.getWidth();
-      const pageHeight = pdf.internal.pageSize.getHeight();
-      const margin = 14;
-      const contentWidth = pageWidth - margin * 2;
+      const pdf = this.pdfBuilder.buildConsultationReportPdf({
+        patientName: patient.fullName,
+        startedAt: consultation.startedAt,
+        practitioner: consultation.practitioner,
+        title: consultation.title,
+        profile: consultation.profile,
+        heightCm: consultation.heightCm,
+        weightKg: consultation.weightKg,
+        evaBefore: consultation.evaBefore,
+        evaAfter: consultation.evaAfter,
+        reasons: consultation.reasonItems,
+        motifMain: this.htmlToPlainText(consultation.motifMainHtml),
+        tests: this.htmlToPlainText(consultation.testsHtml),
+        schema: this.schemaToPlainText(consultation.schemaHtml),
+        treatments: this.htmlToPlainText(consultation.treatmentsHtml),
+        remarks: this.htmlToPlainText(consultation.remarksHtml)
+      }, office, profile, this.consultationOfficeName());
 
-      let y = this.pdfBuilder.writeUnifiedHeader(pdf, {
-        office,
-        profile,
-        officeFallbackName: this.consultationOfficeName()
-      });
-
-      const ensureSpace = (requiredHeight: number): void => {
-        if (y + requiredHeight <= pageHeight - margin) {
-          return;
-        }
-
-        pdf.addPage();
-        y = margin;
-      };
-
-      const writeParagraph = (text: string, fontSize = 10.8, spacingAfter = 4): void => {
-        const normalized = this.normalizeMultilineText(text);
-        if (!normalized) {
-          return;
-        }
-
-        pdf.setFont('helvetica', 'normal');
-        pdf.setFontSize(fontSize);
-        const lines = pdf.splitTextToSize(normalized, contentWidth - 2) as string[];
-        ensureSpace(lines.length * 5 + spacingAfter);
-        pdf.text(lines, margin + 2, y);
-        y += lines.length * 5 + spacingAfter;
-      };
-
-      const writeSection = (title: string, content: string): void => {
-        const normalized = this.normalizeMultilineText(content);
-        if (!normalized) {
-          return;
-        }
-
-        ensureSpace(12);
-        pdf.setFont('helvetica', 'bold');
-        pdf.setFontSize(11);
-        pdf.text(title, margin + 2, y);
-        y += 6;
-
-        writeParagraph(normalized, 10.8, 6);
-      };
-
-      pdf.setFont('helvetica', 'bold');
-      pdf.setFontSize(16);
-      pdf.text('Compte rendu de consultation', margin, y);
-      y += 8;
-
-      pdf.setFont('helvetica', 'normal');
-      writeParagraph(`Patient : ${this.normalizeMultilineText(patient.fullName)}`, 10.5, 1);
-      writeParagraph(`Date de consultation : ${consultationDate}`, 10.5, 1);
-      writeParagraph(`Praticien : ${this.normalizeMultilineText(raw.practitioner || '-')}`, 10.5, 1);
-      writeParagraph(`Titre : ${this.normalizeMultilineText(raw.title || '-')}`, 10.5, 4);
-
-      const selectedReasons = this.consultationSelectedReasonItems()
-        .map((item) => {
-          const label = this.normalizeMultilineText(item.label);
-          const value = this.normalizeMultilineText(item.value);
-          const important = item.important ? ' (important)' : '';
-          return value ? `- ${label} : ${value}${important}` : `- ${label}${important}`;
-        })
-        .join('\n');
-
-      writeSection(
-        'Informations cliniques',
-        [
-          `Profil : ${this.normalizeMultilineText(raw.profile || '-')}`,
-          `Taille : ${this.normalizeMultilineText(raw.heightCm || '-')}`,
-          `Poids : ${this.normalizeMultilineText(raw.weightKg || '-')}`,
-          `EVA debut : ${Number(raw.evaBefore) || 0}/10`,
-          `EVA fin : ${Number(raw.evaAfter) || 0}/10`
-        ].join('\n')
-      );
-
-      writeSection('Motifs sélectionnés', selectedReasons || '- Aucun motif sélectionné');
-      writeSection('Motif principal', this.htmlToPlainText(this.consultationMotifMainHtml()));
-      writeSection('Tests', this.htmlToPlainText(this.consultationTestsHtml()));
-      const schemaText = this.schemaToPlainText(this.consultationSchemaHtml());
-      if (schemaText) writeSection('Schema', schemaText);
-      writeSection('Traitements proposes', this.htmlToPlainText(this.consultationTreatmentsHtml()));
-      writeSection('Remarques', this.htmlToPlainText(this.consultationRemarksHtml()));
-
-      const filename = `${this.toFileSlug(patient.fullName)}_consultation_${this.toFileSlug(consultationDate) || 'date'}.pdf`;
-
-      this.pdfBuilder.writeUnifiedFooter(pdf, { margin, pageWidth, pageHeight, profile, office });
+      const filename = `${this.toFileSlug(patient.fullName)}_consultation_${this.toFileSlug(this.formatShortDate(consultation.startedAt)) || 'date'}.pdf`;
 
       if (preferDownload) {
         pdf.save(filename);
