@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [0.4.1-rc.11](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.10...v0.4.1-rc.11) (2026-12-10)
+
+
+### Nouvelles fonctionnalités
+
+* **paramètres:** menu rangé par sujet, cabinet ouvert dans la page, vue d'ensemble ([ed3935d](https://github.com/PrudhommeWTF/OsteoSoft/commit/ed3935dade18557ceaf126cc341bf01611d49246))
+
 ### [0.4.1-rc.10](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.9...v0.4.1-rc.10) (2026-12-10)
 
 
