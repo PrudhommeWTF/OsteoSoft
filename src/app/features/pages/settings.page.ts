@@ -8,6 +8,7 @@ import { ApiService } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
 import { BsTooltipDirective } from '../../core/bs-tooltip.directive';
 import { UpdatePanelComponent } from '../updates/update-panel.component';
+import { ProfilePage } from './profile.page';
 import {
   AccessManagedUser,
   AgendaSettingsPayload,
@@ -39,6 +40,8 @@ import {
 } from '../../core/api.types';
 
 type SettingsSectionId =
+  | 'overview'
+  | 'account'
   | 'data-management'
   | 'audit-logs'
   | 'user-management'
@@ -60,6 +63,26 @@ type SettingsSection = {
   description: string;
   items: string[];
 };
+
+/**
+ * Une entrée du menu des réglages. Le menu est rangé par sujet (ce que l'on
+ * cherche à régler) ; chaque entrée ouvre une ou plusieurs rubriques existantes.
+ */
+type SettingsNavGroupId = 'general' | 'office' | 'people' | 'system';
+type SettingsNavItem = {
+  id: string;
+  group: SettingsNavGroupId;
+  label: string;
+  icon: string;
+  hint: string;
+  keywords: string;
+  sections: SettingsSectionId[];
+  officeTabs?: OfficeModalTabId[];
+  dataTabs?: DataManagementTabId[];
+};
+
+const normalizeSearchText = (value: string): string =>
+  value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
 
 type AccessDomain = {
   id:
@@ -166,7 +189,7 @@ Je vous remercie par avance, et vous prie d'agréer mes sincères salutations.`;
 
 @Component({
   selector: 'app-settings-page',
-  imports: [ReactiveFormsModule, BsTooltipDirective, UpdatePanelComponent],
+  imports: [ReactiveFormsModule, BsTooltipDirective, UpdatePanelComponent, ProfilePage],
   templateUrl: './settings.page.html',
   styleUrl: './settings.page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -819,7 +842,8 @@ export class SettingsPage implements OnDestroy {
    */
   private readonly openModalTitleIds = computed(() => {
     const ids: string[] = [];
-    if (this.isOfficeModalOpen()) ids.push('office-modal-title');
+    // Un cabinet ouvert en modification s'affiche dans la page : seule la création est une fenêtre.
+    if (this.isCreatingOfficeMode()) ids.push('office-modal-title');
     if (this.isUserModalOpen()) ids.push('user-account-modal-title');
     if (this.isCreateProfileModalOpen()) ids.push('create-access-profile-modal-title');
     if (this.isOfficeDelegationModalOpen()) ids.push('office-delegation-modal-title');
@@ -965,6 +989,22 @@ export class SettingsPage implements OnDestroy {
   // Ordre du menu : les réglages du quotidien d'abord, l'administration technique ensuite.
   readonly sections: SettingsSection[] = [
     {
+      id: 'overview',
+      label: 'Vue d\'ensemble',
+      icon: 'fa-solid fa-compass',
+      summary: 'Où se trouve chaque réglage.',
+      description: 'Où se trouve chaque réglage, et ce qu\'il reste à terminer.',
+      items: []
+    },
+    {
+      id: 'account',
+      label: 'Mon compte',
+      icon: 'fa-solid fa-circle-user',
+      summary: 'Vos informations et préférences.',
+      description: 'Vos informations personnelles, votre mot de passe et vos préférences d\'affichage.',
+      items: []
+    },
+    {
       id: 'offices',
       label: 'Cabinets',
       icon: 'fa-solid fa-building',
@@ -1038,7 +1078,7 @@ export class SettingsPage implements OnDestroy {
     }
   ];
 
-  readonly activeSectionId = signal<SettingsSectionId>('offices');
+  readonly activeSectionId = signal<SettingsSectionId>('overview');
   readonly activeDataManagementTabId = signal<DataManagementTabId>('backup-restore');
   readonly dataManagementTabs: Array<{ id: DataManagementTabId; label: string }> = [
     { id: 'backup-restore', label: 'Sauvegarde et restauration' },
@@ -1069,6 +1109,207 @@ export class SettingsPage implements OnDestroy {
     { id: 'referred-by', label: 'Envoyés par' },
     { id: 'primary-doctors', label: 'Médecins traitants' }
   ];
+
+  // ── Menu des réglages ──
+  readonly navItems: SettingsNavItem[] = [
+    { id: 'overview', group: 'general', label: 'Vue d\'ensemble', icon: 'fa-solid fa-compass', hint: 'Où se trouve chaque réglage, et ce qu\'il reste à terminer.', keywords: 'accueil sommaire', sections: ['overview'] },
+    { id: 'offices', group: 'general', label: 'Mes cabinets', icon: 'fa-solid fa-building', hint: 'Ajouter, ouvrir ou supprimer un cabinet.', keywords: 'cabinet créer nouveau lieu', sections: ['offices'] },
+    { id: 'office-identity', group: 'office', label: 'Identité et coordonnées', icon: 'fa-solid fa-id-card', hint: 'Nom, logo, adresse, téléphones, e-mail, durée des séances.', keywords: 'fax site web pays devise email mail', sections: ['offices'], officeTabs: ['general', 'contact-details'] },
+    { id: 'office-agenda', group: 'office', label: 'Horaires et agenda', icon: 'fa-solid fa-calendar-days', hint: 'Jours et heures d\'ouverture, agenda du cabinet.', keywords: 'ouverture calendrier rendez-vous planning', sections: ['offices'], officeTabs: ['agendas'] },
+    { id: 'office-consultations', group: 'office', label: 'Consultations', icon: 'fa-solid fa-stethoscope', hint: 'Motifs proposés selon le profil du patient.', keywords: 'motif profil adulte enfant nourrisson', sections: ['offices'], officeTabs: ['consultation-reasons'] },
+    { id: 'office-billing', group: 'office', label: 'Factures et paiements', icon: 'fa-solid fa-file-invoice', hint: 'Tarifs, moyens de paiement, numérotation, modèle de facture.', keywords: 'prestation prix tva chèque espèces carte mutuelle sécurité sociale numéro', sections: ['offices'], officeTabs: ['billing'] },
+    { id: 'office-letters', group: 'office', label: 'Courriers', icon: 'fa-solid fa-envelope-open-text', hint: 'Lettres types et relance de paiement.', keywords: 'lettre modèle relance impayé champs automatiques', sections: ['offices'], officeTabs: ['patient-letters'] },
+    { id: 'office-team', group: 'office', label: 'Accès à ce cabinet', icon: 'fa-solid fa-user-check', hint: 'Qui travaille dans ce cabinet, et avec quels droits.', keywords: 'utilisateur délégation praticien secrétariat', sections: ['offices'], officeTabs: ['users-profiles'] },
+    { id: 'account', group: 'people', label: 'Mon compte', icon: 'fa-solid fa-circle-user', hint: 'Vos informations, votre mot de passe, vos préférences d\'affichage.', keywords: 'profil siret adeli rpps signature thème sombre banque', sections: ['account'] },
+    { id: 'team', group: 'people', label: 'Équipe et accès', icon: 'fa-solid fa-users-gear', hint: 'Comptes de connexion et droits de chaque profil.', keywords: 'utilisateur compte mot de passe droits profil rôle permission', sections: ['user-management', 'roles-and-access'] },
+    { id: 'backups', group: 'system', label: 'Sauvegardes', icon: 'fa-solid fa-shield-halved', hint: 'Télécharger, restaurer, rappel, données personnelles (RGPD).', keywords: 'sauvegarde restauration export rgpd anonymisation conservation', sections: ['data-management'], dataTabs: ['backup-restore', 'rgpd'] },
+    { id: 'import', group: 'system', label: 'Import et reprise', icon: 'fa-solid fa-file-import', hint: 'Reprendre WebOsteo, importer Excel ou CSV, corriger les fautes de saisie.', keywords: 'webosteo migration excel csv nettoyage villes banques médecins', sections: ['data-management'], dataTabs: ['import', 'cleanup'] },
+    { id: 'system', group: 'system', label: 'Système', icon: 'fa-solid fa-server', hint: 'Mises à jour, historique des actions, Doctolib.', keywords: 'version mise à jour journal audit sécurité intégration doctolib jeton extension', sections: ['updates', 'audit-logs', 'integrations'] }
+  ];
+  readonly navSearch = signal('');
+  /** Cabinet dont les rubriques sont proposées dans le menu. */
+  readonly navOfficeId = signal<number | null>(null);
+  readonly navOffice = computed(() => this.offices().find((office) => office.id === this.navOfficeId()) ?? this.offices()[0] ?? null);
+  readonly isEditingOffice = computed(() => this.isOfficeModalOpen() && this.editingOfficeId() !== null);
+
+  private readonly allowedNavItems = computed(() => {
+    const sectionIds = new Set(this.visibleSections().map((section) => section.id));
+    const dataTabIds = new Set(this.visibleDataManagementTabs().map((tab) => tab.id));
+    return this.navItems.filter((item) =>
+      item.sections.some((id) => sectionIds.has(id))
+      && (!item.dataTabs || item.dataTabs.some((id) => dataTabIds.has(id)))
+      && (!item.officeTabs || (this.canUpdateOfficeSettings() && this.offices().length > 0))
+    );
+  });
+
+  readonly navGroups = computed(() => {
+    const query = normalizeSearchText(this.navSearch());
+    const items = this.allowedNavItems().filter((item) =>
+      !query || normalizeSearchText(`${item.label} ${item.hint} ${item.keywords}`).includes(query)
+    );
+    const groups: Array<{ id: SettingsNavGroupId; title: string }> = [
+      { id: 'general', title: 'Général' },
+      { id: 'office', title: this.navOffice()?.name ?? 'Cabinet' },
+      { id: 'people', title: 'Vous et votre équipe' },
+      { id: 'system', title: 'Données et système' }
+    ];
+    return groups
+      .map((group) => ({ ...group, items: items.filter((item) => item.group === group.id) }))
+      .filter((group) => group.items.length > 0);
+  });
+
+  readonly activeNavItem = computed(() => {
+    const sectionId = this.activeSectionId();
+    const find = (predicate: (item: SettingsNavItem) => boolean | undefined) => this.navItems.find(predicate);
+    if (sectionId === 'offices') {
+      const tab = this.officeModalTab();
+      return (this.isEditingOffice() ? find((item) => item.officeTabs?.includes(tab)) : undefined) ?? find((item) => item.id === 'offices')!;
+    }
+    if (sectionId === 'data-management') {
+      const tab = this.activeDataManagementTabId();
+      return find((item) => item.dataTabs?.includes(tab)) ?? find((item) => item.id === 'backups')!;
+    }
+    return find((item) => !item.officeTabs && item.sections.includes(sectionId)) ?? this.navItems[0];
+  });
+
+  /** Rubriques réunies sous l'entrée de menu ouverte (onglets affichés s'il y en a plusieurs). */
+  readonly activeNavSections = computed(() => {
+    const ids = this.activeNavItem().sections;
+    return this.visibleSections().filter((section) => ids.includes(section.id));
+  });
+
+  readonly navDataTabs = computed(() => {
+    const ids = this.activeNavItem().dataTabs ?? [];
+    return this.visibleDataManagementTabs().filter((tab) => ids.includes(tab.id));
+  });
+
+  /** Ce qu'il reste à régler, d'après les données réelles (vue d'ensemble). */
+  readonly overviewTodos = computed(() => {
+    const todos: Array<{ label: string; detail: string; navId: string; officeId?: number }> = [];
+    if (!this.isOfficesLoading() && this.offices().length === 0) {
+      todos.push({ label: 'Créer votre premier cabinet', detail: 'Un cabinet porte vos coordonnées, vos horaires et vos tarifs.', navId: 'offices' });
+    }
+    for (const office of this.offices()) {
+      if (!office.addressLine1 || !office.city) {
+        todos.push({ label: `Compléter l'adresse de ${office.name}`, detail: 'Elle figure sur vos factures et vos courriers.', navId: 'office-identity', officeId: office.id });
+      }
+      if (office.serviceTypes.length === 0) {
+        todos.push({ label: `Ajouter les tarifs de ${office.name}`, detail: 'Sans tarif, la facture d\'une consultation est à remplir à la main.', navId: 'office-billing', officeId: office.id });
+      }
+    }
+    if (this.hasLoadedGeneralSettings() && !this.lastBackupAt() && this.canManageDataBackupRestore()) {
+      todos.push({ label: 'Télécharger une première sauvegarde', detail: 'Aucune sauvegarde n\'a encore été téléchargée depuis ce logiciel.', navId: 'backups' });
+    }
+    const allowed = new Set(this.allowedNavItems().map((item) => item.id));
+    return todos.filter((todo) => allowed.has(todo.navId));
+  });
+  private readonly hasLoadedGeneralSettings = signal(false);
+
+  readonly overviewGroups = computed(() => {
+    const titles: Record<SettingsNavGroupId, string> = {
+      general: 'Général',
+      office: this.navOffice()?.name ?? 'Cabinet',
+      people: 'Vous et votre équipe',
+      system: 'Données et système'
+    };
+    const items = this.allowedNavItems().filter((item) => item.id !== 'overview');
+    return (Object.keys(titles) as SettingsNavGroupId[])
+      .map((id) => ({ id, title: titles[id], items: items.filter((item) => item.group === id) }))
+      .filter((group) => group.items.length > 0);
+  });
+
+  selectNavItem(item: SettingsNavItem): void {
+    if (item.officeTabs) {
+      this.openOfficePage(item.officeTabs[0]);
+      return;
+    }
+    if (!this.leaveOfficeEditor()) {
+      return;
+    }
+    const visibleIds = this.visibleSections().map((section) => section.id);
+    const current = this.activeSectionId();
+    const sectionId = item.sections.includes(current) ? current : item.sections.find((id) => visibleIds.includes(id));
+    if (!sectionId) {
+      return;
+    }
+    this.selectSection(sectionId);
+    if (item.dataTabs && !item.dataTabs.includes(this.activeDataManagementTabId())) {
+      const tab = this.visibleDataManagementTabs().find((candidate) => item.dataTabs!.includes(candidate.id));
+      if (tab) {
+        this.selectDataManagementTab(tab.id);
+      }
+    }
+  }
+
+  openNavById(navId: string, officeId?: number): void {
+    const item = this.navItems.find((candidate) => candidate.id === navId);
+    if (item?.officeTabs) {
+      this.openOfficePage(item.officeTabs[0], officeId);
+    } else if (item) {
+      this.selectNavItem(item);
+    }
+  }
+
+  /** Ouvre une rubrique d'un cabinet dans la page (le cabinet du menu par défaut). */
+  openOfficePage(tabId: OfficeModalTabId, officeId: number | undefined = this.navOffice()?.id): void {
+    if (!officeId) {
+      this.selectSection('offices');
+      return;
+    }
+    if (!this.isEditingOffice() || this.editingOfficeId() !== officeId) {
+      if (!this.leaveOfficeEditor()) {
+        return;
+      }
+      this.openOfficeModal(officeId);
+      if (!this.isEditingOffice()) {
+        return;
+      }
+    }
+    if (this.activeSectionId() !== 'offices') {
+      this.selectSection('offices');
+    }
+    this.selectOfficeModalTab(tabId);
+  }
+
+  /** Liste déroulante du menu : change de cabinet en restant sur la même rubrique. */
+  switchNavOffice(select: HTMLSelectElement): void {
+    const officeId = Number(select.value);
+    if (this.isEditingOffice()) {
+      this.openOfficePage(this.officeModalTab(), officeId);
+      // Changement refusé (modifications non enregistrées gardées) : la liste revient au cabinet ouvert.
+      select.value = String(this.editingOfficeId());
+    } else {
+      this.navOfficeId.set(officeId);
+    }
+  }
+
+  /** Ferme le cabinet ouvert ; faux si l'utilisateur préfère garder ses modifications. */
+  private leaveOfficeEditor(): boolean {
+    if (this.isEditingOffice()) {
+      this.closeOfficeModal();
+    }
+    return !this.isEditingOffice();
+  }
+
+  /** Garde de route : quitter les paramètres avec un cabinet modifié demande confirmation. */
+  confirmLeave(): boolean {
+    return this.leaveOfficeEditor();
+  }
+
+  /** Recharge le cabinet ouvert depuis ses derniers réglages enregistrés, sur la même rubrique. */
+  private reloadOfficeEditor(officeId: number): void {
+    const tab = this.officeModalTab();
+    this.openOfficeModal(officeId);
+    this.selectOfficeModalTab(tab);
+  }
+
+  discardOfficeChanges(): void {
+    const officeId = this.editingOfficeId();
+    if (!officeId || !globalThis.confirm('Annuler les modifications ?\n\nLe cabinet retrouvera ses derniers réglages enregistrés.')) {
+      return;
+    }
+    this.reloadOfficeEditor(officeId);
+  }
 
   readonly activeSection = computed(
     () => this.visibleSections().find((section) => section.id === this.activeSectionId()) ?? this.visibleSections()[0]
@@ -1270,7 +1511,7 @@ export class SettingsPage implements OnDestroy {
   private applyStateFromUrl(sectionParam: string, tabParam: string, cleanupParam: string): void {
     const sectionId = SECTION_QUERY_ALIASES[sectionParam]
       ?? this.sections.find((section) => section.id === sectionParam)?.id
-      ?? 'offices';
+      ?? 'overview';
     if (sectionId !== this.activeSectionId()) {
       this.selectSection(sectionId);
     }
@@ -1306,7 +1547,7 @@ export class SettingsPage implements OnDestroy {
     const tabId = isDataManagement ? this.activeDataManagementTabId() : null;
 
     const queryParams: Record<string, string | null> = {
-      section: sectionId === 'offices' ? null : (alias ?? sectionId),
+      section: sectionId === 'overview' ? null : (alias ?? sectionId),
       onglet: tabId,
       correction: tabId === 'cleanup' ? this.activeCleanupTabId() : null
     };
@@ -2530,6 +2771,7 @@ export class SettingsPage implements OnDestroy {
         : 'Tous les mois';
       this.selectedBackupReminderFrequency.set(frequency);
       this.lastBackupAt.set(settings.lastBackupAt ?? null);
+      this.hasLoadedGeneralSettings.set(true);
     } catch {
       this.backupReminderError.set('Le rappel de sauvegarde n\'a pas pu être chargé. Rechargez la page.');
     } finally {
@@ -4065,6 +4307,9 @@ export class SettingsPage implements OnDestroy {
     this.officesError.set('');
     this.officesSuccess.set('');
     this.editingOfficeId.set(officeId ?? null);
+    if (officeId) {
+      this.navOfficeId.set(officeId);
+    }
     this.officeModalTab.set('general');
     this.officeCreateStep.set(1);
 
@@ -4848,7 +5093,7 @@ export class SettingsPage implements OnDestroy {
     const hasInvalidServiceType = normalizedPayload.serviceTypes.some((item) => !item.label.trim());
     const hasInvalidPaymentMethod = normalizedPayload.paymentMethods.some((item) => !item.label.trim());
     if (hasInvalidServiceType || hasInvalidPaymentMethod) {
-      this.officesError.set('Chaque prestation et chaque moyen de paiement doit avoir un nom (onglet « Tarifs et facturation »).');
+      this.officesError.set('Chaque prestation et chaque moyen de paiement doit avoir un nom (rubrique « Factures et paiements »).');
       return;
     }
 
@@ -4878,8 +5123,13 @@ export class SettingsPage implements OnDestroy {
         this.lastOfficeDraftSavedAt.set(null);
       }
 
+      if (editId) {
+        // Le cabinet reste ouvert, rechargé avec ce que le serveur a enregistré.
+        this.reloadOfficeEditor(editId);
+      } else {
+        this.closeOfficeModal(true);
+      }
       this.officesSuccess.set(editId ? 'Cabinet enregistré.' : 'Cabinet créé. Cliquez dessus pour régler son agenda et ses utilisateurs.');
-      this.closeOfficeModal(true);
 
       setTimeout(() => {
         this.officesSuccess.set('');
@@ -5356,7 +5606,7 @@ export class SettingsPage implements OnDestroy {
     });
   }
 
-  private hasOfficeFormUnsavedChanges(): boolean {
+  hasOfficeFormUnsavedChanges(): boolean {
     if (this.officeFormBaseline !== null && this.officeFormBaseline !== this.buildOfficeFormSnapshot()) {
       return true;
     }

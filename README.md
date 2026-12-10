@@ -57,7 +57,7 @@ Chaque utilisateur a son profil et ses droits, module par module. Les données s
 
 ### Intégration Doctolib
 
-Une extension pour Chrome, Edge et Safari ajoute un menu « OsteoSoft » sur vos rendez-vous Doctolib Pro : elle indique si le patient existe déjà et crée le patient, le rendez-vous ou la consultation sans ressaisie. Elle se télécharge depuis *Paramètres → Intégrations*, et aucun identifiant Doctolib n'est stocké par OsteoSoft.
+Une extension pour Chrome, Edge et Safari ajoute un menu « OsteoSoft » sur vos rendez-vous Doctolib Pro : elle indique si le patient existe déjà et crée le patient, le rendez-vous ou la consultation sans ressaisie. Elle se télécharge depuis *Paramètres → Système → Intégrations*, et aucun identifiant Doctolib n'est stocké par OsteoSoft.
 
 ## Sécurité et confidentialité
 
@@ -83,7 +83,7 @@ cd OsteoSoft/deploy/lxc
 ./proxmox-create-lxc.sh
 ```
 
-L'application se met ensuite à jour depuis son propre écran *Paramètres → Mises à jour*, sur le canal stable ou préversions. Détails : [deploy/lxc/README.md](deploy/lxc/README.md).
+L'application se met ensuite à jour depuis son propre écran *Paramètres → Système → Mises à jour*, sur le canal stable ou préversions. Détails : [deploy/lxc/README.md](deploy/lxc/README.md).
 
 ### Docker
 

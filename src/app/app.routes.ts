@@ -2,6 +2,9 @@ import { Routes } from '@angular/router';
 
 import { adminGuard, authGuard, guestGuard, permissionGuard, setupRequiredGuard } from './core/auth.guard';
 
+// Un cabinet modifié mais non enregistré : la page des paramètres demande confirmation avant d'être quittée.
+const confirmSettingsLeave = (page: { confirmLeave(): boolean }) => page.confirmLeave();
+
 export const routes: Routes = [
   {
     path: 'installation',
@@ -103,6 +106,7 @@ export const routes: Routes = [
         path: 'parametres',
         title: 'Paramètres',
         canActivate: [adminGuard],
+        canDeactivate: [confirmSettingsLeave],
         loadComponent: () => import('./features/pages/settings.page').then((m) => m.SettingsPage)
       },
       {
@@ -110,6 +114,7 @@ export const routes: Routes = [
         title: 'Administration cabinet',
         canActivate: [permissionGuard('read-office-settings')],
         data: { officeAdminOnly: true },
+        canDeactivate: [confirmSettingsLeave],
         loadComponent: () => import('./features/pages/settings.page').then((m) => m.SettingsPage)
       }
     ]

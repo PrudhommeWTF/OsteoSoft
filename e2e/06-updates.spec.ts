@@ -23,7 +23,7 @@ test('la cloche signale la nouvelle version et mene a l ecran Mises a jour', asy
   await notice.click();
   await page.waitForURL(/\/parametres\?section=mises-a-jour$/);
 
-  await expect(page.getByRole('heading', { name: 'Mises à jour', level: 2 })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Système', level: 2 })).toBeVisible();
   await expect(page.getByTestId('update-latest')).toContainText('OsteoSoft 99.0.0');
 });
 
