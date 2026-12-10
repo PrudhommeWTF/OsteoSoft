@@ -568,8 +568,9 @@ export function createWebOsteoImport(db, {
             str(wp.remarques),
             str(wp.statut_marital_comment) && `Situation familiale : ${str(wp.statut_marital_comment)}`,
             str(wp.nombre_enfant_comment) && `Enfants : ${str(wp.nombre_enfant_comment)}`,
-            insurance && `Assurance : ${insurance}`,
-            mutuelle && mutuelle !== insurance && `Mutuelle : ${mutuelle}`,
+            // La mutuelle (à défaut l'assurance) va dans le champ « Mutuelle » de la fiche, imprimé
+            // sur les factures ; une assurance différente de la mutuelle reste notée ici.
+            insurance && mutuelle && mutuelle !== insurance && `Assurance : ${insurance}`,
             deathDate && `Décès : ${deathDate.split('-').reverse().join('/')}`,
             str(wp.memo) && `Mémo : ${str(wp.memo)}`
           ].filter(Boolean).join('\n').trim(),
@@ -590,6 +591,7 @@ export function createWebOsteoImport(db, {
           hobbies: str(wp.activites),
           primaryDoctor: str(wp.medecin),
           socialSecurityNumber,
+          insuranceNumber: (mutuelle || insurance).slice(0, 120),
           referredBy: str(wp.envoye_par),
           // WebOsteo : « d » droitier, « g » gaucher ; « dg » (ambidextre) n'a pas d'équivalent.
           manualPreference: { d: 'Droitier', g: 'Gaucher' }[str(wp.preference_manuelle).toLowerCase()] ?? 'Non renseigne',

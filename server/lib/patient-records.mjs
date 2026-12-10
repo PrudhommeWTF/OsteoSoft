@@ -784,6 +784,7 @@ export function createPatientRecords(db, {
       hobbies: 'Loisirs',
       primaryDoctor: 'Medecin traitant',
       socialSecurityNumber: 'Numero de securite sociale',
+      insuranceNumber: 'Mutuelle',
       referredBy: 'Envoye par',
       manualPreference: 'Preference manuelle',
       generalRemarks: 'Remarques generales',

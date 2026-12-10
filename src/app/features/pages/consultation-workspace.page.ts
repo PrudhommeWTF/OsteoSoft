@@ -1995,6 +1995,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
       city: patient?.city ?? '',
       country: patient?.country || 'France',
       socialSecurityNumber: patient?.socialSecurityNumber ?? '',
+      insurance: patient?.insuranceNumber ?? '',
       documentName: 'Facture acquittee',
       internalComment: '',
       paymentMethod: PAYMENT_PENDING_LABEL,

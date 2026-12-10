@@ -273,7 +273,12 @@ describe('Import WebOsteo', () => {
     // Commentaires familiaux, rangés dans les remarques avec leur intitulé.
     assert.match(JSON.stringify(patient.body), /Situation familiale : en instance de divorce\\nEnfants : jumeaux de 4 ans/);
     // Assurance, mutuelle la plus récente, décès et mémo dans les remarques ; n° de sécurité sociale repris de la fiche de facturation.
-    assert.match(JSON.stringify(patient.body), /Assurance : Assurance fictive 123\\nMutuelle : Mutuelle fictive 456\\nDécès : 01\/03\/2024\\nMémo : rappeler/);
+    assert.match(JSON.stringify(patient.body), /Assurance : Assurance fictive 123\\nDécès : 01\/03\/2024\\nMémo : rappeler/);
+    assert.match(JSON.stringify(patient.body), /"insuranceNumber":"Mutuelle fictive 456"/);
+    // Le champ se modifie comme les autres champs de la fiche.
+    const edited = await admin.put(`/api/patients/${consultations[0].patient_id}`, { insuranceNumber: 'Mutuelle modifiée 789' });
+    assert.ok(edited.status < 300, edited.raw?.slice(0, 200));
+    assert.match(JSON.stringify((await admin.get(`/api/patients/${consultations[0].patient_id}`)).body), /"insuranceNumber":"Mutuelle modifiée 789"/);
     assert.match(JSON.stringify(patient.body), /"socialSecurityNumber":"1 90 01 75 000 000 00"/);
     assert.match(JSON.stringify(patient.body), /"isDeceased":true/);
     assert.deepEqual(items.map((i) => [i.label, i.important]), [['Coliques', 1], ['Sommeil', 0]]);
