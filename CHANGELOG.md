@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [0.4.1-rc.13](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.12...v0.4.1-rc.13) (2026-12-10)
+
+
+### Corrections de bugs
+
+* le motif des rendez-vous créés par l'import WebOsteo n'est plus chiffré deux fois ([605570a](https://github.com/PrudhommeWTF/OsteoSoft/commit/605570a3a2e54d563e02b0a26eb7da0e8c06f143))
+
 ### [0.4.1-rc.12](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.11...v0.4.1-rc.12) (2026-12-10)
 
 ### [0.4.1-rc.11](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.10...v0.4.1-rc.11) (2026-12-10)
