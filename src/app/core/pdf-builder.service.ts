@@ -25,6 +25,25 @@ export interface ConsultationInvoiceFormData {
   birthDate: string | null;
 }
 
+/** Contenu d'un compte rendu de consultation ; les textes sont déjà en clair (sans HTML). */
+export interface ConsultationReportData {
+  patientName: string;
+  startedAt: string;
+  practitioner: string | null;
+  title: string | null;
+  profile: string | null;
+  heightCm: string | number | null;
+  weightKg: string | number | null;
+  evaBefore: number | null;
+  evaAfter: number | null;
+  reasons: { label: string; value?: string | null; important?: boolean }[];
+  motifMain: string;
+  tests: string;
+  schema: string;
+  treatments: string;
+  remarks: string;
+}
+
 @Injectable({ providedIn: 'root' })
 export class PdfBuilderService {
 
@@ -183,9 +202,10 @@ export class PdfBuilderService {
       profile: MyUserProfile | null;
       office: Office | null;
       includeVatMention?: boolean;
+      centered?: boolean;
     }
   ): void {
-    const { margin, pageWidth, pageHeight, profile, office, includeVatMention = false } = options;
+    const { margin, pageWidth, pageHeight, profile, office, includeVatMention = false, centered = false } = options;
     const contentWidth = pageWidth - (margin * 2);
     const footerText = this.buildLegalFooterText(profile, office, includeVatMention);
     const footerLines = pdf.splitTextToSize(footerText, contentWidth) as string[];
@@ -196,7 +216,130 @@ export class PdfBuilderService {
     pdf.line(margin, footerY - 4, pageWidth - margin, footerY - 4);
     pdf.setFont('helvetica', 'normal');
     pdf.setFontSize(8);
-    pdf.text(footerLines, margin, footerY);
+    if (centered) {
+      pdf.text(footerLines, pageWidth / 2, footerY, { align: 'center' });
+    } else {
+      pdf.text(footerLines, margin, footerY);
+    }
+  }
+
+  /**
+   * Compte rendu de consultation : en-tête du cabinet, bandeau « Consultation du … : patient »,
+   * puis une rubrique par partie renseignée (titre en gras souligné d'un filet). Les rubriques
+   * vides sont omises ; le pied de page légal est répété sur chaque page.
+   */
+  buildConsultationReportPdf(
+    data: ConsultationReportData,
+    office: Office | null,
+    profile: MyUserProfile | null,
+    officeFallbackName?: string | null
+  ): jsPDF {
+    const pdf = new jsPDF({ unit: 'mm', format: 'a4' });
+    const margin = PDF_MARGIN;
+    const pageWidth = pdf.internal.pageSize.getWidth();
+    const pageHeight = pdf.internal.pageSize.getHeight();
+    const contentWidth = pageWidth - margin * 2;
+    const bottomLimit = pageHeight - 20; // réserve du pied de page
+    const lineHeight = 4.8;
+
+    let y = this.writeUnifiedHeader(pdf, { office, profile, officeFallbackName });
+
+    const ensureSpace = (height: number): void => {
+      if (y + height > bottomLimit) {
+        pdf.addPage();
+        y = margin + 4;
+      }
+    };
+
+    // Ligne par ligne : une rubrique plus longue que la page se poursuit sur la suivante.
+    const writeBody = (text: string): void => {
+      pdf.setFont('helvetica', 'normal');
+      pdf.setFontSize(10);
+      pdf.setTextColor(20, 20, 20);
+      for (const line of pdf.splitTextToSize(text, contentWidth - 2) as string[]) {
+        ensureSpace(lineHeight);
+        pdf.text(line, margin + 1, y);
+        y += lineHeight;
+      }
+    };
+
+    const writeSection = (title: string, content: string): void => {
+      const text = this.normalizeMultilineText(content);
+      if (!text) {
+        return;
+      }
+      ensureSpace(12 + lineHeight); // le titre ne reste jamais seul en bas de page
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(10);
+      pdf.setTextColor(20, 20, 20);
+      pdf.text(`${title} :`, margin + 1, y);
+      y += 2;
+      pdf.setDrawColor(150, 150, 150);
+      pdf.setLineWidth(0.2);
+      pdf.line(margin, y, pageWidth - margin, y);
+      y += 6.5;
+      writeBody(text);
+      y += 5;
+    };
+
+    // Bandeau
+    y += 6;
+    const bannerLines = pdf.setFont('helvetica', 'normal').setFontSize(13).splitTextToSize(
+      `Consultation du ${this.formatShortDate(data.startedAt)} : ${this.normalizeMultilineText(data.patientName)}`,
+      contentWidth - 8
+    ) as string[];
+    const bannerHeight = 4 + bannerLines.length * 6;
+    pdf.setFillColor(238, 238, 238);
+    pdf.rect(margin, y, contentWidth, bannerHeight, 'F');
+    pdf.setTextColor(20, 20, 20);
+    pdf.text(bannerLines, pageWidth / 2, y + 6.6, { align: 'center' });
+    y += bannerHeight + 6;
+
+    // Repères de la consultation, seulement ceux qui sont renseignés.
+    const filled = (value: unknown): string => this.normalizeMultilineText(String(value ?? ''));
+    const evaBefore = Number(data.evaBefore) || 0;
+    const evaAfter = Number(data.evaAfter) || 0;
+    const facts = [
+      filled(data.practitioner) && `Praticien : ${filled(data.practitioner)}`,
+      filled(data.profile) && `Profil : ${filled(data.profile)}`,
+      filled(data.heightCm) && `Taille : ${filled(data.heightCm)} cm`,
+      filled(data.weightKg) && `Poids : ${filled(data.weightKg)} kg`,
+      (evaBefore > 0 || evaAfter > 0) && `Douleur (EVA) : ${evaBefore}/10 avant, ${evaAfter}/10 après`
+    ].filter(Boolean).join('  -  ');
+    if (facts) {
+      pdf.setFont('helvetica', 'normal');
+      pdf.setFontSize(9);
+      pdf.setTextColor(90, 90, 90);
+      const factLines = pdf.splitTextToSize(facts, contentWidth - 2) as string[];
+      pdf.text(factLines, margin + 1, y);
+      y += factLines.length * 4.4 + 2;
+    }
+    if (filled(data.title)) {
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(11);
+      pdf.setTextColor(20, 20, 20);
+      const titleLines = pdf.splitTextToSize(filled(data.title), contentWidth - 2) as string[];
+      pdf.text(titleLines, margin + 1, y + 1);
+      y += titleLines.length * 5.2 + 2;
+    }
+    y += 4;
+
+    writeSection('Motifs', data.reasons.map((item) => {
+      const value = filled(item.value);
+      return `- ${filled(item.label)}${value ? ` : ${value}` : ''}${item.important ? ' (important)' : ''}`;
+    }).join('\n'));
+    writeSection('Remarques sur le motif de la consultation', data.motifMain);
+    writeSection('Tests', data.tests);
+    writeSection('Schéma', data.schema);
+    writeSection('Traitement effectué', data.treatments);
+    writeSection('Remarques', data.remarks);
+
+    pdf.setTextColor(0, 0, 0);
+    for (let page = 1; page <= pdf.getNumberOfPages(); page += 1) {
+      pdf.setPage(page);
+      this.writeUnifiedFooter(pdf, { margin, pageWidth, pageHeight, profile, office, centered: true });
+    }
+    return pdf;
   }
 
   /**

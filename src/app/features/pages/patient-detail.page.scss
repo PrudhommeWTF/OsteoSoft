@@ -960,6 +960,8 @@
 .pd-consult-card-footer {
   display: flex;
   justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
   margin-top: 2px;
 }
 

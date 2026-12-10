@@ -785,6 +785,10 @@
                             </div>
                           }
                           <div class="pd-consult-card-footer">
+                            <button type="button" class="pd-btn-outline" (click)="generateConsultationSummaryPdf(consultation)" [disabled]="isGeneratingConsultationPdf()" [attr.aria-busy]="isGeneratingConsultationPdf()">
+                              <i class="fa-solid fa-file-pdf" aria-hidden="true"></i>
+                              Compte rendu PDF
+                            </button>
                             <a [routerLink]="['/patients', patient()?.id, 'consultations', consultation.id]" class="pd-btn-outline">
                               <i class="fa-solid fa-pen" aria-hidden="true"></i>
                               Modifier la consultation
