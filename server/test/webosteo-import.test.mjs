@@ -380,6 +380,13 @@ describe('Import WebOsteo', () => {
     assert.deepEqual(expandWeoRecurrence('2024-01-01T09:00:00.000Z', 'illisible'), ['2024-01-01T09:00:00.000Z']);
   });
 
+  test('le motif d un rendez-vous créé pour une consultation est lisible', async () => {
+    const reasons = (await admin.get('/api/appointments')).body.appointments.map((a) => a.reason);
+    assert.ok(reasons.length > 0);
+    // Un motif chiffré deux fois ressortirait en base64 (iv + tag = 28 octets au moins).
+    for (const reason of reasons) assert.doesNotMatch(reason, /^[A-Za-z0-9+/]{38,}={0,2}$/);
+  });
+
   test('un second import du même fichier ne crée aucun doublon', async () => {
     const profilesBefore = (() => {
       const db = openTestDb(server);

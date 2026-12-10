@@ -885,7 +885,8 @@ export function createWebOsteoImport(db, {
         linkAppointment.run(c.id, match.id);
       } else {
         createLinkedAppointment.run(
-          c.patient_id, c.started_at, encryptSensitiveField(c.title || 'Consultation'), officeId, c.id, c.practitioner, c.user_id
+          // c.title est déjà chiffré en base : le déchiffrer avant de le rechiffrer comme motif.
+          c.patient_id, c.started_at, encryptSensitiveField(decryptSensitiveField(c.title) || 'Consultation'), officeId, c.id, c.practitioner, c.user_id
         );
         importedAppointments += 1;
       }
