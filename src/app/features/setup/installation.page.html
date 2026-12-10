@@ -24,7 +24,7 @@
         <!-- ── WELCOME: mode selection ── -->
         @if (flowMode() === 'welcome') {
           <h2 class="setup-section-title">Bienvenue <span aria-hidden="true">👋</span></h2>
-          <p class="setup-section-desc">Pour démarrer, créez votre premier cabinet ou restaurez une sauvegarde existante.</p>
+          <p class="setup-section-desc">Pour démarrer, créez votre premier cabinet, restaurez une sauvegarde ou reprenez vos données WebOsteo.</p>
 
           <div class="setup-mode-grid">
             <button type="button" class="setup-mode-card" (click)="startNewInstallation()">
@@ -40,6 +40,13 @@
                 <span>Restaurer</span>
               </div>
               <span class="setup-mode-card-desc">Importer une sauvegarde OsteoSoft existante.</span>
+            </button>
+            <button type="button" class="setup-mode-card" (click)="startWebOsteoInstallation()">
+              <div class="setup-mode-card-head">
+                <i class="fa-solid fa-right-left" aria-hidden="true"></i>
+                <span>Depuis WebOsteo</span>
+              </div>
+              <span class="setup-mode-card-desc">Créer le cabinet et reprendre une sauvegarde WebOsteo.</span>
             </button>
           </div>
 
@@ -67,7 +74,7 @@
         <!-- ── CREATE: multi-step wizard ── -->
         @if (flowMode() === 'create') {
 
-          <ol class="office-wizard-progress" aria-label="Étapes de l'installation">
+          <ol class="office-wizard-progress" [class.d-none]="fromWebOsteo()" aria-label="Étapes de l'installation">
             <li class="progress-step" [class.active]="step() >= 1" [class.done]="step() > 1" [attr.aria-current]="step() === 1 ? 'step' : null">
               <div class="step-circle" aria-hidden="true">@if (step() > 1) { <i class="fa-solid fa-check"></i> } @else { 1 }</div>
               <span class="step-label"><span class="visually-hidden">Étape 1&nbsp;: </span>Identité@if (step() > 1) {<span class="visually-hidden"> (terminée)</span>}</span>
@@ -100,7 +107,7 @@
           </ol>
 
           <!-- Titre de l'étape : reçoit le focus à chaque changement d'étape (clavier, lecteur d'écran). -->
-          <h2 #stepHeading class="visually-hidden" tabindex="-1">Étape {{ step() }} sur 6&nbsp;: {{ stepLabel() }}</h2>
+          <h2 #stepHeading class="visually-hidden" tabindex="-1">@if (fromWebOsteo()) { Installation depuis une sauvegarde WebOsteo } @else { Étape {{ step() }} sur 6&nbsp;: {{ stepLabel() }} }</h2>
 
           <form id="setup-form" [formGroup]="officeForm" novalidate (ngSubmit)="submitWizard()">
 
@@ -249,6 +256,19 @@
                   <input id="setup-logo" type="file" class="wiz-file" name="logo" accept="image/*" aria-describedby="setup-logo-hint" (change)="onOfficeLogoSelected($event)" />
                   <div id="setup-logo-hint" class="wiz-hint">Format PNG, JPG, GIF – max 2&nbsp;Mo</div>
                 </div>
+
+                @if (fromWebOsteo()) {
+                  <div class="wiz-field">
+                    <label class="wiz-label" for="setup-webosteo-backup">Sauvegarde WebOsteo <span class="wiz-required">*</span></label>
+                    <input id="setup-webosteo-backup" type="file" class="wiz-file" name="webosteo-backup" accept=".bck,.data,.sqlite,.db" aria-describedby="setup-webosteo-backup-hint" (change)="onWebosteoFileSelected($event, 'backup')" />
+                    <div id="setup-webosteo-backup-hint" class="wiz-hint">Le fichier .bck téléchargé depuis WebOsteo. Patients, consultations, factures, agenda et réglages du cabinet sont repris.</div>
+                  </div>
+                  <div class="wiz-field">
+                    <label class="wiz-label" for="setup-webosteo-listing">Export «&nbsp;liste patients&nbsp;» <span class="wiz-optional">(optionnel)</span></label>
+                    <input id="setup-webosteo-listing" type="file" class="wiz-file" name="webosteo-listing" accept=".xlsx" aria-describedby="setup-webosteo-listing-hint" (change)="onWebosteoFileSelected($event, 'listing')" />
+                    <div id="setup-webosteo-listing-hint" class="wiz-hint">Le fichier Excel exporté depuis WebOsteo. Il complète l'identité des patients, chiffrée dans la sauvegarde.</div>
+                  </div>
+                }
               </div>
             }
 
@@ -648,16 +668,16 @@
             </button>
           }
 
-          @if (step() < 6) {
+          @if (step() < 6 && !fromWebOsteo()) {
             <button type="submit" form="setup-form" class="setup-footer-cta">
               Suivant<i class="fa-solid fa-arrow-right ms-1" aria-hidden="true"></i>
             </button>
           } @else {
             <button type="submit" form="setup-form" class="setup-footer-cta" [disabled]="isCreating()" [attr.aria-busy]="isCreating() ? 'true' : null">
               @if (isCreating()) {
-                <i class="fa-solid fa-circle-notch fa-spin me-1" aria-hidden="true"></i>Terminer l'installation…
+                <i class="fa-solid fa-circle-notch fa-spin me-1" aria-hidden="true"></i>{{ fromWebOsteo() ? 'Reprise en cours…' : "Terminer l'installation…" }}
               } @else {
-                <i class="fa-solid fa-check me-1" aria-hidden="true"></i>Terminer l'installation
+                <i class="fa-solid fa-check me-1" aria-hidden="true"></i>{{ fromWebOsteo() ? 'Installer et reprendre la sauvegarde' : "Terminer l'installation" }}
               }
             </button>
           }

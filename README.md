@@ -24,7 +24,7 @@
 - **Vos données restent chez vous.** L'application tourne sur votre propre serveur (un mini-PC, un NAS, un Proxmox). Aucun service tiers n'est appelé, aucune donnée de patient ne part dans le cloud.
 - **Tout le cabinet au même endroit.** Du rendez-vous à la facture réglée, sans ressaisie : un rendez-vous devient une consultation, une consultation devient une facture.
 - **Pensé pour la pratique quotidienne.** Sauvegarde automatique pendant la saisie, schéma corporel, profils de consultation (adulte, enfant, nourrisson…), mode sombre.
-- **Vous venez de WebOsteo ?** L'import reprend patients, consultations, rendez-vous, factures, règlements, remises en banque, dépenses et paramètres du cabinet.
+- **Vous venez de WebOsteo ?** L'import reprend patients, consultations, rendez-vous, factures, règlements, remises en banque, dépenses et paramètres du cabinet. Il se lance dès l'installation (choix « Depuis WebOsteo ») ou plus tard depuis les réglages.
 
 ## Ce que fait l'application
 
@@ -95,7 +95,7 @@ docker compose up -d --build
 
 ### Premier démarrage
 
-Ouvrez l'application dans votre navigateur : l'assistant d'installation se lance tout seul. Il propose de créer votre cabinet, de restaurer une sauvegarde ou de charger une instance de démonstration avec des données fictives.
+Ouvrez l'application dans votre navigateur : l'assistant d'installation se lance tout seul. Il propose de créer votre cabinet, de restaurer une sauvegarde, de reprendre une sauvegarde WebOsteo ou de charger une instance de démonstration avec des données fictives.
 
 Le guide complet (variables d'environnement, clé de chiffrement, sauvegardes, dépannage) est dans [INSTALLATION.md](INSTALLATION.md).
 
