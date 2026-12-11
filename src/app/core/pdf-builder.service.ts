@@ -1,7 +1,7 @@
 import { Injectable } from '@angular/core';
 import { jsPDF } from 'jspdf';
 
-import { MyUserProfile, Office } from './api.types';
+import { BillingInvoiceDetail, MyUserProfile, Office, PatientDetail } from './api.types';
 
 export const PDF_MARGIN = 14;
 
@@ -456,12 +456,16 @@ export class PdfBuilderService {
     writeRight(`Date : ${this.formatShortDate(issuedAtIso)}`, invoiceX + invoiceW - 3, y + 24);
     writeRight(`Échéance : ${this.formatShortDate(issuedAtIso)}`, invoiceX + invoiceW - 3, y + 29);
 
-    pdf.setDrawColor(200, 40, 40);
-    pdf.setTextColor(200, 40, 40);
-    pdf.setFont('helvetica', 'bold');
-    pdf.setFontSize(11);
-    writeRight('FACTURE ACQUITÉE', invoiceX + invoiceW - 3, y + 39);
-    pdf.setTextColor(0, 0, 0);
+    // « Acquittée » seulement si un paiement est enregistré (même règle que la mention « RÉGLÉ »).
+    const settledMethod = String(rawData.paymentMethod ?? '').trim();
+    if (settledMethod && settledMethod !== PAYMENT_PENDING_LABEL) {
+      pdf.setDrawColor(200, 40, 40);
+      pdf.setTextColor(200, 40, 40);
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(11);
+      writeRight('FACTURE ACQUITTÉE', invoiceX + invoiceW - 3, y + 39);
+      pdf.setTextColor(0, 0, 0);
+    }
 
     y += topBlockH + 6;
 
@@ -808,5 +812,53 @@ export class PdfBuilderService {
     pdf.text(footerText, pageWidth / 2, pageHeight - 5, { align: 'center' });
 
     return pdf.output('blob');
+  }
+
+  /**
+   * Facture sans PDF enregistré (reprise de WebOsteo, par exemple) : reconstruite depuis ses
+   * données, avec la même mise en page que les factures émises dans OsteoSoft.
+   * Renvoie null pour un avoir (montant négatif), que cette mise en page ne sait pas représenter.
+   */
+  buildStoredInvoicePdf(
+    invoice: BillingInvoiceDetail,
+    patient: PatientDetail,
+    offices: Office[],
+    profile: MyUserProfile
+  ): Blob | null {
+    if (invoice.amountCents < 0) {
+      return null;
+    }
+    const office = offices.find((item) => item.id === invoice.officeId) ?? null;
+    const [line] = invoice.lineItems;
+    // shortcut: plusieurs lignes sont regroupées en une seule au montant TTC (le détail HT/TVA
+    // par ligne est perdu) ; à reprendre si des factures multi-lignes avec TVA apparaissent.
+    const single = invoice.lineItems.length === 1;
+    const methods = [...new Set(invoice.payments.map((p) => String(p.paymentMethod ?? '').trim()).filter(Boolean))];
+    return this.buildConsultationInvoicePdf(
+      {
+        quantity: single ? line.quantity : 1,
+        amountHt: single ? line.unitAmountHtCents / 100 : invoice.amountCents / 100,
+        tvaRate: single ? line.vatRate : 0,
+        serviceLabel: invoice.lineItems.map((item) => item.label).filter(Boolean).join(', ') || 'Consultation',
+        paymentMethod: invoice.status === 'payee'
+          ? (methods.join(', ') || invoice.paymentMethod || 'Paiement')
+          : PAYMENT_PENDING_LABEL,
+        socialSecurityNumber: patient.socialSecurityNumber,
+        insurance: patient.insuranceNumber ?? '',
+        lastName: patient.lastName,
+        firstName: patient.firstName,
+        address1: patient.address1,
+        address2: patient.address2,
+        postalCode: patient.postalCode,
+        city: patient.city,
+        country: patient.country,
+        birthDate: patient.birthDate
+      },
+      office,
+      profile,
+      invoice.issuedAt,
+      invoice.invoiceNumber,
+      invoice.officeName
+    );
   }
 }
