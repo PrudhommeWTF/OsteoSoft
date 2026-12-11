@@ -3778,6 +3778,11 @@
                 <label class="btn btn-outline-primary" for="doctolib-browser-chrome">
                   <i class="fa-brands fa-chrome me-1" aria-hidden="true"></i>Chrome / Edge
                 </label>
+                <input type="radio" class="btn-check" name="doctolib-browser" id="doctolib-browser-firefox"
+                  [checked]="doctolibBrowser() === 'firefox'" (change)="doctolibBrowser.set('firefox')" />
+                <label class="btn btn-outline-primary" for="doctolib-browser-firefox">
+                  <i class="fa-brands fa-firefox-browser me-1" aria-hidden="true"></i>Firefox
+                </label>
                 <input type="radio" class="btn-check" name="doctolib-browser" id="doctolib-browser-safari"
                   [checked]="doctolibBrowser() === 'safari'" (change)="doctolibBrowser.set('safari')" />
                 <label class="btn btn-outline-primary" for="doctolib-browser-safari">
@@ -3801,6 +3806,23 @@
                   Au démarrage, Chrome peut proposer de désactiver les extensions en mode développeur : conservez-la.
                   Pour mettre à jour : téléchargez à nouveau, remplacez le contenu du dossier, puis cliquez sur la flèche
                   « Actualiser » de l'extension dans la page des extensions.
+                </p>
+              } @else if (doctolibBrowser() === 'firefox') {
+                <ol id="doctolib-install-firefox" class="mb-2">
+                  <li class="mb-2">
+                    <a class="btn btn-sm btn-primary" href="downloads/osteosoft-doctolib-firefox.zip" download>
+                      <i class="fa-solid fa-download me-1" aria-hidden="true"></i>Télécharger l'extension pour Firefox
+                    </a>
+                  </li>
+                  <li>Ne décompressez pas le fichier. Dans la barre d'adresse, ouvrez <code>about:debugging#/runtime/this-firefox</code>.</li>
+                  <li>Cliquez sur <strong>Charger un module complémentaire temporaire…</strong> et choisissez le fichier <code>osteosoft-doctolib-firefox.zip</code>.</li>
+                  <li>Ouvrez <code>about:addons</code>, cliquez sur « OsteoSoft - Doctolib integration », onglet <strong>Permissions</strong>, et activez l'accès à <code>pro.doctolib.fr</code>.</li>
+                  <li>Épinglez l'extension : icône en forme de pièce de puzzle, roue dentée à côté de l'extension, puis <strong>Épingler à la barre d'outils</strong>.</li>
+                </ol>
+                <p class="small text-body-secondary">
+                  Nécessite Firefox 128 ou plus récent. Firefox retire un module chargé de cette façon chaque fois qu'il est
+                  quitté : il faut alors le charger à nouveau. Une installation durable
+                  demande une extension signée par Mozilla, qui n'est pas encore proposée.
                 </p>
               } @else {
                 <ol id="doctolib-install-safari" class="mb-2">

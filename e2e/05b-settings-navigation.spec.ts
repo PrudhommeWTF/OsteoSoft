@@ -70,6 +70,12 @@ test('parametres : vue d ensemble, recherche, cabinet ouvert dans la page, exten
   await page.getByRole('link', { name: /Télécharger l'extension pour Chrome/ }).click();
   expect((await chrome).suggestedFilename()).toBe('osteosoft-doctolib-chrome.zip');
 
+  await page.getByText('Firefox', { exact: true }).click();
+  await expect(page.locator('#doctolib-install-firefox')).toContainText('Charger un module complémentaire temporaire');
+  const firefox = page.waitForEvent('download');
+  await page.getByRole('link', { name: /Télécharger l'extension pour Firefox/ }).click();
+  expect((await firefox).suggestedFilename()).toBe('osteosoft-doctolib-firefox.zip');
+
   await page.getByText('Safari (Mac)').click();
   await expect(page.locator('#doctolib-install-safari')).toContainText('Autoriser les extensions non signées');
   const safari = page.waitForEvent('download');

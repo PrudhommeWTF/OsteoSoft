@@ -77,8 +77,9 @@ RDV → `POST /api/appointments` : `start_date` → `startsAt`, `status` → `'A
 
 ## Paquets téléchargeables
 
-Les praticiens installent l'extension depuis OsteoSoft (Réglages → Intégrations), qui propose deux paquets
-servis depuis `public/downloads/` : un zip pour Chrome / Edge et une app macOS pour Safari.
+Les praticiens installent l'extension depuis OsteoSoft (Réglages → Intégrations), qui propose trois paquets
+servis depuis `public/downloads/` : un zip pour Chrome / Edge, un zip pour Firefox (mêmes sources, manifeste
+adapté par `extension/package.mjs`) et une app macOS pour Safari.
 
 Après toute modification de ce dossier, régénérez-les avec `npm run package:extension` (sur macOS avec Xcode,
 sinon le paquet Safari n'est pas reconstruit). Le test `server/test/extension-packages.test.mjs` échoue tant
