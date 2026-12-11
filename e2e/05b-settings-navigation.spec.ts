@@ -81,6 +81,11 @@ test('parametres : vue d ensemble, recherche, cabinet ouvert dans la page, exten
   // Microsoft 365 : envoi d'une facture depuis la boite du praticien. Le serveur de test est
   // branche sur un FAUX Microsoft local (voir e2e/serve-for-e2e.mjs) : aucun appel reseau reel.
   // (Dans ce parcours aussi, pour la meme raison : ne pas ajouter une connexion.)
+  // Les intégrations se choisissent dans le menu vertical : une seule est affichée à la fois.
+  const integrations = page.getByRole('navigation', { name: 'Intégrations' });
+  await integrations.getByRole('button', { name: 'Microsoft 365' }).click();
+  await expect(page.locator('#doctolib-server-url')).toHaveCount(0);
+  await expect(page).toHaveURL(/integration=microsoft365/);
   await expect(page.getByRole('heading', { name: 'Microsoft 365' })).toBeVisible();
   const ms365 = page.locator('section[aria-labelledby="ms365-card-title"]');
   await expect(page.getByText('La connexion sera possible une fois l\'application du cabinet enregistrée.')).toBeVisible();
@@ -134,7 +139,7 @@ test('parametres : vue d ensemble, recherche, cabinet ouvert dans la page, exten
   await page.getByRole('button', { name: 'Enregistrer le cabinet' }).click();
   await expect(page.getByText('Cabinet enregistré.')).toBeVisible();
 
-  await page.goto('/parametres?section=integrations');
+  await page.goto('/parametres?section=integrations&integration=google');
   const google = page.locator('section[aria-labelledby="google-card-title"]');
   await expect(google.getByText('La connexion sera possible une fois le projet Google enregistré.')).toBeVisible();
   await google.locator('#google-client-id').fill('123456789012-abcdefghijklmnop.apps.googleusercontent.com');
