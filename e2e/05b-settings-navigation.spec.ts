@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 
 import { test, expect } from '@playwright/test';
 
-import { OFFICE_NAME, ensureLoggedIn } from './helpers/app';
+import { OFFICE_NAME, ensureLoggedIn, createPatient } from './helpers/app';
 
 // Parcours 5b : menu des parametres range par sujet. Un cabinet s'ouvre dans
 // la page (plus dans une fenetre), reste ouvert apres l'enregistrement, et ne
@@ -77,4 +77,51 @@ test('parametres : vue d ensemble, recherche, cabinet ouvert dans la page, exten
   const file = await (await safari).path();
   // Un vrai zip, pas la page d'accueil renvoyée par défaut pour une adresse inconnue.
   expect(readFileSync(file).subarray(0, 2).toString()).toBe('PK');
+
+  // Microsoft 365 : envoi d'une facture depuis la boite du praticien. Le serveur de test est
+  // branche sur un FAUX Microsoft local (voir e2e/serve-for-e2e.mjs) : aucun appel reseau reel.
+  // (Dans ce parcours aussi, pour la meme raison : ne pas ajouter une connexion.)
+  await expect(page.getByRole('heading', { name: 'Microsoft 365' })).toBeVisible();
+  await expect(page.getByText('La connexion sera possible une fois l\'application du cabinet enregistrée.')).toBeVisible();
+
+  // 1. Application du cabinet : un identifiant mal forme est refuse, un identifiant valide est enregistre.
+  await page.locator('#ms365-client-id').fill('pas-un-identifiant');
+  await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+  await expect(page.getByRole('alert').filter({ hasText: 'Identifiant d\'application invalide' })).toBeVisible();
+
+  await page.locator('#ms365-client-id').fill('11111111-2222-3333-4444-555555555555');
+  await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+  await expect(page.getByText('Application Microsoft 365 enregistrée pour ce cabinet.')).toBeVisible();
+
+  // 2. Compte du praticien : connexion par code (l'instance de test est en HTTP).
+  await page.getByRole('button', { name: 'Se connecter avec un code' }).click();
+  await expect(page.getByText('E2E-CODE')).toBeVisible();
+  await expect(page.getByText('praticien@cabinet.example')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole('button', { name: 'Déconnecter ce compte' })).toBeVisible();
+
+  // 3. Une facture, puis son envoi au patient.
+  await createPatient(page, { lastName: `Courriel${Date.now().toString().slice(-6)}`, firstName: 'Alix' });
+  await page.getByRole('link', { name: 'Nouvelle consultation' }).click();
+  await page.locator('.cw-title-input').fill('Consultation a envoyer');
+  await page.getByRole('tab', { name: 'Paiement' }).click();
+  await page.getByRole('button', { name: 'Facturer la consultation' }).click();
+  await page.locator('input[formcontrolname="amountHt"]').fill('60');
+  await page.getByRole('button', { name: 'Générer la facture acquittée' }).click();
+  await expect(page.getByText(/Facture n°/)).toBeVisible();
+
+  await page.getByRole('button', { name: 'Envoyer la facture par e-mail' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Envoyer par e-mail' });
+  await expect(dialog.getByText('Envoyé depuis praticien@cabinet.example')).toBeVisible();
+  await expect(dialog.getByLabel('Objet')).toHaveValue('Votre facture');
+  await expect(dialog.getByText(/\.pdf$/)).toBeVisible();
+
+  // Le patient n'a pas d'adresse enregistree : l'envoi est bloque tant qu'elle manque.
+  await dialog.getByRole('button', { name: 'Envoyer', exact: true }).click();
+  await expect(dialog.getByRole('alert')).toContainText('Saisissez l\'adresse e-mail du destinataire');
+
+  await dialog.getByLabel('Destinataire').fill('patient@exemple.fr');
+  await dialog.getByRole('button', { name: 'Envoyer', exact: true }).click();
+  await expect(dialog.getByRole('status')).toContainText('E-mail envoyé depuis praticien@cabinet.example');
+  await dialog.getByRole('button', { name: 'Fermer' }).last().click();
+  await expect(dialog).toBeHidden();
 });

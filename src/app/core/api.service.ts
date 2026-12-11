@@ -102,6 +102,14 @@ import {
   UpdateChannel
 } from './api.types';
 
+export interface Microsoft365Settings { clientId: string; tenantId: string; }
+export interface Microsoft365Account { email: string; displayName: string; connectedAt: string; }
+export interface Microsoft365State { settings: Microsoft365Settings | null; account: Microsoft365Account | null; }
+export interface Microsoft365DeviceCode { userCode: string; verificationUri: string; expiresIn: number; interval: number; }
+export interface Microsoft365DevicePoll { status: 'pending' | 'connected' | 'expired' | 'declined'; account?: Microsoft365Account | null; }
+export interface PatientEmailAttachment { fileName: string; mimeType: string; contentBase64: string; }
+export interface PatientEmailPayload { to: string; subject: string; body: string; attachments: PatientEmailAttachment[]; }
+
 @Injectable({ providedIn: 'root' })
 export class ApiService {
   private readonly http = inject(HttpClient);
@@ -795,6 +803,42 @@ export class ApiService {
     await firstValueFrom(
       this.http.delete(`${this.baseUrl}/billing/invoices/${invoiceId}`)
     );
+  }
+
+  // Intégration Microsoft 365 : envoi de documents depuis la boîte du praticien.
+  getMicrosoft365State(officeId?: number | null): Promise<Microsoft365State> {
+    const params = officeId ? new HttpParams().set('officeId', String(officeId)) : new HttpParams();
+    return firstValueFrom(this.http.get<Microsoft365State>(`${this.baseUrl}/integrations/microsoft365`, { params }));
+  }
+
+  async saveMicrosoft365Settings(officeId: number, clientId: string, tenantId: string): Promise<Microsoft365Settings | null> {
+    const response = await firstValueFrom(
+      this.http.put<{ settings: Microsoft365Settings | null }>(`${this.baseUrl}/integrations/microsoft365/settings`, { officeId, clientId, tenantId })
+    );
+    return response.settings;
+  }
+
+  startMicrosoft365DeviceFlow(officeId: number): Promise<Microsoft365DeviceCode> {
+    return firstValueFrom(this.http.post<Microsoft365DeviceCode>(`${this.baseUrl}/integrations/microsoft365/device/start`, { officeId }));
+  }
+
+  pollMicrosoft365DeviceFlow(): Promise<Microsoft365DevicePoll> {
+    return firstValueFrom(this.http.post<Microsoft365DevicePoll>(`${this.baseUrl}/integrations/microsoft365/device/poll`, {}));
+  }
+
+  async getMicrosoft365AuthorizeUrl(officeId: number, origin: string): Promise<string> {
+    const response = await firstValueFrom(
+      this.http.post<{ url: string }>(`${this.baseUrl}/integrations/microsoft365/authorize`, { officeId, origin })
+    );
+    return response.url;
+  }
+
+  async disconnectMicrosoft365(): Promise<void> {
+    await firstValueFrom(this.http.delete<void>(`${this.baseUrl}/integrations/microsoft365/account`));
+  }
+
+  sendPatientEmail(patientId: number, payload: PatientEmailPayload): Promise<{ sent: boolean; from: string }> {
+    return firstValueFrom(this.http.post<{ sent: boolean; from: string }>(`${this.baseUrl}/patients/${patientId}/email`, payload));
   }
 
   async getPatientDocuments(id: number): Promise<PatientDocumentSummary[]> {

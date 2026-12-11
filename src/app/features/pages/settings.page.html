@@ -3731,7 +3731,7 @@
         <app-update-panel />
       }
 
-      @if (activeSection().id === 'integrations') {
+      @if (activeSection().id === 'integrations' && canUseDoctolibIntegration()) {
         <section class="set-section" aria-labelledby="doctolib-card-title">
           <div class="card">
             <div class="card-body">
@@ -3904,6 +3904,96 @@
                     </tbody>
                   </table>
                 </div>
+              }
+            </div>
+          </div>
+        </section>
+      }
+
+      @if (activeSection().id === 'integrations') {
+        <section class="set-section mt-3" aria-labelledby="ms365-card-title">
+          <div class="card">
+            <div class="card-body">
+              <h3 id="ms365-card-title" class="h5 mb-2">
+                <i class="fa-brands fa-microsoft me-2" aria-hidden="true"></i>Microsoft 365
+              </h3>
+              <p class="text-body-secondary mb-3">
+                Envoyez une facture, un compte rendu ou un document au patient depuis votre propre adresse Microsoft 365.
+                L'e-mail part de votre boîte et se retrouve dans vos éléments envoyés.
+              </p>
+
+              @if (ms365Notice()) {
+                <div class="alert alert-success" role="status">{{ ms365Notice() }}</div>
+              }
+              @if (ms365Error()) {
+                <div class="alert alert-danger" role="alert">{{ ms365Error() }}</div>
+              }
+
+              <h4 class="h6">1. Application du cabinet</h4>
+              @if (canConfigureMicrosoft365()) {
+                <details class="mb-3" [open]="!ms365Settings()">
+                  <summary>Créer l'application dans Microsoft Entra (une fois par cabinet)</summary>
+                  <ol class="mt-2 mb-0">
+                    <li>Dans <span translate="no">entra.microsoft.com</span>, ouvrez <strong>Inscriptions d'applications</strong>, puis <strong>Nouvelle inscription</strong>. Nommez-la « OsteoSoft » et gardez « Comptes de cet annuaire d'organisation uniquement ».</li>
+                    <li>Dans <strong>Authentification</strong>, activez <strong>Autoriser les flux de clients publics</strong>.</li>
+                    <li>Pour la connexion par redirection, ajoutez la plateforme <strong>Applications mobiles et de bureau</strong> avec cet URI de redirection : <code translate="no">{{ ms365RedirectUri }}</code></li>
+                    <li>Dans <strong>API autorisées</strong>, ajoutez les autorisations déléguées Microsoft Graph <code translate="no">Mail.Send</code>, <code translate="no">User.Read</code> et <code translate="no">offline_access</code>.</li>
+                    <li>Copiez l'<strong>ID d'application (client)</strong> et l'<strong>ID de l'annuaire (locataire)</strong> ci-dessous. Aucun secret client n'est nécessaire.</li>
+                  </ol>
+                </details>
+                <form class="row g-2 align-items-end mb-4" (submit)="$event.preventDefault(); saveMicrosoft365Settings()">
+                  <div class="col-md-7">
+                    <label class="form-label" for="ms365-client-id">ID d'application (client)</label>
+                    <input id="ms365-client-id" type="text" class="form-control" autocomplete="off" spellcheck="false" translate="no"
+                      placeholder="00000000-0000-0000-0000-000000000000…"
+                      [value]="ms365ClientId()" (input)="ms365ClientId.set($any($event.target).value)" />
+                  </div>
+                  <div class="col-md-5">
+                    <label class="form-label" for="ms365-tenant-id">ID de l'annuaire (locataire)</label>
+                    <input id="ms365-tenant-id" type="text" class="form-control" autocomplete="off" spellcheck="false" translate="no"
+                      placeholder="Facultatif…"
+                      [value]="ms365TenantId()" (input)="ms365TenantId.set($any($event.target).value)" />
+                  </div>
+                  <div class="col-12 form-text">Videz l'ID d'application puis enregistrez pour désactiver Microsoft 365 dans ce cabinet.</div>
+                  <div class="col-12">
+                    <button type="submit" class="btn btn-outline-primary" [disabled]="ms365Busy()">Enregistrer</button>
+                  </div>
+                </form>
+              } @else if (ms365Settings()) {
+                <p class="mb-4"><i class="fa-solid fa-circle-check text-success me-2" aria-hidden="true"></i>L'application Microsoft 365 du cabinet est configurée.</p>
+              } @else {
+                <p class="mb-4">Microsoft 365 n'est pas encore configuré pour ce cabinet. Demandez à un administrateur du cabinet de le faire ici.</p>
+              }
+
+              <h4 class="h6">2. Votre compte</h4>
+              @if (email.account(); as account) {
+                <p class="mb-2">
+                  <i class="fa-solid fa-circle-check text-success me-2" aria-hidden="true"></i>Connecté : <strong translate="no">{{ account.email || account.displayName }}</strong>
+                </p>
+                <button type="button" class="btn btn-outline-danger" (click)="disconnectMicrosoft365()">Déconnecter ce compte</button>
+              } @else if (!ms365Settings()) {
+                <p class="text-body-secondary mb-0">La connexion sera possible une fois l'application du cabinet enregistrée.</p>
+              } @else if (ms365DeviceCode(); as code) {
+                <div class="alert alert-info" role="status" aria-live="polite">
+                  <p class="mb-2">
+                    Ouvrez <a [href]="code.verificationUri" target="_blank" rel="noopener noreferrer">{{ code.verificationUri }}</a>, saisissez ce code, puis connectez-vous avec votre compte Microsoft 365 :
+                  </p>
+                  <p class="fs-3 fw-semibold tabular-nums mb-2" translate="no">{{ code.userCode }}</p>
+                  <p class="mb-0"><span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>En attente de votre connexion chez Microsoft…</p>
+                </div>
+                <button type="button" class="btn btn-secondary" (click)="cancelMicrosoft365DeviceFlow()">Annuler</button>
+              } @else {
+                <div class="d-flex flex-wrap gap-2">
+                  @if (ms365CanRedirect) {
+                    <button type="button" class="btn btn-primary" (click)="connectMicrosoft365ByRedirect()" [disabled]="ms365Busy()">
+                      <i class="fa-brands fa-microsoft me-1" aria-hidden="true"></i>Se connecter avec Microsoft
+                    </button>
+                  }
+                  <button type="button" class="btn" [class.btn-primary]="!ms365CanRedirect" [class.btn-outline-primary]="ms365CanRedirect" (click)="startMicrosoft365DeviceFlow()" [disabled]="ms365Busy()">
+                    Se connecter avec un code
+                  </button>
+                </div>
+                <p class="form-text mb-0">OsteoSoft ne voit jamais votre mot de passe et ne peut qu'envoyer des e-mails en votre nom, pas lire votre boîte.</p>
               }
             </div>
           </div>

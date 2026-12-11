@@ -45,6 +45,7 @@ import { BsTooltipDirective } from '../../core/bs-tooltip.directive';
 import { PdfBuilderService, PAYMENT_PENDING_LABEL } from '../../core/pdf-builder.service';
 import { ConsultationCanvasComponent } from '../consultation-canvas/consultation-canvas.component';
 import { DatePickerComponent } from '../../shared/date-picker/date-picker.component';
+import { PatientEmailService } from '../../core/patient-email.service';
 
 declare const bootstrap: any;
 
@@ -151,6 +152,7 @@ export class PatientDetailPage implements OnInit, OnDestroy {
   private readonly authService = inject(AuthService);
   private readonly htmlSanitizer = inject(HtmlSanitizerService);
   private readonly pdfBuilder = inject(PdfBuilderService);
+  readonly email = inject(PatientEmailService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly fb = inject(FormBuilder);
@@ -1473,6 +1475,18 @@ export class PatientDetailPage implements OnInit, OnDestroy {
     }
   }
 
+  async sendPatientDocument(patientDocument: PatientDocumentSummary): Promise<void> {
+    const patient = this.patient();
+    if (!patient) return;
+    this.documentActionError.set('');
+    try {
+      const detail = await this.api.getPatientDocument(patientDocument.documentRef);
+      await this.email.compose(patient, `le document « ${patientDocument.title || patientDocument.fileName} »`, detail.fileName, detail.contentBase64, detail.mimeType);
+    } catch {
+      this.documentActionError.set('Impossible de préparer ce document pour l’envoi.');
+    }
+  }
+
   async openPatientDocument(patientDocument: PatientDocumentSummary, forceDownload = false): Promise<void> {
     this.documentActionError.set('');
 
@@ -2156,14 +2170,14 @@ export class PatientDetailPage implements OnInit, OnDestroy {
   }
 
   /** Ouvre (ou télécharge) le compte rendu PDF d'une consultation enregistrée. */
-  async generateConsultationSummaryPdf(consultation: ConsultationRecord): Promise<void> {
+  async generateConsultationSummaryPdf(consultation: ConsultationRecord, sendByEmail = false): Promise<void> {
     const patient = this.patient();
     if (!patient || this.isGeneratingConsultationPdf()) {
       return;
     }
 
     const preferDownload = this.preferences()?.pdfDisplayMode === 'download';
-    const previewWindow = !preferDownload
+    const previewWindow = !preferDownload && !sendByEmail
       ? window.open('about:blank', '_blank')
       : null;
 
@@ -2198,7 +2212,9 @@ export class PatientDetailPage implements OnInit, OnDestroy {
 
       const filename = `${this.toFileSlug(patient.fullName)}_consultation_${this.toFileSlug(this.formatShortDate(consultation.startedAt)) || 'date'}.pdf`;
 
-      if (preferDownload) {
+      if (sendByEmail) {
+        await this.email.compose(patient, `le compte rendu de votre consultation du ${this.formatShortDate(consultation.startedAt)}`, filename, pdf.output('blob'));
+      } else if (preferDownload) {
         pdf.save(filename);
       } else {
         const blob = pdf.output('blob');

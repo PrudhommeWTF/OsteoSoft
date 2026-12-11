@@ -38,6 +38,9 @@ import {
   SystemAuditLog,
   UserAccountPayload
 } from '../../core/api.types';
+import { PatientEmailService } from '../../core/patient-email.service';
+import { Microsoft365DeviceCode, Microsoft365Settings } from '../../core/api.service';
+import { apiErrorMessage } from '../../core/system-update.service';
 
 type SettingsSectionId =
   | 'overview'
@@ -826,6 +829,21 @@ export class SettingsPage implements OnDestroy {
   // peut déjà le faire dans OsteoSoft.
   readonly canUseDoctolibIntegration = computed(() => this.auth.hasPermission('create-appointment'));
 
+  // Intégration Microsoft 365 : l'application est celle du cabinet, le compte celui du praticien.
+  readonly email = inject(PatientEmailService);
+  readonly canConfigureMicrosoft365 = computed(() => this.auth.hasPermission('update-office-settings'));
+  readonly ms365Settings = signal<Microsoft365Settings | null>(null);
+  readonly ms365ClientId = signal('');
+  readonly ms365TenantId = signal('');
+  readonly ms365DeviceCode = signal<Microsoft365DeviceCode | null>(null);
+  readonly ms365Busy = signal(false);
+  readonly ms365Error = signal('');
+  readonly ms365Notice = signal('');
+  readonly ms365RedirectUri = `${window.location.origin}/api/integrations/microsoft365/callback`;
+  // Microsoft n'accepte un retour vers OsteoSoft qu'en HTTPS (ou sur localhost).
+  readonly ms365CanRedirect = window.location.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(window.location.hostname);
+  private ms365PollTimer: ReturnType<typeof setTimeout> | undefined;
+
   readonly visibleSections = computed(() => {
     const base = this.isOfficeAdminOnlyMode()
       ? this.sections.filter((section) =>
@@ -833,7 +851,7 @@ export class SettingsPage implements OnDestroy {
       )
       : this.sections;
 
-    return base.filter((section) => section.id !== 'integrations' || this.canUseDoctolibIntegration());
+    return base;
   });
 
   /**
@@ -948,6 +966,10 @@ export class SettingsPage implements OnDestroy {
     }
 
     this.route.queryParamMap.pipe(takeUntilDestroyed()).subscribe((params) => {
+      // Retour de la connexion Microsoft par redirection.
+      const microsoft365 = params.get('microsoft365');
+      if (microsoft365 === 'connecte') this.ms365Notice.set('Compte Microsoft 365 connecté.');
+      if (microsoft365 === 'echec') this.ms365Error.set('La connexion à Microsoft 365 n\'a pas abouti. Recommencez, ou utilisez la connexion par code.');
       this.restoreStateFromUrl(params.get('section') ?? '', params.get('onglet') ?? '', params.get('correction') ?? '');
     });
 
@@ -960,6 +982,7 @@ export class SettingsPage implements OnDestroy {
 
   ngOnDestroy(): void {
     this.stopOfficeDraftAutosave();
+    clearTimeout(this.ms365PollTimer);
   }
 
   previousOfficeCreateStep(): void {
@@ -1072,9 +1095,9 @@ export class SettingsPage implements OnDestroy {
       id: 'integrations',
       label: 'Intégrations',
       icon: 'fa-solid fa-plug',
-      summary: 'Connecter Doctolib et d\'autres outils.',
+      summary: 'Connecter Doctolib, Microsoft 365 et d\'autres outils.',
       description: 'Reliez OsteoSoft à des outils externes. Générez un jeton d\'accès pour l\'extension Doctolib, qui ajoute un bouton « Créer dans OsteoSoft » depuis vos rendez-vous Doctolib.',
-      items: ['Jetons d\'accès pour l\'extension Doctolib', 'Génération et révocation à tout moment', 'Aucun identifiant Doctolib stocké']
+      items: ['Jetons d\'accès pour l\'extension Doctolib', 'Envoi des factures et documents depuis votre adresse Microsoft 365', 'Aucun identifiant Doctolib ni mot de passe Microsoft stocké']
     }
   ];
 
@@ -1124,7 +1147,7 @@ export class SettingsPage implements OnDestroy {
     { id: 'team', group: 'people', label: 'Équipe et accès', icon: 'fa-solid fa-users-gear', hint: 'Comptes de connexion et droits de chaque profil.', keywords: 'utilisateur compte mot de passe droits profil rôle permission', sections: ['user-management', 'roles-and-access'] },
     { id: 'backups', group: 'system', label: 'Sauvegardes', icon: 'fa-solid fa-shield-halved', hint: 'Télécharger, restaurer, rappel, données personnelles (RGPD).', keywords: 'sauvegarde restauration export rgpd anonymisation conservation', sections: ['data-management'], dataTabs: ['backup-restore', 'rgpd'] },
     { id: 'import', group: 'system', label: 'Import et reprise', icon: 'fa-solid fa-file-import', hint: 'Reprendre WebOsteo, importer Excel ou CSV, corriger les fautes de saisie.', keywords: 'webosteo migration excel csv nettoyage villes banques médecins', sections: ['data-management'], dataTabs: ['import', 'cleanup'] },
-    { id: 'system', group: 'system', label: 'Système', icon: 'fa-solid fa-server', hint: 'Mises à jour, historique des actions, Doctolib.', keywords: 'version mise à jour journal audit sécurité intégration doctolib jeton extension', sections: ['updates', 'audit-logs', 'integrations'] }
+    { id: 'system', group: 'system', label: 'Système', icon: 'fa-solid fa-server', hint: 'Mises à jour, historique des actions, Doctolib, Microsoft 365.', keywords: 'version mise à jour journal audit sécurité intégration doctolib jeton extension microsoft 365 outlook e-mail email mail envoi facture', sections: ['updates', 'audit-logs', 'integrations'] }
   ];
   readonly navSearch = signal('');
   /** Cabinet dont les rubriques sont proposées dans le menu. */
@@ -1614,10 +1637,123 @@ export class SettingsPage implements OnDestroy {
       if (this.offices().length === 0 && !this.isOfficesLoading()) {
         void this.loadOffices();
       }
-      void this.loadDoctolibTokens();
+      if (this.canUseDoctolibIntegration()) {
+        void this.loadDoctolibTokens();
+      }
+      void this.loadMicrosoft365();
     }
 
     this.syncStateToUrl();
+  }
+
+  private ms365OfficeId(): number | null {
+    return this.auth.activeOfficeId() ?? this.offices()[0]?.id ?? null;
+  }
+
+  private ms365Failure(error: unknown, fallback: string): string {
+    const detail = error instanceof HttpErrorResponse ? String(error.error?.detail ?? '').trim() : '';
+    const message = apiErrorMessage(error, fallback);
+    return detail ? `${message} Réponse de Microsoft : ${detail}` : message;
+  }
+
+  async loadMicrosoft365(): Promise<void> {
+    try {
+      const state = await this.api.getMicrosoft365State(this.ms365OfficeId());
+      this.ms365Settings.set(state.settings);
+      this.ms365ClientId.set(state.settings?.clientId ?? '');
+      this.ms365TenantId.set(state.settings?.tenantId === 'organizations' ? '' : state.settings?.tenantId ?? '');
+      this.email.account.set(state.account);
+    } catch (error) {
+      this.ms365Error.set(this.ms365Failure(error, 'Impossible de charger l\'état de Microsoft 365.'));
+    }
+  }
+
+  async saveMicrosoft365Settings(): Promise<void> {
+    const officeId = this.ms365OfficeId();
+    if (!officeId || this.ms365Busy()) return;
+    this.ms365Busy.set(true);
+    this.ms365Error.set('');
+    this.ms365Notice.set('');
+    try {
+      const settings = await this.api.saveMicrosoft365Settings(officeId, this.ms365ClientId().trim(), this.ms365TenantId().trim());
+      this.ms365Settings.set(settings);
+      this.ms365Notice.set(settings ? 'Application Microsoft 365 enregistrée pour ce cabinet.' : 'Configuration Microsoft 365 supprimée pour ce cabinet.');
+    } catch (error) {
+      this.ms365Error.set(this.ms365Failure(error, 'Impossible d\'enregistrer la configuration.'));
+    } finally {
+      this.ms365Busy.set(false);
+    }
+  }
+
+  async startMicrosoft365DeviceFlow(): Promise<void> {
+    const officeId = this.ms365OfficeId();
+    if (!officeId || this.ms365Busy()) return;
+    this.ms365Busy.set(true);
+    this.ms365Error.set('');
+    this.ms365Notice.set('');
+    try {
+      const code = await this.api.startMicrosoft365DeviceFlow(officeId);
+      this.ms365DeviceCode.set(code);
+      this.scheduleMicrosoft365Poll(code.interval);
+    } catch (error) {
+      this.ms365Error.set(this.ms365Failure(error, 'Impossible de démarrer la connexion.'));
+    } finally {
+      this.ms365Busy.set(false);
+    }
+  }
+
+  private scheduleMicrosoft365Poll(intervalSeconds: number): void {
+    clearTimeout(this.ms365PollTimer);
+    this.ms365PollTimer = setTimeout(async () => {
+      if (!this.ms365DeviceCode()) return;
+      try {
+        const result = await this.api.pollMicrosoft365DeviceFlow();
+        if (result.status === 'pending') {
+          this.scheduleMicrosoft365Poll(intervalSeconds);
+          return;
+        }
+        this.ms365DeviceCode.set(null);
+        if (result.status === 'connected') {
+          this.email.account.set(result.account ?? null);
+          this.ms365Notice.set('Compte Microsoft 365 connecté.');
+        } else {
+          this.ms365Error.set(result.status === 'declined' ? 'Connexion refusée sur la page Microsoft.' : 'Le code a expiré. Recommencez.');
+        }
+      } catch (error) {
+        this.ms365DeviceCode.set(null);
+        this.ms365Error.set(this.ms365Failure(error, 'La connexion à Microsoft 365 a échoué.'));
+      }
+    }, Math.max(2, intervalSeconds) * 1000);
+  }
+
+  cancelMicrosoft365DeviceFlow(): void {
+    clearTimeout(this.ms365PollTimer);
+    this.ms365DeviceCode.set(null);
+  }
+
+  async connectMicrosoft365ByRedirect(): Promise<void> {
+    const officeId = this.ms365OfficeId();
+    if (!officeId || this.ms365Busy()) return;
+    this.ms365Busy.set(true);
+    this.ms365Error.set('');
+    try {
+      window.location.assign(await this.api.getMicrosoft365AuthorizeUrl(officeId, window.location.origin));
+    } catch (error) {
+      this.ms365Error.set(this.ms365Failure(error, 'Impossible de démarrer la connexion.'));
+      this.ms365Busy.set(false);
+    }
+  }
+
+  async disconnectMicrosoft365(): Promise<void> {
+    this.ms365Error.set('');
+    this.ms365Notice.set('');
+    try {
+      await this.api.disconnectMicrosoft365();
+      this.email.account.set(null);
+      this.ms365Notice.set('Compte Microsoft 365 déconnecté. OsteoSoft n\'a plus accès à votre boîte.');
+    } catch (error) {
+      this.ms365Error.set(this.ms365Failure(error, 'Impossible de déconnecter le compte.'));
+    }
   }
 
   async loadDoctolibTokens(): Promise<void> {

@@ -40,6 +40,12 @@
       <i class="fa-solid fa-file-pdf" aria-hidden="true"></i>
       Compte rendu de consultation
     </button>
+    @if (email.account()) {
+      <button type="button" class="cw-btn-outline" (click)="generatePdf(true)" [disabled]="isGeneratingPdf()" title="Envoie le compte rendu au patient depuis votre boîte Microsoft 365" bsTooltip>
+        <i class="fa-solid fa-paper-plane" aria-hidden="true"></i>
+        Envoyer le compte rendu
+      </button>
+    }
   </div>
 </header>
 
@@ -378,6 +384,11 @@
                   <button type="button" class="cw-icon-btn" (click)="downloadDocument(doc)" [attr.aria-label]="'Télécharger ' + (doc.title || doc.fileName)" title="Télécharger">
                     <i class="fa-solid fa-download" aria-hidden="true"></i>
                   </button>
+                  @if (email.account()) {
+                    <button type="button" class="cw-icon-btn" (click)="sendDocument(doc)" [attr.aria-label]="'Envoyer par e-mail ' + (doc.title || doc.fileName)" title="Envoyer par e-mail">
+                      <i class="fa-solid fa-paper-plane" aria-hidden="true"></i>
+                    </button>
+                  }
                   <button type="button" class="cw-icon-btn cw-icon-btn--danger" (click)="deleteDocument(doc.documentRef)" [attr.aria-label]="'Supprimer ' + (doc.title || doc.fileName)" title="Supprimer">
                     <i class="fa-solid fa-trash" aria-hidden="true"></i>
                   </button>
@@ -485,6 +496,11 @@
                 <button type="button" class="cw-icon-btn" (click)="downloadDocument(letter)" [attr.aria-label]="'Télécharger ' + (letter.title || letter.fileName)" title="Télécharger">
                   <i class="fa-solid fa-download" aria-hidden="true"></i>
                 </button>
+                @if (email.account()) {
+                  <button type="button" class="cw-icon-btn" (click)="sendDocument(letter)" [attr.aria-label]="'Envoyer par e-mail ' + (letter.title || letter.fileName)" title="Envoyer par e-mail">
+                    <i class="fa-solid fa-paper-plane" aria-hidden="true"></i>
+                  </button>
+                }
                 <button type="button" class="cw-icon-btn cw-icon-btn--danger" (click)="deleteDocument(letter.documentRef)" [attr.aria-label]="'Supprimer ' + (letter.title || letter.fileName)" title="Supprimer">
                   <i class="fa-solid fa-trash" aria-hidden="true"></i>
                 </button>
@@ -581,6 +597,12 @@
               <i class="fa-solid fa-file-invoice-dollar" aria-hidden="true"></i>
               Télécharger la facture
             </button>
+            @if (email.account()) {
+              <button type="button" class="cw-btn-outline" (click)="sendInvoice()">
+                <i class="fa-solid fa-paper-plane" aria-hidden="true"></i>
+                Envoyer la facture par e-mail
+              </button>
+            }
             @if (canCancelInvoice()) {
               <button type="button" class="cw-btn-danger" (click)="cancelInvoice()">
                 <i class="fa-solid fa-xmark" aria-hidden="true"></i>

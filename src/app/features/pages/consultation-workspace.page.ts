@@ -43,6 +43,7 @@ import { BsTooltipDirective } from '../../core/bs-tooltip.directive';
 import { PdfBuilderService, PAYMENT_PENDING_LABEL } from '../../core/pdf-builder.service';
 import { ConsultationCanvasComponent } from '../consultation-canvas/consultation-canvas.component';
 import { DatePickerComponent } from '../../shared/date-picker/date-picker.component';
+import { PatientEmailService } from '../../core/patient-email.service';
 
 type ConsultationEditorSection = 'motifMainHtml' | 'testsHtml' | 'schemaHtml' | 'treatmentsHtml' | 'remarksHtml';
 type WorkspaceTab = 'consultation' | 'documents' | 'courriers' | 'paiement';
@@ -108,6 +109,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
   private readonly authService = inject(AuthService);
   private readonly htmlSanitizer = inject(HtmlSanitizerService);
   private readonly pdfBuilder = inject(PdfBuilderService);
+  readonly email = inject(PatientEmailService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly fb = inject(FormBuilder);
@@ -780,12 +782,12 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
 
   // ── PDF ───────────────────────────────────────────────────────────────────
 
-  async generatePdf(): Promise<void> {
+  async generatePdf(sendByEmail = false): Promise<void> {
     const patient = this.patient();
     if (!patient || this.isGeneratingPdf()) return;
 
     const preferDownload = this.preferences()?.pdfDisplayMode === 'download';
-    const previewWindow = !preferDownload ? window.open('about:blank', '_blank') : null;
+    const previewWindow = !preferDownload && !sendByEmail ? window.open('about:blank', '_blank') : null;
 
     this.pdfError.set('');
     this.isGeneratingPdf.set(true);
@@ -820,7 +822,9 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
 
       const filename = `${this.toSlug(patient.fullName)}_consultation_${this.toSlug(consultationDate) || 'date'}.pdf`;
 
-      if (preferDownload) {
+      if (sendByEmail) {
+        await this.email.compose(patient, `le compte rendu de votre consultation du ${consultationDate}`, filename, pdf.output('blob'));
+      } else if (preferDownload) {
         pdf.save(filename);
       } else {
         const blob = pdf.output('blob');
@@ -885,6 +889,18 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
       this.documentActionError.set('Les informations du document n\'ont pas pu être enregistrées.');
     } finally {
       this.isSavingDocumentMeta.update((s) => { const next = { ...s }; delete next[documentRef]; return next; });
+    }
+  }
+
+  async sendDocument(doc: PatientDocumentSummary, label = `le document « ${doc.title || doc.fileName} »`): Promise<void> {
+    const patient = this.patient();
+    if (!patient) return;
+    this.documentActionError.set('');
+    try {
+      const detail = await this.api.getPatientDocument(doc.documentRef);
+      await this.email.compose(patient, label, detail.fileName, detail.contentBase64, detail.mimeType);
+    } catch {
+      this.documentActionError.set('Impossible de préparer ce document pour l’envoi.');
     }
   }
 
@@ -1264,8 +1280,19 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     await this.openDocument(doc);
   }
 
+  async sendInvoice(): Promise<void> {
+    const billing = this.billingState();
+    if (!billing) return;
+    const doc = this.patientDocuments().find((d) => d.documentRef === billing.invoiceDocumentRef);
+    if (doc) {
+      await this.sendDocument(doc, 'votre facture');
+    } else {
+      await this.downloadRegeneratedInvoice(billing.billingInvoiceId, 'Facture introuvable dans les documents.', true);
+    }
+  }
+
   // Facture sans PDF enregistré (reprise de WebOsteo, par exemple) : reconstruite depuis ses données.
-  private async downloadRegeneratedInvoice(invoiceId: number | null, notFoundMessage: string): Promise<void> {
+  private async downloadRegeneratedInvoice(invoiceId: number | null, notFoundMessage: string, sendByEmail = false): Promise<void> {
     if (invoiceId == null) {
       this.documentActionError.set(notFoundMessage);
       return;
@@ -1283,7 +1310,11 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
       ]);
       const blob = this.pdfBuilder.buildStoredInvoicePdf(invoice, patient, offices, profile);
       if (!blob) {
-        this.documentActionError.set('Cet avoir se télécharge depuis la page Facturation.');
+        this.documentActionError.set(sendByEmail ? 'Cet avoir s’envoie depuis votre messagerie, après téléchargement dans la page Facturation.' : 'Cet avoir se télécharge depuis la page Facturation.');
+        return;
+      }
+      if (sendByEmail) {
+        await this.email.compose(patient, `votre facture ${invoice.invoiceNumber || ''}`.trim(), `facture-${invoice.invoiceNumber || invoiceId}.pdf`, blob);
         return;
       }
       const url = URL.createObjectURL(blob);
