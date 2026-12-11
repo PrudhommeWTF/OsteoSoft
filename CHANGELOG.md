@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [0.4.1-rc.14](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.13...v0.4.1-rc.14) (2026-12-11)
+
+
+### Nouvelles fonctionnalités
+
+* compte rendu de consultation PDF repris de la mise en forme WebOsteo ([beddb76](https://github.com/PrudhommeWTF/OsteoSoft/commit/beddb766097dbdd73627deef91f7f4f9c58a2331))
+* une facture sans PDF enregistré est reconstruite depuis ses données ([e608152](https://github.com/PrudhommeWTF/OsteoSoft/commit/e6081524db5336069d1c70abcd787209e9d568cc))
+
 ### [0.4.1-rc.13](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.12...v0.4.1-rc.13) (2026-12-10)
 
 
