@@ -42,6 +42,7 @@ import { PatientEmailService } from '../../core/patient-email.service';
                   <label class="form-label" for="send-email-body">Message</label>
                   <textarea id="send-email-body" class="form-control" rows="7" maxlength="10000"
                     [value]="body()" (input)="body.set($any($event.target).value)"></textarea>
+                  <div class="form-text">L'en-tête du cabinet, la liste des pièces jointes et votre signature sont ajoutés à l'envoi.</div>
                 </div>
                 <p class="mb-2">
                   @for (attachment of draft.attachments; track attachment.fileName) {

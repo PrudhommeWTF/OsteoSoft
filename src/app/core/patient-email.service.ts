@@ -33,12 +33,11 @@ export class PatientEmailService {
   /** @param label ce que le patient reçoit, tel qu'il se lit dans une phrase : « votre facture F-012 ». */
   async compose(patient: { id: number; email?: string | null }, label: string, fileName: string, content: Blob | string, mimeType = 'application/pdf'): Promise<void> {
     const contentBase64 = typeof content === 'string' ? content : await this.blobToBase64(content);
-    const signature = this.account()?.displayName ?? '';
     this.draft.set({
       patientId: patient.id,
       to: patient.email ?? '',
       subject: label.charAt(0).toUpperCase() + label.slice(1),
-      body: `Bonjour,\n\nVeuillez trouver ci-joint ${label}.\n\nCordialement,\n${signature}`.trimEnd(),
+      body: `Bonjour,\n\nVeuillez trouver ci-joint ${label}.`,
       attachments: [{ fileName, mimeType: mimeType || 'application/octet-stream', contentBase64 }]
     });
   }

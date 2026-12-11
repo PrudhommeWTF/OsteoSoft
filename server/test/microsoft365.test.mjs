@@ -137,6 +137,9 @@ describe('Routes Microsoft 365', () => {
     assert.equal(ms.lastMail.message.attachments[0].name, 'facture-F-001.pdf');
     assert.equal(ms.lastMail.message.attachments[0].contentBytes, PDF);
     assert.equal(ms.lastMail.saveToSentItems, true);
+    assert.equal(ms.lastMail.message.body.contentType, 'HTML');
+    assert.ok(ms.lastMail.message.body.content.includes('voici votre facture.'));
+    assert.ok(ms.lastMail.message.body.content.includes('facture-F-001.pdf'));
 
     // Rotation : le second envoi présente le jeton reçu au premier.
     await admin.post(`/api/patients/${patientId}/email`, mail());
