@@ -6,7 +6,7 @@ import path from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import JSZip from 'jszip';
-import { extensionFiles } from '../../extension/package.mjs';
+import { extensionFiles, firefoxManifest } from '../../extension/package.mjs';
 
 const root = path.dirname(path.dirname(path.dirname(fileURLToPath(import.meta.url))));
 
@@ -26,3 +26,19 @@ for (const [browser, locate] of [
     }
   });
 }
+
+test('le paquet firefox est à jour, avec un manifeste adapté à Firefox', async () => {
+  const zip = await JSZip.loadAsync(fs.readFileSync(path.join(root, 'public/downloads/osteosoft-doctolib-firefox.zip')));
+  const source = (/** @type {string} */ rel) => fs.readFileSync(path.join(root, 'extension/doctolib', rel));
+  for (const rel of extensionFiles().filter((name) => name !== 'manifest.json')) {
+    assert.ok(zip.files[rel], `${rel} absent du paquet firefox`);
+    assert.ok((await zip.files[rel].async('nodebuffer')).equals(source(rel)), `${rel} n'est pas à jour dans le paquet firefox`);
+  }
+  const manifest = JSON.parse(await zip.files['manifest.json'].async('string'));
+  assert.deepEqual(manifest, firefoxManifest(JSON.parse(String(source('manifest.json')))));
+  // Firefox refuse un service worker seul et ignore options_page.
+  assert.deepEqual(manifest.background, { scripts: ['src/background.js'] });
+  assert.equal(manifest.options_ui.page, 'src/options.html');
+  assert.equal(manifest.options_page, undefined);
+  assert.ok(manifest.browser_specific_settings.gecko.id);
+});

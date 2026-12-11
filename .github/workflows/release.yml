@@ -120,7 +120,7 @@ jobs:
   packages:
     name: Paquets de l'extension Doctolib
     needs: release
-    # macOS : l'app Safari se compile avec Xcode. Le zip Chrome / Edge sort du meme script.
+    # macOS : l'app Safari se compile avec Xcode. Les zips Chrome / Edge et Firefox sortent du meme script.
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
@@ -144,7 +144,7 @@ jobs:
           VERSION: ${{ needs.release.outputs.version }}
         run: |
           mkdir release-assets
-          for browser in chrome safari; do
+          for browser in chrome firefox safari; do
             cp "public/downloads/osteosoft-doctolib-${browser}.zip" "release-assets/osteosoft-doctolib-${browser}-${VERSION}.zip"
           done
           cd release-assets

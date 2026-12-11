@@ -1,5 +1,6 @@
 // Fabrique les paquets téléchargeables depuis Réglages → Intégrations :
 //   public/downloads/osteosoft-doctolib-chrome.zip  (Chrome / Edge, à charger en « non empaquetée »)
+//   public/downloads/osteosoft-doctolib-firefox.zip (Firefox : mêmes sources, manifeste adapté, fichiers à la racine)
 //   public/downloads/osteosoft-doctolib-safari.zip  (app macOS contenant l'extension Safari)
 // Usage : npm run package:extension — à relancer après toute modification de extension/doctolib
 // (server/test/extension-packages.test.mjs échoue tant que les paquets ne sont pas à jour).
@@ -24,11 +25,36 @@ export function extensionFiles(dir = source, prefix = '') {
   });
 }
 
+/**
+ * Manifeste pour Firefox : il ne lance pas de service worker (script d'arrière-plan à la place),
+ * n'ouvre les réglages que par options_ui, et exige un identifiant pour signer ou installer hors signature.
+ * @param {any} manifest
+ */
+export function firefoxManifest(manifest) {
+  const { options_page: page, background, ...rest } = manifest;
+  return {
+    ...rest,
+    background: { scripts: [background.service_worker] },
+    options_ui: { page, open_in_tab: true },
+    // 128 : première version avec optional_host_permissions (l'accès à l'adresse d'OsteoSoft, demandé aux réglages).
+    browser_specific_settings: { gecko: { id: 'osteosoft-doctolib@prudhommewtf.github.io', strict_min_version: '128.0' } }
+  };
+}
+
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const zip = new JSZip();
   for (const rel of extensionFiles()) zip.file(`osteosoft-doctolib/${rel}`, fs.readFileSync(path.join(source, rel)));
   fs.writeFileSync(path.join(out, 'osteosoft-doctolib-chrome.zip'), await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }));
   console.log('Chrome / Edge : public/downloads/osteosoft-doctolib-chrome.zip');
+
+  // Fichiers à la racine : Firefox charge ce zip tel quel (about:debugging), et Mozilla le signe tel quel.
+  const firefox = new JSZip();
+  for (const rel of extensionFiles()) {
+    const content = fs.readFileSync(path.join(source, rel));
+    firefox.file(rel, rel === 'manifest.json' ? `${JSON.stringify(firefoxManifest(JSON.parse(String(content))), null, 2)}\n` : content);
+  }
+  fs.writeFileSync(path.join(out, 'osteosoft-doctolib-firefox.zip'), await firefox.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE' }));
+  console.log('Firefox : public/downloads/osteosoft-doctolib-firefox.zip');
 
   if (process.platform !== 'darwin') {
     console.log('Safari : ignoré (nécessite macOS et Xcode) — le paquet existant est conservé.');

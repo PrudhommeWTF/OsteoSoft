@@ -517,7 +517,7 @@ export class SettingsPage implements OnDestroy {
   readonly doctolibCopied = signal(false);
   readonly doctolibError = signal('');
   // Paquet d'extension proposé au téléchargement, avec sa procédure d'installation.
-  readonly doctolibBrowser = signal<'chrome' | 'safari'>('chrome');
+  readonly doctolibBrowser = signal<'chrome' | 'firefox' | 'safari'>('chrome');
   // Adresse à saisir dans l'extension : celle de l'interface, qui sert aussi l'API sous /api.
   readonly doctolibServerUrl = window.location.origin;
   readonly activeCleanupTabId = signal<DataCleanupKind>('cities');
