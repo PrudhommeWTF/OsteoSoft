@@ -2430,11 +2430,44 @@ export class PatientDetailPage implements OnInit, OnDestroy {
 
     const document = this.patientDocuments().find((item) => item.documentRef === billing.invoiceDocumentRef);
     if (!document) {
-      this.documentActionError.set('Facture introuvable dans les documents de la consultation.');
+      await this.downloadRegeneratedInvoice(billing.billingInvoiceId, 'Facture introuvable dans les documents de la consultation.');
       return;
     }
 
     await this.openPatientDocument(document);
+  }
+
+  // Facture sans PDF enregistré (reprise de WebOsteo, par exemple) : reconstruite depuis ses données.
+  private async downloadRegeneratedInvoice(invoiceId: number | null, notFoundMessage: string): Promise<void> {
+    if (invoiceId == null) {
+      this.documentActionError.set(notFoundMessage);
+      return;
+    }
+    const patient = this.patient();
+    if (!patient) {
+      return;
+    }
+    this.documentActionError.set('');
+    try {
+      const [invoice, offices, profile] = await Promise.all([
+        this.api.getBillingInvoice(invoiceId),
+        this.api.getOffices(),
+        this.api.getMyUserProfile()
+      ]);
+      const blob = this.pdfBuilder.buildStoredInvoicePdf(invoice, patient, offices, profile);
+      if (!blob) {
+        this.documentActionError.set('Cet avoir se télécharge depuis la page Facturation.');
+        return;
+      }
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `facture-${invoice.invoiceNumber || invoiceId}.pdf`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch {
+      this.documentActionError.set('Impossible de générer la facture PDF.');
+    }
   }
 
   isConsultationPdfDownloadPreferred(): boolean {
