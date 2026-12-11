@@ -136,6 +136,10 @@ const fakeGoogle = http.createServer((req, res) => {
 await new Promise((done) => fakeGoogle.listen(0, '127.0.0.1', () => done(undefined)));
 const fakeGoogleBase = `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (fakeGoogle.address()).port}`;
 
+// Faux serveur d'envoi (SMTP) sur un port proposé dans les réglages : 2525.
+const { createFakeSmtp } = await import('../server/test/helpers/fake-smtp.mjs');
+await createFakeSmtp({ password: 'mot-de-passe-e2e' }).listen(2525);
+
 const child = spawn(process.execPath, [SERVER_ENTRY], {
   cwd: dataDir,
   env: {
@@ -154,6 +158,7 @@ const child = spawn(process.execPath, [SERVER_ENTRY], {
     OSTEOSOFT_GOOGLE_TOKEN_URL: `${fakeGoogleBase}/token`,
     OSTEOSOFT_GOOGLE_ACCOUNTS_API: `${fakeGoogleBase}/accounts`,
     OSTEOSOFT_GOOGLE_BUSINESS_API: `${fakeGoogleBase}/business`,
+    OSTEOSOFT_SMTP_ALLOW_INSECURE: '1',
     UPDATE_CHECK: 'true',
     OSTEOSOFT_SELF_UPDATE: '',
     OSTEOSOFT_SELF_UPDATE_HELPER: helperPath

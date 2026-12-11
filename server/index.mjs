@@ -56,6 +56,7 @@ import {
 } from './lib/billing.mjs';
 import { createMicrosoft365Integration, Microsoft365Error } from './lib/microsoft365.mjs';
 import { renderPatientEmailHtml } from './lib/patient-email-template.mjs';
+import { createSmtpMail, SmtpMailError } from './lib/smtp-mail.mjs';
 import { createGoogleBusinessIntegration, GoogleBusinessError } from './lib/google-business.mjs';
 import {
   normalizeStatisticsScopeMode,
@@ -141,6 +142,7 @@ const {
   githubApiBase,
   microsoftLoginBase,
   microsoftGraphBase,
+  smtpAllowInsecure,
   googleAuthUrl,
   googleTokenUrl,
   googleAccountsBase,
@@ -1062,6 +1064,7 @@ const microsoft365 = createMicrosoft365Integration(db, {
   loginBase: microsoftLoginBase,
   graphBase: microsoftGraphBase
 });
+const smtpMail = createSmtpMail(db, { encrypt: encryptSensitiveField, decrypt: decryptSensitiveField, allowInsecure: smtpAllowInsecure });
 const googleBusiness = createGoogleBusinessIntegration(db, {
   encrypt: encryptSensitiveField,
   decrypt: decryptSensitiveField,
@@ -12107,6 +12110,49 @@ function sendMicrosoft365Error(res, error) {
   return res.status(status).json({ message, code: error.code, detail });
 }
 
+// --- Intégration « Envoi d'e-mail (SMTP) » : la boîte du praticien, quel que soit son fournisseur ---
+const SMTP_MESSAGES = {
+  invalid_host: [400, 'Serveur d\'envoi invalide : un nom de serveur est attendu, par exemple smtp.gmail.com.'],
+  invalid_port: [400, 'Port invalide : 465, 587, 2525 ou 25.'],
+  invalid_security: [400, 'Choisissez un chiffrement : SSL/TLS ou STARTTLS.'],
+  invalid_username: [400, 'Identifiant requis (souvent votre adresse e-mail).'],
+  invalid_password: [400, 'Mot de passe requis.'],
+  invalid_email: [400, 'Adresse d\'expédition invalide.'],
+  not_configured: [409, 'Aucune boîte d\'envoi configurée. Renseignez-la dans Paramètres > Intégrations.'],
+  too_large: [413, 'Pièces jointes trop volumineuses : 15 Mo au maximum par e-mail.'],
+  auth_failed: [502, 'Le serveur d\'envoi refuse l\'identifiant ou le mot de passe. Chez Gmail, Yahoo ou iCloud, il faut un mot de passe d\'application.'],
+  network: [502, 'Serveur d\'envoi injoignable depuis le serveur OsteoSoft : vérifiez le nom du serveur, le port et le chiffrement.'],
+  recipient_refused: [502, 'Le serveur d\'envoi a refusé l\'adresse du destinataire ou celle de l\'expéditeur.'],
+  smtp_refused: [502, 'Le serveur d\'envoi a refusé la demande.']
+};
+
+/** @param {any} res @param {unknown} error */
+function sendSmtpError(res, error) {
+  if (!(error instanceof SmtpMailError)) throw error;
+  const [status, message] = SMTP_MESSAGES[/** @type {keyof typeof SMTP_MESSAGES} */ (error.code)] ?? [500, 'Erreur d\'envoi SMTP'];
+  // La réponse du serveur d'envoi aide à corriger les réglages.
+  const detail = error.message && error.message !== error.code ? String(error.message).slice(0, 500) : undefined;
+  return res.status(status).json({ message, code: error.code, detail });
+}
+
+app.get('/api/integrations/smtp', authMiddleware, (req, res) => res.json({ account: smtpMail.getAccount(req.user.sub) }));
+
+app.put('/api/integrations/smtp', authMiddleware, async (req, res) => {
+  try {
+    const account = await smtpMail.saveAccount(req.user.sub, req.body);
+    // Ni mot de passe ni identifiant dans le journal.
+    writeAuditLog(req.user.sub, 'UPDATE', 'smtp_accounts', String(req.user.sub), { host: account?.host, port: account?.port });
+    return res.json({ account });
+  } catch (error) {
+    return sendSmtpError(res, error);
+  }
+});
+
+app.delete('/api/integrations/smtp', authMiddleware, (req, res) => {
+  if (smtpMail.disconnect(req.user.sub)) writeAuditLog(req.user.sub, 'DELETE', 'smtp_accounts', String(req.user.sub), {});
+  return res.json({ account: null });
+});
+
 /** Cabinet demandé, s'il est accessible à l'utilisateur ; sinon null. @param {any} req @param {unknown} raw */
 function resolveAccessibleOfficeId(req, raw) {
   const officeId = Number(raw);
@@ -12380,12 +12426,14 @@ app.post('/api/patients/:id/email', authMiddleware, requirePermission('read-pati
         title: sender.name_suffix_text
       }
     });
-    const sent = await microsoft365.sendMail(req.user.sub, { to, subject, body, html, attachments });
+    // Microsoft 365 s'il est connecté ; sinon la boîte SMTP du praticien.
+    const viaSmtp = !microsoft365.getAccount(req.user.sub) && Boolean(smtpMail.getAccount(req.user.sub));
+    const sent = await (viaSmtp ? smtpMail : microsoft365).sendMail(req.user.sub, { to, subject, body, html, attachments });
     // Ni destinataire ni noms de fichiers dans le journal : ils peuvent nommer le patient.
-    writeAuditLog(req.user.sub, 'SEND_EMAIL', 'patients', String(patientId), { attachments: attachments.length });
-    return res.json({ sent: true, from: sent.from });
+    writeAuditLog(req.user.sub, 'SEND_EMAIL', 'patients', String(patientId), { attachments: attachments.length, via: viaSmtp ? 'smtp' : 'microsoft365' });
+    return res.json({ sent: true, from: sent.from, via: viaSmtp ? 'smtp' : 'microsoft365' });
   } catch (error) {
-    return sendMicrosoft365Error(res, error);
+    return error instanceof SmtpMailError ? sendSmtpError(res, error) : sendMicrosoft365Error(res, error);
   }
 });
 

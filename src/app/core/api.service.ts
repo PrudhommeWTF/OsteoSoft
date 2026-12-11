@@ -108,6 +108,9 @@ export interface Microsoft365Account { email: string; displayName: string; conne
 export interface Microsoft365State { settings: Microsoft365Settings | null; account: Microsoft365Account | null; }
 export interface Microsoft365DeviceCode { userCode: string; verificationUri: string; expiresIn: number; interval: number; }
 export interface Microsoft365DevicePoll { status: 'pending' | 'connected' | 'expired' | 'declined'; account?: Microsoft365Account | null; }
+export type SmtpSecurity = 'ssl' | 'starttls';
+export interface SmtpAccount { host: string; port: number; security: SmtpSecurity; username: string; email: string; displayName: string; copyToSelf: boolean; updatedAt: string; }
+export interface SmtpAccountInput { host: string; port: number; security: SmtpSecurity; username: string; password: string; email: string; displayName: string; copyToSelf: boolean; }
 export interface PatientEmailAttachment { fileName: string; mimeType: string; contentBase64: string; }
 export interface PatientEmailPayload { to: string; subject: string; body: string; attachments: PatientEmailAttachment[]; }
 
@@ -889,8 +892,20 @@ export class ApiService {
     await firstValueFrom(this.http.delete<void>(`${this.baseUrl}/integrations/microsoft365/account`));
   }
 
-  sendPatientEmail(patientId: number, payload: PatientEmailPayload): Promise<{ sent: boolean; from: string }> {
-    return firstValueFrom(this.http.post<{ sent: boolean; from: string }>(`${this.baseUrl}/patients/${patientId}/email`, payload));
+  getSmtpAccount(): Promise<{ account: SmtpAccount | null }> {
+    return firstValueFrom(this.http.get<{ account: SmtpAccount | null }>(`${this.baseUrl}/integrations/smtp`));
+  }
+
+  saveSmtpAccount(input: SmtpAccountInput): Promise<{ account: SmtpAccount }> {
+    return firstValueFrom(this.http.put<{ account: SmtpAccount }>(`${this.baseUrl}/integrations/smtp`, input));
+  }
+
+  deleteSmtpAccount(): Promise<{ account: null }> {
+    return firstValueFrom(this.http.delete<{ account: null }>(`${this.baseUrl}/integrations/smtp`));
+  }
+
+  sendPatientEmail(patientId: number, payload: PatientEmailPayload): Promise<{ sent: boolean; from: string; via: 'microsoft365' | 'smtp' }> {
+    return firstValueFrom(this.http.post<{ sent: boolean; from: string; via: 'microsoft365' | 'smtp' }>(`${this.baseUrl}/patients/${patientId}/email`, payload));
   }
 
   async getPatientDocuments(id: number): Promise<PatientDocumentSummary[]> {

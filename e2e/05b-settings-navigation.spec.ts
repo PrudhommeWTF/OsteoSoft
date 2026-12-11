@@ -131,6 +131,24 @@ test('parametres : vue d ensemble, recherche, cabinet ouvert dans la page, exten
   await dialog.getByRole('button', { name: 'Fermer' }).last().click();
   await expect(dialog).toBeHidden();
 
+  // Envoi d'e-mail (SMTP) : un faux serveur local (voir e2e/serve-for-e2e.mjs). Un mauvais mot de passe
+  // n'enregistre rien ; le bon est verifie puis enregistre, et Microsoft 365 reste prioritaire.
+  await page.goto('/parametres?section=integrations&integration=smtp');
+  const smtp = page.locator('section[aria-labelledby="smtp-card-title"]');
+  await expect(smtp.getByText('Gmail refuse votre mot de passe habituel')).toBeVisible();
+  await smtp.getByLabel('Fournisseur').selectOption('other');
+  await smtp.getByLabel('Serveur d\'envoi (SMTP)').fill('127.0.0.1');
+  await smtp.getByLabel('Port').selectOption('2525');
+  await smtp.getByLabel('Identifiant').fill('praticien@cabinet.example');
+  await smtp.getByLabel('Mot de passe').fill('mauvais');
+  await smtp.getByLabel('Adresse d\'expédition').fill('praticien@cabinet.example');
+  await smtp.getByRole('button', { name: 'Vérifier et enregistrer' }).click();
+  await expect(smtp.getByRole('alert')).toContainText('mot de passe d\'application');
+  await smtp.getByLabel('Mot de passe').fill('mot-de-passe-e2e');
+  await smtp.getByRole('button', { name: 'Vérifier et enregistrer' }).click();
+  await expect(smtp.getByRole('status')).toContainText('Microsoft 365 étant connecté');
+  await expect(smtp.getByRole('button', { name: 'Supprimer ces réglages' })).toBeVisible();
+
   // Fiche Google du cabinet : les horaires d'OsteoSoft sont publies sur la fiche, apres comparaison.
   // Le serveur de test est branche sur un FAUX Google local (voir e2e/serve-for-e2e.mjs).
   await page.goto('/parametres');

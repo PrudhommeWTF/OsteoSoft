@@ -639,7 +639,7 @@
                     <button type="button" class="pd-btn-xs" (click)="openPatientDocument(document, true)" [attr.aria-label]="'Télécharger ' + (document.title || document.fileName)">
                       <i class="fa-solid fa-download" aria-hidden="true"></i>
                     </button>
-                    @if (email.account()) {
+                    @if (email.sender()) {
                       <button type="button" class="pd-btn-xs" (click)="sendPatientDocument(document)" [attr.aria-label]="'Envoyer par e-mail ' + (document.title || document.fileName)" title="Envoyer par e-mail">
                         <i class="fa-solid fa-paper-plane" aria-hidden="true"></i>
                       </button>
@@ -794,7 +794,7 @@
                               <i class="fa-solid fa-file-pdf" aria-hidden="true"></i>
                               Compte rendu PDF
                             </button>
-                            @if (email.account()) {
+                            @if (email.sender()) {
                               <button type="button" class="pd-btn-outline" (click)="generateConsultationSummaryPdf(consultation, true)" [disabled]="isGeneratingConsultationPdf()">
                                 <i class="fa-solid fa-paper-plane" aria-hidden="true"></i>
                                 Envoyer le compte rendu
