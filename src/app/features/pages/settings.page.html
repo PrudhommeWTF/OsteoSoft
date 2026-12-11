@@ -4019,6 +4019,123 @@
         </section>
       }
 
+      @if (activeIntegrationId() === 'smtp') {
+        <section class="set-section" aria-labelledby="smtp-card-title">
+          <div class="card">
+            <div class="card-body">
+              <h3 id="smtp-card-title" class="h5 mb-2">
+                <i class="fa-solid fa-paper-plane me-2" aria-hidden="true"></i>Envoi d'e-mail (SMTP)
+              </h3>
+              <p class="text-body-secondary mb-3">
+                Envoyez les factures et documents aux patients depuis votre propre adresse, quel que soit votre fournisseur
+                (Gmail, iCloud, OVHcloud, Orange…), sans Microsoft 365. OsteoSoft se connecte au serveur d'envoi de votre
+                boîte avec l'identifiant et le mot de passe que vous saisissez ici. Ces réglages sont personnels : chaque
+                praticien saisit les siens.
+              </p>
+
+              @if (smtpNotice()) {
+                <div class="alert alert-success" role="status">{{ smtpNotice() }}</div>
+              }
+              @if (smtpError()) {
+                <div class="alert alert-danger" role="alert">{{ smtpError() }}</div>
+              }
+
+              <details class="mb-3">
+                <summary>Ce qu'il faut savoir avant de commencer</summary>
+                <ul class="mt-2 mb-0">
+                  <li><strong>Mot de passe d'application.</strong> Gmail, Yahoo et iCloud refusent votre mot de passe habituel : il faut créer un mot de passe dédié dans la sécurité de votre compte, ce qui demande la validation en deux étapes.</li>
+                  <li><strong>Outlook.com, Hotmail, Live.</strong> Microsoft n'accepte plus la connexion par mot de passe pour ces adresses personnelles : elles ne fonctionnent pas ici.</li>
+                  <li><strong>Microsoft 365 professionnel.</strong> Préférez l'intégration Microsoft 365 : Microsoft désactive par défaut l'envoi SMTP par mot de passe à partir de fin décembre 2026.</li>
+                  <li><strong>Éléments envoyés.</strong> Un envoi SMTP n'apparaît pas dans le dossier « Éléments envoyés » de votre messagerie. Gardez l'option de copie cochée pour en recevoir une.</li>
+                  <li><strong>Limites d'envoi.</strong> Chaque fournisseur limite le nombre d'e-mails par jour (par exemple 2 000 pour Google Workspace) et la taille des pièces jointes. OsteoSoft limite chaque envoi à 15 Mo de pièces jointes.</li>
+                  <li><strong>Arrivée en indésirables.</strong> Si l'adresse d'expédition n'appartient pas au compte utilisé pour la connexion, le message risque d'être refusé ou classé en indésirable : utilisez la même adresse.</li>
+                  <li><strong>Mot de passe.</strong> Il est conservé chiffré sur le serveur OsteoSoft, n'est jamais réaffiché, et vous pouvez le supprimer à tout moment. Il suffit aussi de révoquer le mot de passe d'application chez votre fournisseur.</li>
+                  <li><strong>Confidentialité.</strong> Un e-mail n'est pas chiffré de bout en bout : n'envoyez un document de santé qu'à l'adresse choisie par le patient, avec son accord.</li>
+                </ul>
+              </details>
+
+              <form class="row g-3" novalidate (submit)="$event.preventDefault(); saveSmtp()">
+                <div class="col-12">
+                  <label class="form-label" for="smtp-preset">Fournisseur</label>
+                  <select id="smtp-preset" class="form-select" [value]="smtpPresetId()" (change)="selectSmtpPreset($any($event.target).value)">
+                    @for (preset of smtpPresets; track preset.id) {
+                      <option [value]="preset.id">{{ preset.label }}</option>
+                    }
+                  </select>
+                  <div class="form-text">{{ smtpPreset().note }}</div>
+                </div>
+                <div class="col-12 col-xl-6">
+                  <label class="form-label" for="smtp-host">Serveur d'envoi (SMTP)</label>
+                  <input id="smtp-host" type="text" class="form-control" autocomplete="off" spellcheck="false" translate="no"
+                    placeholder="smtp.exemple.fr…" [value]="smtpHost()" (input)="smtpHost.set($any($event.target).value)" />
+                </div>
+                <div class="col-6 col-xl-3">
+                  <label class="form-label" for="smtp-port">Port</label>
+                  <select id="smtp-port" class="form-select" [value]="smtpPort()" (change)="smtpPort.set(+$any($event.target).value)">
+                    @for (port of [465, 587, 2525, 25]; track port) {
+                      <option [value]="port">{{ port }}</option>
+                    }
+                  </select>
+                </div>
+                <div class="col-6 col-xl-3">
+                  <label class="form-label" for="smtp-security">Chiffrement</label>
+                  <select id="smtp-security" class="form-select" [value]="smtpSecurity()" (change)="smtpSecurity.set($any($event.target).value)">
+                    <option value="ssl">SSL/TLS</option>
+                    <option value="starttls">STARTTLS</option>
+                  </select>
+                </div>
+                <div class="col-12 form-text mt-1">En général : port 465 avec SSL/TLS, ou port 587 avec STARTTLS. La connexion est toujours chiffrée.</div>
+                <div class="col-md-6">
+                  <label class="form-label" for="smtp-username">Identifiant</label>
+                  <input id="smtp-username" type="text" class="form-control" autocomplete="username" spellcheck="false" translate="no"
+                    placeholder="Souvent votre adresse e-mail…" [value]="smtpUsername()" (input)="smtpUsername.set($any($event.target).value)" />
+                </div>
+                <div class="col-md-6">
+                  <label class="form-label" for="smtp-password">Mot de passe{{ smtpPresetId() === 'ovh' || smtpPresetId() === 'other' ? '' : ' d\'application' }}</label>
+                  <input id="smtp-password" type="password" class="form-control" autocomplete="new-password" spellcheck="false"
+                    [placeholder]="email.smtpAccount() ? 'Laisser vide pour conserver l\'actuel…' : ''"
+                    [value]="smtpPassword()" (input)="smtpPassword.set($any($event.target).value)" />
+                </div>
+                <div class="col-md-6">
+                  <label class="form-label" for="smtp-email">Adresse d'expédition</label>
+                  <input id="smtp-email" type="email" class="form-control" autocomplete="email" spellcheck="false" translate="no"
+                    placeholder="cabinet@exemple.fr…" [value]="smtpEmail()" (input)="smtpEmail.set($any($event.target).value)" />
+                </div>
+                <div class="col-md-6">
+                  <label class="form-label" for="smtp-display-name">Nom affiché</label>
+                  <input id="smtp-display-name" type="text" class="form-control" autocomplete="name"
+                    placeholder="Prénom Nom, ostéopathe…" [value]="smtpDisplayName()" (input)="smtpDisplayName.set($any($event.target).value)" />
+                </div>
+                <div class="col-12">
+                  <div class="form-check">
+                    <input id="smtp-copy" type="checkbox" class="form-check-input" [checked]="smtpCopyToSelf()" (change)="smtpCopyToSelf.set($any($event.target).checked)" />
+                    <label class="form-check-label" for="smtp-copy">M'envoyer une copie cachée de chaque e-mail (en guise d'« Éléments envoyés »)</label>
+                  </div>
+                </div>
+                <div class="col-12 d-flex flex-wrap gap-2">
+                  <button type="submit" class="btn btn-primary" [disabled]="smtpBusy()">
+                    @if (smtpBusy()) {
+                      <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Vérification de la connexion…
+                    } @else {
+                      Vérifier et enregistrer
+                    }
+                  </button>
+                  @if (email.smtpAccount()) {
+                    <button type="button" class="btn btn-outline-danger" (click)="deleteSmtp()" [disabled]="smtpBusy()">Supprimer ces réglages</button>
+                  }
+                </div>
+                <div class="col-12 form-text mt-0">
+                  OsteoSoft se connecte à votre serveur pour vérifier les réglages, sans rien envoyer. Rien n'est enregistré si la connexion échoue.
+                  @if (email.account()) {
+                    Microsoft 365 est connecté : il reste utilisé en priorité pour les envois.
+                  }
+                </div>
+              </form>
+            </div>
+          </div>
+        </section>
+      }
+
       @if (activeIntegrationId() === 'google') {
         <section class="set-section" aria-labelledby="google-card-title">
           <div class="card">

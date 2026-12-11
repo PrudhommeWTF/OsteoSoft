@@ -21,10 +21,10 @@ import { PatientEmailService } from '../../core/patient-email.service';
             <div class="modal-body">
               @if (sentFrom()) {
                 <div class="alert alert-success mb-0" role="status">
-                  <i class="fa-solid fa-circle-check me-2" aria-hidden="true"></i>E-mail envoyé depuis {{ sentFrom() }}. Il est dans vos éléments envoyés.
+                  <i class="fa-solid fa-circle-check me-2" aria-hidden="true"></i>E-mail envoyé depuis {{ sentFrom() }}. {{ sentNote() }}
                 </div>
               } @else {
-                <p class="text-body-secondary small">Envoyé depuis {{ email.account()?.email }}, avec Microsoft 365.</p>
+                <p class="text-body-secondary small">Envoyé depuis {{ email.sender()?.email }}, {{ email.sender()?.via === 'smtp' ? 'par votre serveur d\'envoi (SMTP)' : 'avec Microsoft 365' }}.</p>
                 <div class="mb-3">
                   <label class="form-label" for="send-email-to">Destinataire</label>
                   <input id="send-email-to" type="email" class="form-control" required autocomplete="off" spellcheck="false"
@@ -82,6 +82,7 @@ export class SendEmailDialogComponent {
   readonly isSending = signal(false);
   readonly error = signal('');
   readonly sentFrom = signal('');
+  readonly sentNote = signal('');
 
   constructor() {
     void this.email.refresh();
@@ -117,11 +118,14 @@ export class SendEmailDialogComponent {
       const result = await this.api.sendPatientEmail(draft.patientId, {
         to: this.to().trim(), subject: this.subject().trim(), body: this.body(), attachments: draft.attachments
       });
-      this.sentFrom.set(result.from || 'votre boîte Microsoft 365');
+      this.sentFrom.set(result.from || 'votre boîte');
+      // SMTP ne range rien dans « Éléments envoyés » : seule la copie demandée en tient lieu.
+      this.sentNote.set(result.via !== 'smtp' ? 'Il est dans vos éléments envoyés.'
+        : this.email.smtpAccount()?.copyToSelf ? 'Une copie vous a été adressée.' : '');
     } catch (err: unknown) {
       const failure = (err as { error?: { message?: string; code?: string } })?.error;
       this.error.set(failure?.message ?? 'L\'e-mail n\'a pas pu être envoyé. Réessayez.');
-      if (failure?.code === 'reconnect' || failure?.code === 'not_connected') void this.email.refresh();
+      if (failure?.code === 'reconnect' || failure?.code === 'not_connected' || failure?.code === 'not_configured') void this.email.refresh();
     } finally {
       this.isSending.set(false);
     }

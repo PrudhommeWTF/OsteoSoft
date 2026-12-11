@@ -4,7 +4,7 @@ import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
-import { ApiService } from '../../core/api.service';
+import { ApiService, SmtpAccount, SmtpSecurity } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
 import { BsTooltipDirective } from '../../core/bs-tooltip.directive';
 import { UpdatePanelComponent } from '../updates/update-panel.component';
@@ -833,6 +833,7 @@ export class SettingsPage implements OnDestroy {
   readonly integrationTabs = computed(() => [
     ...(this.canUseDoctolibIntegration() ? [{ id: 'doctolib', label: 'Doctolib', icon: 'fa-solid fa-calendar-check' }] : []),
     { id: 'microsoft365', label: 'Microsoft 365', icon: 'fa-brands fa-microsoft' },
+    { id: 'smtp', label: 'Envoi d\'e-mail (SMTP)', icon: 'fa-solid fa-paper-plane' },
     ...(this.canConfigureMicrosoft365() ? [{ id: 'google', label: 'Fiche Google', icon: 'fa-brands fa-google' }] : [])
   ]);
   private readonly requestedIntegrationId = signal('');
@@ -1676,6 +1677,7 @@ export class SettingsPage implements OnDestroy {
         void this.loadDoctolibTokens();
       }
       void this.loadMicrosoft365();
+      void this.loadSmtp();
       if (this.canConfigureMicrosoft365()) {
         void this.loadGoogleBusiness();
       }
@@ -1791,6 +1793,102 @@ export class SettingsPage implements OnDestroy {
       this.ms365Notice.set('Compte Microsoft 365 déconnecté. OsteoSoft n\'a plus accès à votre boîte.');
     } catch (error) {
       this.ms365Error.set(this.ms365Failure(error, 'Impossible de déconnecter le compte.'));
+    }
+  }
+
+  // --- Envoi d'e-mail (SMTP) : la boîte du praticien, quel que soit son fournisseur ---
+  // Réglages repris des pages d'aide officielles des fournisseurs (décembre 2026).
+  readonly smtpPresets: { id: string; label: string; host: string; port: number; security: SmtpSecurity; note: string }[] = [
+    { id: 'gmail', label: 'Gmail', host: 'smtp.gmail.com', port: 587, security: 'starttls',
+      note: 'Gmail refuse votre mot de passe habituel : activez la validation en deux étapes, puis créez un « mot de passe d\'application » (16 caractères) dans votre compte Google, rubrique Sécurité. Il n\'est pas proposé pour les comptes protégés par une clé de sécurité seule ni pour ceux gérés par une organisation.' },
+    { id: 'yahoo', label: 'Yahoo', host: 'smtp.mail.yahoo.com', port: 465, security: 'ssl',
+      note: 'Yahoo demande un « mot de passe d\'application », à créer dans la sécurité de votre compte Yahoo.' },
+    { id: 'icloud', label: 'iCloud', host: 'smtp.mail.me.com', port: 587, security: 'starttls',
+      note: 'Apple demande un « mot de passe pour app », à créer sur account.apple.com (la double authentification doit être activée). L\'adresse d\'expédition doit être votre adresse iCloud.' },
+    { id: 'ovh', label: 'OVHcloud (MX Plan)', host: 'ssl0.ovh.net', port: 465, security: 'ssl',
+      note: 'Identifiant : l\'adresse e-mail complète ; mot de passe : celui de la boîte.' },
+    { id: 'other', label: 'Autre fournisseur', host: '', port: 465, security: 'ssl',
+      note: 'Cherchez « SMTP » dans l\'aide de votre fournisseur (Orange, Free, SFR, La Poste, Infomaniak, hébergeur de votre nom de domaine…) : il indique le serveur, le port et le chiffrement à utiliser.' }
+  ];
+  readonly smtpPresetId = signal('gmail');
+  readonly smtpPreset = computed(() => this.smtpPresets.find((preset) => preset.id === this.smtpPresetId()) ?? this.smtpPresets[0]);
+  readonly smtpHost = signal('smtp.gmail.com');
+  readonly smtpPort = signal(587);
+  readonly smtpSecurity = signal<SmtpSecurity>('starttls');
+  readonly smtpUsername = signal('');
+  readonly smtpPassword = signal('');
+  readonly smtpEmail = signal('');
+  readonly smtpDisplayName = signal('');
+  readonly smtpCopyToSelf = signal(true);
+  readonly smtpBusy = signal(false);
+  readonly smtpError = signal('');
+  readonly smtpNotice = signal('');
+
+  selectSmtpPreset(id: string): void {
+    this.smtpPresetId.set(id);
+    const preset = this.smtpPreset();
+    this.smtpHost.set(preset.host);
+    this.smtpPort.set(preset.port);
+    this.smtpSecurity.set(preset.security);
+  }
+
+  async loadSmtp(): Promise<void> {
+    try {
+      const { account } = await this.api.getSmtpAccount();
+      this.email.smtpAccount.set(account);
+      if (account) this.fillSmtpForm(account);
+    } catch (error) {
+      this.smtpError.set(apiErrorMessage(error, 'Impossible de charger les réglages d\'envoi.'));
+    }
+  }
+
+  private fillSmtpForm(account: SmtpAccount): void {
+    this.smtpPresetId.set(this.smtpPresets.find((preset) => preset.host === account.host)?.id ?? 'other');
+    this.smtpHost.set(account.host);
+    this.smtpPort.set(account.port);
+    this.smtpSecurity.set(account.security);
+    this.smtpUsername.set(account.username);
+    this.smtpPassword.set('');
+    this.smtpEmail.set(account.email);
+    this.smtpDisplayName.set(account.displayName);
+    this.smtpCopyToSelf.set(account.copyToSelf);
+  }
+
+  async saveSmtp(): Promise<void> {
+    if (this.smtpBusy()) return;
+    this.smtpBusy.set(true);
+    this.smtpError.set('');
+    this.smtpNotice.set('');
+    try {
+      const { account } = await this.api.saveSmtpAccount({
+        host: this.smtpHost().trim(), port: Number(this.smtpPort()), security: this.smtpSecurity(),
+        username: this.smtpUsername().trim(), password: this.smtpPassword(), email: this.smtpEmail().trim(),
+        displayName: this.smtpDisplayName().trim(), copyToSelf: this.smtpCopyToSelf()
+      });
+      this.email.smtpAccount.set(account);
+      this.fillSmtpForm(account);
+      this.smtpNotice.set(this.email.account()
+        ? 'Connexion vérifiée et réglages enregistrés. Microsoft 365 étant connecté, c\'est lui qui envoie : déconnectez-le pour passer par cette boîte.'
+        : 'Connexion vérifiée et réglages enregistrés. Les boutons « Envoyer par e-mail » sont disponibles.');
+    } catch (error) {
+      const detail = error instanceof HttpErrorResponse ? String(error.error?.detail ?? '').trim() : '';
+      const message = apiErrorMessage(error, 'Impossible d\'enregistrer les réglages d\'envoi.');
+      this.smtpError.set(detail ? `${message} Réponse du serveur : ${detail}` : message);
+    } finally {
+      this.smtpBusy.set(false);
+    }
+  }
+
+  async deleteSmtp(): Promise<void> {
+    this.smtpError.set('');
+    this.smtpNotice.set('');
+    try {
+      await this.api.deleteSmtpAccount();
+      this.email.smtpAccount.set(null);
+      this.smtpPassword.set('');
+      this.smtpNotice.set('Réglages d\'envoi supprimés, mot de passe compris.');
+    } catch (error) {
+      this.smtpError.set(apiErrorMessage(error, 'Impossible de supprimer les réglages d\'envoi.'));
     }
   }
 
