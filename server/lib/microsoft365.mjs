@@ -284,7 +284,7 @@ export function createMicrosoft365Integration(db, deps) {
 
   /**
    * @param {number} userId
-   * @param {{ to: string, subject: string, body: string, attachments: { fileName: string, mimeType: string, contentBase64: string }[] }} mail
+   * @param {{ to: string, subject: string, body: string, html?: string, attachments: { fileName: string, mimeType: string, contentBase64: string }[] }} mail
    */
   async function sendMail(userId, mail) {
     const bytes = mail.attachments.reduce((sum, a) => sum + Math.floor((a.contentBase64.length * 3) / 4), 0);
@@ -298,7 +298,7 @@ export function createMicrosoft365Integration(db, deps) {
         body: JSON.stringify({
           message: {
             subject: mail.subject,
-            body: { contentType: 'Text', content: mail.body },
+            body: mail.html ? { contentType: 'HTML', content: mail.html } : { contentType: 'Text', content: mail.body },
             toRecipients: [{ emailAddress: { address: mail.to } }],
             attachments: mail.attachments.map((a) => ({
               '@odata.type': '#microsoft.graph.fileAttachment',

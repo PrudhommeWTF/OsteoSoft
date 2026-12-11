@@ -55,6 +55,7 @@ import {
   createBillingService
 } from './lib/billing.mjs';
 import { createMicrosoft365Integration, Microsoft365Error } from './lib/microsoft365.mjs';
+import { renderPatientEmailHtml } from './lib/patient-email-template.mjs';
 import { createGoogleBusinessIntegration, GoogleBusinessError } from './lib/google-business.mjs';
 import {
   normalizeStatisticsScopeMode,
@@ -12363,7 +12364,23 @@ app.post('/api/patients/:id/email', authMiddleware, requirePermission('read-pati
   }
 
   try {
-    const sent = await microsoft365.sendMail(req.user.sub, { to, subject, body, attachments });
+    /** @type {any} */
+    const sender = db.prepare('SELECT first_name, last_name, name_suffix_text, office_id FROM users WHERE id = ?').get(req.user.sub) ?? {};
+    /** @type {any} */
+    const office = db.prepare(`SELECT o.name, o.address_line1, o.address_line2, o.postal_code, o.city, o.phone_landline, o.phone_mobile, o.email
+      FROM offices o WHERE o.id = coalesce((SELECT office_id FROM patients WHERE id = ?), ?)`).get(patientId, sender.office_id ?? null) ?? {};
+    const html = renderPatientEmailHtml({
+      subject, body, attachments,
+      office: {
+        name: office.name, addressLine1: office.address_line1, addressLine2: office.address_line2, postalCode: office.postal_code,
+        city: office.city, phone: office.phone_landline || office.phone_mobile, email: office.email
+      },
+      practitioner: {
+        name: `${sender.first_name ?? ''} ${sender.last_name ?? ''}`.trim() || microsoft365.getAccount(req.user.sub)?.displayName,
+        title: sender.name_suffix_text
+      }
+    });
+    const sent = await microsoft365.sendMail(req.user.sub, { to, subject, body, html, attachments });
     // Ni destinataire ni noms de fichiers dans le journal : ils peuvent nommer le patient.
     writeAuditLog(req.user.sub, 'SEND_EMAIL', 'patients', String(patientId), { attachments: attachments.length });
     return res.json({ sent: true, from: sent.from });
