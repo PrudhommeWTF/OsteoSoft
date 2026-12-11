@@ -3016,6 +3016,7 @@
                             <p class="small text-secondary mb-2">
                               Ajoutez deux plages pour une coupure le midi&nbsp;; un jour sans plage est fermé.
                               Les horaires sont enregistrés avec le bouton « Enregistrer le cabinet » en bas de la fenêtre.
+                              Pour les publier ensuite sur la fiche Google du cabinet : Paramètres, Système, Intégrations.
                             </p>
 
                             <div class="table-responsive mb-3">
@@ -3994,6 +3995,147 @@
                   </button>
                 </div>
                 <p class="form-text mb-0">OsteoSoft ne voit jamais votre mot de passe et ne peut qu'envoyer des e-mails en votre nom, pas lire votre boîte.</p>
+              }
+            </div>
+          </div>
+        </section>
+      }
+
+      @if (activeSection().id === 'integrations' && canConfigureMicrosoft365()) {
+        <section class="set-section mt-3" aria-labelledby="google-card-title">
+          <div class="card">
+            <div class="card-body">
+              <h3 id="google-card-title" class="h5 mb-2">
+                <i class="fa-brands fa-google me-2" aria-hidden="true"></i>Fiche Google du cabinet
+              </h3>
+              <p class="text-body-secondary mb-3">
+                Publiez les horaires d'ouverture de <strong>{{ googleOfficeName() || 'ce cabinet' }}</strong> sur sa fiche Google
+                (recherche et Maps). Rien ne part sans votre clic, et vous voyez d'abord ce qui va changer.
+              </p>
+
+              @if (googleNotice()) {
+                <div class="alert alert-success" role="status">{{ googleNotice() }}</div>
+              }
+              @if (googleError()) {
+                <div class="alert alert-danger" role="alert">{{ googleError() }}</div>
+              }
+
+              <h4 class="h6">1. Projet Google du cabinet</h4>
+              <details class="mb-3" [open]="!googleState()?.clientId">
+                <summary>Créer le projet et obtenir l'accès (une fois par cabinet)</summary>
+                <ol class="mt-2 mb-0">
+                  <li>Dans <span translate="no">console.cloud.google.com</span>, créez un projet, puis demandez l'accès aux API Business Profile avec le formulaire de Google (« Application for Basic API Access »). Google exige une fiche validée et active depuis au moins 60 jours, et répond sous quelques jours.</li>
+                  <li>Une fois l'accès accordé, activez <strong>My Business Account Management API</strong> et <strong>My Business Business Information API</strong>.</li>
+                  <li>Configurez l'écran de consentement, puis créez un <strong>ID client OAuth</strong> de type <strong>Application Web</strong> avec cet URI de redirection autorisé : <code translate="no">{{ googleRedirectUri }}</code></li>
+                  <li>Copiez l'ID client et le code secret ci-dessous.</li>
+                </ol>
+              </details>
+              <form class="row g-2 mb-4" (submit)="$event.preventDefault(); saveGoogleBusinessSettings()">
+                <div class="col-md-7">
+                  <label class="form-label" for="google-client-id">ID client</label>
+                  <input id="google-client-id" type="text" class="form-control" autocomplete="off" spellcheck="false" translate="no"
+                    placeholder="…apps.googleusercontent.com"
+                    [value]="googleClientId()" (input)="googleClientId.set($any($event.target).value)" />
+                </div>
+                <div class="col-md-5">
+                  <label class="form-label" for="google-client-secret">Code secret du client</label>
+                  <input id="google-client-secret" type="password" class="form-control" autocomplete="off" spellcheck="false"
+                    [placeholder]="googleState()?.clientId ? 'Enregistré, laissez vide pour le garder…' : ''"
+                    [value]="googleClientSecret()" (input)="googleClientSecret.set($any($event.target).value)" />
+                </div>
+                <div class="col-12 form-text">Le code secret est chiffré et n'est plus jamais affiché. Videz l'ID client puis enregistrez pour tout supprimer.</div>
+                <div class="col-12">
+                  <button type="submit" class="btn btn-outline-primary" [disabled]="googleBusy()">Enregistrer</button>
+                </div>
+              </form>
+
+              <h4 class="h6">2. Compte Google qui gère la fiche</h4>
+              @if (!googleState()?.clientId) {
+                <p class="text-body-secondary mb-4">La connexion sera possible une fois le projet Google enregistré.</p>
+              } @else if (googleState()?.connected) {
+                <p class="mb-2"><i class="fa-solid fa-circle-check text-success me-2" aria-hidden="true"></i>Compte Google connecté.</p>
+                <button type="button" class="btn btn-outline-danger mb-4" (click)="disconnectGoogleBusiness()" [disabled]="googleBusy()">Déconnecter le compte Google</button>
+              } @else if (ms365CanRedirect) {
+                <button type="button" class="btn btn-primary mb-4" (click)="connectGoogleBusiness()" [disabled]="googleBusy()">
+                  <i class="fa-brands fa-google me-1" aria-hidden="true"></i>Se connecter avec Google
+                </button>
+              } @else {
+                <p class="mb-4">
+                  <i class="fa-solid fa-triangle-exclamation text-warning me-2" aria-hidden="true"></i>Google n'accepte la connexion que si OsteoSoft est ouvert en HTTPS, ou sur le poste qui l'héberge à l'adresse localhost. Ouvrez OsteoSoft de l'une de ces deux façons pour connecter le compte.
+                </p>
+              }
+
+              @if (googleState()?.connected) {
+                <h4 class="h6">3. Fiche du cabinet</h4>
+                @if (googleState()?.location; as location) {
+                  <p class="mb-2"><i class="fa-solid fa-location-dot me-2" aria-hidden="true"></i><strong>{{ location.title || location.name }}</strong></p>
+                }
+                @if (googleLocations(); as locations) {
+                  @if (locations.length === 0) {
+                    <p class="mb-4">Ce compte Google ne gère aucune fiche d'établissement. Connectez le compte propriétaire ou gestionnaire de la fiche.</p>
+                  } @else {
+                    <form class="row g-2 align-items-end mb-4" (submit)="$event.preventDefault(); selectGoogleBusinessLocation()">
+                      <div class="col-md-8">
+                        <label class="form-label" for="google-location">Fiche à mettre à jour</label>
+                        <select id="google-location" class="form-select" [value]="googleLocationName()" (change)="googleLocationName.set($any($event.target).value)">
+                          <option value="">Choisir une fiche…</option>
+                          @for (location of locations; track location.name) {
+                            <option [value]="location.name" [selected]="location.name === googleLocationName()">{{ location.title }}{{ location.address ? ' · ' + location.address : '' }}</option>
+                          }
+                        </select>
+                      </div>
+                      <div class="col-md-4">
+                        <button type="submit" class="btn btn-outline-primary" [disabled]="googleBusy() || !googleLocationName()">Utiliser cette fiche</button>
+                      </div>
+                    </form>
+                  }
+                } @else {
+                  <button type="button" class="btn btn-outline-primary mb-4" (click)="loadGoogleBusinessLocations()" [disabled]="googleBusy()">
+                    {{ googleState()?.location ? 'Changer de fiche' : 'Choisir la fiche' }}
+                  </button>
+                }
+              }
+
+              @if (googleState()?.location) {
+                <h4 class="h6">4. Horaires</h4>
+                @if (googleState()?.lastPublishedAt; as publishedAt) {
+                  <p class="text-body-secondary small mb-2">Dernière publication depuis OsteoSoft : {{ formatGooglePublishedAt(publishedAt) }}.</p>
+                }
+                @if (googleHours(); as hours) {
+                  <div class="table-responsive mb-3">
+                    <table class="table table-sm align-middle mb-0">
+                      <caption class="visually-hidden">Horaires affichés par Google et horaires d'OsteoSoft, jour par jour</caption>
+                      <thead>
+                        <tr><th scope="col">Jour</th><th scope="col">Sur Google aujourd'hui</th><th scope="col">Dans OsteoSoft (à publier)</th></tr>
+                      </thead>
+                      <tbody>
+                        @for (day of officeWeekDays; track day) {
+                          <tr [class.table-warning]="formatOpeningRanges(hours.published[day]) !== formatOpeningRanges(hours.office[day])">
+                            <th scope="row">{{ officeDayLabel(day) }}</th>
+                            <td class="tabular-nums">{{ formatOpeningRanges(hours.published[day]) }}</td>
+                            <td class="tabular-nums">
+                              {{ formatOpeningRanges(hours.office[day]) }}
+                              @if (formatOpeningRanges(hours.published[day]) !== formatOpeningRanges(hours.office[day])) {
+                                <span class="badge text-bg-warning ms-2">Modifié</span>
+                              }
+                            </td>
+                          </tr>
+                        }
+                      </tbody>
+                    </table>
+                  </div>
+                  <div class="d-flex flex-wrap gap-2">
+                    <button type="button" class="btn btn-primary" (click)="publishGoogleBusinessHours()" [disabled]="googleBusy()" [attr.aria-busy]="googleBusy()">
+                      <i class="fa-solid fa-cloud-arrow-up me-1" aria-hidden="true"></i>Publier ces horaires sur Google
+                    </button>
+                    <button type="button" class="btn btn-secondary" (click)="googleHours.set(null)">Annuler</button>
+                  </div>
+                  <p class="form-text mb-0">Seuls les horaires habituels sont remplacés. Les horaires exceptionnels (jours fériés, congés) se gèrent toujours dans Google.</p>
+                } @else {
+                  <button type="button" class="btn btn-outline-primary" (click)="compareGoogleBusinessHours()" [disabled]="googleBusy()">
+                    Comparer avec la fiche Google
+                  </button>
+                }
               }
             </div>
           </div>

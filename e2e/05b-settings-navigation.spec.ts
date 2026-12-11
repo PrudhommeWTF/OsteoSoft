@@ -82,15 +82,16 @@ test('parametres : vue d ensemble, recherche, cabinet ouvert dans la page, exten
   // branche sur un FAUX Microsoft local (voir e2e/serve-for-e2e.mjs) : aucun appel reseau reel.
   // (Dans ce parcours aussi, pour la meme raison : ne pas ajouter une connexion.)
   await expect(page.getByRole('heading', { name: 'Microsoft 365' })).toBeVisible();
+  const ms365 = page.locator('section[aria-labelledby="ms365-card-title"]');
   await expect(page.getByText('La connexion sera possible une fois l\'application du cabinet enregistrée.')).toBeVisible();
 
   // 1. Application du cabinet : un identifiant mal forme est refuse, un identifiant valide est enregistre.
   await page.locator('#ms365-client-id').fill('pas-un-identifiant');
-  await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+  await ms365.getByRole('button', { name: 'Enregistrer', exact: true }).click();
   await expect(page.getByRole('alert').filter({ hasText: 'Identifiant d\'application invalide' })).toBeVisible();
 
   await page.locator('#ms365-client-id').fill('11111111-2222-3333-4444-555555555555');
-  await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+  await ms365.getByRole('button', { name: 'Enregistrer', exact: true }).click();
   await expect(page.getByText('Application Microsoft 365 enregistrée pour ce cabinet.')).toBeVisible();
 
   // 2. Compte du praticien : connexion par code (l'instance de test est en HTTP).
@@ -124,4 +125,45 @@ test('parametres : vue d ensemble, recherche, cabinet ouvert dans la page, exten
   await expect(dialog.getByRole('status')).toContainText('E-mail envoyé depuis praticien@cabinet.example');
   await dialog.getByRole('button', { name: 'Fermer' }).last().click();
   await expect(dialog).toBeHidden();
+
+  // Fiche Google du cabinet : les horaires d'OsteoSoft sont publies sur la fiche, apres comparaison.
+  // Le serveur de test est branche sur un FAUX Google local (voir e2e/serve-for-e2e.mjs).
+  await page.goto('/parametres');
+  await page.getByRole('navigation', { name: 'Rubriques des paramètres' }).getByRole('button', { name: 'Horaires et agenda', exact: true }).click();
+  await page.getByRole('button', { name: 'Ajouter une plage horaire le Mardi' }).click();
+  await page.getByRole('button', { name: 'Enregistrer le cabinet' }).click();
+  await expect(page.getByText('Cabinet enregistré.')).toBeVisible();
+
+  await page.goto('/parametres?section=integrations');
+  const google = page.locator('section[aria-labelledby="google-card-title"]');
+  await expect(google.getByText('La connexion sera possible une fois le projet Google enregistré.')).toBeVisible();
+  await google.locator('#google-client-id').fill('123456789012-abcdefghijklmnop.apps.googleusercontent.com');
+  await google.locator('#google-client-secret').fill('secret-e2e');
+  await google.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+  await expect(google.getByText('Projet Google enregistré pour ce cabinet.')).toBeVisible();
+
+  // Aller-retour chez (le faux) Google, puis choix de la fiche.
+  await google.getByRole('button', { name: 'Se connecter avec Google' }).click();
+  await expect(google.getByText('Compte Google connecté. Choisissez maintenant la fiche du cabinet.')).toBeVisible();
+  await google.getByRole('button', { name: 'Choisir la fiche' }).click();
+  await google.getByLabel('Fiche à mettre à jour').selectOption('locations/42');
+  await google.getByRole('button', { name: 'Utiliser cette fiche' }).click();
+  await expect(google.getByText('Cabinet E2E sur Google', { exact: true })).toBeVisible();
+
+  // Rien n'est publie avant la comparaison : Google affiche le lundi, OsteoSoft apporte le mardi.
+  await google.getByRole('button', { name: 'Comparer avec la fiche Google' }).click();
+  await expect(google.getByRole('row', { name: /Lundi/ })).toContainText('09:00 – 18:00');
+  const tuesday = google.getByRole('row', { name: /Mardi/ });
+  await expect(tuesday).toContainText('Fermé');
+  await expect(tuesday).toContainText('09:00 – 12:00');
+  await expect(tuesday).toContainText('Modifié');
+
+  await google.getByRole('button', { name: 'Publier ces horaires sur Google' }).click();
+  await expect(google.getByText(/Horaires publiés sur la fiche Google/)).toBeVisible();
+  await expect(google.getByText(/Dernière publication depuis OsteoSoft/)).toBeVisible();
+
+  // La fiche (du faux Google) porte maintenant les horaires d'OsteoSoft : plus aucun ecart.
+  await google.getByRole('button', { name: 'Comparer avec la fiche Google' }).click();
+  await expect(google.getByRole('row', { name: /Mardi/ })).toContainText('09:00 – 12:00');
+  await expect(google.getByText('Modifié')).toHaveCount(0);
 });
