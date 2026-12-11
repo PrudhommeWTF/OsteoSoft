@@ -26,7 +26,7 @@ import {
 } from 'chart.js';
 import { Router, RouterLink } from '@angular/router';
 
-import { ApiService } from '../../core/api.service';
+import { ApiService, BillingMonthlyRevenue } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
 import { DashboardEvent, DashboardPayload, StatisticsAgeSexPoint } from '../../core/api.types';
 import { TopbarService } from '../../core/topbar.service';
@@ -114,7 +114,8 @@ export class HomePage implements AfterViewInit, OnDestroy {
   // Badge 3: new patients acquired this month
   readonly kpiBadge3 = computed((): KpiBadge => this.computeNewPatientsThisMonth());
   // Badge 4: month-over-month consultation evolution
-  readonly kpiBadge4 = computed((): KpiBadge => this.computeMonthTrend());
+  readonly kpiBadge4 = computed((): KpiBadge => this.computeRevenueTrend());
+  private readonly monthlyRevenue = signal<BillingMonthlyRevenue | null>(null);
 
   /* Pending payments */
   readonly pendingPayments = signal<DashboardPayload['pendingPayments']>([]);
@@ -386,6 +387,7 @@ export class HomePage implements AfterViewInit, OnDestroy {
       }).length;
 
       const revenue = Math.round(Number(billing.amountCents ?? 0) / 100);
+      this.monthlyRevenue.set(billing);
 
       this.pendingPayments.set(dashboard.pendingPayments);
       this.pendingPaymentsPage.set(1);
@@ -458,21 +460,17 @@ export class HomePage implements AfterViewInit, OnDestroy {
     };
   }
 
-  private computeMonthTrend(): KpiBadge {
-    const monthly = this.pendingPayload()?.monthlyConsultations ?? [];
-    // Need at least 2 data points
-    if (monthly.length < 2) return { text: 'Ce mois', icon: null, cls: 'kpi-badge--neutral' };
+  // Encaissé du mois à date, comparé à la même période du mois précédent (du 1er au même jour).
+  private computeRevenueTrend(): KpiBadge {
+    const revenue = this.monthlyRevenue();
+    const prev = revenue?.previousToDateCents ?? 0;
+    if (!revenue || prev <= 0) return { text: 'Ce mois', icon: null, cls: 'kpi-badge--neutral' };
 
-    // Compare the last two entries (chronologically ordered by the API)
-    const curr = monthly[monthly.length - 1].count;
-    const prev = monthly[monthly.length - 2].count;
-
-    if (prev === 0) return { text: 'Ce mois', icon: null, cls: 'kpi-badge--neutral' };
-
-    const delta = Math.round(((curr - prev) / prev) * 100);
+    const delta = Math.round(((revenue.amountCents - prev) / prev) * 100);
     const sign = delta >= 0 ? '+' : '';
+    const asOf = `${String(revenue.previousToDateDay).padStart(2, '0')}/${String(revenue.previousToDateMonth).padStart(2, '0')}`;
     return {
-      text: `${sign}${delta}\u00a0% vs mois préc.`,
+      text: `${sign}${delta}\u00a0% vs au ${asOf}`,
       icon: delta > 0 ? 'fa-arrow-up' : delta < 0 ? 'fa-arrow-down' : null,
       cls: delta > 0 ? 'kpi-badge--ok' : delta < 0 ? 'kpi-badge--danger' : 'kpi-badge--neutral'
     };

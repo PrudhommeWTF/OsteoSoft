@@ -102,6 +102,15 @@ import {
   UpdateChannel
 } from './api.types';
 
+/** Encaissé du mois en cours, et du 1er au même jour du mois précédent. */
+export interface BillingMonthlyRevenue {
+  amountCents: number;
+  previousToDateCents: number;
+  previousToDateDay: number;
+  previousToDateMonth: number;
+  currency: string;
+}
+
 @Injectable({ providedIn: 'root' })
 export class ApiService {
   private readonly http = inject(HttpClient);
@@ -528,17 +537,20 @@ export class ApiService {
     );
   }
 
-  async getBillingMonthlyRevenue(officeId?: number | null): Promise<{ amountCents: number; currency: string }> {
+  async getBillingMonthlyRevenue(officeId?: number | null): Promise<BillingMonthlyRevenue> {
     let params = new HttpParams();
     if (Number.isInteger(officeId) && Number(officeId) > 0) {
       params = params.set('officeId', String(officeId));
     }
 
     const response = await firstValueFrom(
-      this.http.get<{ amountCents: number; currency: string }>(`${this.baseUrl}/billing/monthly-revenue`, { params })
+      this.http.get<Partial<BillingMonthlyRevenue>>(`${this.baseUrl}/billing/monthly-revenue`, { params })
     );
     return {
       amountCents: Number(response.amountCents ?? 0),
+      previousToDateCents: Number(response.previousToDateCents ?? 0),
+      previousToDateDay: Number(response.previousToDateDay ?? 0),
+      previousToDateMonth: Number(response.previousToDateMonth ?? 0),
       currency: String(response.currency ?? 'EUR')
     };
   }
