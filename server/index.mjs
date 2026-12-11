@@ -54,6 +54,7 @@ import {
   computeInvoiceStatusFromPayments,
   createBillingService
 } from './lib/billing.mjs';
+import { createMicrosoft365Integration, Microsoft365Error } from './lib/microsoft365.mjs';
 import {
   normalizeStatisticsScopeMode,
   normalizeStatisticsGranularity,
@@ -136,6 +137,8 @@ const {
   githubRepo,
   githubToken,
   githubApiBase,
+  microsoftLoginBase,
+  microsoftGraphBase,
   selfUpdateRefusal,
   selfUpdateHelper,
   sessionRememberMaxAgeMs: SESSION_REMEMBER_MAX_AGE_MS,
@@ -1047,6 +1050,12 @@ const {
 // Intégration Doctolib (extension navigateur) : jetons porteurs dédiés. La
 // factory crée sa propre table au besoin.
 const doctolibIntegration = createDoctolibIntegration(db);
+const microsoft365 = createMicrosoft365Integration(db, {
+  encrypt: encryptSensitiveField,
+  decrypt: decryptSensitiveField,
+  loginBase: microsoftLoginBase,
+  graphBase: microsoftGraphBase
+});
 
 const anonymizePatientTx = db.transaction((patientId) => {
   const anonymizedValue = encryptSensitiveField('ANONYMIZED');
@@ -5116,6 +5125,7 @@ const LARGE_BODY_ROUTE_PATTERNS = [
   /^\/api\/data-management\/import$/,
   /^\/api\/data-management\/webosteo-import$/,
   /^\/api\/patients\/\d{1,10}\/documents$/,
+  /^\/api\/patients\/\d{1,10}\/email$/,
   /^\/api\/patients\/\d{1,10}\/consultations$/,
   /^\/api\/patients\/\d{1,10}\/consultation-drafts\/new-consultation$/,
   /^\/api\/offices(\/\d{1,10})?$/,
@@ -12053,6 +12063,168 @@ app.get('/api/appointments', authMiddleware, requirePermission('read-agenda'), (
     offices: userOffices,
     selectedOfficeId: officeIdFilter
   });
+});
+
+// --- Intégration Microsoft 365 : envoi de documents depuis la boîte du praticien ---
+// Le cabinet saisit l'identifiant de sa propre application Entra ID ; chaque praticien
+// connecte ensuite son compte (code à saisir, ou redirection si l'instance est en HTTPS).
+const MICROSOFT365_MESSAGES = {
+  invalid_client_id: [400, 'Identifiant d\'application invalide : un identifiant de la forme xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx est attendu.'],
+  invalid_tenant: [400, 'Identifiant d\'annuaire (locataire) invalide.'],
+  invalid_origin: [400, 'Adresse d\'OsteoSoft invalide.'],
+  https_required: [400, 'La connexion par redirection exige qu\'OsteoSoft soit servi en HTTPS. Utilisez la connexion par code.'],
+  invalid_state: [400, 'Connexion Microsoft expirée ou invalide. Recommencez.'],
+  not_configured: [409, 'Microsoft 365 n\'est pas configuré pour ce cabinet.'],
+  not_connected: [409, 'Aucun compte Microsoft 365 connecté. Connectez-le dans Paramètres > Intégrations.'],
+  reconnect: [409, 'La connexion Microsoft 365 a expiré. Reconnectez votre compte dans Paramètres > Intégrations.'],
+  no_refresh_token: [502, 'Microsoft n\'a pas accordé de connexion durable. Vérifiez les autorisations de l\'application.'],
+  too_large: [413, 'Pièces jointes trop volumineuses : 3 Mo au maximum par e-mail.'],
+  network: [502, 'Microsoft 365 est injoignable depuis le serveur OsteoSoft.'],
+  microsoft_refused: [502, 'Microsoft a refusé la demande.'],
+  send_failed: [502, 'Microsoft n\'a pas accepté l\'envoi.']
+};
+
+/** @param {any} res @param {unknown} error */
+function sendMicrosoft365Error(res, error) {
+  if (!(error instanceof Microsoft365Error)) throw error;
+  const [status, message] = MICROSOFT365_MESSAGES[/** @type {keyof typeof MICROSOFT365_MESSAGES} */ (error.code)] ?? [500, 'Erreur Microsoft 365'];
+  // Le détail renvoyé par Microsoft aide à corriger l'inscription d'application.
+  const detail = error.message && error.message !== error.code ? String(error.message).slice(0, 500) : undefined;
+  return res.status(status).json({ message, code: error.code, detail });
+}
+
+/** Cabinet demandé, s'il est accessible à l'utilisateur ; sinon null. @param {any} req @param {unknown} raw */
+function resolveAccessibleOfficeId(req, raw) {
+  const officeId = Number(raw);
+  if (!Number.isInteger(officeId) || officeId <= 0) return null;
+  // Les routes sans requirePermission n'ont pas encore chargé les droits de l'utilisateur.
+  const access = req.userAccess ?? getUserAccessContext(req.user.sub);
+  const isAdmin = access?.role === 'admin' || access?.profileId === SUPER_ADMIN_PROFILE_ID;
+  const officeIds = Array.isArray(access?.officeIds) ? access.officeIds : [];
+  return isAdmin || officeIds.includes(officeId) ? officeId : null;
+}
+
+app.get('/api/integrations/microsoft365', authMiddleware, (req, res) => {
+  const officeId = resolveAccessibleOfficeId(req, req.query.officeId);
+  return res.json({
+    settings: officeId ? microsoft365.getSettings(officeId) : null,
+    account: microsoft365.getAccount(req.user.sub)
+  });
+});
+
+app.put('/api/integrations/microsoft365/settings', authMiddleware, requirePermission('update-office-settings'), (req, res) => {
+  const officeId = resolveAccessibleOfficeId(req, req.body?.officeId);
+  if (!officeId) return res.status(403).json({ message: 'Cabinet non accessible' });
+  try {
+    const settings = microsoft365.saveSettings(officeId, { clientId: req.body?.clientId, tenantId: req.body?.tenantId });
+    writeAuditLog(req.user.sub, settings ? 'UPDATE' : 'DELETE', 'microsoft365_settings', String(officeId), {});
+    return res.json({ settings });
+  } catch (error) {
+    return sendMicrosoft365Error(res, error);
+  }
+});
+
+app.post('/api/integrations/microsoft365/device/start', authMiddleware, async (req, res) => {
+  const officeId = resolveAccessibleOfficeId(req, req.body?.officeId);
+  if (!officeId) return res.status(403).json({ message: 'Cabinet non accessible' });
+  try {
+    return res.json(await microsoft365.startDeviceFlow(req.user.sub, officeId));
+  } catch (error) {
+    return sendMicrosoft365Error(res, error);
+  }
+});
+
+app.post('/api/integrations/microsoft365/device/poll', authMiddleware, async (req, res) => {
+  try {
+    const result = await microsoft365.pollDeviceFlow(req.user.sub);
+    if (result.status === 'connected') writeAuditLog(req.user.sub, 'CREATE', 'microsoft365_accounts', String(req.user.sub), {});
+    return res.json(result);
+  } catch (error) {
+    return sendMicrosoft365Error(res, error);
+  }
+});
+
+app.post('/api/integrations/microsoft365/authorize', authMiddleware, (req, res) => {
+  const officeId = resolveAccessibleOfficeId(req, req.body?.officeId);
+  if (!officeId) return res.status(403).json({ message: 'Cabinet non accessible' });
+  try {
+    return res.json(microsoft365.buildAuthorizeUrl(req.user.sub, officeId, req.body?.origin));
+  } catch (error) {
+    return sendMicrosoft365Error(res, error);
+  }
+});
+
+// Retour de Microsoft : navigation du navigateur, donc session par cookie et réponse par redirection.
+app.get('/api/integrations/microsoft365/callback', authMiddleware, async (req, res) => {
+  let outcome = 'connecte';
+  try {
+    await microsoft365.completeAuthorization(req.user.sub, req.query.state, req.query.code);
+    writeAuditLog(req.user.sub, 'CREATE', 'microsoft365_accounts', String(req.user.sub), {});
+  } catch (error) {
+    if (!(error instanceof Microsoft365Error)) throw error;
+    outcome = 'echec';
+  }
+  return res.redirect(`/parametres?section=integrations&microsoft365=${outcome}`);
+});
+
+app.delete('/api/integrations/microsoft365/account', authMiddleware, (req, res) => {
+  if (microsoft365.disconnect(req.user.sub)) {
+    writeAuditLog(req.user.sub, 'DELETE', 'microsoft365_accounts', String(req.user.sub), {});
+  }
+  return res.status(204).end();
+});
+
+// Envoi d'un ou plusieurs documents du dossier au patient, depuis la boîte du praticien connecté.
+// Le PDF est fourni par le navigateur (factures et comptes rendus y sont générés).
+app.post('/api/patients/:id/email', authMiddleware, requirePermission('read-patient-record'), async (req, res) => {
+  const patientId = Number(req.params.id);
+  if (!Number.isInteger(patientId) || patientId <= 0) {
+    return res.status(400).json({ message: 'Identifiant patient invalide' });
+  }
+  if (!db.prepare('SELECT id FROM patients WHERE id = ? AND is_deleted = 0').get(patientId)) {
+    return res.status(404).json({ message: 'Patient introuvable' });
+  }
+  if (!canUserAccessPatient(patientId, req.userAccess)) {
+    return res.status(403).json({ message: 'Accès refusé' });
+  }
+  if (isPatientProcessingRestricted(patientId)) {
+    return res.status(409).json({ message: PROCESSING_RESTRICTED_MESSAGE, code: 'PROCESSING_RESTRICTED' });
+  }
+
+  const to = String(req.body?.to ?? '').trim();
+  const subject = String(req.body?.subject ?? '').replace(/[\r\n]+/g, ' ').trim();
+  const body = String(req.body?.body ?? '');
+  const rawAttachments = Array.isArray(req.body?.attachments) ? req.body.attachments : [];
+  if (to.length > 254 || !/^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/.test(to)) {
+    return res.status(400).json({ message: 'Adresse e-mail du destinataire invalide' });
+  }
+  if (!subject || subject.length > 200) {
+    return res.status(400).json({ message: 'Objet requis (200 caractères au maximum)' });
+  }
+  if (body.length > 10000) {
+    return res.status(400).json({ message: 'Message trop long (10 000 caractères au maximum)' });
+  }
+  if (rawAttachments.length === 0 || rawAttachments.length > 10) {
+    return res.status(400).json({ message: 'Joignez entre 1 et 10 documents' });
+  }
+  const attachments = rawAttachments.map((/** @type {any} */ item) => ({
+    fileName: String(item?.fileName ?? '').replace(/[\\/\r\n\0]/g, '_').trim().slice(0, 200),
+    mimeType: String(item?.mimeType ?? ''),
+    contentBase64: String(item?.contentBase64 ?? '')
+  }));
+  if (attachments.some((/** @type {any} */ a) => !a.fileName || !/^[\w.+-]+\/[\w.+-]+$/.test(a.mimeType)
+    || !a.contentBase64 || !/^[A-Za-z0-9+/]+={0,2}$/.test(a.contentBase64))) {
+    return res.status(400).json({ message: 'Pièce jointe invalide' });
+  }
+
+  try {
+    const sent = await microsoft365.sendMail(req.user.sub, { to, subject, body, attachments });
+    // Ni destinataire ni noms de fichiers dans le journal : ils peuvent nommer le patient.
+    writeAuditLog(req.user.sub, 'SEND_EMAIL', 'patients', String(patientId), { attachments: attachments.length });
+    return res.json({ sent: true, from: sent.from });
+  } catch (error) {
+    return sendMicrosoft365Error(res, error);
+  }
 });
 
 // --- Intégration Doctolib : gestion des jetons (auth session classique) ---

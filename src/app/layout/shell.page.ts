@@ -21,6 +21,7 @@ import { SystemUpdateService } from '../core/system-update.service';
 import { ThemeService } from '../core/theme.service';
 import { TopbarService } from '../core/topbar.service';
 import { BsTooltipDirective } from '../core/bs-tooltip.directive';
+import { SendEmailDialogComponent } from '../shared/send-email-dialog/send-email-dialog.component';
 
 type NavItem = {
   label: string;
@@ -40,7 +41,7 @@ const PAGE_TITLE_MAP: Record<string, string> = {
 
 @Component({
   selector: 'app-shell-page',
-  imports: [RouterLink, RouterLinkActive, RouterOutlet, BsTooltipDirective],
+  imports: [RouterLink, RouterLinkActive, RouterOutlet, BsTooltipDirective, SendEmailDialogComponent],
   templateUrl: './shell.page.html',
   styleUrl: './shell.page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush

@@ -71,6 +71,9 @@ export function loadServerConfig(env = process.env, { cwd = process.cwd() } = {}
     githubRepo: String(env.OSTEOSOFT_GITHUB_REPO ?? '').trim() || 'PrudhommeWTF/OsteoSoft',
     githubToken: String(env.OSTEOSOFT_GITHUB_TOKEN ?? '').trim(),
     githubApiBase: String(env.OSTEOSOFT_GITHUB_API ?? '').trim() || 'https://api.github.com',
+    // Integration Microsoft 365 (envoi d'e-mails) : adresses surchargeables en test.
+    microsoftLoginBase: String(env.OSTEOSOFT_MS_LOGIN_API ?? '').trim() || 'https://login.microsoftonline.com',
+    microsoftGraphBase: String(env.OSTEOSOFT_MS_GRAPH_API ?? '').trim() || 'https://graph.microsoft.com/v1.0',
     // Mise a jour en un clic : interrupteur d'arret (une valeur fausse coupe le
     // bouton) et emplacement du script root (surcharge en test).
     selfUpdateRefusal: String(env.OSTEOSOFT_SELF_UPDATE ?? '').trim(),

@@ -72,6 +72,35 @@ const fakeGithub = http.createServer((req, res) => {
 await new Promise((done) => fakeGithub.listen(0, '127.0.0.1', () => done(undefined)));
 const fakeGithubAddress = /** @type {import('node:net').AddressInfo} */ (fakeGithub.address());
 
+// Faux Microsoft (connexion et Graph), coherent avec e2e/05b-settings-navigation.spec.ts : la connexion
+// par code est « en attente » a la premiere interrogation puis acceptee, et tout envoi reussit.
+let fakeMicrosoftPolls = 0;
+const fakeMicrosoft = http.createServer((req, res) => {
+  let raw = '';
+  req.on('data', (chunk) => { raw += chunk; });
+  req.on('end', () => {
+    const url = String(req.url);
+    const json = (/** @type {number} */ status, /** @type {unknown} */ body) => {
+      res.writeHead(status, { 'Content-Type': 'application/json' });
+      res.end(body === undefined ? '' : JSON.stringify(body));
+    };
+    if (url.endsWith('/oauth2/v2.0/devicecode')) {
+      fakeMicrosoftPolls = 0;
+      return json(200, { device_code: 'e2e-device', user_code: 'E2E-CODE', verification_uri: 'https://microsoft.com/devicelogin', expires_in: 900, interval: 1 });
+    }
+    if (url.endsWith('/oauth2/v2.0/token')) {
+      const grant = new URLSearchParams(raw).get('grant_type');
+      if (grant !== 'refresh_token' && fakeMicrosoftPolls++ === 0) return json(400, { error: 'authorization_pending' });
+      return json(200, { access_token: 'e2e-access', refresh_token: 'e2e-refresh' });
+    }
+    if (url.startsWith('/graph/me?')) return json(200, { mail: 'praticien@cabinet.example', displayName: 'Camille Martin' });
+    if (url === '/graph/me/sendMail') return json(202, undefined);
+    return json(404, {});
+  });
+});
+await new Promise((done) => fakeMicrosoft.listen(0, '127.0.0.1', () => done(undefined)));
+const fakeMicrosoftBase = `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (fakeMicrosoft.address()).port}`;
+
 const child = spawn(process.execPath, [SERVER_ENTRY], {
   cwd: dataDir,
   env: {
@@ -84,6 +113,8 @@ const child = spawn(process.execPath, [SERVER_ENTRY], {
     ALLOW_REMOTE_SETUP: 'false',
     OSTEOSOFT_GITHUB_API: `http://127.0.0.1:${fakeGithubAddress.port}`,
     OSTEOSOFT_GITHUB_TOKEN: '',
+    OSTEOSOFT_MS_LOGIN_API: `${fakeMicrosoftBase}/login`,
+    OSTEOSOFT_MS_GRAPH_API: `${fakeMicrosoftBase}/graph`,
     UPDATE_CHECK: 'true',
     OSTEOSOFT_SELF_UPDATE: '',
     OSTEOSOFT_SELF_UPDATE_HELPER: helperPath
@@ -99,6 +130,7 @@ function cleanup() {
   try { rmSync(dataDir, { recursive: true, force: true }); } catch { /* ignore */ }
   try { rmSync(helperDir, { recursive: true, force: true }); } catch { /* ignore */ }
   try { fakeGithub.close(); } catch { /* ignore */ }
+  try { fakeMicrosoft.close(); } catch { /* ignore */ }
 }
 
 for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) {
