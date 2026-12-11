@@ -51,3 +51,6 @@ __screenshots__/
 .DS_Store
 Thumbs.db
 .claude/
+
+# Sorties de la skill brag (vidéo de présentation) : jamais dans le dépôt
+brag-output*/

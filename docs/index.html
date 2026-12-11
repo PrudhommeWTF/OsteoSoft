@@ -103,6 +103,7 @@
     .fil { background: var(--mist); padding: 210px 0 clamp(72px, 9vw, 120px); }
     .fil-head { max-width: 720px; }
     .fil-head .lead { margin-top: 18px; }
+    .fil-video { display: block; width: 100%; max-width: 960px; height: auto; margin-top: 48px; }
     .steps { list-style: none; margin: 72px 0 0; padding: 0; position: relative; }
     .steps::before { content: ''; position: absolute; left: 36px; top: 12px; bottom: 12px; width: 8px; margin-left: -4px; border-radius: 4px; background: var(--bone); box-shadow: inset 0 0 0 1px var(--bone-edge); }
     .step { position: relative; padding: 0 0 88px 116px; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 44px; align-items: start; }
@@ -269,6 +270,11 @@
           <h2>Une séance, de bout en bout, sans rien ressaisir</h2>
           <p class="lead">Chaque étape reprend ce que la précédente a déjà enregistré. Le rendez-vous devient une consultation, la consultation devient une facture, la facture rejoint vos comptes.</p>
         </div>
+
+        <video class="shot fil-video" controls playsinline preload="none" poster="assets/presentation.jpg" width="1920" height="1080" aria-label="Présentation d’OsteoSoft en vingt secondes : le tableau de bord, un rendez-vous qui devient une consultation, puis une facture. Vidéo musicale, sans paroles.">
+          <source src="assets/presentation.mp4" type="video/mp4">
+          <a href="assets/presentation.mp4">Voir la présentation d’OsteoSoft en vidéo</a>
+        </video>
 
         <ol class="steps">
           <li class="step">
