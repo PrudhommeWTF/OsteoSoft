@@ -144,6 +144,31 @@ export function buildBillingDateRange(/** @type {any} */ fromRaw, /** @type {any
   };
 }
 
+/**
+ * Mois en cours et même période du mois précédent : du 1er au même jour du mois (ramené au
+ * dernier jour du mois précédent s'il est plus court), pour comparer « à date » et non un
+ * mois entamé à un mois complet. Dates locales du serveur, bornes en ISO.
+ * @param {Date} now
+ */
+export function buildMonthToDateRanges(now) {
+  const year = now.getFullYear();
+  const month = now.getMonth();
+  const previousLastDay = new Date(year, month, 0).getDate();
+  const previousDay = Math.min(now.getDate(), previousLastDay);
+  return {
+    current: {
+      fromIso: new Date(year, month, 1, 0, 0, 0, 0).toISOString(),
+      toIso: new Date(year, month + 1, 0, 23, 59, 59, 999).toISOString()
+    },
+    previousToDate: {
+      fromIso: new Date(year, month - 1, 1, 0, 0, 0, 0).toISOString(),
+      toIso: new Date(year, month - 1, previousDay, 23, 59, 59, 999).toISOString(),
+      day: previousDay,
+      month: new Date(year, month - 1, 1).getMonth() + 1
+    }
+  };
+}
+
 export function normalizeInvoiceLineItems(/** @type {any} */ rawItems, /** @type {any} */ fallbackAmountCents) {
   const items = Array.isArray(rawItems) ? rawItems : [];
   const normalized = items

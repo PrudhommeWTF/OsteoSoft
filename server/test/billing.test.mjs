@@ -11,7 +11,8 @@ import {
   buildBillingDateRange,
   normalizeInvoiceLineItems,
   normalizeInvoicePayments,
-  computeInvoiceStatusFromPayments
+  computeInvoiceStatusFromPayments,
+  buildMonthToDateRanges
 } from '../lib/billing.mjs';
 
 describe('parseBillingOperationId', () => {
@@ -122,5 +123,32 @@ describe('computeInvoiceStatusFromPayments', () => {
 
   test('partiellement_payee quand le paiement est inférieur au total', () => {
     assert.equal(computeInvoiceStatusFromPayments(6000, [{ amountCents: 2000 }], ''), 'partiellement_payee');
+  });
+});
+
+describe('buildMonthToDateRanges', () => {
+  const local = (iso) => { const d = new Date(iso); return [d.getFullYear(), d.getMonth() + 1, d.getDate(), d.getHours()]; };
+
+  test('le 11 décembre se compare au 1er–11 novembre', () => {
+    const r = buildMonthToDateRanges(new Date(2026, 11, 11, 15, 30));
+    assert.deepEqual(local(r.current.fromIso), [2026, 12, 1, 0]);
+    assert.deepEqual(local(r.current.toIso), [2026, 12, 31, 23]);
+    assert.deepEqual(local(r.previousToDate.fromIso), [2026, 11, 1, 0]);
+    assert.deepEqual(local(r.previousToDate.toIso), [2026, 11, 11, 23]);
+    assert.equal(r.previousToDate.day, 11);
+    assert.equal(r.previousToDate.month, 11);
+  });
+
+  test('le 31 mars se ramène au dernier jour de février', () => {
+    const r = buildMonthToDateRanges(new Date(2026, 2, 31, 9, 0));
+    assert.deepEqual(local(r.previousToDate.toIso), [2026, 2, 28, 23]);
+    assert.equal(r.previousToDate.day, 28);
+  });
+
+  test('en janvier, le mois précédent est décembre de l\'année d\'avant', () => {
+    const r = buildMonthToDateRanges(new Date(2027, 0, 5, 9, 0));
+    assert.deepEqual(local(r.previousToDate.fromIso), [2026, 12, 1, 0]);
+    assert.deepEqual(local(r.previousToDate.toIso), [2026, 12, 5, 23]);
+    assert.equal(r.previousToDate.month, 12);
   });
 });
