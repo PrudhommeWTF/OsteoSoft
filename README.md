@@ -21,7 +21,7 @@
 
 ## Pourquoi OsteoSoft
 
-- **Vos données restent chez vous.** L'application tourne sur votre propre serveur (un mini-PC, un NAS, un Proxmox). Aucun service tiers n'est appelé, aucune donnée de patient ne part dans le cloud.
+- **Vos données restent chez vous.** L'application tourne sur votre propre serveur (un mini-PC, un NAS, un Proxmox). Aucune donnée de patient ne part dans le cloud, et aucun service tiers n'est appelé tant que vous n'activez pas vous-même une intégration.
 - **Tout le cabinet au même endroit.** Du rendez-vous à la facture réglée, sans ressaisie : un rendez-vous devient une consultation, une consultation devient une facture.
 - **Pensé pour la pratique quotidienne.** Sauvegarde automatique pendant la saisie, schéma corporel, profils de consultation (adulte, enfant, nourrisson…), mode sombre.
 - **Vous venez de WebOsteo ?** L'import reprend patients, consultations, rendez-vous, factures, règlements, remises en banque, dépenses et paramètres du cabinet. Il se lance dès l'installation (choix « Depuis WebOsteo ») ou plus tard depuis les réglages.
@@ -36,15 +36,17 @@ Vues jour, 3 jours, semaine et mois, plusieurs calendriers, horaires d'ouverture
 
 ### Dossier patient et consultations
 
-Coordonnées, antécédents, documents joints, liens de parenté, historique complet. La consultation se rédige par sections, avec un schéma corporel annotable, des modèles de courrier et un export PDF.
+Coordonnées, antécédents, documents joints, liens de parenté, historique complet. La consultation se rédige par sections, avec un schéma corporel annotable et des modèles de courrier. Chaque consultation s'exporte en compte rendu PDF, depuis la consultation ou directement depuis l'historique du patient.
 
 ![Fiche patient : coordonnées, informations médicales, documents et historique des consultations](public/help/fiche-patient.png)
 
 ### Facturation et comptabilité
 
 - Factures numérotées, PDF personnalisable, annulations tracées.
+- Une facture reprise de WebOsteo, sans PDF d'origine, est reconstruite à la demande à partir de ses données.
 - Règlements par moyen de paiement, remises de chèques et d'espèces, dépenses.
 - Livre de recettes, relances d'impayés, exports Excel.
+- Sur l'accueil, l'encaissé du mois est comparé à la même période du mois précédent (du 1er à la date du jour).
 - Tarifs par cabinet, dont un tarif enfant proposé automatiquement pour les mineurs.
 
 ### Statistiques
@@ -55,9 +57,13 @@ Activité par mois, répartition des patients par âge et par sexe, chiffre d'af
 
 Chaque utilisateur a son profil et ses droits, module par module. Les données sont cloisonnées par cabinet, avec rétrocession entre praticiens.
 
-### Intégration Doctolib
+### Intégrations
 
-Une extension pour Chrome, Edge et Safari ajoute un menu « OsteoSoft » sur vos rendez-vous Doctolib Pro : elle indique si le patient existe déjà et crée le patient, le rendez-vous ou la consultation sans ressaisie. Elle se télécharge depuis *Paramètres → Système → Intégrations*, et aucun identifiant Doctolib n'est stocké par OsteoSoft.
+Toutes facultatives, elles se règlent dans *Paramètres → Système → Intégrations*.
+
+- **Doctolib.** Une extension pour Chrome, Edge et Safari ajoute un menu « OsteoSoft » sur vos rendez-vous Doctolib Pro : elle indique si le patient existe déjà et crée le patient, le rendez-vous ou la consultation sans ressaisie. Aucun identifiant Doctolib n'est stocké par OsteoSoft.
+- **Microsoft 365.** Envoyez une facture, un compte rendu ou un document au patient depuis votre propre adresse : l'e-mail part de votre boîte et se retrouve dans vos éléments envoyés. Le cabinet déclare sa propre application Microsoft Entra, puis chaque praticien connecte son compte. OsteoSoft peut envoyer en votre nom, pas lire votre boîte.
+- **Fiche Google du cabinet.** Publiez les horaires d'ouverture du cabinet sur sa fiche Google Business (recherche et Maps). OsteoSoft montre d'abord, jour par jour, ce qui va changer ; rien ne part sans votre clic. Google exige que le cabinet fasse approuver l'accès de son projet Google Cloud à l'API Business Profile, et que l'application soit ouverte en HTTPS.
 
 ## Sécurité et confidentialité
 
@@ -69,7 +75,7 @@ OsteoSoft manipule des données de santé : la protection n'est pas une option.
 | **Accès** | Mots de passe hachés avec Argon2, sessions sécurisées, limitation des tentatives, permissions fines par profil. |
 | **Traçabilité** | Journal d'audit de toutes les actions, avec contrôle d'intégrité. |
 | **RGPD** | Recueil du consentement, durée de conservation calculée par patient, anonymisation. |
-| **Aucun appel tiers** | Polices, icônes et scripts sont servis par votre instance ; la politique de sécurité du navigateur bloque le reste. |
+| **Aucun appel tiers par défaut** | Polices, icônes et scripts sont servis par votre instance ; la politique de sécurité du navigateur bloque le reste. Le serveur ne contacte l'extérieur que pour vérifier les mises à jour (désactivable) et pour les intégrations Microsoft 365 et Google que vous activez ; leurs jetons d'accès sont chiffrés en base. |
 
 ## Installation
 
