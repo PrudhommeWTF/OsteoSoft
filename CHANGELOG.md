@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [0.4.1-rc.17](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.16...v0.4.1-rc.17) (2026-12-11)
+
+
+### Nouvelles fonctionnalités
+
+* extension Doctolib pour Firefox ([4fffde0](https://github.com/PrudhommeWTF/OsteoSoft/commit/4fffde05d5f9079eacf6dd539477aff5c3100fa5))
+* intégration « Envoi d'e-mail (SMTP) » pour envoyer depuis sa propre boîte sans Microsoft 365 ([a7fa1e5](https://github.com/PrudhommeWTF/OsteoSoft/commit/a7fa1e528374928e41490e14bd869ef78749491a))
+
 ### [0.4.1-rc.16](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.15...v0.4.1-rc.16) (2026-12-11)
 
 
