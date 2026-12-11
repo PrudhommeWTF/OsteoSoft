@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [0.4.1-rc.16](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.15...v0.4.1-rc.16) (2026-12-11)
+
+
+### Nouvelles fonctionnalités
+
+* e-mails aux patients mis en page comme une lettre à en-tête du cabinet ([#213](https://github.com/PrudhommeWTF/OsteoSoft/issues/213)) ([f51ead5](https://github.com/PrudhommeWTF/OsteoSoft/commit/f51ead5ca01aa2ab5335d1e9a78a336603b165e5))
+* menu vertical pour passer d'une intégration à l'autre dans les paramètres ([#214](https://github.com/PrudhommeWTF/OsteoSoft/issues/214)) ([b3bf8c7](https://github.com/PrudhommeWTF/OsteoSoft/commit/b3bf8c7dfabdce638429140146f481eba35cbe48))
+
 ### [0.4.1-rc.15](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.14...v0.4.1-rc.15) (2026-12-11)
 
 
