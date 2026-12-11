@@ -55,6 +55,7 @@ import {
   createBillingService
 } from './lib/billing.mjs';
 import { createMicrosoft365Integration, Microsoft365Error } from './lib/microsoft365.mjs';
+import { createGoogleBusinessIntegration, GoogleBusinessError } from './lib/google-business.mjs';
 import {
   normalizeStatisticsScopeMode,
   normalizeStatisticsGranularity,
@@ -139,6 +140,10 @@ const {
   githubApiBase,
   microsoftLoginBase,
   microsoftGraphBase,
+  googleAuthUrl,
+  googleTokenUrl,
+  googleAccountsBase,
+  googleBusinessBase,
   selfUpdateRefusal,
   selfUpdateHelper,
   sessionRememberMaxAgeMs: SESSION_REMEMBER_MAX_AGE_MS,
@@ -1055,6 +1060,14 @@ const microsoft365 = createMicrosoft365Integration(db, {
   decrypt: decryptSensitiveField,
   loginBase: microsoftLoginBase,
   graphBase: microsoftGraphBase
+});
+const googleBusiness = createGoogleBusinessIntegration(db, {
+  encrypt: encryptSensitiveField,
+  decrypt: decryptSensitiveField,
+  authUrl: googleAuthUrl,
+  tokenUrl: googleTokenUrl,
+  accountsBase: googleAccountsBase,
+  businessBase: googleBusinessBase
 });
 
 const anonymizePatientTx = db.transaction((patientId) => {
@@ -12172,6 +12185,138 @@ app.delete('/api/integrations/microsoft365/account', authMiddleware, (req, res) 
     writeAuditLog(req.user.sub, 'DELETE', 'microsoft365_accounts', String(req.user.sub), {});
   }
   return res.status(204).end();
+});
+
+// --- Intégration Google Business Profile : horaires du cabinet publiés sur sa fiche Google ---
+// Réservée à qui peut modifier les réglages du cabinet : la fiche est publique.
+const GOOGLE_BUSINESS_MESSAGES = {
+  invalid_client_id: [400, 'ID client invalide : il se termine par « .apps.googleusercontent.com ».'],
+  secret_required: [400, 'Saisissez le code secret du client Google.'],
+  invalid_origin: [400, 'Adresse d\'OsteoSoft invalide.'],
+  https_required: [400, 'Google n\'accepte la connexion que si OsteoSoft est ouvert en HTTPS ou sur localhost.'],
+  invalid_state: [400, 'Connexion Google expirée ou invalide. Recommencez.'],
+  unknown_location: [400, 'Cette fiche n\'est pas gérée par le compte Google connecté.'],
+  no_hours: [400, 'Aucun horaire d\'ouverture n\'est défini pour ce cabinet dans OsteoSoft : rien n\'a été publié.'],
+  not_configured: [409, 'Google Business n\'est pas configuré pour ce cabinet.'],
+  not_connected: [409, 'Aucun compte Google connecté pour ce cabinet.'],
+  no_location: [409, 'Choisissez d\'abord la fiche Google du cabinet.'],
+  reconnect: [409, 'L\'accès Google a été révoqué ou a expiré. Reconnectez le compte Google.'],
+  no_refresh_token: [502, 'Google n\'a pas accordé de connexion durable. Recommencez la connexion.'],
+  quota: [502, 'Google refuse les appels : l\'accès de votre projet à l\'API Business Profile n\'est probablement pas encore approuvé.'],
+  forbidden: [502, 'Google refuse l\'accès : vérifiez que les API Business Profile sont activées dans le projet et que ce compte gère la fiche.'],
+  network: [502, 'Google est injoignable depuis le serveur OsteoSoft.'],
+  google_refused: [502, 'Google a refusé la demande.']
+};
+
+/** @param {any} res @param {unknown} error */
+function sendGoogleBusinessError(res, error) {
+  if (!(error instanceof GoogleBusinessError) && !(error instanceof Microsoft365Error)) throw error;
+  const [status, message] = GOOGLE_BUSINESS_MESSAGES[/** @type {keyof typeof GOOGLE_BUSINESS_MESSAGES} */ (error.code)] ?? [500, 'Erreur Google Business'];
+  const detail = error.message && error.message !== error.code ? String(error.message).slice(0, 500) : undefined;
+  return res.status(status).json({ message, code: error.code, detail });
+}
+
+/** @param {number} officeId */
+function readOfficeOpeningHours(officeId) {
+  const row = db.prepare('SELECT opening_hours_json FROM offices WHERE id = ?').get(officeId);
+  return parseOfficeOpeningHours(row?.opening_hours_json);
+}
+
+const googleBusinessGuard = [authMiddleware, requirePermission('update-office-settings')];
+
+app.get('/api/integrations/google-business', ...googleBusinessGuard, (req, res) => {
+  const officeId = resolveAccessibleOfficeId(req, req.query.officeId);
+  if (!officeId) return res.status(403).json({ message: 'Cabinet non accessible' });
+  return res.json(googleBusiness.getState(officeId));
+});
+
+app.put('/api/integrations/google-business/settings', ...googleBusinessGuard, (req, res) => {
+  const officeId = resolveAccessibleOfficeId(req, req.body?.officeId);
+  if (!officeId) return res.status(403).json({ message: 'Cabinet non accessible' });
+  try {
+    const state = googleBusiness.saveSettings(officeId, { clientId: req.body?.clientId, clientSecret: req.body?.clientSecret });
+    writeAuditLog(req.user.sub, state.clientId ? 'UPDATE' : 'DELETE', 'google_business_connections', String(officeId), {});
+    return res.json(state);
+  } catch (error) {
+    return sendGoogleBusinessError(res, error);
+  }
+});
+
+app.post('/api/integrations/google-business/authorize', ...googleBusinessGuard, (req, res) => {
+  const officeId = resolveAccessibleOfficeId(req, req.body?.officeId);
+  if (!officeId) return res.status(403).json({ message: 'Cabinet non accessible' });
+  try {
+    return res.json(googleBusiness.buildAuthorizeUrl(req.user.sub, officeId, req.body?.origin));
+  } catch (error) {
+    return sendGoogleBusinessError(res, error);
+  }
+});
+
+// Retour de Google : navigation du navigateur, donc session par cookie et réponse par redirection.
+app.get('/api/integrations/google-business/callback', ...googleBusinessGuard, async (req, res) => {
+  let outcome = 'connecte';
+  try {
+    const officeId = await googleBusiness.completeAuthorization(req.user.sub, req.query.state, req.query.code);
+    writeAuditLog(req.user.sub, 'CONNECT', 'google_business_connections', String(officeId), {});
+  } catch (error) {
+    if (!(error instanceof GoogleBusinessError)) throw error;
+    outcome = 'echec';
+  }
+  return res.redirect(`/parametres?section=integrations&google=${outcome}`);
+});
+
+app.delete('/api/integrations/google-business/connection', ...googleBusinessGuard, (req, res) => {
+  const officeId = resolveAccessibleOfficeId(req, req.query.officeId);
+  if (!officeId) return res.status(403).json({ message: 'Cabinet non accessible' });
+  if (googleBusiness.disconnect(officeId)) {
+    writeAuditLog(req.user.sub, 'DISCONNECT', 'google_business_connections', String(officeId), {});
+  }
+  return res.json(googleBusiness.getState(officeId));
+});
+
+app.get('/api/integrations/google-business/locations', ...googleBusinessGuard, async (req, res) => {
+  const officeId = resolveAccessibleOfficeId(req, req.query.officeId);
+  if (!officeId) return res.status(403).json({ message: 'Cabinet non accessible' });
+  try {
+    return res.json({ locations: await googleBusiness.listLocations(officeId) });
+  } catch (error) {
+    return sendGoogleBusinessError(res, error);
+  }
+});
+
+app.put('/api/integrations/google-business/location', ...googleBusinessGuard, async (req, res) => {
+  const officeId = resolveAccessibleOfficeId(req, req.body?.officeId);
+  if (!officeId) return res.status(403).json({ message: 'Cabinet non accessible' });
+  try {
+    const state = await googleBusiness.selectLocation(officeId, req.body?.locationName);
+    writeAuditLog(req.user.sub, 'UPDATE', 'google_business_connections', String(officeId), { location: state.location?.name });
+    return res.json(state);
+  } catch (error) {
+    return sendGoogleBusinessError(res, error);
+  }
+});
+
+// Aperçu avant publication : ce que Google affiche aujourd'hui, et ce qu'OsteoSoft enverrait.
+app.get('/api/integrations/google-business/hours', ...googleBusinessGuard, async (req, res) => {
+  const officeId = resolveAccessibleOfficeId(req, req.query.officeId);
+  if (!officeId) return res.status(403).json({ message: 'Cabinet non accessible' });
+  try {
+    return res.json({ published: await googleBusiness.readPublishedHours(officeId), office: readOfficeOpeningHours(officeId) });
+  } catch (error) {
+    return sendGoogleBusinessError(res, error);
+  }
+});
+
+app.post('/api/integrations/google-business/hours/publish', ...googleBusinessGuard, async (req, res) => {
+  const officeId = resolveAccessibleOfficeId(req, req.body?.officeId);
+  if (!officeId) return res.status(403).json({ message: 'Cabinet non accessible' });
+  try {
+    const state = await googleBusiness.publishHours(officeId, readOfficeOpeningHours(officeId));
+    writeAuditLog(req.user.sub, 'PUBLISH_HOURS', 'google_business_connections', String(officeId), { location: state.location?.name });
+    return res.json(state);
+  } catch (error) {
+    return sendGoogleBusinessError(res, error);
+  }
 });
 
 // Envoi d'un ou plusieurs documents du dossier au patient, depuis la boîte du praticien connecté.

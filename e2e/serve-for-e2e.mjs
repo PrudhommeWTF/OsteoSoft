@@ -101,6 +101,41 @@ const fakeMicrosoft = http.createServer((req, res) => {
 await new Promise((done) => fakeMicrosoft.listen(0, '127.0.0.1', () => done(undefined)));
 const fakeMicrosoftBase = `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (fakeMicrosoft.address()).port}`;
 
+// Faux Google (connexion et fiche d'etablissement), coherent avec e2e/05b-settings-navigation.spec.ts :
+// la page d'autorisation renvoie aussitot le navigateur vers OsteoSoft, comme apres un consentement.
+/** @type {unknown} */
+let fakeGooglePeriods = [{ openDay: 'MONDAY', openTime: { hours: 9 }, closeDay: 'MONDAY', closeTime: { hours: 18 } }];
+const fakeGoogle = http.createServer((req, res) => {
+  let raw = '';
+  req.on('data', (chunk) => { raw += chunk; });
+  req.on('end', () => {
+    const url = new URL(String(req.url), 'http://fake');
+    const json = (/** @type {number} */ status, /** @type {unknown} */ body) => {
+      res.writeHead(status, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify(body));
+    };
+    if (url.pathname === '/auth') {
+      const back = new URL(String(url.searchParams.get('redirect_uri')));
+      back.searchParams.set('code', 'e2e-code');
+      back.searchParams.set('state', String(url.searchParams.get('state')));
+      res.writeHead(302, { Location: back.toString() });
+      return res.end();
+    }
+    if (url.pathname === '/token') return json(200, { access_token: 'e2e-access', refresh_token: 'e2e-refresh' });
+    if (url.pathname === '/accounts/accounts') return json(200, { accounts: [{ name: 'accounts/1', accountName: 'Cabinet' }] });
+    if (url.pathname === '/business/accounts/1/locations') {
+      return json(200, { locations: [{ name: 'locations/42', title: 'Cabinet E2E sur Google', storefrontAddress: { addressLines: ['1 rue des Lilas'], postalCode: '35000', locality: 'Rennes' } }] });
+    }
+    if (url.pathname === '/business/locations/42') {
+      if (req.method === 'PATCH') fakeGooglePeriods = JSON.parse(raw).regularHours.periods;
+      return json(200, { title: 'Cabinet E2E sur Google', regularHours: { periods: fakeGooglePeriods } });
+    }
+    return json(404, {});
+  });
+});
+await new Promise((done) => fakeGoogle.listen(0, '127.0.0.1', () => done(undefined)));
+const fakeGoogleBase = `http://127.0.0.1:${/** @type {import('node:net').AddressInfo} */ (fakeGoogle.address()).port}`;
+
 const child = spawn(process.execPath, [SERVER_ENTRY], {
   cwd: dataDir,
   env: {
@@ -115,6 +150,10 @@ const child = spawn(process.execPath, [SERVER_ENTRY], {
     OSTEOSOFT_GITHUB_TOKEN: '',
     OSTEOSOFT_MS_LOGIN_API: `${fakeMicrosoftBase}/login`,
     OSTEOSOFT_MS_GRAPH_API: `${fakeMicrosoftBase}/graph`,
+    OSTEOSOFT_GOOGLE_AUTH_URL: `${fakeGoogleBase}/auth`,
+    OSTEOSOFT_GOOGLE_TOKEN_URL: `${fakeGoogleBase}/token`,
+    OSTEOSOFT_GOOGLE_ACCOUNTS_API: `${fakeGoogleBase}/accounts`,
+    OSTEOSOFT_GOOGLE_BUSINESS_API: `${fakeGoogleBase}/business`,
     UPDATE_CHECK: 'true',
     OSTEOSOFT_SELF_UPDATE: '',
     OSTEOSOFT_SELF_UPDATE_HELPER: helperPath
@@ -131,6 +170,7 @@ function cleanup() {
   try { rmSync(helperDir, { recursive: true, force: true }); } catch { /* ignore */ }
   try { fakeGithub.close(); } catch { /* ignore */ }
   try { fakeMicrosoft.close(); } catch { /* ignore */ }
+  try { fakeGoogle.close(); } catch { /* ignore */ }
 }
 
 for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) {

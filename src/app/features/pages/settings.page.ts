@@ -39,7 +39,7 @@ import {
   UserAccountPayload
 } from '../../core/api.types';
 import { PatientEmailService } from '../../core/patient-email.service';
-import { Microsoft365DeviceCode, Microsoft365Settings } from '../../core/api.service';
+import { GoogleBusinessHours, GoogleBusinessLocation, GoogleBusinessState, Microsoft365DeviceCode, Microsoft365Settings } from '../../core/api.service';
 import { apiErrorMessage } from '../../core/system-update.service';
 
 type SettingsSectionId =
@@ -844,6 +844,19 @@ export class SettingsPage implements OnDestroy {
   readonly ms365CanRedirect = window.location.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(window.location.hostname);
   private ms365PollTimer: ReturnType<typeof setTimeout> | undefined;
 
+  // Intégration Google Business Profile : horaires du cabinet actif publiés sur sa fiche Google.
+  readonly googleState = signal<GoogleBusinessState | null>(null);
+  readonly googleClientId = signal('');
+  readonly googleClientSecret = signal('');
+  readonly googleLocations = signal<GoogleBusinessLocation[] | null>(null);
+  readonly googleLocationName = signal('');
+  readonly googleHours = signal<GoogleBusinessHours | null>(null);
+  readonly googleBusy = signal(false);
+  readonly googleError = signal('');
+  readonly googleNotice = signal('');
+  readonly googleRedirectUri = `${window.location.origin}/api/integrations/google-business/callback`;
+  readonly googleOfficeName = computed(() => this.offices().find((office) => office.id === this.ms365OfficeId())?.name ?? '');
+
   readonly visibleSections = computed(() => {
     const base = this.isOfficeAdminOnlyMode()
       ? this.sections.filter((section) =>
@@ -970,6 +983,10 @@ export class SettingsPage implements OnDestroy {
       const microsoft365 = params.get('microsoft365');
       if (microsoft365 === 'connecte') this.ms365Notice.set('Compte Microsoft 365 connecté.');
       if (microsoft365 === 'echec') this.ms365Error.set('La connexion à Microsoft 365 n\'a pas abouti. Recommencez, ou utilisez la connexion par code.');
+      // Retour de la connexion Google.
+      const google = params.get('google');
+      if (google === 'connecte') this.googleNotice.set('Compte Google connecté. Choisissez maintenant la fiche du cabinet.');
+      if (google === 'echec') this.googleError.set('La connexion à Google n\'a pas abouti. Recommencez.');
       this.restoreStateFromUrl(params.get('section') ?? '', params.get('onglet') ?? '', params.get('correction') ?? '');
     });
 
@@ -1095,9 +1112,9 @@ export class SettingsPage implements OnDestroy {
       id: 'integrations',
       label: 'Intégrations',
       icon: 'fa-solid fa-plug',
-      summary: 'Connecter Doctolib, Microsoft 365 et d\'autres outils.',
+      summary: 'Connecter Doctolib, Microsoft 365 et Google Business.',
       description: 'Reliez OsteoSoft à des outils externes. Générez un jeton d\'accès pour l\'extension Doctolib, qui ajoute un bouton « Créer dans OsteoSoft » depuis vos rendez-vous Doctolib.',
-      items: ['Jetons d\'accès pour l\'extension Doctolib', 'Envoi des factures et documents depuis votre adresse Microsoft 365', 'Aucun identifiant Doctolib ni mot de passe Microsoft stocké']
+      items: ['Jetons d\'accès pour l\'extension Doctolib', 'Envoi des factures et documents depuis votre adresse Microsoft 365', 'Horaires du cabinet publiés sur sa fiche Google', 'Aucun identifiant Doctolib ni mot de passe Microsoft stocké']
     }
   ];
 
@@ -1147,7 +1164,7 @@ export class SettingsPage implements OnDestroy {
     { id: 'team', group: 'people', label: 'Équipe et accès', icon: 'fa-solid fa-users-gear', hint: 'Comptes de connexion et droits de chaque profil.', keywords: 'utilisateur compte mot de passe droits profil rôle permission', sections: ['user-management', 'roles-and-access'] },
     { id: 'backups', group: 'system', label: 'Sauvegardes', icon: 'fa-solid fa-shield-halved', hint: 'Télécharger, restaurer, rappel, données personnelles (RGPD).', keywords: 'sauvegarde restauration export rgpd anonymisation conservation', sections: ['data-management'], dataTabs: ['backup-restore', 'rgpd'] },
     { id: 'import', group: 'system', label: 'Import et reprise', icon: 'fa-solid fa-file-import', hint: 'Reprendre WebOsteo, importer Excel ou CSV, corriger les fautes de saisie.', keywords: 'webosteo migration excel csv nettoyage villes banques médecins', sections: ['data-management'], dataTabs: ['import', 'cleanup'] },
-    { id: 'system', group: 'system', label: 'Système', icon: 'fa-solid fa-server', hint: 'Mises à jour, historique des actions, Doctolib, Microsoft 365.', keywords: 'version mise à jour journal audit sécurité intégration doctolib jeton extension microsoft 365 outlook e-mail email mail envoi facture', sections: ['updates', 'audit-logs', 'integrations'] }
+    { id: 'system', group: 'system', label: 'Système', icon: 'fa-solid fa-server', hint: 'Mises à jour, historique des actions, Doctolib, Microsoft 365, Google.', keywords: 'version mise à jour journal audit sécurité intégration doctolib jeton extension microsoft 365 outlook e-mail email mail envoi facture google business fiche établissement maps horaires ouverture', sections: ['updates', 'audit-logs', 'integrations'] }
   ];
   readonly navSearch = signal('');
   /** Cabinet dont les rubriques sont proposées dans le menu. */
@@ -1641,6 +1658,9 @@ export class SettingsPage implements OnDestroy {
         void this.loadDoctolibTokens();
       }
       void this.loadMicrosoft365();
+      if (this.canConfigureMicrosoft365()) {
+        void this.loadGoogleBusiness();
+      }
     }
 
     this.syncStateToUrl();
@@ -1754,6 +1774,102 @@ export class SettingsPage implements OnDestroy {
     } catch (error) {
       this.ms365Error.set(this.ms365Failure(error, 'Impossible de déconnecter le compte.'));
     }
+  }
+
+  formatGooglePublishedAt(iso: string): string {
+    return new Date(iso).toLocaleString('fr-FR', { dateStyle: 'long', timeStyle: 'short' });
+  }
+
+  formatOpeningRanges(ranges: { start: string; end: string }[] | undefined): string {
+    return ranges?.length ? ranges.map((range) => `${range.start} – ${range.end}`).join(', ') : 'Fermé';
+  }
+
+  /** Lance une action Google Business sur le cabinet actif, avec indicateur d'attente et message d'erreur. */
+  private async runGoogle(fallback: string, action: (officeId: number) => Promise<void>): Promise<void> {
+    const officeId = this.ms365OfficeId();
+    if (!officeId || this.googleBusy()) return;
+    this.googleBusy.set(true);
+    this.googleError.set('');
+    try {
+      await action(officeId);
+    } catch (error) {
+      this.googleError.set(this.ms365Failure(error, fallback).replace('Réponse de Microsoft', 'Réponse de Google'));
+      // Accès révoqué : le serveur a déconnecté le cabinet, l'affichage doit suivre.
+      if (error instanceof HttpErrorResponse && error.error?.code === 'reconnect') {
+        this.googleState.update((state) => state && { ...state, connected: false, location: null });
+        this.googleHours.set(null);
+      }
+    } finally {
+      this.googleBusy.set(false);
+    }
+  }
+
+  private applyGoogleState(state: GoogleBusinessState): void {
+    this.googleState.set(state);
+    this.googleClientId.set(state.clientId);
+    this.googleClientSecret.set('');
+    this.googleLocationName.set(state.location?.name ?? '');
+  }
+
+  loadGoogleBusiness(): Promise<void> {
+    return this.runGoogle('Impossible de charger l\'état de Google Business.', async (officeId) => {
+      this.applyGoogleState(await this.api.getGoogleBusinessState(officeId));
+    });
+  }
+
+  saveGoogleBusinessSettings(): Promise<void> {
+    this.googleNotice.set('');
+    return this.runGoogle('Impossible d\'enregistrer la configuration.', async (officeId) => {
+      this.applyGoogleState(await this.api.saveGoogleBusinessSettings(officeId, this.googleClientId().trim(), this.googleClientSecret().trim()));
+      this.googleLocations.set(null);
+      this.googleHours.set(null);
+      this.googleNotice.set(this.googleState()?.clientId ? 'Projet Google enregistré pour ce cabinet.' : 'Configuration Google supprimée pour ce cabinet.');
+    });
+  }
+
+  connectGoogleBusiness(): Promise<void> {
+    return this.runGoogle('Impossible de démarrer la connexion.', async (officeId) => {
+      window.location.assign(await this.api.getGoogleBusinessAuthorizeUrl(officeId, window.location.origin));
+    });
+  }
+
+  disconnectGoogleBusiness(): Promise<void> {
+    return this.runGoogle('Impossible de déconnecter le compte.', async (officeId) => {
+      this.applyGoogleState(await this.api.disconnectGoogleBusiness(officeId));
+      this.googleLocations.set(null);
+      this.googleHours.set(null);
+      this.googleNotice.set('Compte Google déconnecté. OsteoSoft n\'a plus accès à la fiche.');
+    });
+  }
+
+  loadGoogleBusinessLocations(): Promise<void> {
+    return this.runGoogle('Impossible de lire les fiches gérées par ce compte.', async (officeId) => {
+      this.googleLocations.set(await this.api.getGoogleBusinessLocations(officeId));
+    });
+  }
+
+  selectGoogleBusinessLocation(): Promise<void> {
+    this.googleNotice.set('');
+    return this.runGoogle('Impossible d\'enregistrer la fiche.', async (officeId) => {
+      this.applyGoogleState(await this.api.selectGoogleBusinessLocation(officeId, this.googleLocationName()));
+      this.googleLocations.set(null);
+      this.googleHours.set(null);
+    });
+  }
+
+  compareGoogleBusinessHours(): Promise<void> {
+    this.googleNotice.set('');
+    return this.runGoogle('Impossible de lire les horaires de la fiche Google.', async (officeId) => {
+      this.googleHours.set(await this.api.getGoogleBusinessHours(officeId));
+    });
+  }
+
+  publishGoogleBusinessHours(): Promise<void> {
+    return this.runGoogle('Les horaires n\'ont pas été publiés.', async (officeId) => {
+      this.applyGoogleState(await this.api.publishGoogleBusinessHours(officeId));
+      this.googleHours.set(null);
+      this.googleNotice.set('Horaires publiés sur la fiche Google. Google peut mettre quelques minutes à les afficher.');
+    });
   }
 
   async loadDoctolibTokens(): Promise<void> {

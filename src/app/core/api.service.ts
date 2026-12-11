@@ -72,6 +72,7 @@ import {
   NewPatientDraft,
   NewPatientDraftPayload,
   Office,
+  OfficeOpeningHours,
   OfficesPayload,
   OfficeUserDelegation,
   PatientDetail,
@@ -109,6 +110,10 @@ export interface Microsoft365DeviceCode { userCode: string; verificationUri: str
 export interface Microsoft365DevicePoll { status: 'pending' | 'connected' | 'expired' | 'declined'; account?: Microsoft365Account | null; }
 export interface PatientEmailAttachment { fileName: string; mimeType: string; contentBase64: string; }
 export interface PatientEmailPayload { to: string; subject: string; body: string; attachments: PatientEmailAttachment[]; }
+
+export interface GoogleBusinessLocation { name: string; title: string; address?: string; }
+export interface GoogleBusinessState { clientId: string; connected: boolean; location: GoogleBusinessLocation | null; lastPublishedAt: string | null; }
+export interface GoogleBusinessHours { published: OfficeOpeningHours; office: OfficeOpeningHours; }
 
 /** Encaissé du mois en cours, et du 1er au même jour du mois précédent. */
 export interface BillingMonthlyRevenue {
@@ -815,6 +820,41 @@ export class ApiService {
     await firstValueFrom(
       this.http.delete(`${this.baseUrl}/billing/invoices/${invoiceId}`)
     );
+  }
+
+  // Intégration Google Business Profile : horaires du cabinet publiés sur sa fiche Google.
+  private readonly googleBusinessUrl = `${this.baseUrl}/integrations/google-business`;
+
+  getGoogleBusinessState(officeId: number): Promise<GoogleBusinessState> {
+    return firstValueFrom(this.http.get<GoogleBusinessState>(this.googleBusinessUrl, { params: { officeId } }));
+  }
+
+  saveGoogleBusinessSettings(officeId: number, clientId: string, clientSecret: string): Promise<GoogleBusinessState> {
+    return firstValueFrom(this.http.put<GoogleBusinessState>(`${this.googleBusinessUrl}/settings`, { officeId, clientId, clientSecret }));
+  }
+
+  async getGoogleBusinessAuthorizeUrl(officeId: number, origin: string): Promise<string> {
+    return (await firstValueFrom(this.http.post<{ url: string }>(`${this.googleBusinessUrl}/authorize`, { officeId, origin }))).url;
+  }
+
+  disconnectGoogleBusiness(officeId: number): Promise<GoogleBusinessState> {
+    return firstValueFrom(this.http.delete<GoogleBusinessState>(`${this.googleBusinessUrl}/connection`, { params: { officeId } }));
+  }
+
+  async getGoogleBusinessLocations(officeId: number): Promise<GoogleBusinessLocation[]> {
+    return (await firstValueFrom(this.http.get<{ locations: GoogleBusinessLocation[] }>(`${this.googleBusinessUrl}/locations`, { params: { officeId } }))).locations;
+  }
+
+  selectGoogleBusinessLocation(officeId: number, locationName: string): Promise<GoogleBusinessState> {
+    return firstValueFrom(this.http.put<GoogleBusinessState>(`${this.googleBusinessUrl}/location`, { officeId, locationName }));
+  }
+
+  getGoogleBusinessHours(officeId: number): Promise<GoogleBusinessHours> {
+    return firstValueFrom(this.http.get<GoogleBusinessHours>(`${this.googleBusinessUrl}/hours`, { params: { officeId } }));
+  }
+
+  publishGoogleBusinessHours(officeId: number): Promise<GoogleBusinessState> {
+    return firstValueFrom(this.http.post<GoogleBusinessState>(`${this.googleBusinessUrl}/hours/publish`, { officeId }));
   }
 
   // Intégration Microsoft 365 : envoi de documents depuis la boîte du praticien.
