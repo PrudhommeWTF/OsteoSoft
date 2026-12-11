@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [0.4.1-rc.15](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.14...v0.4.1-rc.15) (2026-12-11)
+
+
+### Nouvelles fonctionnalités
+
+* « Encaissé ce mois » comparé à la même période du mois précédent ([2786958](https://github.com/PrudhommeWTF/OsteoSoft/commit/2786958638ec79f9a1c7fa0aa7933d4e68de3c32))
+* envoi des factures et documents depuis la boîte Microsoft 365 du praticien ([ce8d233](https://github.com/PrudhommeWTF/OsteoSoft/commit/ce8d23398d740d41c1bf623c98442dc836435a52))
+* horaires du cabinet publiés sur sa fiche Google Business ([a7922f8](https://github.com/PrudhommeWTF/OsteoSoft/commit/a7922f8fcc1bb126a72881607d6b1944f82b1b99))
+
 ### [0.4.1-rc.14](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.13...v0.4.1-rc.14) (2026-12-11)
 
 
