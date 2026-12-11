@@ -48,6 +48,7 @@ import {
   parseBillingOperationId,
   billingPaymentMethodMatchesDepositType,
   buildBillingDateRange,
+  buildMonthToDateRanges,
   normalizeInvoiceLineItems,
   normalizeInvoicePayments,
   computeInvoiceStatusFromPayments,
@@ -15224,27 +15225,28 @@ app.get('/api/billing/recettes', authMiddleware, requirePermission('read-billing
 });
 
 app.get('/api/billing/monthly-revenue', authMiddleware, requirePermission('read-billing-kpis'), (req, res) => {
-  const now = new Date();
-  const from = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0).toISOString();
-  const to = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999).toISOString();
+  const ranges = buildMonthToDateRanges(new Date());
   const availableOfficeIds = getAccessibleBillingOfficeIds(req.userAccess);
   const filterOfficeIds = getScopedBillingOfficeIds(req.userAccess, req.query.officeId);
 
-  const payload = getBillingOperationsData({
+  const receiptsCents = (/** @type {{ fromIso: string, toIso: string }} */ range) => getBillingOperationsData({
     userId: req.user.sub,
     access: req.userAccess,
-    fromIso: from,
-    toIso: to,
+    fromIso: range.fromIso,
+    toIso: range.toIso,
     availableOfficeIds,
     filterOfficeIds,
     // Badge should represent monthly office receipts visible to the user,
     // not only operations owned by the connected practitioner.
     ownerUserId: null
-  });
+  }).operations.reduce((/** @type {number} */ sum, /** @type {any} */ item) => sum + item.creditCents, 0);
 
-  const receiptsCents = payload.operations.reduce((sum, item) => sum + item.creditCents, 0);
   return res.json({
-    amountCents: receiptsCents,
+    amountCents: receiptsCents(ranges.current),
+    // Encaissé du 1er au même jour du mois précédent, pour une comparaison à date.
+    previousToDateCents: receiptsCents(ranges.previousToDate),
+    previousToDateDay: ranges.previousToDate.day,
+    previousToDateMonth: ranges.previousToDate.month,
     currency: 'EUR'
   });
 });
