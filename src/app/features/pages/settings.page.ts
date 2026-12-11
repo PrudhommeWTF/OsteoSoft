@@ -829,6 +829,21 @@ export class SettingsPage implements OnDestroy {
   // peut déjà le faire dans OsteoSoft.
   readonly canUseDoctolibIntegration = computed(() => this.auth.hasPermission('create-appointment'));
 
+  // Intégrations : une seule affichée à la fois, choisie dans le menu vertical (?integration=… dans l'URL).
+  readonly integrationTabs = computed(() => [
+    ...(this.canUseDoctolibIntegration() ? [{ id: 'doctolib', label: 'Doctolib', icon: 'fa-solid fa-calendar-check' }] : []),
+    { id: 'microsoft365', label: 'Microsoft 365', icon: 'fa-brands fa-microsoft' },
+    ...(this.canConfigureMicrosoft365() ? [{ id: 'google', label: 'Fiche Google', icon: 'fa-brands fa-google' }] : [])
+  ]);
+  private readonly requestedIntegrationId = signal('');
+  readonly activeIntegrationId = computed(() =>
+    (this.integrationTabs().find((tab) => tab.id === this.requestedIntegrationId()) ?? this.integrationTabs()[0]).id);
+
+  selectIntegration(id: string): void {
+    this.requestedIntegrationId.set(id);
+    this.syncStateToUrl();
+  }
+
   // Intégration Microsoft 365 : l'application est celle du cabinet, le compte celui du praticien.
   readonly email = inject(PatientEmailService);
   readonly canConfigureMicrosoft365 = computed(() => this.auth.hasPermission('update-office-settings'));
@@ -987,6 +1002,8 @@ export class SettingsPage implements OnDestroy {
       const google = params.get('google');
       if (google === 'connecte') this.googleNotice.set('Compte Google connecté. Choisissez maintenant la fiche du cabinet.');
       if (google === 'echec') this.googleError.set('La connexion à Google n\'a pas abouti. Recommencez.');
+      // Un retour de connexion ouvre l'intégration concernée.
+      this.requestedIntegrationId.set(params.get('integration') ?? (google ? 'google' : microsoft365 ? 'microsoft365' : ''));
       this.restoreStateFromUrl(params.get('section') ?? '', params.get('onglet') ?? '', params.get('correction') ?? '');
     });
 
@@ -1113,7 +1130,7 @@ export class SettingsPage implements OnDestroy {
       label: 'Intégrations',
       icon: 'fa-solid fa-plug',
       summary: 'Connecter Doctolib, Microsoft 365 et Google Business.',
-      description: 'Reliez OsteoSoft à des outils externes. Générez un jeton d\'accès pour l\'extension Doctolib, qui ajoute un bouton « Créer dans OsteoSoft » depuis vos rendez-vous Doctolib.',
+      description: 'Reliez OsteoSoft à des outils externes. Choisissez une intégration dans le menu pour la configurer.',
       items: ['Jetons d\'accès pour l\'extension Doctolib', 'Envoi des factures et documents depuis votre adresse Microsoft 365', 'Horaires du cabinet publiés sur sa fiche Google', 'Aucun identifiant Doctolib ni mot de passe Microsoft stocké']
     }
   ];
@@ -1589,7 +1606,8 @@ export class SettingsPage implements OnDestroy {
     const queryParams: Record<string, string | null> = {
       section: sectionId === 'overview' ? null : (alias ?? sectionId),
       onglet: tabId,
-      correction: tabId === 'cleanup' ? this.activeCleanupTabId() : null
+      correction: tabId === 'cleanup' ? this.activeCleanupTabId() : null,
+      integration: sectionId === 'integrations' && this.requestedIntegrationId() ? this.activeIntegrationId() : null
     };
     const current = this.route.snapshot.queryParamMap;
     if (Object.keys(queryParams).every((key) => current.get(key) === queryParams[key])) {

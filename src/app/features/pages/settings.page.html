@@ -3732,7 +3732,25 @@
         <app-update-panel />
       }
 
-      @if (activeSection().id === 'integrations' && canUseDoctolibIntegration()) {
+      @if (activeSection().id === 'integrations') {
+        <div class="row g-3">
+          <div class="col-md-auto">
+            <nav class="nav nav-pills flex-column gap-1 text-nowrap" aria-label="Intégrations">
+              @for (tab of integrationTabs(); track tab.id) {
+                <button
+                  type="button"
+                  class="nav-link text-start"
+                  [class.active]="activeIntegrationId() === tab.id"
+                  [attr.aria-current]="activeIntegrationId() === tab.id ? 'page' : null"
+                  (click)="selectIntegration(tab.id)"
+                >
+                  <i class="{{ tab.icon }} fa-fw me-2" aria-hidden="true"></i>{{ tab.label }}
+                </button>
+              }
+            </nav>
+          </div>
+          <div class="col-md" style="min-width: 0">
+      @if (activeIntegrationId() === 'doctolib') {
         <section class="set-section" aria-labelledby="doctolib-card-title">
           <div class="card">
             <div class="card-body">
@@ -3911,8 +3929,8 @@
         </section>
       }
 
-      @if (activeSection().id === 'integrations') {
-        <section class="set-section mt-3" aria-labelledby="ms365-card-title">
+      @if (activeIntegrationId() === 'microsoft365') {
+        <section class="set-section" aria-labelledby="ms365-card-title">
           <div class="card">
             <div class="card-body">
               <h3 id="ms365-card-title" class="h5 mb-2">
@@ -4001,8 +4019,8 @@
         </section>
       }
 
-      @if (activeSection().id === 'integrations' && canConfigureMicrosoft365()) {
-        <section class="set-section mt-3" aria-labelledby="google-card-title">
+      @if (activeIntegrationId() === 'google') {
+        <section class="set-section" aria-labelledby="google-card-title">
           <div class="card">
             <div class="card-body">
               <h3 id="google-card-title" class="h5 mb-2">
@@ -4140,6 +4158,9 @@
             </div>
           </div>
         </section>
+      }
+          </div>
+        </div>
       }
 
     </div><!-- /set-panel-body -->
