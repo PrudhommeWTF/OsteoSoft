@@ -256,6 +256,8 @@ export class PatientDetailPage implements OnInit, OnDestroy {
   readonly primaryDoctorSearch = signal('');
   readonly primaryDoctorSuggestions = signal<PeoplePickerContact[]>([]);
   readonly isSearchingPrimaryDoctor = signal(false);
+  // Aucun contact du carnet ne correspond au nom saisi : il y sera ajouté à l'enregistrement.
+  readonly primaryDoctorIsNew = signal(false);
   readonly locationPairs = signal<LocationPair[]>([]);
   readonly postalCodeSuggestions = signal<string[]>([]);
   readonly citySuggestions = signal<string[]>([]);
@@ -1286,6 +1288,7 @@ export class PatientDetailPage implements OnInit, OnDestroy {
   onPrimaryDoctorSearchChange(value: string): void {
     this.primaryDoctorSearch.set(value);
     this.editForm.controls.primaryDoctor.setValue(value.trim());
+    this.primaryDoctorIsNew.set(false);
 
     if (this.primaryDoctorSearchDebounceId !== null) {
       clearTimeout(this.primaryDoctorSearchDebounceId);
@@ -1309,6 +1312,7 @@ export class PatientDetailPage implements OnInit, OnDestroy {
     this.editForm.controls.primaryDoctor.setValue(contact.fullName);
     this.primaryDoctorSearch.set(contact.fullName);
     this.primaryDoctorSuggestions.set([]);
+    this.primaryDoctorIsNew.set(false);
   }
 
   addRelatedPatient(patient: Patient): void {
@@ -2986,6 +2990,7 @@ export class PatientDetailPage implements OnInit, OnDestroy {
     this.editSex.set(patient.sex);
     this.saveError.set('');
     this.primaryDoctorSearch.set(patient.primaryDoctor ?? '');
+    this.primaryDoctorIsNew.set(false);
     this.hydrateSelectedRelatedPatients(patient.relatedPeople);
     this.updateLocationSuggestions(patient.postalCode, patient.city);
   }
@@ -3146,12 +3151,13 @@ export class PatientDetailPage implements OnInit, OnDestroy {
   private async searchPrimaryDoctorSuggestions(term: string): Promise<void> {
     const requestId = ++this.primaryDoctorSearchRequestId;
     try {
-      const contacts = await this.api.searchPeopleContacts(term);
+      const contacts = await this.api.searchPeopleContacts(term, 'directory');
       if (requestId !== this.primaryDoctorSearchRequestId) {
         return;
       }
 
       this.primaryDoctorSuggestions.set(contacts.slice(0, 8));
+      this.primaryDoctorIsNew.set(contacts.length === 0);
     } catch {
       if (requestId !== this.primaryDoctorSearchRequestId) {
         return;

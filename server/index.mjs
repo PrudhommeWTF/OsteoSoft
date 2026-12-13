@@ -43,6 +43,7 @@ import {
 } from './lib/config.mjs';
 import { BACKUP_MANIFEST_FORMAT, createBackupService, encryptBackupArchive, decryptBackupArchive } from './lib/backup.mjs';
 import { createWebOsteoImport } from './lib/webosteo-import.mjs';
+import { createPrimaryDoctorDirectory } from './lib/primary-doctor-directory.mjs';
 import { parseListingWorkbook, createListingMatcher } from './lib/webosteo-listing.mjs';
 import {
   parseBillingOperationId,
@@ -902,6 +903,7 @@ const VERSIONED_MIGRATIONS = [
       }
     }
   }
+  // Version 4 : reprise des médecins traitants dans le carnet, jouée plus bas (après le chiffrement).
 ];
 markBaselineIfEmpty(db, 1, 'socle: schema initial (0.3.0)');
 runMigrations(db, VERSIONED_MIGRATIONS, { log: (message) => console.log(message) });
@@ -1040,6 +1042,16 @@ function clearCsrfCookie(res, secure) {
 // Extrait dans ./lib/audit.mjs. Le getter () => dataKey reflete une redefinition
 // de la cle au runtime (assistant d'installation).
 const { writeAuditLog, writeAuthSecurityLog, verifyAuditLogChain } = createAuditLog(db, () => dataKey);
+
+// Médecins traitants ajoutés au carnet d'adresses du cabinet du patient.
+const { addPrimaryDoctorToDirectory, addAllPrimaryDoctorsToDirectory } = createPrimaryDoctorDirectory(db, { writeAuditLog });
+// Reprise unique des patients existants. Hors de VERSIONED_MIGRATIONS : elle déchiffre les dossiers,
+// donc s'exécute une fois la clé de données et le journal d'audit prêts.
+runMigrations(db, [{
+  version: 4,
+  name: 'carnet: médecins traitants des patients existants',
+  up: () => addAllPrimaryDoctorsToDirectory(decryptSensitiveField)
+}], { log: (message) => console.log(message) });
 
 // Contrôle d'accès lié à la base (server/lib/access.mjs) : contexte utilisateur,
 // middlewares d'autorisation et cloisonnement par cabinet. writeAuthSecurityLog
@@ -7464,6 +7476,7 @@ app.post('/api/data-management/import', heavyOperationLimiter, authMiddleware, r
 
         storeAntecedentTypes(extractAntecedentCategories(patient.medicalHistory));
         replacePatientAntecedents(Number(inserted.lastInsertRowid), patient.medicalHistory);
+        addPrimaryDoctorToDirectory(medicalRecord.primaryDoctor, payload.officeId, req.user.sub);
         importedPatients += 1;
       } catch (error) {
         errors.push({ row: rowLabel, message: error instanceof Error ? error.message : 'Echec insertion patient' });
@@ -8049,6 +8062,7 @@ const { importWebOsteoDatabase } = createWebOsteoImport(db, {
   storeAntecedentTypes,
   replaceConsultationSections,
   findOrCreatePrivatePlaceholderPatient,
+  addPrimaryDoctorToDirectory,
   CURRENT_CONSENT_FORM_VERSION
 });
 
@@ -10005,7 +10019,12 @@ app.get('/api/people/search', authMiddleware, requirePermission('create-patient-
         .some((value) => value.includes(query))
     );
 
-  const mergedContacts = [...directoryContacts, ...userContacts];
+  // scope=directory (champ médecin traitant) : le carnet seul, médecins en tête.
+  const directoryOnly = req.query.scope === 'directory';
+  const isDoctor = (/** @type {{ role: string }} */ contact) => /m[ée]decin|docteur/i.test(contact.role);
+  const mergedContacts = directoryOnly
+    ? [...directoryContacts.filter(isDoctor), ...directoryContacts.filter((contact) => !isDoctor(contact))]
+    : [...directoryContacts, ...userContacts];
   const seenNames = new Set();
   const contacts = [];
 
@@ -10178,6 +10197,7 @@ app.post('/api/patients', authSessionOrToken, requirePermission('create-patient-
     nameCipher: encryptSensitiveField(fullName),
     sex: payload.sex
   });
+  addPrimaryDoctorToDirectory(medicalRecord.primaryDoctor, patientOfficeId, req.user.sub);
 
   storeAntecedentTypes(antecedentCategories);
   replacePatientAntecedents(Number(inserted.lastInsertRowid), payload.medicalHistory);
@@ -11251,7 +11271,7 @@ app.put('/api/patients/:id', authMiddleware, requirePermission('create-patient-r
   if (!parsed.success) return res.status(400).json({ message: 'Payload invalide' });
 
   const existing = db
-    .prepare('SELECT cipher_full_name, cipher_phone, cipher_medical_notes, sex, birth_date, marital_status, children_count FROM patients WHERE id = ? AND is_deleted = 0')
+    .prepare('SELECT cipher_full_name, cipher_phone, cipher_medical_notes, sex, birth_date, marital_status, children_count, office_id FROM patients WHERE id = ? AND is_deleted = 0')
     .get(id);
   if (!existing) return res.status(404).json({ message: 'Patient introuvable' });
 
@@ -11418,6 +11438,9 @@ app.put('/api/patients/:id', authMiddleware, requirePermission('create-patient-r
     storeAntecedentTypes(extractAntecedentCategories(data.medicalHistory));
   }
   replacePatientAntecedents(id, String(updatedNotes.medicalHistory ?? ''));
+  if (updatedNotes.primaryDoctor !== existingNotes.primaryDoctor) {
+    addPrimaryDoctorToDirectory(updatedNotes.primaryDoctor, existing.office_id, req.user.sub);
+  }
 
   try {
     writeAuditLog(req.user.sub, 'UPDATE', 'patients', String(id), {

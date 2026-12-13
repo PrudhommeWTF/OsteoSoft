@@ -136,6 +136,8 @@ export class PatientCreatePage implements OnInit, OnDestroy {
   readonly primaryDoctorSearch = signal('');
   readonly primaryDoctorSuggestions = signal<PeoplePickerContact[]>([]);
   readonly isSearchingPrimaryDoctor = signal(false);
+  // Aucun contact du carnet ne correspond au nom saisi : il y sera ajouté à l'enregistrement.
+  readonly primaryDoctorIsNew = signal(false);
   readonly referredBySuggestions = signal<string[]>([]);
   readonly isSearchingReferredBy = signal(false);
 
@@ -546,6 +548,7 @@ export class PatientCreatePage implements OnInit, OnDestroy {
   onPrimaryDoctorSearchChange(value: string): void {
     this.primaryDoctorSearch.set(value);
     this.form.controls.primaryDoctor.setValue(value.trim());
+    this.primaryDoctorIsNew.set(false);
 
     if (this.primaryDoctorSearchDebounceId !== null) {
       clearTimeout(this.primaryDoctorSearchDebounceId);
@@ -569,6 +572,7 @@ export class PatientCreatePage implements OnInit, OnDestroy {
     this.form.controls.primaryDoctor.setValue(contact.fullName);
     this.primaryDoctorSearch.set(contact.fullName);
     this.primaryDoctorSuggestions.set([]);
+    this.primaryDoctorIsNew.set(false);
   }
 
   onReferredByInput(value: string): void {
@@ -1043,12 +1047,13 @@ export class PatientCreatePage implements OnInit, OnDestroy {
   private async searchPrimaryDoctorSuggestions(term: string): Promise<void> {
     const requestId = ++this.primaryDoctorSearchRequestId;
     try {
-      const contacts = await this.api.searchPeopleContacts(term);
+      const contacts = await this.api.searchPeopleContacts(term, 'directory');
       if (requestId !== this.primaryDoctorSearchRequestId) {
         return;
       }
 
       this.primaryDoctorSuggestions.set(contacts.slice(0, 8));
+      this.primaryDoctorIsNew.set(contacts.length === 0);
     } catch {
       if (requestId !== this.primaryDoctorSearchRequestId) {
         return;

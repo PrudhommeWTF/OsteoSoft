@@ -116,7 +116,7 @@ export async function pickCalendarDay(page: Page, hostId: string, day = '15'): P
  */
 export async function createPatient(
   page: Page,
-  options: { lastName: string; firstName: string; sex?: 'Femme' | 'Homme' }
+  options: { lastName: string; firstName: string; sex?: 'Femme' | 'Homme'; primaryDoctor?: string }
 ): Promise<void> {
   const sex = options.sex ?? 'Femme';
 
@@ -136,6 +136,11 @@ export async function createPatient(
   for (const heading of nextHeadings) {
     await page.getByRole('button', { name: 'Continuer', exact: true }).click();
     await expect(page.getByRole('heading', { name: heading })).toBeVisible();
+    if (heading === 'Autres informations' && options.primaryDoctor) {
+      await page.locator('#primaryDoctorSearch').fill(options.primaryDoctor);
+      // Médecin absent du carnet : le champ annonce qu'il y sera ajouté.
+      await expect(page.getByText(`«\u00a0${options.primaryDoctor}\u00a0» y sera ajouté`)).toBeVisible();
+    }
   }
 
   await page.getByRole('button', { name: 'Enregistrer la fiche', exact: true }).click();

@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { ensureLoggedIn, createPatient } from './helpers/app';
+import { ensureLoggedIn, createPatient, pickBirthDate } from './helpers/app';
 
 // Parcours 2 : creation d'un patient puis d'une consultation.
 //
@@ -20,7 +20,8 @@ test.describe.serial('Creation patient et consultation', () => {
   });
 
   test('creer un patient l ajoute a la liste', async ({ page }) => {
-    await createPatient(page, { lastName: LAST_NAME, firstName: FIRST_NAME, sex: 'Femme' });
+    const doctor = `Dr Roux${SUFFIX}`;
+    await createPatient(page, { lastName: LAST_NAME, firstName: FIRST_NAME, sex: 'Femme', primaryDoctor: doctor });
 
     // La creation mene a la fiche du patient, avec la suite proposee.
     await expect(page.getByText('Que souhaitez-vous faire maintenant ?')).toBeVisible();
@@ -30,6 +31,26 @@ test.describe.serial('Creation patient et consultation', () => {
     // Recherche par nom pour eviter la pagination, puis le patient doit apparaitre.
     await page.locator('input.pat-search-input').fill(LAST_NAME);
     await expect(page.getByRole('link', { name: new RegExp(LAST_NAME, 'i') })).toBeVisible();
+
+    // Le médecin traitant est entré au carnet : il est proposé dès le début de saisie pour le patient suivant.
+    await page.goto('/patients/nouveau');
+    await page.getByRole('button', { name: 'Homme', exact: true }).click();
+    await page.locator('#lastName').fill(`Autre${SUFFIX}`);
+    await page.locator('#firstName').fill('Louis');
+    await pickBirthDate(page);
+    await page.locator('#consentSigned').check();
+    for (const heading of ['Coordonnées', 'Autres informations']) {
+      await page.getByRole('button', { name: 'Continuer', exact: true }).click();
+      await expect(page.getByRole('heading', { name: heading })).toBeVisible();
+    }
+    await page.locator('#primaryDoctorSearch').fill(`roux${SUFFIX}`);
+    await page.getByRole('button', { name: new RegExp(`Roux${SUFFIX}.*Médecin traitant`) }).click();
+    await expect(page.locator('#primaryDoctorSearch')).toHaveValue(`Roux${SUFFIX}`);
+    await expect(page.getByText('y sera ajouté')).toHaveCount(0);
+
+    // Enregistre la fiche : sinon son brouillon rouvre la création à l'étape 3 pour les scénarios suivants.
+    await page.getByRole('button', { name: 'Enregistrer la fiche', exact: true }).click();
+    await page.waitForURL(/\/patients\/\d+\?nouveau=1$/);
   });
 
   test('creer une consultation la rattache au dossier patient', async ({ page }) => {

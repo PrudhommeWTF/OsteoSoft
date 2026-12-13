@@ -455,6 +455,9 @@
             </div>
           }
 
+          @if (primaryDoctorIsNew() && !isSearchingPrimaryDoctor()) {
+            <div class="form-text">Aucun médecin du carnet d'adresses ne correspond&nbsp;: «&nbsp;{{ primaryDoctorSearch().trim() }}&nbsp;» y sera ajouté à l'enregistrement.</div>
+          }
           <input type="hidden" formControlName="primaryDoctor" />
         </div>
 
