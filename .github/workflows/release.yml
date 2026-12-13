@@ -19,10 +19,10 @@ name: Release
 # relance rien : GitHub ne declenche pas de workflow depuis son propre jeton.)
 #
 # Le job « packages » joint a la release les paquets de l'extension Doctolib
-# (Chrome / Edge et Safari), construits depuis le commit publie.
+# (Chrome / Edge, Firefox et Safari) enregistres dans public/downloads/ au commit publie.
 #
 # Idempotent : si la release existe deja, elle n'est pas recreee, mais ses
-# paquets sont reconstruits et remplaces. Relancable a la main
+# paquets sont joints a nouveau et remplaces. Relancable a la main
 # (workflow_dispatch) si une publication a echoue.
 
 on:
@@ -120,22 +120,13 @@ jobs:
   packages:
     name: Paquets de l'extension Doctolib
     needs: release
-    # macOS : l'app Safari se compile avec Xcode. Les zips Chrome / Edge et Firefox sortent du meme script.
-    runs-on: macos-latest
-    timeout-minutes: 20
+    # Joint les paquets enregistres dans public/downloads/ (ceux que sert OsteoSoft), sans les reconstruire :
+    # l'Xcode des machines GitHub ne lit pas le projet Safari. Le test extension-packages verifie que
+    # les zips Chrome / Edge et Firefox correspondent aux sources ; l'app Safari se reconstruit sur un Mac
+    # avec npm run package:extension.
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-
-      # Le script n'a besoin que de jszip : inutile de compiler les modules natifs.
-      - run: npm ci --ignore-scripts
-
-      - name: Construction des paquets
-        run: npm run package:extension
 
       - name: Ajout a la release
         env:
@@ -148,7 +139,7 @@ jobs:
             cp "public/downloads/osteosoft-doctolib-${browser}.zip" "release-assets/osteosoft-doctolib-${browser}-${VERSION}.zip"
           done
           cd release-assets
-          shasum -a 256 ./*.zip > "osteosoft-doctolib-${VERSION}.sha256"
+          sha256sum ./*.zip > "osteosoft-doctolib-${VERSION}.sha256"
           cat ./*.sha256
           gh release upload "$TAG" ./* --clobber
 
