@@ -51,3 +51,24 @@ describe('Dossier patient, consultation chiffrée', () => {
     assert.ok(list.raw.includes('Manipulation'), 'la section traitement est relue en clair');
   });
 });
+
+describe('Médecin traitant ajouté au carnet d\'adresses', () => {
+  test('création et modification du patient alimentent le carnet, la recherche du champ le propose', async () => {
+    const created = await admin.post('/api/patients', {
+      sex: 'Femme', lastName: 'Durand', firstName: 'Camille', consentSigned: true, primaryDoctor: 'Dr Lemoine Paul'
+    });
+    assert.equal(created.status, 201);
+    const id = created.body.patient.id;
+    await admin.post('/api/patients', { sex: 'Homme', lastName: 'Martin', firstName: 'Louis', consentSigned: true, primaryDoctor: 'paul LEMOINE' });
+
+    const names = async () => (await admin.get('/api/directory/contacts')).body.contacts
+      .filter((contact) => contact.role === 'Médecin traitant').map((contact) => contact.displayName);
+    assert.deepEqual(await names(), ['Lemoine Paul']);
+
+    assert.equal((await admin.put(`/api/patients/${id}`, { primaryDoctor: 'Docteur Roux' })).status, 204);
+    assert.deepEqual((await names()).sort(), ['Lemoine Paul', 'Roux']);
+
+    const search = await admin.get('/api/people/search?search=lem&scope=directory');
+    assert.deepEqual(search.body.contacts.map((contact) => contact.fullName), ['Lemoine Paul']);
+  });
+});

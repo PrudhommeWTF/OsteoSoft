@@ -215,8 +215,11 @@ export class ApiService {
     return response.patients;
   }
 
-  async searchPeopleContacts(search: string): Promise<PeoplePickerContact[]> {
-    const params = new HttpParams().set('search', search);
+  async searchPeopleContacts(search: string, scope?: 'directory'): Promise<PeoplePickerContact[]> {
+    let params = new HttpParams().set('search', search);
+    if (scope) {
+      params = params.set('scope', scope);
+    }
     const response = await firstValueFrom(
       this.http.get<{ contacts: PeoplePickerContact[] }>(`${this.baseUrl}/people/search`, { params })
     );

@@ -175,6 +175,7 @@ export function parseWeoAddress(raw) {
  *   storeAntecedentTypes: (labels: any) => any,
  *   replaceConsultationSections: (consultationId: any, sections: any) => any,
  *   findOrCreatePrivatePlaceholderPatient?: (officeId: any) => any,
+ *   addPrimaryDoctorToDirectory?: (name: any, officeId: any, userId?: any) => any,
  *   CURRENT_CONSENT_FORM_VERSION: string
  * }} deps
  */
@@ -190,6 +191,7 @@ export function createWebOsteoImport(db, {
   storeAntecedentTypes,
   replaceConsultationSections,
   findOrCreatePrivatePlaceholderPatient,
+  addPrimaryDoctorToDirectory = () => null,
   CURRENT_CONSENT_FORM_VERSION
 }) {
   /**
@@ -619,6 +621,7 @@ export function createWebOsteoImport(db, {
         );
 
         const newOsteoId = Number(inserted.lastInsertRowid);
+        addPrimaryDoctorToDirectory(medicalRecord.primaryDoctor, officeId, userId);
         weoPatientIdToOsteoId.set(pid, newOsteoId);
         weoPatientIdToFullName.set(pid, fullName);
         importedPatients += 1;
