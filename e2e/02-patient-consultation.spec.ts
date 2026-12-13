@@ -47,6 +47,10 @@ test.describe.serial('Creation patient et consultation', () => {
     await page.getByRole('button', { name: new RegExp(`Roux${SUFFIX}.*Médecin traitant`) }).click();
     await expect(page.locator('#primaryDoctorSearch')).toHaveValue(`Roux${SUFFIX}`);
     await expect(page.getByText('y sera ajouté')).toHaveCount(0);
+
+    // Enregistre la fiche : sinon son brouillon rouvre la création à l'étape 3 pour les scénarios suivants.
+    await page.getByRole('button', { name: 'Enregistrer la fiche', exact: true }).click();
+    await page.waitForURL(/\/patients\/\d+\?nouveau=1$/);
   });
 
   test('creer une consultation la rattache au dossier patient', async ({ page }) => {
