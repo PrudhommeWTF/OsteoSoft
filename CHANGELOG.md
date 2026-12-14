@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [0.4.1-rc.20](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.19...v0.4.1-rc.20) (2026-12-14)
+
+
+### Nouvelles fonctionnalités
+
+* coordonnées du médecin traitant sur la fiche patient ([dc23e86](https://github.com/PrudhommeWTF/OsteoSoft/commit/dc23e86d7332682927d75b8136d3c76737e602e1))
+* recherche avancée des patients, critères repris de WebOsteo ([8cecac4](https://github.com/PrudhommeWTF/OsteoSoft/commit/8cecac432584231da4ffe187c24793563f95a166))
+
 ### [0.4.1-rc.19](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.18...v0.4.1-rc.19) (2026-12-14)
 
 
