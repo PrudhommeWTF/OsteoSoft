@@ -51,6 +51,21 @@ test.describe.serial('Creation patient et consultation', () => {
     // Enregistre la fiche : sinon son brouillon rouvre la création à l'étape 3 pour les scénarios suivants.
     await page.getByRole('button', { name: 'Enregistrer la fiche', exact: true }).click();
     await page.waitForURL(/\/patients\/\d+\?nouveau=1$/);
+
+    // Recherche avancée : décocher « Femme » et « Indéterminé » garde Louis et écarte Camille.
+    await page.goto('/patients');
+    await page.locator('input.pat-search-input').fill(SUFFIX);
+    await page.getByRole('button', { name: 'Recherche avancée' }).click();
+    await page.locator('.pat-sex-option', { hasText: 'Femme' }).click();
+    await page.locator('.pat-sex-option', { hasText: 'Indéterminé' }).click();
+    await expect(page.getByRole('link', { name: new RegExp(`Autre${SUFFIX}`, 'i') })).toBeVisible();
+    await expect(page.getByRole('link', { name: new RegExp(LAST_NAME, 'i') })).toHaveCount(0);
+    // Le critère s'affiche en étiquette : la retirer rend toute la liste.
+    await page.getByRole('button', { name: 'Retirer le critère Homme' }).click();
+    await expect(page.getByRole('link', { name: new RegExp(LAST_NAME, 'i') })).toBeVisible();
+    // Critère chiffré en base (médecin traitant), filtré par le serveur.
+    await page.locator('#filter-medecin').fill(`roux${SUFFIX}`);
+    await expect(page.getByText('2 patients correspondent')).toBeVisible();
   });
 
   test('creer une consultation la rattache au dossier patient', async ({ page }) => {

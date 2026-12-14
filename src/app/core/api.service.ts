@@ -199,11 +199,17 @@ export class ApiService {
     return response.appointment;
   }
 
-  async getPatients(search: string, officeId?: number | null): Promise<Patient[]> {
+  /** filters : critères de la recherche avancée (noms des paramètres de l'API), vides ignorés. */
+  async getPatients(search: string, officeId?: number | null, filters: Record<string, string> = {}): Promise<Patient[]> {
     let params = new HttpParams();
     const query = search.trim();
     if (query) {
       params = params.set('search', query);
+    }
+    for (const [key, value] of Object.entries(filters)) {
+      if (value.trim()) {
+        params = params.set(key, value.trim());
+      }
     }
     if (Number.isInteger(officeId) && Number(officeId) > 0) {
       params = params.set('officeId', String(officeId));

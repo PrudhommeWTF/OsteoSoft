@@ -67,6 +67,20 @@
         aria-label="Rechercher un patient par nom ou prénom"
       />
     </div>
+    <button
+      type="button"
+      class="pat-btn-outline"
+      [class.pat-btn-outline--active]="isFilterPanelOpen()"
+      aria-controls="patients-filters"
+      [attr.aria-expanded]="isFilterPanelOpen()"
+      (click)="toggleFilterPanel()"
+    >
+      <i class="fa-solid fa-sliders" aria-hidden="true"></i>
+      Recherche avancée
+      @if (activeFilterCount() > 0) {
+        <span class="pat-filter-count tabular-nums" [attr.aria-label]="activeFilterCount() + ' filtre(s) actif(s)'">{{ activeFilterCount() }}</span>
+      }
+    </button>
     @if (canExportPatients()) {
       <button type="button" class="pat-btn-outline" (click)="openExportModal()">
         <i class="fa-solid fa-file-export" aria-hidden="true"></i>
@@ -81,6 +95,20 @@
     }
   </div>
 </div>
+
+<div class="pat-layout">
+<div class="pat-main">
+@if (activeChips().length > 0) {
+  <div class="pat-chips" role="group" aria-label="Critères de recherche actifs">
+    @for (chip of activeChips(); track chip.label) {
+      <button type="button" class="pat-chip" (click)="removeChip(chip.keys)" [attr.aria-label]="'Retirer le critère ' + chip.label">
+        {{ chip.label }}
+        <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+      </button>
+    }
+    <button type="button" class="pat-chip-clear" (click)="resetFilters()">Tout effacer</button>
+  </div>
+}
 
 <!-- ── Patients table ── -->
 <section class="pat-card" aria-label="Liste des patients">
@@ -104,7 +132,10 @@
   } @else if (pagedPatients().length === 0) {
     <div class="pat-empty">
       <i class="fa-solid fa-user-group" aria-hidden="true"></i>
-      @if (search().trim()) {
+      @if (activeFilterCount() > 0) {
+        <strong class="pat-empty-title">Aucun patient ne correspond à ces critères</strong>
+        <span>Retirez un critère ci-dessus, ou assouplissez la recherche avancée.</span>
+      } @else if (search().trim()) {
         <strong class="pat-empty-title">Aucun patient à ce nom</strong>
         <span>Vérifiez l’orthographe, ou créez sa fiche s’il s’agit d’un nouveau patient.</span>
       } @else {
@@ -199,4 +230,152 @@
       <i class="fa-solid fa-chevron-right" aria-hidden="true"></i>
     </button>
   </div>
+</div>
+</div>
+
+@if (isFilterPanelOpen()) {
+  <aside id="patients-filters" class="pat-filters" aria-labelledby="patients-filters-title">
+    <div class="pat-filters-head">
+      <h2 id="patients-filters-title" class="pat-filters-title">Recherche avancée</h2>
+      <button type="button" class="btn-close" aria-label="Fermer la recherche avancée" (click)="toggleFilterPanel()"></button>
+    </div>
+
+    <form class="pat-filters-body" (submit)="$event.preventDefault()">
+      <details class="pat-facet" open>
+        <summary class="pat-facet-title">Identité</summary>
+        <div class="pat-facet-body">
+          <fieldset class="pat-filters-field">
+            <legend class="pat-filter-label">Sexe</legend>
+            <div class="pat-sex-options">
+              @for (option of sexOptions; track option.code) {
+                <label class="pat-sex-option" [class.is-checked]="isSexChecked(option.code)">
+                  <input type="checkbox" class="visually-hidden pat-sex-check" [name]="'sexe-' + option.code"
+                    [checked]="isSexChecked(option.code)" (change)="toggleSex(option.code)" />
+                  <i [class]="option.icon + ' ' + option.colorClass" aria-hidden="true"></i>
+                  {{ option.label }}
+                </label>
+              }
+            </div>
+          </fieldset>
+
+          <fieldset class="pat-filters-field">
+            <legend class="pat-filter-label">Âge&nbsp;: <span class="tabular-nums">de {{ ageRange().min }} à {{ ageRange().max }}&nbsp;ans</span></legend>
+            <div class="pat-range">
+              <div class="pat-range-track" aria-hidden="true">
+                <span class="pat-range-fill" [style.left.%]="ageRange().min / ageMax * 100" [style.right.%]="100 - ageRange().max / ageMax * 100"></span>
+              </div>
+              <input type="range" class="pat-range-input" min="0" [max]="ageMax" step="1" name="age-min" aria-label="Âge minimum"
+                [value]="ageRange().min" (input)="setAge('min', $any($event.target).value)" />
+              <input type="range" class="pat-range-input" min="0" [max]="ageMax" step="1" name="age-max" aria-label="Âge maximum"
+                [value]="ageRange().max" (input)="setAge('max', $any($event.target).value)" />
+            </div>
+          </fieldset>
+
+          <div class="pat-filters-field">
+            <label class="pat-filter-label" for="filter-naissance">Date de naissance</label>
+            <app-date-picker id="filter-naissance" mode="date" [formControl]="birthDateCtrl" />
+          </div>
+
+          @for (filter of textFilterGroups.identity; track filter.key) {
+            <div class="pat-filters-field">
+              <label class="pat-filter-label" [for]="'filter-' + filter.key">{{ filter.label }}</label>
+              <input [id]="'filter-' + filter.key" class="pat-filter-input" type="text" autocomplete="off" [attr.inputmode]="filter.inputMode ?? null"
+                [name]="filter.key" [value]="filters()[filter.key]" (input)="setFilter(filter.key, $any($event.target).value)" />
+            </div>
+          }
+
+          <div class="pat-filters-field">
+            <label class="pat-filter-label" for="filter-statut">Statut marital</label>
+            <select id="filter-statut" class="pat-filter-select" name="statut" [value]="filters().statut" (change)="setFilter('statut', $any($event.target).value)">
+              <option value="">Tous les statuts</option>
+              @for (option of maritalOptions; track option.value) {
+                <option [value]="option.value">{{ option.label }}</option>
+              }
+            </select>
+          </div>
+        </div>
+      </details>
+
+      <details class="pat-facet" open>
+        <summary class="pat-facet-title">Coordonnées</summary>
+        <div class="pat-facet-body">
+          @for (filter of textFilterGroups.contact; track filter.key) {
+            <div class="pat-filters-field">
+              <label class="pat-filter-label" [for]="'filter-' + filter.key">{{ filter.label }}</label>
+              <input [id]="'filter-' + filter.key" class="pat-filter-input" type="text" autocomplete="off" [attr.inputmode]="filter.inputMode ?? null"
+                [name]="filter.key" [value]="filters()[filter.key]" (input)="setFilter(filter.key, $any($event.target).value)" />
+            </div>
+          }
+        </div>
+      </details>
+
+      <details class="pat-facet" open>
+        <summary class="pat-facet-title">Dossier</summary>
+        <div class="pat-facet-body">
+          @for (filter of textFilterGroups.record; track filter.key) {
+            <div class="pat-filters-field">
+              <label class="pat-filter-label" [for]="'filter-' + filter.key">{{ filter.label }}</label>
+              <input [id]="'filter-' + filter.key" class="pat-filter-input" type="text" autocomplete="off" [attr.inputmode]="filter.inputMode ?? null"
+                [name]="filter.key" [value]="filters()[filter.key]" (input)="setFilter(filter.key, $any($event.target).value)" />
+            </div>
+          }
+        </div>
+      </details>
+
+      <details class="pat-facet" open>
+        <summary class="pat-facet-title">Consultations et facturation</summary>
+        <div class="pat-facet-body">
+          @for (filter of textFilterGroups.consultation; track filter.key) {
+            <div class="pat-filters-field">
+              <label class="pat-filter-label" [for]="'filter-' + filter.key">{{ filter.label }}</label>
+              <input [id]="'filter-' + filter.key" class="pat-filter-input" type="text" autocomplete="off" [attr.inputmode]="filter.inputMode ?? null"
+                [name]="filter.key" [value]="filters()[filter.key]" (input)="setFilter(filter.key, $any($event.target).value)" />
+            </div>
+          }
+
+          @if (practitioners().length > 0) {
+            <div class="pat-filters-field">
+              <label class="pat-filter-label" for="filter-praticien">Ayant une consultation avec</label>
+              <select id="filter-praticien" class="pat-filter-select" name="praticien" [value]="filters().praticien" (change)="setFilter('praticien', $any($event.target).value)">
+                <option value="">Tous les praticiens</option>
+                @for (practitioner of practitioners(); track practitioner.id) {
+                  <option [value]="practitioner.id">{{ practitioner.displayName || practitioner.username }}</option>
+                }
+              </select>
+            </div>
+          }
+
+          <fieldset class="pat-filters-field">
+            <legend class="pat-filter-label">Période de consultation</legend>
+            <app-date-range-picker [from]="filters().consultDu" [to]="filters().consultAu" (rangeChange)="setConsultationRange($event)" />
+          </fieldset>
+        </div>
+      </details>
+
+      <details class="pat-facet" open>
+        <summary class="pat-facet-title">Situations</summary>
+        <div class="pat-facet-body">
+          @for (filter of situationFilters; track filter.key) {
+            <div class="form-check">
+              <input [id]="'filter-' + filter.key" class="form-check-input" type="checkbox" [name]="filter.key"
+                [checked]="filters()[filter.key] === '1'" (change)="setFilter(filter.key, $any($event.target).checked ? '1' : '')" />
+              <label class="form-check-label" [for]="'filter-' + filter.key">{{ filter.label }}</label>
+            </div>
+          }
+        </div>
+      </details>
+    </form>
+
+    <div class="pat-filters-foot">
+      <span class="pat-filters-result tabular-nums" role="status">
+        @if (isLoading()) {
+          Recherche…
+        } @else {
+          {{ paginationInfo().total }} {{ paginationInfo().total > 1 ? 'patients correspondent' : 'patient correspond' }}
+        }
+      </span>
+      <button type="button" class="pat-btn-outline" [disabled]="activeFilterCount() === 0" (click)="resetFilters()">Tout effacer</button>
+    </div>
+  </aside>
+}
 </div>
