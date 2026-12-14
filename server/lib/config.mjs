@@ -23,13 +23,38 @@ export const SESSION_COOKIE_NAME = 'os_session';
 export const CSRF_COOKIE_NAME = 'os_csrf';
 export const SESSION_COOKIE_PATH = '/';
 
+// Modes de déploiement (OSTEOSOFT_DEPLOYMENT) : « selfhosted », le défaut, pour une
+// installation chez le praticien (Docker, LXC Proxmox) ; « hosted », réservé à
+// l'offre hébergée.
+export const DEPLOYMENT_MODES = ['selfhosted', 'hosted'];
+
+/**
+ * Lit OSTEOSOFT_DEPLOYMENT. Absent ou vide : « selfhosted ». Toute valeur inconnue
+ * fait échouer le démarrage, pour ne jamais tourner dans un mode non voulu.
+ * @param {NodeJS.ProcessEnv} env
+ */
+function readDeploymentMode(env) {
+  const raw = String(env.OSTEOSOFT_DEPLOYMENT ?? '').trim().toLowerCase();
+  if (!raw) return 'selfhosted';
+  if (!DEPLOYMENT_MODES.includes(raw)) {
+    throw new Error(
+      `OSTEOSOFT_DEPLOYMENT="${String(env.OSTEOSOFT_DEPLOYMENT).trim()}" n'est pas une valeur reconnue. ` +
+      `Valeurs possibles : ${DEPLOYMENT_MODES.join(' ou ')} (défaut : selfhosted).`
+    );
+  }
+  return raw;
+}
+
 /**
  * Construit la configuration serveur à partir de l'environnement.
  * @param {NodeJS.ProcessEnv} [env]
  * @param {{ cwd?: string }} [options]
  */
 export function loadServerConfig(env = process.env, { cwd = process.cwd() } = {}) {
-  const dataDir = path.resolve(cwd, 'server/data');
+  const deployment = readDeploymentMode(env);
+  // Dossier des données (base SQLite, état des mises à jour). Sans OSTEOSOFT_DATA_DIR :
+  // server/data, comme toujours. Un chemin relatif part du dossier de lancement.
+  const dataDir = path.resolve(cwd, String(env.OSTEOSOFT_DATA_DIR ?? '').trim() || 'server/data');
 
   // Une clé JWT vide ou faite d'espaces est traitée comme absente : elle retombe
   // sur la sentinelle de développement (que la garde rejette ensuite) plutôt que
@@ -38,7 +63,10 @@ export function loadServerConfig(env = process.env, { cwd = process.cwd() } = {}
     ? env.JWT_SECRET
     : DEV_JWT_SECRET;
 
-  return {
+  const config = {
+    deployment,
+    // Réglages imposés par le mode hosted (noms seulement, journalisés au démarrage).
+    forcedSettings: /** @type {string[]} */ ([]),
     port: Number(env.API_PORT ?? 4199),
     dataDir,
     dbPath: path.resolve(dataDir, 'osteo.db'),
@@ -103,6 +131,26 @@ export function loadServerConfig(env = process.env, { cwd = process.cwd() } = {}
     // soit 10 ans apres la majorite).
     patientRetentionMinorUntilAge: Number(env.PATIENT_RETENTION_MINOR_UNTIL_AGE ?? 28)
   };
+
+  if (deployment === 'hosted') {
+    // Offre hébergée : l'exploitant met à jour et sert en HTTPS derrière son proxy ;
+    // ces réglages ne dépendent pas des autres variables.
+    config.updateCheckEnabled = false;
+    config.selfUpdateRefusal = 'false';
+    config.forceHttpsUpgrade = true;
+    if (config.trustedProxies === false) config.trustedProxies = 1;
+    config.allowRemoteSetup = false;
+    config.forcedSettings = [
+      'UPDATE_CHECK=false',
+      'OSTEOSOFT_SELF_UPDATE=false',
+      'FORCE_HTTPS=true',
+      `TRUST_PROXY=${config.trustedProxies === 1 ? 'true' : config.trustedProxies}`,
+      'ALLOW_REMOTE_SETUP=false',
+      'OSTEOSOFT_DATA_KEY lue depuis l\'environnement uniquement (aucune écriture dans .env)'
+    ];
+  }
+
+  return config;
 }
 
 /**

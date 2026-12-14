@@ -137,6 +137,8 @@ const app = express();
 // Les noms locaux sont conservés à l'identique via l'aliasing de la déstructuration
 // afin de ne changer aucun site d'appel.
 const {
+  deployment,
+  forcedSettings,
   port,
   dataDir,
   dbPath,
@@ -186,6 +188,7 @@ const CURRENT_CONSENT_FORM_VERSION = '1.0';
 // Garde de démarrage : refuse la clé JWT publique de développement hors mode
 // développement, avertit si elle est utilisée en développement.
 assertConfigUsable({ isDevelopment, jwtSecret }, { onWarn: (message) => console.warn(message) });
+console.log(`Mode de déploiement : ${deployment}${forcedSettings.length ? ` (réglages imposés : ${forcedSettings.join(', ')})` : ''}`);
 
 if (!fs.existsSync(dataDir)) {
   fs.mkdirSync(dataDir, { recursive: true });
@@ -926,6 +929,12 @@ const rawDataKey = process.env.OSTEOSOFT_DATA_KEY && process.env.OSTEOSOFT_DATA_
   ? process.env.OSTEOSOFT_DATA_KEY.trim()
   : undefined;
 
+// Mode hosted : la clé vient de l'environnement, même en développement ; elle n'est
+// jamais demandée par l'assistant ni écrite dans .env.
+if (deployment === 'hosted' && !rawDataKey) {
+  throw new Error('OSTEOSOFT_DEPLOYMENT=hosted : OSTEOSOFT_DATA_KEY doit être fournie par l\'environnement. Démarrage refusé.');
+}
+
 if (!isDevelopment && !rawDataKey) {
   throw new Error(
     'OSTEOSOFT_DATA_KEY must be configured unless NODE_ENV=development. ' +
@@ -952,6 +961,9 @@ if (dataKey.length !== 32) {
 }
 
 function updateEnvFile(key, value) {
+  if (deployment === 'hosted') {
+    throw new Error('écriture dans .env désactivée en mode hosted');
+  }
   const envPath = path.resolve(process.cwd(), '.env');
   const tempPath = `${envPath}.tmp`;
   let content = '';
