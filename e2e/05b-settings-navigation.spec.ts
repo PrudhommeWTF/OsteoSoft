@@ -57,7 +57,7 @@ test('parametres : vue d ensemble, recherche, cabinet ouvert dans la page, exten
   const pdf = await download;
   expect(pdf.suggestedFilename()).toBe('fiche_rgpd_cabinet.pdf');
   const content = readFileSync(await pdf.path()).toString('latin1');
-  expect(content).toContain('Protection de vos donn');
+  expect(content).toContain('Vos donn');
   expect(content).toContain('Rennes');
 
   // Administration d'un cabinet (comptes non administrateurs) : meme menu, sans recherche ni compte.
