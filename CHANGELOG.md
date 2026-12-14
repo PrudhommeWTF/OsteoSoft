@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [0.4.1-rc.23](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.22...v0.4.1-rc.23) (2026-12-14)
+
+
+### Corrections de bugs
+
+* **docker:** démarre en production par défaut ([33c4edd](https://github.com/PrudhommeWTF/OsteoSoft/commit/33c4eddf92b3e356c1edd53cbede819a8f4f17ea))
+* **docker:** image en Node 22, la version exigée par l'application ([f56dfb3](https://github.com/PrudhommeWTF/OsteoSoft/commit/f56dfb38198f3fe117935e4c99e2842aab12fda4))
+
 ### [0.4.1-rc.22](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.21...v0.4.1-rc.22) (2026-12-14)
 
 
