@@ -76,7 +76,7 @@
       "name": "Products",
       "children": [
         { "path": "<PRODUCTS>/OsteoSoft - Doctolib integration.app", "id": "E91A230E30C983E900CE2646", "type": "wrapper.application", "index": false },
-        { "path": "<PRODUCTS>/OsteoSoft - Doctolib integration Extension.appex", "id": "E91A232930C983E900CE2646", "type": "wrapper.app-extension", "index": false, "target-membership": [ { "build-phase": "OsteoSoft - Doctolib integration/copy/Embed Foundation Extensions", "header-preservation": "remove-on-copy" } ] },
+        { "path": "<PRODUCTS>/OsteoSoft Integrations Extension.appex", "id": "E91A232930C983E900CE2646", "type": "wrapper.app-extension", "index": false, "target-membership": [ { "build-phase": "OsteoSoft - Doctolib integration/copy/Embed Foundation Extensions", "header-preservation": "remove-on-copy" } ] },
       ],
     },
   ],
@@ -111,7 +111,7 @@
         "ENABLE_USER_SELECTED_FILES": "readonly",
         "GENERATE_INFOPLIST_FILE": "YES",
         "INFOPLIST_FILE": "OsteoSoft - Doctolib integration/Info.plist",
-        "INFOPLIST_KEY_CFBundleDisplayName": "OsteoSoft - Doctolib integration",
+        "INFOPLIST_KEY_CFBundleDisplayName": "OsteoSoft Integrations",
         "INFOPLIST_KEY_NSHumanReadableCopyright": "",
         "INFOPLIST_KEY_NSMainStoryboardFile": "Main",
         "INFOPLIST_KEY_NSPrincipalClass": "NSApplication",
@@ -128,7 +128,7 @@
           "WebKit",
         ],
         "PRODUCT_BUNDLE_IDENTIFIER": "wtf.prudhomme.osteosoft.doctolib",
-        "PRODUCT_NAME": "$(TARGET_NAME)",
+        "PRODUCT_NAME": "OsteoSoft Integrations",
         "REGISTER_APP_GROUPS": "YES",
         "STRING_CATALOG_GENERATE_SYMBOLS": "YES",
         "SWIFT_APPROACHABLE_CONCURRENCY": "YES",
@@ -140,7 +140,7 @@
     }, {
       "name": "OsteoSoft - Doctolib integration Extension",
       "id": "E91A232830C983E900CE2646",
-      "product": "Products/OsteoSoft - Doctolib integration Extension.appex",
+      "product": "Products/OsteoSoft Integrations Extension.appex",
       "product-type": "app-extension",
       "build-phases": [
         "compile-sources",
@@ -155,7 +155,7 @@
         "ENABLE_USER_SELECTED_FILES": "readonly",
         "GENERATE_INFOPLIST_FILE": "YES",
         "INFOPLIST_FILE": "OsteoSoft - Doctolib integration Extension/Info.plist",
-        "INFOPLIST_KEY_CFBundleDisplayName": "OsteoSoft - Doctolib integration Extension",
+        "INFOPLIST_KEY_CFBundleDisplayName": "OsteoSoft Integrations Extension",
         "INFOPLIST_KEY_NSHumanReadableCopyright": "",
         "LD_RUNPATH_SEARCH_PATHS": [
           "$(inherited)",
@@ -169,7 +169,7 @@
           "SafariServices",
         ],
         "PRODUCT_BUNDLE_IDENTIFIER": "wtf.prudhomme.osteosoft.doctolib.Extension",
-        "PRODUCT_NAME": "$(TARGET_NAME)",
+        "PRODUCT_NAME": "OsteoSoft Integrations Extension",
         "SKIP_INSTALL": "YES",
         "STRING_CATALOG_GENERATE_SYMBOLS": "YES",
         "SWIFT_APPROACHABLE_CONCURRENCY": "YES",
