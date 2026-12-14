@@ -44,6 +44,7 @@ import {
 import { BACKUP_MANIFEST_FORMAT, createBackupService, encryptBackupArchive, decryptBackupArchive } from './lib/backup.mjs';
 import { createWebOsteoImport } from './lib/webosteo-import.mjs';
 import { createPrimaryDoctorDirectory } from './lib/primary-doctor-directory.mjs';
+import { createPatientSearch, parsePatientSearchFilters } from './lib/patient-search.mjs';
 import { parseListingWorkbook, createListingMatcher } from './lib/webosteo-listing.mjs';
 import {
   parseBillingOperationId,
@@ -1045,6 +1046,7 @@ const { writeAuditLog, writeAuthSecurityLog, verifyAuditLogChain } = createAudit
 
 // Médecins traitants ajoutés au carnet d'adresses du cabinet du patient.
 const { addPrimaryDoctorToDirectory, addAllPrimaryDoctorsToDirectory, findPrimaryDoctorContact } = createPrimaryDoctorDirectory(db, { writeAuditLog });
+const patientSearch = createPatientSearch(db, decryptSensitiveField);
 // Reprise unique des patients existants. Hors de VERSIONED_MIGRATIONS : elle déchiffre les dossiers,
 // donc s'exécute une fois la clé de données et le journal d'audit prêts.
 runMigrations(db, [{
@@ -10545,6 +10547,9 @@ app.delete('/api/patient-documents/:documentRef', authMiddleware, requirePermiss
 
 app.get('/api/patients', authSessionOrToken, requireAnyPermission(['read-patient-list', 'manage-data-rgpd']), (req, res) => {
   const query = String(req.query.search ?? '').trim().toLowerCase();
+  // Recherche avancée (critères WebOsteo) : null si aucun critère n'est donné.
+  const advanced = parsePatientSearchFilters(/** @type {Record<string, unknown>} */ (req.query));
+  const advancedIds = advanced ? patientSearch.prefilter(advanced) : null;
   const requestedOfficeId = Number(req.query.officeId);
 
   const isAdmin = req.userAccess?.role === 'admin' || req.userAccess?.profileId === SUPER_ADMIN_PROFILE_ID;
@@ -10638,6 +10643,7 @@ app.get('/api/patients', authSessionOrToken, requireAnyPermission(['read-patient
               p.last_visit,
               p.sex,
               p.birth_date,
+              p.marital_status,
               (SELECT MIN(a.starts_at) FROM appointments a
                WHERE a.patient_id = p.id AND date(a.starts_at) >= ?
                AND a.status NOT IN ('Annule','Absent','Termine')) AS next_appointment
@@ -10655,6 +10661,10 @@ app.get('/api/patients', authSessionOrToken, requireAnyPermission(['read-patient
       continue;
     }
 
+    if (advancedIds && !advancedIds.has(Number(row.id))) {
+      continue;
+    }
+
     const consultationCount = Number(activityCountByPatientId.get(Number(row.id)) ?? 0);
     const fullName = decryptSensitiveField(row.cipher_full_name);
 
@@ -10663,22 +10673,30 @@ app.get('/api/patients', authSessionOrToken, requireAnyPermission(['read-patient
       continue;
     }
 
-    let city = '';
+    let notes = {};
     try {
-      const notes = JSON.parse(decryptSensitiveField(row.cipher_medical_notes));
-      city = String(notes?.city ?? '').trim();
+      notes = JSON.parse(decryptSensitiveField(row.cipher_medical_notes)) ?? {};
     } catch {
       // Ignore malformed notes payloads and keep city empty.
+    }
+    const city = String(notes?.city ?? '').trim();
+    const phone = decryptSensitiveField(row.cipher_phone);
+    const age = getAgeFromBirthDate(row.birth_date);
+
+    if (advanced && !patientSearch.matches(advanced, {
+      id: Number(row.id), fullName, phone, sex: row.sex, birthDate: row.birth_date, age, maritalStatus: row.marital_status, notes
+    })) {
+      continue;
     }
 
     patients.push({
       id: row.id,
       fullName,
-      phone: decryptSensitiveField(row.cipher_phone),
+      phone,
       lastVisit: row.last_visit ? formatDateFr(row.last_visit) : '',
       nextAppointment: row.next_appointment ? row.next_appointment.slice(0, 10) : '',
       sex: row.sex === 'F' ? 'Femme' : row.sex === 'M' ? 'Homme' : 'Non renseigne',
-      age: getAgeFromBirthDate(row.birth_date),
+      age,
       city,
       consultationCount
     });
@@ -10686,7 +10704,8 @@ app.get('/api/patients', authSessionOrToken, requireAnyPermission(['read-patient
 
   writeAuditLog(req.user.sub, 'READ_LIST', 'patients', null, {
     count: patients.length,
-    officeId: selectedOfficeId
+    officeId: selectedOfficeId,
+    advancedSearch: Boolean(advanced)
   });
   return res.json({ patients });
 });

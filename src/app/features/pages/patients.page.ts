@@ -1,15 +1,55 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { FormControl, ReactiveFormsModule } from '@angular/forms';
 
 import { ApiService } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
-import { OfficeOption, Patient } from '../../core/api.types';
+import { OfficeOption, Patient, Practitioner } from '../../core/api.types';
 import { sanitizeCellValue } from '../../core/xlsx-export.utils';
 import { DialogFocusDirective } from '../../core/dialog-focus.directive';
+import { DateRangePickerComponent, DateRangeValue } from '../../shared/date-range-picker/date-range-picker.component';
+import { DatePickerComponent } from '../../shared/date-picker/date-picker.component';
+
+/**
+ * Critères de la recherche avancée (repris de WebOsteo), sous les noms des paramètres
+ * de GET /api/patients, qui sont aussi ceux de l'adresse de la page.
+ */
+export const PATIENT_FILTER_KEYS = [
+  'sexe', 'ageMin', 'ageMax', 'naissance', 'nom', 'prenom', 'telephone', 'ville', 'cp', 'statut', 'envoyePar', 'medecin',
+  'profession', 'loisirs', 'antecedent', 'motif', 'facture', 'praticien', 'consultDu', 'consultAu', 'decede', 'absent', 'impaye'
+] as const;
+export type PatientFilterKey = (typeof PATIENT_FILTER_KEYS)[number];
+export type PatientFilters = Record<PatientFilterKey, string>;
+const EMPTY_FILTERS = Object.fromEntries(PATIENT_FILTER_KEYS.map((key) => [key, ''])) as PatientFilters;
+
+type TextFilter = { key: PatientFilterKey; label: string; inputMode?: string };
+const TEXT_FILTER_GROUPS: Record<'identity' | 'contact' | 'record' | 'consultation', TextFilter[]> = {
+  identity: [{ key: 'nom', label: 'Nom' }, { key: 'prenom', label: 'Prénom' }],
+  contact: [{ key: 'telephone', label: 'Téléphone', inputMode: 'tel' }, { key: 'ville', label: 'Ville' }, { key: 'cp', label: 'Code postal', inputMode: 'numeric' }],
+  record: [
+    { key: 'envoyePar', label: 'Envoyé par' }, { key: 'medecin', label: 'Médecin' }, { key: 'profession', label: 'Profession' },
+    { key: 'loisirs', label: 'Loisirs' }, { key: 'antecedent', label: 'Antécédent' }
+  ],
+  consultation: [{ key: 'motif', label: 'Motif de consultation' }, { key: 'facture', label: 'Numéro de facture' }]
+};
+const SEX_OPTIONS = [
+  { code: 'N', label: 'Indéterminé', icon: 'fa-solid fa-question', colorClass: 'text-secondary' },
+  { code: 'F', label: 'Femme', icon: 'fa-solid fa-venus', colorClass: 'text-danger' },
+  { code: 'M', label: 'Homme', icon: 'fa-solid fa-mars', colorClass: 'text-primary' }
+];
+const MARITAL_OPTIONS = [
+  { value: 'Celibataire', label: 'Célibataire' }, { value: 'Marie(e)', label: 'Marié(e)' }, { value: 'Pacse(e)', label: 'Pacsé(e)' },
+  { value: 'Divorce(e)', label: 'Divorcé(e)' }, { value: 'Veuf(ve)', label: 'Veuf(ve)' }, { value: 'Non renseigne', label: 'Non renseigné' }
+];
+const SITUATION_FILTERS: TextFilter[] = [
+  { key: 'decede', label: 'Patient décédé' }, { key: 'absent', label: 'Ayant manqué un rendez-vous' }, { key: 'impaye', label: 'Paiement en attente' }
+];
+const AGE_MAX = 120;
+const frDate = (iso: string): string => iso.split('-').reverse().join('/');
 
 @Component({
   selector: 'app-patients-page',
-  imports: [RouterLink, DialogFocusDirective],
+  imports: [RouterLink, ReactiveFormsModule, DialogFocusDirective, DateRangePickerComponent, DatePickerComponent],
   templateUrl: './patients.page.html',
   styleUrl: './patients.page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush
@@ -22,6 +62,43 @@ export class PatientsPage {
   private searchUrlTimer: ReturnType<typeof setTimeout> | null = null;
 
   readonly search = signal('');
+  // Recherche avancée : panneau de critères en colonne à droite de la liste.
+  readonly isFilterPanelOpen = signal(false);
+  readonly filters = signal<PatientFilters>(EMPTY_FILTERS);
+  readonly textFilterGroups = TEXT_FILTER_GROUPS;
+  readonly sexOptions = SEX_OPTIONS;
+  readonly maritalOptions = MARITAL_OPTIONS;
+  readonly situationFilters = SITUATION_FILTERS;
+  readonly ageMax = AGE_MAX;
+  readonly practitioners = signal<Practitioner[]>([]);
+  readonly birthDateCtrl = new FormControl<string | null>(null);
+  readonly ageRange = computed(() => ({ min: Number(this.filters().ageMin || 0), max: Number(this.filters().ageMax || AGE_MAX) }));
+  /** Critères actifs, affichés en étiquettes retirables au-dessus de la liste. */
+  readonly activeChips = computed(() => {
+    const f = this.filters();
+    const chips: Array<{ keys: PatientFilterKey[]; label: string }> = [];
+    if (f.sexe) chips.push({ keys: ['sexe'], label: SEX_OPTIONS.filter((o) => f.sexe.split(',').includes(o.code)).map((o) => o.label).join(', ') });
+    if (f.ageMin || f.ageMax) chips.push({ keys: ['ageMin', 'ageMax'], label: `De ${f.ageMin || 0} à ${f.ageMax || AGE_MAX} ans` });
+    if (f.naissance) chips.push({ keys: ['naissance'], label: `Né(e) le ${frDate(f.naissance)}` });
+    for (const filter of Object.values(TEXT_FILTER_GROUPS).flat()) {
+      if (f[filter.key]) chips.push({ keys: [filter.key], label: `${filter.label} : ${f[filter.key]}` });
+    }
+    if (f.statut) chips.push({ keys: ['statut'], label: MARITAL_OPTIONS.find((o) => o.value === f.statut)?.label ?? f.statut });
+    if (f.praticien) {
+      const practitioner = this.practitioners().find((p) => String(p.id) === f.praticien);
+      chips.push({ keys: ['praticien'], label: `Consultation avec ${practitioner?.displayName ?? practitioner?.username ?? 'le praticien choisi'}` });
+    }
+    if (f.consultDu || f.consultAu) {
+      const label = f.consultDu && f.consultAu ? `du ${frDate(f.consultDu)} au ${frDate(f.consultAu)}`
+        : f.consultDu ? `depuis le ${frDate(f.consultDu)}` : `jusqu'au ${frDate(f.consultAu)}`;
+      chips.push({ keys: ['consultDu', 'consultAu'], label: `Consultation ${label}` });
+    }
+    for (const filter of SITUATION_FILTERS) if (f[filter.key]) chips.push({ keys: [filter.key], label: filter.label });
+    return chips;
+  });
+  readonly activeFilterCount = computed(() => this.activeChips().length);
+  private filterTimer: ReturnType<typeof setTimeout> | null = null;
+  private loadRequestId = 0;
   readonly pageSizeOptions = [10, 25, 50, 100];
   readonly pageSize = signal(25);
   readonly currentPage = signal(1);
@@ -54,7 +131,13 @@ export class PatientsPage {
     this.restoreFromUrl();
     inject(DestroyRef).onDestroy(() => {
       if (this.searchUrlTimer) clearTimeout(this.searchUrlTimer);
+      if (this.filterTimer) clearTimeout(this.filterTimer);
     });
+    this.birthDateCtrl.valueChanges.subscribe((value) => this.setFilter('naissance', value ?? ''));
+    // Recherche partagée par un lien : le panneau s'ouvre sur ses critères.
+    if (this.activeFilterCount() > 0) {
+      this.openFilterPanel();
+    }
     void this.load();
   }
 
@@ -81,6 +164,11 @@ export class PatientsPage {
       this.isAllOfficesOverride.set(true);
       this.selectedOfficeId.set(null);
     }
+
+    const filters = { ...EMPTY_FILTERS };
+    for (const key of PATIENT_FILTER_KEYS) filters[key] = (params.get(key) ?? '').slice(0, 120);
+    this.filters.set(filters);
+    this.birthDateCtrl.setValue(filters.naissance || null, { emitEvent: false });
   }
 
   private syncUrl(): void {
@@ -95,13 +183,15 @@ export class PatientsPage {
         q: this.search().trim() || null,
         page: this.currentPage() > 1 ? this.currentPage() : null,
         parPage: this.pageSize() !== 25 ? this.pageSize() : null,
-        cabinet: this.isAllOfficesOverride() ? 'tous' : null
+        cabinet: this.isAllOfficesOverride() ? 'tous' : null,
+        ...Object.fromEntries(PATIENT_FILTER_KEYS.map((key) => [key, this.filters()[key] || null]))
       },
       queryParamsHandling: 'merge',
       replaceUrl: true
     });
   }
 
+  // Les critères avancés sont appliqués par le serveur ; la recherche par nom, ici, à la frappe.
   readonly filteredPatients = computed(() => {
     const query = this.search().trim().toLowerCase();
     if (!query) {
@@ -111,6 +201,80 @@ export class PatientsPage {
     return this.patients().filter((patient) => patient.fullName.toLowerCase().includes(query));
   });
 
+  toggleFilterPanel(): void {
+    if (this.isFilterPanelOpen()) {
+      this.isFilterPanelOpen.set(false);
+    } else {
+      this.openFilterPanel();
+    }
+  }
+
+  private openFilterPanel(): void {
+    this.isFilterPanelOpen.set(true);
+    // Liste des praticiens pour « Ayant une consultation avec » ; sans droit, le critère est masqué.
+    if (this.practitioners().length === 0) {
+      this.api.getPractitioners().then((list) => this.practitioners.set(list), () => this.practitioners.set([]));
+    }
+  }
+
+  /** Un critère change : la liste est rechargée après une courte pause, pas à chaque lettre. */
+  setFilter(key: PatientFilterKey, value: string): void {
+    if (this.filters()[key] === value) return;
+    this.filters.update((current) => ({ ...current, [key]: value }));
+    this.scheduleFilterReload();
+  }
+
+  private scheduleFilterReload(): void {
+    this.currentPage.set(1);
+    if (this.filterTimer) clearTimeout(this.filterTimer);
+    this.filterTimer = setTimeout(() => {
+      this.syncUrl();
+      void this.load();
+    }, 300);
+  }
+
+  isSexChecked(code: string): boolean {
+    const sexes = this.filters().sexe;
+    return !sexes || sexes.split(',').includes(code);
+  }
+
+  /** Les trois cases cochées : pas de filtre. La dernière case cochée ne se décoche pas. */
+  toggleSex(code: string): void {
+    const checked = SEX_OPTIONS.map((o) => o.code).filter((c) => (c === code ? !this.isSexChecked(c) : this.isSexChecked(c)));
+    if (checked.length === 0) return;
+    this.setFilter('sexe', checked.length === SEX_OPTIONS.length ? '' : checked.join(','));
+  }
+
+  /** Curseurs d'âge : chaque borne reste du bon côté de l'autre. */
+  setAge(bound: 'min' | 'max', raw: string): void {
+    const { min, max } = this.ageRange();
+    const value = Math.max(0, Math.min(AGE_MAX, Math.round(Number(raw) || 0)));
+    if (bound === 'min') {
+      const next = Math.min(value, max);
+      this.setFilter('ageMin', next === 0 ? '' : String(next));
+    } else {
+      const next = Math.max(value, min);
+      this.setFilter('ageMax', next === AGE_MAX ? '' : String(next));
+    }
+  }
+
+  setConsultationRange(range: DateRangeValue): void {
+    if (this.filters().consultDu === range.from && this.filters().consultAu === range.to) return;
+    this.filters.update((current) => ({ ...current, consultDu: range.from, consultAu: range.to }));
+    this.scheduleFilterReload();
+  }
+
+  removeChip(keys: PatientFilterKey[]): void {
+    this.filters.update((current) => ({ ...current, ...Object.fromEntries(keys.map((key) => [key, ''])) }));
+    if (keys.includes('naissance')) this.birthDateCtrl.setValue(null, { emitEvent: false });
+    this.scheduleFilterReload();
+  }
+
+  resetFilters(): void {
+    this.filters.set(EMPTY_FILTERS);
+    this.birthDateCtrl.setValue(null, { emitEvent: false });
+    this.scheduleFilterReload();
+  }
 
   readonly totalPages = computed(() => Math.max(1, Math.ceil(this.filteredPatients().length / this.pageSize())));
   readonly safeCurrentPage = computed(() => Math.min(this.currentPage(), this.totalPages()));
@@ -316,12 +480,15 @@ export class PatientsPage {
     URL.revokeObjectURL(url);
   }
 
-  private async load(search = ''): Promise<void> {
+  private async load(): Promise<void> {
+    // Seule la dernière réponse compte : une réponse lente ne remplace pas une recherche plus récente.
+    const requestId = ++this.loadRequestId;
     this.isLoading.set(true);
     try {
-      this.patients.set(await this.api.getPatients(search, this.selectedOfficeId()));
+      const patients = await this.api.getPatients('', this.selectedOfficeId(), this.filters());
+      if (requestId === this.loadRequestId) this.patients.set(patients);
     } finally {
-      this.isLoading.set(false);
+      if (requestId === this.loadRequestId) this.isLoading.set(false);
     }
   }
 }
