@@ -102,7 +102,9 @@ docker compose up -d --build
 
 ### Premier démarrage
 
-Ouvrez l'application dans votre navigateur : l'assistant d'installation se lance tout seul. Il propose de créer votre cabinet, de restaurer une sauvegarde, de reprendre une sauvegarde WebOsteo ou de charger une instance de démonstration avec des données fictives.
+Ouvrez l'application dans votre navigateur : l'assistant d'installation se lance tout seul. Il propose de créer votre cabinet, de reprendre une sauvegarde WebOsteo ou de charger une instance de démonstration avec des données fictives.
+
+L'assistant ne sait pas encore restaurer une sauvegarde OsteoSoft. Pour reprendre une sauvegarde sur une nouvelle installation, créez d'abord le cabinet avec l'assistant, puis restaurez-la depuis Paramètres → Sauvegardes.
 
 Le guide complet (variables d'environnement, clé de chiffrement, sauvegardes, dépannage) est dans [INSTALLATION.md](INSTALLATION.md).
 
@@ -180,4 +182,10 @@ npm run start:full
 
 ## Licence
 
-OsteoSoft est distribué sous [Elastic License 2.0](LICENSE) (ELv2). Vous pouvez l'utiliser, le copier, le modifier et le redistribuer. Vous ne pouvez pas le proposer à des tiers comme service hébergé ou géré donnant accès à l'essentiel de ses fonctions. Toute redistribution doit inclure le texte de la licence, et les copies modifiées doivent l'indiquer clairement.
+Le code source d'OsteoSoft est ouvert et publié sous [Elastic License 2.0](LICENSE) (ELv2).
+
+- **Usage gratuit.** Vous pouvez utiliser OsteoSoft dans votre cabinet, le copier, le modifier et le redistribuer sans payer de licence.
+- **Auto-hébergement gratuit.** Vous pouvez l'installer sur votre propre matériel ou serveur (Docker, Proxmox) pour votre cabinet.
+- **Revente en service hébergé interdite.** Vous ne pouvez pas proposer OsteoSoft à des tiers comme service hébergé ou géré donnant accès à l'essentiel de ses fonctions.
+
+Toute redistribution doit inclure le texte de la licence, et les copies modifiées doivent l'indiquer clairement. Le texte qui fait foi est celui du fichier [LICENSE](LICENSE).

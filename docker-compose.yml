@@ -9,6 +9,9 @@ services:
     env_file:
       - .env
     environment:
+      # Imposé ici : prime sur env_file, donc un .env resté en 'development'
+      # ne fait pas démarrer le conteneur avec les clés de dev publiques.
+      NODE_ENV: production
       API_PORT: 4199
       # Même origine → CORS peu sollicité ; adaptez au domaine public si besoin.
       CLIENT_ORIGIN: http://localhost:4199
