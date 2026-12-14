@@ -617,7 +617,7 @@ export class PdfBuilderService {
    * En-tête d'identité du cabinet (nom, praticien, adresse, contact) des documents patients.
    * Renvoie l'intitulé du cabinet et la position sous l'en-tête.
    */
-  private writeOfficeIdentityHeader(pdf: jsPDF, office: Office | null, profile: MyUserProfile | null, margin: number, startY: number): { y: number; officeHeading: string; practitioner: string; suffix: string; addressLine: string; officeContact: string } {
+  private writeOfficeIdentityHeader(pdf: jsPDF, office: Office | null, profile: MyUserProfile | null, margin: number, startY: number): { y: number; officeHeading: string } {
     let y = startY;
     const officeName = String(office?.name ?? '').trim() || 'Cabinet';
     const officeHeading = officeName.toLowerCase().startsWith('cabinet')
@@ -657,7 +657,7 @@ export class PdfBuilderService {
     }
     y += 2;
 
-    return { y, officeHeading, practitioner, suffix, addressLine, officeContact };
+    return { y, officeHeading };
   }
 
   /**
@@ -677,42 +677,91 @@ export class PdfBuilderService {
     const pageHeight = pdf.internal.pageSize.getHeight();
     const contentWidth = pageWidth - margin * 2;
 
-    const header = this.writeOfficeIdentityHeader(pdf, office, profile, margin, margin);
-    let y = header.y;
-    pdf.setDrawColor(200, 210, 220);
-    pdf.line(margin, y, pageWidth - margin, y);
-    y += 8;
+    // Couleurs du thème OsteoSoft (src/styles.scss).
+    const accent: [number, number, number] = [58, 104, 168];
+    const accentSoft: [number, number, number] = [232, 240, 249];
+    const ink: [number, number, number] = [27, 39, 51];
+    const soft: [number, number, number] = [92, 105, 121];
 
+    // Identité du cabinet, sans tracer l'en-tête commun : la fiche a son propre bandeau.
+    const officeName = String(office?.name ?? '').trim() || 'Cabinet';
+    const officeHeading = officeName.toLowerCase().startsWith('cabinet') ? officeName : `Cabinet de ${officeName}`;
+    const practitioner = profile
+      ? `${String(profile.firstName ?? '').trim()} ${String(profile.lastName ?? '').trim()}`.trim()
+      : '';
+    const suffix = String(profile?.nameSuffixText ?? '').trim();
+    const address = [
+      String(office?.addressLine1 ?? '').trim(),
+      `${String(office?.postalCode ?? '').trim()} ${String(office?.city ?? '').trim()}`.trim()
+    ].filter(Boolean).join(', ');
+    const phone = String(office?.phoneMobile ?? '').trim() || String(office?.phoneLandline ?? '').trim();
+    const email = String(office?.email ?? '').trim();
+    const contactLine = [phone && `Tél. ${phone}`, email].filter(Boolean).join('   ');
+    const bandLines = [practitioner && [practitioner, suffix].filter(Boolean).join(', '), address, contactLine].filter(Boolean);
+
+    // Bandeau d'accueil aux couleurs d'OsteoSoft.
+    const bandH = 12 + bandLines.length * 5;
+    pdf.setFillColor(...accentSoft);
+    pdf.roundedRect(margin, margin, contentWidth, bandH, 3, 3, 'F');
+    pdf.setFillColor(...accent);
+    pdf.roundedRect(margin, margin, 2.2, bandH, 1.1, 1.1, 'F');
+    let y = margin + 8;
     pdf.setFont('helvetica', 'bold');
-    pdf.setFontSize(16);
-    pdf.text('Protection de vos données personnelles', pageWidth / 2, y, { align: 'center' });
+    pdf.setFontSize(12.5);
+    pdf.setTextColor(...accent);
+    pdf.text(officeHeading, margin + 8, y);
     y += 6;
     pdf.setFont('helvetica', 'normal');
     pdf.setFontSize(9.5);
-    pdf.text('Information des patients du cabinet (RGPD)', pageWidth / 2, y, { align: 'center' });
-    y += 9;
+    pdf.setTextColor(...ink);
+    for (const line of bandLines) {
+      pdf.text(line, margin + 8, y);
+      y += 5;
+    }
+    y = margin + bandH + 12;
 
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(17);
+    pdf.setTextColor(...ink);
+    pdf.text('Vos données personnelles au cabinet', pageWidth / 2, y, { align: 'center' });
+    y += 6.5;
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(10);
+    pdf.setTextColor(...soft);
+    const intro = pdf.splitTextToSize(
+      'Les informations que vous nous confiez servent à bien vous soigner. Voici ce que nous en faisons et comment nous les protégeons.',
+      contentWidth - 20
+    ) as string[];
+    pdf.text(intro, pageWidth / 2, y, { align: 'center' });
+    y += intro.length * 4.6 + 7;
+
+    const indent = 6;
     const section = (title: string, text: string): void => {
       pdf.setFontSize(9.5);
-      const lines = pdf.splitTextToSize(this.normalizeMultilineText(text), contentWidth) as string[];
+      const lines = pdf.splitTextToSize(this.normalizeMultilineText(text), contentWidth - indent) as string[];
       if (y + 6 + lines.length * 4.4 > pageHeight - 16) {
         pdf.addPage();
         y = margin;
       }
+      pdf.setFillColor(...accent);
+      pdf.circle(margin + 1.6, y - 1.2, 1.4, 'F');
       pdf.setFont('helvetica', 'bold');
       pdf.setFontSize(10.5);
-      pdf.text(title, margin, y);
+      pdf.setTextColor(...accent);
+      pdf.text(title, margin + indent, y);
       y += 5;
       pdf.setFont('helvetica', 'normal');
       pdf.setFontSize(9.5);
-      pdf.text(lines, margin, y);
-      y += lines.length * 4.4 + 4;
+      pdf.setTextColor(...ink);
+      pdf.text(lines, margin + indent, y);
+      y += lines.length * 4.4 + 4.5;
     };
 
-    const controller = [header.practitioner, header.practitioner && header.suffix, header.officeHeading].filter(Boolean).join(', ');
-    const contact = [header.addressLine, header.officeContact].filter(Boolean).join(' — ');
+    const controller = practitioner
+      ? `${officeHeading}, représenté par ${practitioner}${suffix ? ` (${suffix})` : ''}.`
+      : `${officeHeading}.`;
     section('Qui est responsable de vos données ?',
-      `${controller}${contact ? ` (${contact})` : ''}. C'est à cette adresse que vous pouvez poser vos questions et exercer vos droits.`);
+      `${controller} Pour toute question, ou pour exercer vos droits, contactez-nous aux coordonnées indiquées en haut de cette fiche.`);
     section('Pourquoi vos données sont-elles collectées ?',
       'Pour assurer votre suivi ostéopathique : tenue de votre dossier, prise et rappel de rendez-vous, facturation et ' +
       'comptabilité du cabinet, et, avec votre accord, échanges avec les professionnels de santé qui vous suivent.');
@@ -741,12 +790,14 @@ export class PdfBuilderService {
       'sera apportée dans un délai d\'un mois.\n' +
       'Si vous estimez que vos droits ne sont pas respectés, vous pouvez saisir la CNIL (www.cnil.fr).');
 
-    pdf.setDrawColor(200, 210, 220);
+    pdf.setDrawColor(219, 228, 234);
     pdf.line(margin, pageHeight - 10, pageWidth - margin, pageHeight - 10);
     pdf.setFont('helvetica', 'normal');
     pdf.setFontSize(7.5);
+    pdf.setTextColor(...soft);
     const today = new Date().toLocaleDateString('fr-FR');
-    pdf.text(`Fiche mise à jour le ${today} — ${header.officeHeading}`, pageWidth / 2, pageHeight - 5, { align: 'center' });
+    pdf.text(`${officeHeading}, fiche mise à jour le ${today}`, pageWidth / 2, pageHeight - 5, { align: 'center' });
+    pdf.setTextColor(0, 0, 0);
 
     if (options.autoPrint) {
       pdf.autoPrint();
