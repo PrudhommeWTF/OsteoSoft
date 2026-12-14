@@ -45,6 +45,17 @@ import { BACKUP_MANIFEST_FORMAT, createBackupService, encryptBackupArchive, decr
 import { createWebOsteoImport } from './lib/webosteo-import.mjs';
 import { createPrimaryDoctorDirectory } from './lib/primary-doctor-directory.mjs';
 import { createPatientSearch, parsePatientSearchFilters } from './lib/patient-search.mjs';
+import {
+  PATIENT_IMPORT_COLUMNS,
+  detectCsvDelimiter,
+  normalizeImportedBooleanValue,
+  normalizeImportedDate,
+  normalizeImportedManualPreferenceValue,
+  normalizeImportedMaritalStatusValue,
+  normalizeImportedSexValue,
+  parseImportedAntecedents,
+  readPatientImportField
+} from './lib/patient-csv-import.mjs';
 import { parseListingWorkbook, createListingMatcher } from './lib/webosteo-listing.mjs';
 import {
   parseBillingOperationId,
@@ -6494,32 +6505,7 @@ const DATA_IMPORT_PATIENTS_SHEET = 'Patients';
 const DATA_IMPORT_CONTACTS_SHEET = 'Contacts';
 const DATA_IMPORT_CONSULTATIONS_SHEET = 'Consultations';
 
-const DATA_IMPORT_PATIENT_HEADERS = [
-  'lastName',
-  'firstName',
-  'sex',
-  'birthDate',
-  'mobilePhone',
-  'landlinePhone',
-  'email',
-  'address1',
-  'address2',
-  'postalCode',
-  'city',
-  'country',
-  'maritalStatus',
-  'childrenCount',
-  'occupationOrSchool',
-  'hobbies',
-  'primaryDoctor',
-  'socialSecurityNumber',
-  'referredBy',
-  'manualPreference',
-  'generalRemarks',
-  'medicalHistory',
-  'relatedPeople',
-  'isDeceased'
-];
+const DATA_IMPORT_PATIENT_HEADERS = PATIENT_IMPORT_COLUMNS.map((column) => column.label);
 
 const DATA_IMPORT_CONTACT_HEADERS = [
   'kind',
@@ -6558,32 +6544,7 @@ const DATA_IMPORT_CONSULTATION_HEADERS = [
   'remarksHtml'
 ];
 
-const DATA_IMPORT_PATIENT_SAMPLE = {
-  lastName: 'Durand',
-  firstName: 'Marie',
-  sex: 'Femme',
-  birthDate: '1990-05-14',
-  mobilePhone: '0611223344',
-  landlinePhone: '',
-  email: 'marie.durand@example.com',
-  address1: '12 rue des Lilas',
-  address2: '',
-  postalCode: '44000',
-  city: 'Nantes',
-  country: 'France',
-  maritalStatus: 'Marie(e)',
-  childrenCount: '2',
-  occupationOrSchool: 'Enseignante',
-  hobbies: 'Yoga',
-  primaryDoctor: 'Dr Leroy',
-  socialSecurityNumber: '',
-  referredBy: 'Doctolib',
-  manualPreference: 'Droitier',
-  generalRemarks: '',
-  medicalHistory: 'Lombalgie chronique',
-  relatedPeople: '',
-  isDeceased: 'false'
-};
+const DATA_IMPORT_PATIENT_SAMPLE = Object.fromEntries(PATIENT_IMPORT_COLUMNS.map((column) => [column.label, column.sample]));
 
 const DATA_IMPORT_CONTACT_SAMPLE = {
   kind: 'person',
@@ -6755,7 +6716,7 @@ async function parseDataImportWorkbook(buffer, format) {
   if (format === 'csv') {
     const csvText = buffer.toString('utf8');
     const text = csvText.startsWith('\uFEFF') ? csvText.slice(1) : csvText;
-    await workbook.csv.read(Readable.from([text]));
+    await workbook.csv.read(Readable.from([text]), { parserOptions: { delimiter: detectCsvDelimiter(text) } });
   } else {
     await workbook.xlsx.load(buffer);
   }
@@ -6828,10 +6789,11 @@ function getDataImportRows(workbook, dataset) {
 
 function buildDataImportTemplateCsv(dataset) {
   if (dataset === 'directory-contacts') {
-    return `${DATA_IMPORT_CONTACT_HEADERS.join(',')}\n${DATA_IMPORT_CONTACT_HEADERS.map((header) => serializeCsvCell(DATA_IMPORT_CONTACT_SAMPLE[header], ',')).join(',')}\n`;
+    return `${DATA_IMPORT_CONTACT_HEADERS.join(';')}\n${DATA_IMPORT_CONTACT_HEADERS.map((header) => serializeCsvCell(DATA_IMPORT_CONTACT_SAMPLE[header], ';')).join(';')}\n`;
   }
 
-  return `${DATA_IMPORT_PATIENT_HEADERS.join(',')}\n${DATA_IMPORT_PATIENT_HEADERS.map((header) => serializeCsvCell(DATA_IMPORT_PATIENT_SAMPLE[header], ',')).join(',')}\n`;
+  // « ; » : séparateur des CSV d'Excel en français, qui ouvre ainsi le modèle en colonnes.
+  return `${DATA_IMPORT_PATIENT_HEADERS.map((header) => serializeCsvCell(header, ';')).join(';')}\n${DATA_IMPORT_PATIENT_HEADERS.map((header) => serializeCsvCell(DATA_IMPORT_PATIENT_SAMPLE[header], ';')).join(';')}\n`;
 }
 
 async function buildDataImportTemplateWorkbook(dataset) {
@@ -6883,39 +6845,6 @@ function parseImportedBoundedInt(rawValue, min, max, fallback) {
   }
 
   return parsed;
-}
-
-function normalizeImportedBoolean(rawValue) {
-  const value = String(rawValue ?? '').trim().toLowerCase();
-  return value === 'true' || value === '1' || value === 'oui' || value === 'yes';
-}
-
-function normalizeImportedSex(rawValue) {
-  const value = String(rawValue ?? '').trim().toLowerCase();
-  if (value === 'f' || value === 'femme' || value === 'female') {
-    return 'Femme';
-  }
-  if (value === 'm' || value === 'homme' || value === 'male') {
-    return 'Homme';
-  }
-  return 'Non renseigne';
-}
-
-function normalizeImportedMaritalStatus(rawValue) {
-  const value = String(rawValue ?? '').trim();
-  const accepted = ['Non renseigne', 'Celibataire', 'Marie(e)', 'Pacse(e)', 'Divorce(e)', 'Veuf(ve)'];
-  return accepted.includes(value) ? value : 'Non renseigne';
-}
-
-function normalizeImportedManualPreference(rawValue) {
-  const value = String(rawValue ?? '').trim().toLowerCase();
-  if (value === 'droitier') {
-    return 'Droitier';
-  }
-  if (value === 'gaucher') {
-    return 'Gaucher';
-  }
-  return 'Non renseigne';
 }
 
 const DATA_CLEANUP_KINDS = new Set(['cities', 'banks', 'referred-by', 'primary-doctors']);
@@ -7379,38 +7308,55 @@ app.post('/api/data-management/import', heavyOperationLimiter, authMiddleware, r
         continue;
       }
 
+      const field = (/** @type {string} */ name) => readPatientImportField(row, name);
+      const birthDateValue = normalizeImportedDate(field('birthDate'));
+      if (birthDateValue === null) {
+        errors.push({ row: rowLabel, message: `Date de naissance illisible (« ${field('birthDate')} ») : utilisez JJ/MM/AAAA` });
+        skippedRows += 1;
+        continue;
+      }
+      const childrenValue = field('childrenCount');
+      const antecedents = parseImportedAntecedents(field('medicalHistory'));
+      // Lignes d'antécédents hors format « date, type, description » : gardées en remarque.
+      const remarks = [field('generalRemarks'), antecedents.unparsed.length ? `Antécédents : ${antecedents.unparsed.join(' ; ')}` : '']
+        .filter(Boolean).join('\n');
       const patientPayload = {
-        sex: normalizeImportedSex(getDataImportFieldValue(row, ['sex', 'sexe'])),
-        lastName: getDataImportFieldValue(row, ['lastName', 'lastname', 'nom']),
-        firstName: getDataImportFieldValue(row, ['firstName', 'firstname', 'prenom']),
-        birthDate: getDataImportFieldValue(row, ['birthDate', 'dateNaissance', 'datenaissance']),
-        mobilePhone: getDataImportFieldValue(row, ['mobilePhone', 'telephonePortable', 'portable']),
-        landlinePhone: getDataImportFieldValue(row, ['landlinePhone', 'telephoneFixe', 'fixe']),
-        email: getDataImportFieldValue(row, ['email']),
-        address1: getDataImportFieldValue(row, ['address1', 'adresse1']),
-        address2: getDataImportFieldValue(row, ['address2', 'adresse2']),
-        postalCode: getDataImportFieldValue(row, ['postalCode', 'codePostal']),
-        city: getDataImportFieldValue(row, ['city', 'ville']),
-        country: getDataImportFieldValue(row, ['country', 'pays']) || 'France',
-        maritalStatus: normalizeImportedMaritalStatus(getDataImportFieldValue(row, ['maritalStatus', 'situationMatrimoniale'])),
-        childrenCount: Number(getDataImportFieldValue(row, ['childrenCount', 'nombreEnfants']) || 0),
-        occupationOrSchool: getDataImportFieldValue(row, ['occupationOrSchool', 'profession']),
-        hobbies: getDataImportFieldValue(row, ['hobbies', 'loisirs']),
-        primaryDoctor: getDataImportFieldValue(row, ['primaryDoctor', 'medecinTraitant']),
-        socialSecurityNumber: getDataImportFieldValue(row, ['socialSecurityNumber', 'numeroSecuriteSociale']),
-        referredBy: getDataImportFieldValue(row, ['referredBy', 'adressePar', 'orientePar']),
-        manualPreference: normalizeImportedManualPreference(getDataImportFieldValue(row, ['manualPreference', 'lateralite'])),
-        generalRemarks: getDataImportFieldValue(row, ['generalRemarks', 'remarques']),
-        relatedPeople: getDataImportFieldValue(row, ['relatedPeople', 'personnesLiees']),
-        isDeceased: normalizeImportedBoolean(getDataImportFieldValue(row, ['isDeceased', 'decede'])),
-        medicalHistory: getDataImportFieldValue(row, ['medicalHistory', 'antecedents']),
+        sex: normalizeImportedSexValue(field('sex')),
+        lastName: field('lastName'),
+        firstName: field('firstName'),
+        birthDate: birthDateValue,
+        mobilePhone: field('mobilePhone'),
+        landlinePhone: field('landlinePhone'),
+        email: field('email'),
+        address1: field('address1'),
+        address2: field('address2'),
+        postalCode: field('postalCode'),
+        city: field('city'),
+        country: field('country') || 'France',
+        maritalStatus: normalizeImportedMaritalStatusValue(field('maritalStatus')),
+        childrenCount: childrenValue === '' ? 0 : Number(childrenValue),
+        occupationOrSchool: field('occupationOrSchool'),
+        hobbies: field('hobbies'),
+        primaryDoctor: field('primaryDoctor'),
+        socialSecurityNumber: field('socialSecurityNumber'),
+        insuranceNumber: field('insuranceNumber'),
+        referredBy: field('referredBy'),
+        manualPreference: normalizeImportedManualPreferenceValue(field('manualPreference')),
+        generalRemarks: remarks,
+        relatedPeople: field('relatedPeople'),
+        isDeceased: normalizeImportedBooleanValue(field('isDeceased')),
+        // Consentement : seulement s'il est déclaré signé dans le fichier, jamais supposé (RGPD art. 7).
+        consentSigned: normalizeImportedBooleanValue(field('consentSigned')),
+        medicalHistory: antecedents.medicalHistory,
         consultationNote: '',
         consultationDocuments: []
       };
 
       const validated = createPatientSchema.safeParse(patientPayload);
       if (!validated.success) {
-        errors.push({ row: rowLabel, message: validated.error.issues[0]?.message ?? 'Donnees patient invalides' });
+        const issue = validated.error.issues[0];
+        const label = PATIENT_IMPORT_COLUMNS.find((column) => column.field === issue?.path?.[0])?.label;
+        errors.push({ row: rowLabel, message: label ? `${label} : valeur manquante ou invalide` : (issue?.message ?? 'Donnees patient invalides') });
         skippedRows += 1;
         continue;
       }
@@ -7445,6 +7391,7 @@ app.post('/api/data-management/import', heavyOperationLimiter, authMiddleware, r
           hobbies: patient.hobbies.trim(),
           primaryDoctor: patient.primaryDoctor.trim(),
           socialSecurityNumber: patient.socialSecurityNumber.trim(),
+          insuranceNumber: patient.insuranceNumber.trim(),
           referredBy: patient.referredBy.trim(),
           manualPreference: normalizeManualPreference(patient.manualPreference),
           isDeceased: Boolean(patient.isDeceased)
@@ -7467,8 +7414,8 @@ app.post('/api/data-management/import', heavyOperationLimiter, authMiddleware, r
             patient.maritalStatus,
             patient.childrenCount,
             null,
-            1,
-            new Date().toISOString(),
+            patient.consentSigned ? 1 : 0,
+            patient.consentSigned ? new Date().toISOString() : null,
             CURRENT_CONSENT_FORM_VERSION,
             retentionUntil,
             payload.officeId
@@ -7530,7 +7477,7 @@ app.post('/api/data-management/import', heavyOperationLimiter, authMiddleware, r
 
       const patientLastName = getDataImportFieldValue(row, ['patientLastName', 'nomPatient', 'patientNom']);
       const patientFirstName = getDataImportFieldValue(row, ['patientFirstName', 'prenomPatient', 'patientPrenom']);
-      const patientBirthDate = getDataImportFieldValue(row, ['patientBirthDate', 'dateNaissancePatient']);
+      const patientBirthDate = normalizeImportedDate(getDataImportFieldValue(row, ['patientBirthDate', 'dateNaissancePatient'])) ?? '';
       const startedAt = getDataImportFieldValue(row, ['startedAt', 'dateHeure', 'dateConsultation']);
 
       if (!patientLastName || !patientFirstName || !startedAt) {
@@ -7552,7 +7499,7 @@ app.post('/api/data-management/import', heavyOperationLimiter, authMiddleware, r
         officeId: payload.officeId,
         practitioner: getDataImportFieldValue(row, ['practitioner', 'praticien']),
         title: getDataImportFieldValue(row, ['title', 'titre']),
-        important: normalizeImportedBoolean(getDataImportFieldValue(row, ['important', 'importantFlag'])),
+        important: normalizeImportedBooleanValue(getDataImportFieldValue(row, ['important', 'importantFlag'])),
         heightCm: parseImportedNullableNumber(getDataImportFieldValue(row, ['heightCm', 'tailleCm'])),
         weightKg: parseImportedNullableNumber(getDataImportFieldValue(row, ['weightKg', 'poidsKg'])),
         evaBefore: parseImportedBoundedInt(getDataImportFieldValue(row, ['evaBefore', 'evaAvant']), 0, 10, 0),

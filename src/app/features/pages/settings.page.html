@@ -535,6 +535,19 @@
                   (feuilles Patients, Consultations et Contacts).
                 </p>
 
+                <details class="small mb-3">
+                  <summary class="fw-semibold">Remplir le modèle patients</summary>
+                  <ul class="mt-2 mb-0 ps-3 text-secondary">
+                    <li>Une ligne par patient, une colonne par champ de la fiche. Seuls le nom et le prénom sont obligatoires.</li>
+                    <li>Dates au format JJ/MM/AAAA. Sexe&nbsp;: Femme, Homme ou vide. Préférence manuelle&nbsp;: Droitier ou Gaucher.</li>
+                    <li>Statut marital&nbsp;: Célibataire, Marié(e), Pacsé(e), Divorcé(e) ou Veuf(ve).</li>
+                    <li>Antécédents&nbsp;: un par ligne dans la cellule, sous la forme «&nbsp;date, type, description&nbsp;» (date en AAAA, MM/AAAA ou JJ/MM/AAAA). Ce qui ne suit pas ce format est gardé dans les remarques.</li>
+                    <li>Personnes liées&nbsp;: noms d'autres patients, séparés par des virgules.</li>
+                    <li>Décédé et Consentement RGPD signé&nbsp;: oui ou non. Sans «&nbsp;oui&nbsp;», le consentement est considéré comme non signé.</li>
+                    <li>Le fichier CSV peut être séparé par des points-virgules (Excel en français) ou des virgules.</li>
+                  </ul>
+                </details>
+
                 <div class="row g-3">
                   <div class="col-12 col-md-4">
                     <label class="form-label" for="data-import-office">Cabinet qui recevra les données</label>
