@@ -14,7 +14,7 @@ import { expandWeoRecurrence } from '../lib/webosteo-import.mjs';
 
 // Construit une base WebOsteo minimale (patient, consultation, facture, paiement,
 // remise chèque) et renvoie son contenu en base64.
-function buildWebosteoBase64() {
+function buildWebosteoBase64(mutate = null) {
   const dir = mkdtempSync(join(tmpdir(), 'weo-fixture-'));
   const p = join(dir, 'webosteo.sqlite');
   const db = new Database(p);
@@ -141,6 +141,7 @@ function buildWebosteoBase64() {
            INSERT INTO facture (id, personne_client, date_facture, montant_ttc, etat_paiement, numero_formatte, date_consultation)
              VALUES (6, 1, '', 40, 'payee', 'WEO-0006', '202404041000');`);
   // remise_especes reste vide, mais doit exister pour l'approche deux-tables.
+  mutate?.(db);
   db.close();
   const b64 = readFileSync(p).toString('base64');
   rmSync(dir, { recursive: true, force: true });
@@ -395,8 +396,11 @@ describe('Import WebOsteo', () => {
       return json;
     })();
     const before = tableCounts();
-    const r = await importWebosteo();
+    // Mode « compléter » : rien n'est effacé, chaque entité doit être reconnue comme déjà là.
+    const r = await importWebosteo({ mode: 'complete' });
     assert.equal(r.status, 200);
+    assert.equal(r.body.errorCount, 0, JSON.stringify(r.body.errors));
+    assert.equal(r.body.updatedPatients, 0);
     const after = tableCounts();
     assert.deepEqual(after, before, 'les effectifs doivent être identiques après un second import (idempotence)');
     const db = openTestDb(server);
@@ -429,5 +433,50 @@ describe('Import WebOsteo', () => {
     assert.equal(r.body.requiresConfirmation, true);
     assert.ok(r.body.existingPatients >= 1, 'le nombre de patients existants est renvoyé');
     assert.deepEqual(tableCounts(), before, 'aucune donnée ne doit être supprimée quand l import est refusé');
+  });
+
+  test('compléter depuis WebOsteo ajoute ce qui a été saisi depuis, sans rien effacer ni écraser', async () => {
+    // WebOsteo a continué à servir : médecin et situation renseignés, un nouveau patient,
+    // une séance et une facture réglée ; WEO-0006, impayée au premier import, a été réglée depuis.
+    const drifted = buildWebosteoBase64((w) => w.exec(`
+      ALTER TABLE patient ADD COLUMN medecin TEXT; ALTER TABLE patient ADD COLUMN statut_marital TEXT;
+      UPDATE patient SET medecin = 'Dr Camille Martin', statut_marital = 'couple' WHERE id = 1;
+      INSERT INTO patient (id, nom, prenom, date_naissance, sexe) VALUES (2, 'x', 'Lou', '20000202', 'f');
+      INSERT INTO agenda (id, patient, start_rdv, libelle, statut, absent, createdby) VALUES (9, 2, '202406010900', 'NOUVEAU Lou', '', '', 'Dr Test');
+      INSERT INTO consultation (id, patient, date_consult, titre, createdby) VALUES (3, 2, '202406010900', 'Première séance', 'Dr Test');
+      INSERT INTO personne (id, type_entite, id_entite) VALUES (2, 'patient', 2);
+      INSERT INTO facture (id, personne_client, date_facture, montant_ttc, etat_paiement, numero_formatte, id_consultation)
+        VALUES (7, 2, '20240601', 55, 'payee', 'WEO-0007', 3);
+    `));
+    const patientId = openTestDb(server).prepare('SELECT id FROM patients ORDER BY id LIMIT 1').get().id;
+    // Saisi dans OsteoSoft depuis le premier import : ne doit pas être écrasé.
+    assert.ok((await admin.put(`/api/patients/${patientId}`, { insuranceNumber: 'Mutuelle saisie OsteoSoft' })).status < 300);
+    const dbu = new Database(server.dbPath); // écriture : simule une facture restée impayée au premier import
+    const unpaid = dbu.prepare("SELECT id FROM invoices WHERE invoice_number = 'WEO-0006'").get().id;
+    dbu.prepare("UPDATE invoices SET status = 'impayee' WHERE id = ?").run(unpaid);
+    dbu.prepare('DELETE FROM invoice_payments WHERE invoice_id = ?').run(unpaid);
+    dbu.close();
+    const before = tableCounts();
+    // Sans confirmReplace : le mode « compléter » n'efface rien, il n'a pas à être confirmé.
+    const r = await importWebosteo({ contentBase64: drifted, confirmReplace: undefined, mode: 'complete' });
+    assert.equal(r.status, 200, r.raw?.slice(0, 200));
+    assert.equal(r.body.errorCount, 0, JSON.stringify(r.body.errors));
+    const after = tableCounts();
+    assert.equal(after.patients, before.patients + 1);
+    assert.equal(after.consultations, before.consultations + 1);
+    assert.equal(after.invoices, before.invoices + 1);
+    // Règlements : celui de la nouvelle facture et celui, reconstitué, de WEO-0006 réglée depuis.
+    assert.equal(after.invoicePayments, before.invoicePayments + 2);
+    assert.deepEqual([after.accountingDeposits, after.accountingExpenses, after.serviceTypes], [before.accountingDeposits, before.accountingExpenses, before.serviceTypes]);
+    assert.equal(r.body.updatedPatients, 1);
+
+    const patient = JSON.stringify((await admin.get(`/api/patients/${patientId}`)).body);
+    assert.match(patient, /"primaryDoctor":"Dr Camille Martin"/, 'champ vide rempli');
+    assert.match(patient, /Situation familiale : en couple/, 'ligne ajoutée aux remarques');
+    assert.match(patient, /"insuranceNumber":"Mutuelle saisie OsteoSoft"/, 'champ saisi dans OsteoSoft conservé');
+    const db = openTestDb(server);
+    assert.equal(db.prepare("SELECT status FROM invoices WHERE invoice_number = 'WEO-0006'").get().status, 'payee');
+    db.close();
+
   });
 });

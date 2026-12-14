@@ -1288,6 +1288,8 @@ export type WebosteoImportPayload = {
   // Confirme le remplacement des donnees d'un cabinet deja peuple (le serveur
   // refuse sinon par 409). Pose par l'UI apres la modale de confirmation.
   confirmReplace?: boolean;
+  // « complete » : n'efface rien, ajoute ce qui manque et remplit les champs vides des fiches.
+  mode?: 'replace' | 'complete';
 };
 
 export type WebosteoListingStats = {
@@ -1314,6 +1316,8 @@ export type WebosteoImportResult = {
   importedSettings: number;
   importedDocuments: number;
   updatedRelatedPeople: number;
+  // Mode « compléter » : fiches existantes dont des champs vides ont été remplis.
+  updatedPatients: number;
   // Nombre total de lignes en erreur ; errors en liste au plus 100 d'entre elles.
   errorCount: number;
   errors: Array<{ entity: string; message: string }>;

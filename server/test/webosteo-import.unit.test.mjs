@@ -40,6 +40,11 @@ describe('Traduction des vocabulaires WebOsteo', () => {
     assert.equal(mapMaritalStatus('pacse'), 'Pacse(e)');
     assert.equal(mapMaritalStatus('div'), 'Divorce(e)');
     assert.equal(mapMaritalStatus('veuve'), 'Veuf(ve)');
+    // Codes réellement rangés par WebOsteo.
+    assert.equal(mapMaritalStatus('mariage'), 'Marie(e)');
+    assert.equal(mapMaritalStatus('celibat'), 'Celibataire');
+    assert.equal(mapMaritalStatus('veuvage'), 'Veuf(ve)');
+    assert.equal(mapMaritalStatus('couple'), 'Non renseigne');
   });
 
   test('mapMaritalStatus retombe sur Non renseigne si inconnu', () => {

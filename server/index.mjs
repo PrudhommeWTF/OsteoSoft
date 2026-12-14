@@ -8077,14 +8077,16 @@ app.post('/api/data-management/webosteo-import', heavyOperationLimiter, authMidd
     listingFileName: z.string().min(1).max(260).optional(),
     // L'import REMPLACE les donnees du cabinet (suppression puis insertion). Si le
     // cabinet contient deja des patients, il faut ce drapeau explicite pour confirmer.
-    confirmReplace: z.boolean().optional()
+    confirmReplace: z.boolean().optional(),
+    // « complete » : rien n'est effacé, seul ce qui manque est ajouté ou rempli.
+    mode: z.enum(['replace', 'complete']).optional()
   }).safeParse(req.body);
 
   if (!parsedBody.success) {
     return res.status(400).json({ message: 'Payload d\'import WebOsteo invalide' });
   }
 
-  const { officeId, contentBase64, fileName, listingBase64, listingFileName, confirmReplace } = parsedBody.data;
+  const { officeId, contentBase64, fileName, listingBase64, listingFileName, confirmReplace, mode = 'replace' } = parsedBody.data;
 
   const allowedOfficeIds = new Set(getDataManagementScopedOfficeIds(req.userAccess));
   if (!allowedOfficeIds.has(officeId)) {
@@ -8099,7 +8101,7 @@ app.post('/api/data-management/webosteo-import', heavyOperationLimiter, authMidd
   // Garde anti-ecrasement : l'import efface tout le contenu du cabinet avant
   // d'inserer. Si des patients existent deja, exiger une confirmation explicite
   // plutot que de detruire des donnees reelles sur un mauvais choix de cabinet.
-  if (!confirmReplace) {
+  if (!confirmReplace && mode === 'replace') {
     const existing = db.prepare('SELECT COUNT(*) AS n FROM patients WHERE office_id = ? AND is_deleted = 0').get(officeId);
     if (existing && existing.n > 0) {
       return res.status(409).json({
@@ -8190,10 +8192,13 @@ app.post('/api/data-management/webosteo-import', heavyOperationLimiter, authMidd
       officeId,
       userId: req.user.sub,
       weoDocumentFiles,
-      patientListing
+      patientListing,
+      mode
     });
 
     writeAuditLog(req.user.sub, 'IMPORT', 'data-management-webosteo', String(officeId), {
+      mode,
+      updatedPatients: result.updatedPatients,
       importedUsers: result.importedUsers,
       importedPatients: result.importedPatients,
       importedConsultations: result.importedConsultations,
@@ -8221,6 +8226,7 @@ app.post('/api/data-management/webosteo-import', heavyOperationLimiter, authMidd
       importedSettings: result.importedSettings,
       importedDocuments: result.importedDocuments,
       updatedRelatedPeople: result.updatedRelatedPeople,
+      updatedPatients: result.updatedPatients,
       // errorCount = total reel ; errors est tronque a 100 pour la reponse.
       errorCount: result.errors.length,
       errors: result.errors.slice(0, 100),
