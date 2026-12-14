@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [0.4.1-rc.22](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.21...v0.4.1-rc.22) (2026-12-14)
+
+
+### Nouvelles fonctionnalités
+
+* fiche RGPD du cabinet aux couleurs d'OsteoSoft ([d4ab92b](https://github.com/PrudhommeWTF/OsteoSoft/commit/d4ab92b6b515e4c910fc838f031c81d9a4afd609))
+* import CSV des patients avec tous les champs de la fiche ([9f2275c](https://github.com/PrudhommeWTF/OsteoSoft/commit/9f2275c5643d49d29633fd25f670c14866ed6428))
+
 ### [0.4.1-rc.21](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.20...v0.4.1-rc.21) (2026-12-14)
 
 
