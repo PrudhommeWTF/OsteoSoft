@@ -12,7 +12,7 @@
 
 import crypto from 'node:crypto';
 import argon2 from 'argon2';
-import { parseOfficeConsultationProfiles, normalizeOfficeConsultationProfiles } from './patients.mjs';
+import { parseOfficeConsultationProfiles, normalizeOfficeConsultationProfiles, UNDECIPHERED_NAME, splitPatientName } from './patients.mjs';
 
 /** @typedef {any} Db */
 
@@ -298,6 +298,8 @@ export function createWebOsteoImport(db, {
 
     let importedUsers = 0;
     let importedPatients = 0;
+    // Patients créés sans nom de famille lisible, à compléter à la main après l'import.
+    let undecipheredPatients = 0;
     let importedConsultations = 0;
     let importedAppointments = 0;
     let importedInvoices = 0;
@@ -487,6 +489,18 @@ export function createWebOsteoImport(db, {
 
     const now = new Date().toISOString();
     const completedPatientIds = new Set();
+    /** @param {any} cipher */
+    const readNotes = (cipher) => { try { return JSON.parse(decryptSensitiveField(cipher)) ?? {}; } catch { return {}; } };
+    // Mode « compléter » : fiches déjà reprises, retrouvées par leur numéro WebOsteo même
+    // après correction du nom ou de la date de naissance dans OsteoSoft.
+    /** @type {Map<string, number>} */
+    const patientIdByWebosteoId = new Map();
+    if (completing) {
+      for (const row of /** @type {any[]} */ (db.prepare('SELECT id, cipher_medical_notes FROM patients WHERE office_id = ? AND is_deleted = 0').all(officeId))) {
+        const weoId = str(readNotes(row.cipher_medical_notes).webosteoId);
+        if (weoId && !patientIdByWebosteoId.has(weoId)) patientIdByWebosteoId.set(weoId, Number(row.id));
+      }
+    }
 
     for (const wp of weoPatients) {
       try {
@@ -516,24 +530,43 @@ export function createWebOsteoImport(db, {
         const lastName = (listed && listed.nom)
           || (recovered && recovered.nom)
           || (paid && paid.nom)
-          || '[Non dechiffre]';
+          || UNDECIPHERED_NAME;
         // Le prenom est en clair dans la base WebOsteo ; les autres sources servent de secours.
         const firstName = str(wp.prenom)
           || (listed && listed.prenom)
           || (recovered && recovered.prenom)
           || (paid && paid.prenom)
-          || '[Non dechiffre]';
+          || UNDECIPHERED_NAME;
         const fullName = `${lastName} ${firstName}`.trim();
         const birthDate = parseWeoDate(wp.date_naissance);
         const retentionUntil = computePatientRetentionDateIso(birthDate || null);
 
         // Idempotency: skip if same name+birthdate already exists in this office
-        const existingRows = db.prepare(
+        const existingRows = /** @type {any[]} */ (db.prepare(
           // IS : un patient sans date de naissance se retrouve aussi.
-          'SELECT id, cipher_full_name FROM patients WHERE birth_date IS ? AND office_id = ? AND is_deleted = 0'
-        ).all(birthDate, officeId);
-        let existingId = 0;
-        for (const er of existingRows) {
+          'SELECT id, cipher_full_name, cipher_medical_notes FROM patients WHERE birth_date IS ? AND office_id = ? AND is_deleted = 0'
+        ).all(birthDate, officeId));
+        let existingId = patientIdByWebosteoId.get(pid) ?? 0;
+        if (existingId) {
+          const row = /** @type {any} */ (db.prepare('SELECT cipher_full_name FROM patients WHERE id = ?').get(existingId));
+          weoPatientIdToOsteoId.set(pid, existingId);
+          weoPatientIdToFullName.set(pid, decryptSensitiveField(row.cipher_full_name).trim());
+        }
+        // Nom illisible dans cette sauvegarde, mais saisi depuis à la main : même prénom et même
+        // naissance, et une seule fiche possible (sinon on ne devine pas).
+        if (!existingId && lastName === UNDECIPHERED_NAME && firstName !== UNDECIPHERED_NAME) {
+          const sameFirstName = existingRows.filter((er) => {
+            try {
+              return splitPatientName(decryptSensitiveField(er.cipher_full_name), readNotes(er.cipher_medical_notes)).firstName.toLowerCase() === firstName.toLowerCase();
+            } catch { return false; }
+          });
+          if (sameFirstName.length === 1) {
+            existingId = Number(sameFirstName[0].id);
+            weoPatientIdToOsteoId.set(pid, existingId);
+            weoPatientIdToFullName.set(pid, decryptSensitiveField(sameFirstName[0].cipher_full_name).trim());
+          }
+        }
+        for (const er of existingId ? [] : existingRows) {
           try {
             const existingName = decryptSensitiveField(er.cipher_full_name);
             if (existingName.trim().toLowerCase() === fullName.toLowerCase()) {
@@ -574,6 +607,11 @@ export function createWebOsteoImport(db, {
         const deathDate = parseWeoDate(str(wp.decede_date).slice(0, 8));
 
         const medicalRecord = {
+          // Numéro du patient dans WebOsteo : une reprise ultérieure le retrouve même renommé.
+          webosteoId: pid,
+          // Nom et prénom gardés séparément : un nom composé ne se recoupe pas au premier espace.
+          lastName,
+          firstName,
           // Les commentaires de WebOsteo sur la situation familiale et les enfants n'ont pas de
           // champ propre : ils rejoignent les remarques, précédés de leur intitulé.
           generalRemarks: [
@@ -622,7 +660,8 @@ export function createWebOsteoImport(db, {
           const isEmpty = (/** @type {any} */ v) => v === undefined || v === null || v === '' || v === 'Non renseigne' || v === 0 || v === false;
           let changed = false;
           for (const [key, value] of Object.entries(medicalRecord)) {
-            if (key === 'generalRemarks' || isEmpty(value) || !isEmpty(notes[key])) continue;
+            // Le nom n'est jamais complété ici : la fiche OsteoSoft fait foi (il a pu être corrigé).
+            if (key === 'generalRemarks' || key === 'lastName' || key === 'firstName' || isEmpty(value) || !isEmpty(notes[key])) continue;
             notes[key] = value;
             changed = true;
           }
@@ -673,6 +712,7 @@ export function createWebOsteoImport(db, {
         weoPatientIdToOsteoId.set(pid, newOsteoId);
         weoPatientIdToFullName.set(pid, fullName);
         importedPatients += 1;
+        if (lastName === UNDECIPHERED_NAME) undecipheredPatients += 1;
       } catch (err) {
         errors.push({ entity: 'patient', message: `ID ${str(wp.id)}: ${err instanceof Error ? err.message : 'Erreur'}` });
       }
@@ -1766,6 +1806,7 @@ export function createWebOsteoImport(db, {
     return {
       importedUsers,
       importedPatients,
+      undecipheredPatients,
       importedConsultations,
       importedAppointments,
       importedInvoices,

@@ -18,6 +18,7 @@
 // db est typé de façon lâche (any) : better-sqlite3 n'expose pas de types.
 
 import { SUPER_ADMIN_PROFILE_ID, hasPermission } from './access.mjs';
+import { splitPatientName } from './patients.mjs';
 
 /** @typedef {any} Db */
 
@@ -84,20 +85,7 @@ export function normalizeStatisticsText(/** @type {any} */ value) {
 }
 
 export function splitStatisticsPatientName(/** @type {any} */ fullName) {
-  const normalized = normalizeStatisticsText(fullName);
-  const separatorIndex = normalized.indexOf(' ');
-
-  if (separatorIndex < 0) {
-    return {
-      lastName: normalized,
-      firstName: ''
-    };
-  }
-
-  return {
-    lastName: normalized.slice(0, separatorIndex),
-    firstName: normalized.slice(separatorIndex + 1)
-  };
+  return splitPatientName(normalizeStatisticsText(fullName), null);
 }
 
 export function stripStatisticsHtml(/** @type {any} */ rawValue) {
@@ -402,7 +390,9 @@ export function createStatisticsService(db, {
     return rows
       .map((/** @type {any} */ row) => {
         const fullName = decryptSensitiveField(row.cipher_full_name);
-        const names = splitStatisticsPatientName(fullName);
+        let notes = {};
+        try { notes = JSON.parse(decryptSensitiveField(row.cipher_medical_notes)) ?? {}; } catch { notes = {}; }
+        const names = splitPatientName(normalizeStatisticsText(fullName), notes);
         return {
           patientId: Number(row.id),
           fullName,

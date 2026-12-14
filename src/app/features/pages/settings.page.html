@@ -800,6 +800,64 @@
                     }
                   </div>
                 }
+
+                @if (undecipheredPatients().length > 0) {
+                  <section class="mt-3 border rounded p-3" aria-labelledby="undeciphered-title">
+                    <h4 id="undeciphered-title" class="h6 mb-1">
+                      <i class="fa-solid fa-user-pen me-2 text-warning" aria-hidden="true"></i>Noms de famille à compléter ({{ undecipheredPatients().length }})
+                    </h4>
+                    <p class="small text-secondary mb-3">
+                      WebOsteo chiffre le nom de famille dans sa sauvegarde, et OsteoSoft n'a pas pu le lire pour ces patients
+                      (absents de l'export «&nbsp;liste patients&nbsp;» ou homonymes). Ils apparaissent sous «&nbsp;[Non dechiffre]&nbsp;».
+                      Saisissez leur nom de famille, puis enregistrez. Ceux laissés vides restent dans la liste.
+                    </p>
+                    <div class="table-responsive">
+                      <table class="table table-sm align-middle mb-2">
+                        <thead>
+                          <tr>
+                            <th scope="col">Prénom</th>
+                            <th scope="col">Date de naissance</th>
+                            <th scope="col">Ville</th>
+                            <th scope="col">Téléphone</th>
+                            <th scope="col">Nom de famille</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          @for (patient of undecipheredPatients(); track patient.id) {
+                            <tr>
+                              <td><a [routerLink]="['/patients', patient.id]">{{ patient.firstName || '—' }}</a></td>
+                              <td class="text-nowrap">{{ patient.birthDate ? (patient.birthDate | date: 'dd/MM/yyyy') : '—' }}</td>
+                              <td>{{ patient.city || '—' }}</td>
+                              <td class="text-nowrap">{{ patient.phone || '—' }}</td>
+                              <td>
+                                <input
+                                  type="text" class="form-control form-control-sm" maxlength="100"
+                                  autocomplete="off" spellcheck="false"
+                                  [attr.aria-label]="'Nom de famille de ' + (patient.firstName || 'ce patient') + (patient.birthDate ? ', né le ' + (patient.birthDate | date: 'dd/MM/yyyy') : '')"
+                                  [value]="undecipheredNames()[patient.id] ?? ''"
+                                  [disabled]="isSavingUndecipheredNames()"
+                                  (input)="setUndecipheredName(patient.id, $any($event.target).value)"
+                                />
+                              </td>
+                            </tr>
+                          }
+                        </tbody>
+                      </table>
+                    </div>
+                    <div class="d-flex flex-wrap align-items-center gap-2">
+                      <button type="button" class="btn btn-primary btn-sm"
+                        [disabled]="isSavingUndecipheredNames() || undecipheredNamesFilled() === 0"
+                        [attr.aria-busy]="isSavingUndecipheredNames() ? 'true' : null"
+                        (click)="saveUndecipheredNames()">
+                        <i class="fa-solid fa-floppy-disk me-1" aria-hidden="true"></i>Enregistrer les noms ({{ undecipheredNamesFilled() }})
+                      </button>
+                    </div>
+                  </section>
+                }
+                <p class="small text-success mt-2 mb-0" role="status">{{ undecipheredNamesMessage() }}</p>
+                @if (undecipheredNamesError()) {
+                  <div class="alert alert-danger small py-2 mt-2 mb-0" role="alert">{{ undecipheredNamesError() }}</div>
+                }
               </article>
             </div>
 

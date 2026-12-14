@@ -171,13 +171,14 @@ export class InstallationPage {
         throw new Error('la connexion au compte admin a échoué.');
       }
       const listing = this.webosteoListing;
-      await this.api.importWebosteoData({
+      const result = await this.api.importWebosteoData({
         officeId: this.webosteoOfficeId,
         contentBase64: await this.readFileAsBase64(backup),
         fileName: backup.name,
         ...(listing ? { listingBase64: await this.readFileAsBase64(listing), listingFileName: listing.name } : {})
       });
-      await this.router.navigateByUrl('/');
+      // Des noms de famille n'ont pas pu être déchiffrés : direction l'écran où les saisir.
+      await this.router.navigateByUrl(result.undecipheredPatients ? '/parametres?section=data-management&onglet=import' : '/');
     } catch (err) {
       this.error.set(this.webosteoOfficeId === null
         ? this.serverErrorMessage(err, 'Erreur lors de la création du cabinet')

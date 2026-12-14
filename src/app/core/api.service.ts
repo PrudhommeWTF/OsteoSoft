@@ -59,6 +59,7 @@ import {
   DataImportResult,
   WebosteoImportPayload,
   WebosteoImportResult,
+  WebosteoUndecipheredPatient,
   DoctolibToken,
   DoctolibTokenCreated,
   GeneralSettingsPayload,
@@ -1118,6 +1119,13 @@ export class ApiService {
     return firstValueFrom(
       this.http.post<DataImportResult>(`${this.baseUrl}/data-management/import`, payload)
     );
+  }
+
+  async getWebosteoUndecipheredPatients(officeId: number): Promise<WebosteoUndecipheredPatient[]> {
+    const response = await firstValueFrom(
+      this.http.get<{ patients: WebosteoUndecipheredPatient[] }>(`${this.baseUrl}/data-management/webosteo-undeciphered`, { params: { officeId } })
+    );
+    return response.patients ?? [];
   }
 
   async importWebosteoData(payload: WebosteoImportPayload): Promise<WebosteoImportResult> {
