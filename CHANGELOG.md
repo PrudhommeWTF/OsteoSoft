@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [0.4.1-rc.19](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.18...v0.4.1-rc.19) (2026-12-14)
+
+
+### Corrections de bugs
+
+* chaque onglet affiche le titre de sa page ([e841e41](https://github.com/PrudhommeWTF/OsteoSoft/commit/e841e4138d113a3609f4bf83e7454cbc7d537b41))
+
+
+### Nouvelles fonctionnalités
+
+* compléter depuis WebOsteo sans rien effacer, et situation familiale reprise ([80c6d55](https://github.com/PrudhommeWTF/OsteoSoft/commit/80c6d55db140cf3ac81921b54e712ba80f823626))
+* l'extension s'appelle « OsteoSoft Integrations » ([69c57fc](https://github.com/PrudhommeWTF/OsteoSoft/commit/69c57fc77c430922bdc882f8a980d9ef19d4f049))
+
 ### [0.4.1-rc.18](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.17...v0.4.1-rc.18) (2026-12-13)
 
 
