@@ -177,3 +177,7 @@ npm run start:full
 | `public/help/` | Aide intégrée à l'application |
 
 </details>
+
+## Licence
+
+OsteoSoft est distribué sous [Elastic License 2.0](LICENSE) (ELv2). Vous pouvez l'utiliser, le copier, le modifier et le redistribuer. Vous ne pouvez pas le proposer à des tiers comme service hébergé ou géré donnant accès à l'essentiel de ses fonctions. Toute redistribution doit inclure le texte de la licence, et les copies modifiées doivent l'indiquer clairement.
