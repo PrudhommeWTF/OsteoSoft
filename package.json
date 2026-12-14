@@ -1,6 +1,6 @@
 {
   "name": "osteo-soft",
-  "version": "0.4.1-rc.20",
+  "version": "0.4.1-rc.21",
   "scripts": {
     "ng": "ng",
     "start": "ng serve",

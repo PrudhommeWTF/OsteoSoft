@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [0.4.1-rc.21](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.20...v0.4.1-rc.21) (2026-12-14)
+
+
+### Nouvelles fonctionnalités
+
+* fiche RGPD du cabinet à imprimer depuis les paramètres ([408aaae](https://github.com/PrudhommeWTF/OsteoSoft/commit/408aaaedfa87abf7b0ee89a842ed8992c32148a5))
+
 ### [0.4.1-rc.20](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.19...v0.4.1-rc.20) (2026-12-14)
 
 
