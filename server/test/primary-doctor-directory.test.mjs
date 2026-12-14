@@ -9,7 +9,8 @@ function setup() {
     CREATE TABLE directory_contacts (
       id INTEGER PRIMARY KEY AUTOINCREMENT, office_id INTEGER NOT NULL, kind TEXT NOT NULL DEFAULT 'person',
       first_name TEXT NOT NULL DEFAULT '', last_name TEXT NOT NULL DEFAULT '', organization TEXT NOT NULL DEFAULT '',
-      role TEXT NOT NULL DEFAULT '', is_active INTEGER NOT NULL DEFAULT 1, created_by INTEGER, updated_by INTEGER);
+      role TEXT NOT NULL DEFAULT '', is_active INTEGER NOT NULL DEFAULT 1, created_by INTEGER, updated_by INTEGER,
+      email TEXT NOT NULL DEFAULT '', mobile_phone TEXT NOT NULL DEFAULT '', landline_phone TEXT NOT NULL DEFAULT '', city TEXT NOT NULL DEFAULT '');
     CREATE TABLE patients (id INTEGER PRIMARY KEY, office_id INTEGER, cipher_medical_notes TEXT, is_deleted INTEGER NOT NULL DEFAULT 0);
   `);
   const audit = [];
@@ -54,4 +55,17 @@ test('reprise des médecins traitants des patients existants', () => {
 
   assert.equal(directory.addAllPrimaryDoctorsToDirectory((cipher) => cipher), 1);
   assert.deepEqual(db.prepare('SELECT last_name FROM directory_contacts').all(), [{ last_name: 'Perrin' }]);
+});
+
+test('retrouve la fiche du médecin traitant dans le carnet, contact actif d abord', () => {
+  const { db, directory } = setup();
+  const insert = db.prepare('INSERT INTO directory_contacts (office_id, first_name, last_name, is_active, email, mobile_phone, city) VALUES (?, ?, ?, ?, ?, ?, ?)');
+  insert.run(1, 'Camille', 'Martin', 0, 'ancien@exemple.test', '', '');
+  insert.run(1, 'Camille', 'Martin', 1, 'camille.martin@exemple.test', '06 00 00 00 00', 'Lyon');
+  insert.run(2, 'Camille', 'Martin', 1, 'autre-cabinet@exemple.test', '', '');
+
+  const contact = directory.findPrimaryDoctorContact('Dr Camille MARTIN', 1);
+  assert.deepEqual([contact.fullName, contact.email, contact.mobilePhone, contact.city], ['Martin Camille', 'camille.martin@exemple.test', '06 00 00 00 00', 'Lyon']);
+  assert.equal(directory.findPrimaryDoctorContact('Dr Inconnu', 1), null);
+  assert.equal(directory.findPrimaryDoctorContact('', 1), null);
 });

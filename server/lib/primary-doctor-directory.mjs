@@ -76,5 +76,33 @@ export function createPrimaryDoctorDirectory(db, { writeAuditLog }) {
     return created;
   }
 
-  return { addPrimaryDoctorToDirectory, addAllPrimaryDoctorsToDirectory };
+  /**
+   * Contact du carnet qui correspond au médecin traitant, pour l'appeler ou lui écrire
+   * depuis la fiche du patient. Un contact actif passe avant un contact archivé.
+   * @param {unknown} name
+   * @param {unknown} officeId
+   */
+  function findPrimaryDoctorContact(name, officeId) {
+    const key = doctorNameKey(name);
+    if (!key) return null;
+    const row = /** @type {any} */ (db
+      .prepare(
+        `SELECT id, first_name, last_name, organization, role, email, mobile_phone, landline_phone, city
+         FROM directory_contacts WHERE office_id = ? ORDER BY is_active DESC, id`
+      )
+      .all(Number(officeId))
+      .find((/** @type {any} */ r) => doctorNameKey(`${r.last_name} ${r.first_name}`) === key || doctorNameKey(r.organization) === key));
+    if (!row) return null;
+    return {
+      id: Number(row.id),
+      fullName: `${row.last_name} ${row.first_name}`.trim() || row.organization,
+      role: row.role,
+      email: row.email,
+      mobilePhone: row.mobile_phone,
+      landlinePhone: row.landline_phone,
+      city: row.city
+    };
+  }
+
+  return { addPrimaryDoctorToDirectory, addAllPrimaryDoctorsToDirectory, findPrimaryDoctorContact };
 }

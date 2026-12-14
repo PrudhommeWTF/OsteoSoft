@@ -1044,7 +1044,7 @@ function clearCsrfCookie(res, secure) {
 const { writeAuditLog, writeAuthSecurityLog, verifyAuditLogChain } = createAuditLog(db, () => dataKey);
 
 // Médecins traitants ajoutés au carnet d'adresses du cabinet du patient.
-const { addPrimaryDoctorToDirectory, addAllPrimaryDoctorsToDirectory } = createPrimaryDoctorDirectory(db, { writeAuditLog });
+const { addPrimaryDoctorToDirectory, addAllPrimaryDoctorsToDirectory, findPrimaryDoctorContact } = createPrimaryDoctorDirectory(db, { writeAuditLog });
 // Reprise unique des patients existants. Hors de VERSIONED_MIGRATIONS : elle déchiffre les dossiers,
 // donc s'exécute une fois la clé de données et le journal d'audit prêts.
 runMigrations(db, [{
@@ -10870,6 +10870,10 @@ app.get('/api/patients/:id', authMiddleware, requirePermission('read-patient-rec
       occupationOrSchool: notes.occupationOrSchool ?? '',
       hobbies: notes.hobbies ?? '',
       primaryDoctor: notes.primaryDoctor ?? '',
+      // Fiche du médecin dans le carnet d'adresses (téléphone, e-mail), si l'utilisateur peut le consulter.
+      primaryDoctorContact: hasPermission(req.userAccess?.rights, 'read-directory')
+        ? findPrimaryDoctorContact(notes.primaryDoctor, row.office_id)
+        : null,
       socialSecurityNumber: notes.socialSecurityNumber ?? '',
       insuranceNumber: notes.insuranceNumber ?? '',
       referredBy: notes.referredBy ?? '',
