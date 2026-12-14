@@ -97,11 +97,12 @@ export function expandWeoRecurrence(startIso, rrule) {
  */
 export function mapMaritalStatus(raw) {
   const v = str(raw).toLowerCase();
-  if (v === 'c' || v === 'cel' || v === 'celibataire') return 'Celibataire';
-  if (v === 'm' || v === 'marie' || v === 'married') return 'Marie(e)';
+  // WebOsteo range « celibat », « mariage », « pacs », « divorce », « veuvage » (et « couple », sans équivalent).
+  if (v === 'c' || v === 'cel' || v === 'celibataire' || v === 'celibat') return 'Celibataire';
+  if (v === 'm' || v === 'marie' || v === 'married' || v === 'mariage') return 'Marie(e)';
   if (v === 'p' || v === 'pacs' || v === 'pacse') return 'Pacse(e)';
   if (v === 'd' || v === 'div' || v === 'divorce') return 'Divorce(e)';
-  if (v === 'v' || v === 'veuf' || v === 'veuve') return 'Veuf(ve)';
+  if (v === 'v' || v === 'veuf' || v === 'veuve' || v === 'veuvage') return 'Veuf(ve)';
   return 'Non renseigne';
 }
 
@@ -202,9 +203,13 @@ export function createWebOsteoImport(db, {
    * WebOsteo (server/lib/webosteo-listing.mjs). Quand il est fourni, l'identite
    * en clair (nom, telephones, email, adresse, code postal, ville, n. securite
    * sociale) provient de l'export, car ces champs sont CHIFFRES dans la base.
-   * @param {{ weoDb: Db, officeId: number, userId: number, weoDocumentFiles: Map<string, { base64: string, mimeType: string, sizeBytes: number }>, patientListing?: { match: (p: any) => any, stats: any } | null }} params
+   * `mode` : « replace » (défaut) efface les données du cabinet puis importe ; « complete »
+   * n'efface rien, ajoute ce qui manque (retrouvé par nom + naissance, date, numéro, montant)
+   * et remplit seulement les champs vides des fiches existantes.
+   * @param {{ weoDb: Db, officeId: number, userId: number, weoDocumentFiles: Map<string, { base64: string, mimeType: string, sizeBytes: number }>, patientListing?: { match: (p: any) => any, stats: any } | null, mode?: 'replace' | 'complete' }} params
    */
-  async function importWebOsteoDatabase({ weoDb, officeId, userId, weoDocumentFiles, patientListing = null }) {
+  async function importWebOsteoDatabase({ weoDb, officeId, userId, weoDocumentFiles, patientListing = null, mode = 'replace' }) {
+    const completing = mode === 'complete';
     // Longueur du texte clair d'origine d'un champ chiffre WebOsteo : le
     // chiffrement produit 2 octets par octet UTF-8 du clair.
     /** @param {any} v */
@@ -302,6 +307,7 @@ export function createWebOsteoImport(db, {
     let importedSettings = 0;
     let importedDocuments = 0;
     let updatedRelatedPeople = 0;
+    let updatedPatients = 0;
 
     // ---- Pré-calcul des mots de passe utilisateurs (async, avant la transaction) ----
     // argon2.hash is async and cannot run inside a synchronous better-sqlite3 transaction,
@@ -392,7 +398,8 @@ export function createWebOsteoImport(db, {
     //   cascade from invoices/credits respectively.
     //   patient_antecedents, patient_documents and patient_payment_credits cascade from patients.
     db.transaction(() => {
-      // ---- Remplacement des données du cabinet cible ----
+      // ---- Remplacement des données du cabinet cible (pas en mode « compléter ») ----
+      if (!completing) {
       db.prepare('DELETE FROM appointments WHERE office_id = ?').run(officeId);
       db.prepare(
         "DELETE FROM accounting_operation_meta WHERE source_type = 'invoice' AND source_id IN (SELECT id FROM invoices WHERE office_id = ?)"
@@ -408,6 +415,7 @@ export function createWebOsteoImport(db, {
       db.prepare('DELETE FROM accounting_deposits WHERE office_id = ?').run(officeId);
       // Même raison pour les dépenses : pas d'identifiant source, donc remplacement.
       db.prepare('DELETE FROM accounting_expenses WHERE office_id = ?').run(officeId);
+      }
 
     // ---- Utilisateurs ----
     for (const wu of weoUsers) {
@@ -478,6 +486,7 @@ export function createWebOsteoImport(db, {
     try { weoPatients = weoDb.prepare('SELECT * FROM patient').all(); } catch { /* ignore */ }
 
     const now = new Date().toISOString();
+    const completedPatientIds = new Set();
 
     for (const wp of weoPatients) {
       try {
@@ -520,21 +529,23 @@ export function createWebOsteoImport(db, {
 
         // Idempotency: skip if same name+birthdate already exists in this office
         const existingRows = db.prepare(
-          'SELECT id, cipher_full_name FROM patients WHERE birth_date = ? AND office_id = ? AND is_deleted = 0'
+          // IS : un patient sans date de naissance se retrouve aussi.
+          'SELECT id, cipher_full_name FROM patients WHERE birth_date IS ? AND office_id = ? AND is_deleted = 0'
         ).all(birthDate, officeId);
-        let duplicate = false;
+        let existingId = 0;
         for (const er of existingRows) {
           try {
             const existingName = decryptSensitiveField(er.cipher_full_name);
             if (existingName.trim().toLowerCase() === fullName.toLowerCase()) {
               weoPatientIdToOsteoId.set(pid, Number(er.id));
               weoPatientIdToFullName.set(pid, existingName.trim());
-              duplicate = true;
+              existingId = Number(er.id);
               break;
             }
           } catch { /* ignore decrypt error */ }
         }
-        if (duplicate) continue;
+        // En mode « compléter », la fiche existante reçoit plus bas les champs qui lui manquent.
+        if (existingId && !completing) continue;
 
         const sex = mapSex(wp.sexe);
         const maritalStatus = mapMaritalStatus(wp.statut_marital);
@@ -568,6 +579,7 @@ export function createWebOsteoImport(db, {
           generalRemarks: [
             str(wp.remarques_antecedents),
             str(wp.remarques),
+            str(wp.statut_marital).toLowerCase() === 'couple' && 'Situation familiale : en couple',
             str(wp.statut_marital_comment) && `Situation familiale : ${str(wp.statut_marital_comment)}`,
             str(wp.nombre_enfant_comment) && `Enfants : ${str(wp.nombre_enfant_comment)}`,
             // La mutuelle (à défaut l'assurance) va dans le champ « Mutuelle » de la fiche, imprimé
@@ -599,6 +611,42 @@ export function createWebOsteoImport(db, {
           manualPreference: { d: 'Droitier', g: 'Gaucher' }[str(wp.preference_manuelle).toLowerCase()] ?? 'Non renseigne',
           isDeceased: Number(wp.decede) === 1 || Boolean(deathDate)
         };
+
+        if (existingId) {
+          // Homonymes (même nom et naissance) : une seule fiche WebOsteo complète la fiche OsteoSoft.
+          if (completedPatientIds.has(existingId)) continue;
+          completedPatientIds.add(existingId);
+          const row = /** @type {any} */ (db.prepare('SELECT cipher_medical_notes, cipher_phone, marital_status, children_count FROM patients WHERE id = ?').get(existingId));
+          // Notes illisibles : rien n'est réécrit, pour ne rien perdre.
+          const notes = JSON.parse(decryptSensitiveField(row.cipher_medical_notes));
+          const isEmpty = (/** @type {any} */ v) => v === undefined || v === null || v === '' || v === 'Non renseigne' || v === 0 || v === false;
+          let changed = false;
+          for (const [key, value] of Object.entries(medicalRecord)) {
+            if (key === 'generalRemarks' || isEmpty(value) || !isEmpty(notes[key])) continue;
+            notes[key] = value;
+            changed = true;
+          }
+          // Remarques : les lignes WebOsteo absentes sont ajoutées à la suite.
+          const remarks = str(notes.generalRemarks);
+          const missingLines = medicalRecord.generalRemarks.split('\n').map((line) => line.trim()).filter((line) => line && !remarks.includes(line));
+          if (missingLines.length) {
+            notes.generalRemarks = [remarks, ...missingLines].filter(Boolean).join('\n');
+            changed = true;
+          }
+          const phone = mobilePhone || landlinePhone;
+          const fillPhone = Boolean(phone) && decryptSensitiveField(row.cipher_phone) === 'Non renseigne';
+          if (changed || fillPhone || (row.marital_status === 'Non renseigne' && maritalStatus !== 'Non renseigne') || (!row.children_count && childrenCount)) {
+            db.prepare(
+              `UPDATE patients SET cipher_medical_notes = ?, cipher_phone = ?,
+                 marital_status = CASE WHEN marital_status = 'Non renseigne' THEN ? ELSE marital_status END,
+                 children_count = CASE WHEN children_count = 0 THEN ? ELSE children_count END
+               WHERE id = ?`
+            ).run(encryptSensitiveField(JSON.stringify(notes)), fillPhone ? encryptSensitiveField(phone) : row.cipher_phone, maritalStatus, childrenCount, existingId);
+            addPrimaryDoctorToDirectory(notes.primaryDoctor, officeId, userId);
+            updatedPatients += 1;
+          }
+          continue;
+        }
 
         const inserted = db.prepare(
           `INSERT INTO patients
@@ -643,6 +691,7 @@ export function createWebOsteoImport(db, {
       antecedentById.set(str(a.id), a);
     }
 
+    const knownAntecedents = new Map(); // mode « compléter » : patient -> antécédents déjà présents
     for (const ap of weoAntecedentPatients) {
       try {
         const patientId = weoPatientIdToOsteoId.get(str(ap.patient));
@@ -655,6 +704,16 @@ export function createWebOsteoImport(db, {
         const important = Number(ap.important) === 1 ? 1 : 0;
         const sortKey = Number(antecedent.ordre) || 99;
         const dateDisplay = parseWeoDate(str(ap.date_debut ?? ap.date ?? '')) || '';
+
+        if (completing) {
+          if (!knownAntecedents.has(patientId)) {
+            knownAntecedents.set(patientId, new Set(db.prepare('SELECT date_display, category, description FROM patient_antecedents WHERE patient_id = ?').all(patientId)
+              .map((/** @type {any} */ r) => [r.date_display, r.category, r.description].map((v) => decryptSensitiveField(v)).join('|'))));
+          }
+          const key = [dateDisplay, category, description].join('|');
+          if (knownAntecedents.get(patientId).has(key)) continue;
+          knownAntecedents.get(patientId).add(key);
+        }
 
         storeAntecedentTypes([category]);
 
@@ -812,7 +871,7 @@ export function createWebOsteoImport(db, {
     try { weoAgenda = weoDb.prepare('SELECT * FROM agenda').all(); } catch { /* ignore */ }
 
     const findExistingAppointment = db.prepare(
-      'SELECT id FROM appointments WHERE patient_id = ? AND starts_at = ? AND office_id = ?'
+      'SELECT id, status FROM appointments WHERE patient_id = ? AND starts_at = ? AND office_id = ?'
     );
     for (const wa of weoAgenda) {
       try {
@@ -838,7 +897,14 @@ export function createWebOsteoImport(db, {
         // n'est gardée qu'une fois, comme trace.
         for (const startsAt of str(wa.rrule) && status !== 'Annule' ? expandWeoRecurrence(firstStart, wa.rrule) : [firstStart]) {
           // Idempotency: skip if this appointment was already imported
-          if (findExistingAppointment.get(patientId, startsAt, officeId)) continue;
+          const existingAppointment = /** @type {any} */ (findExistingAppointment.get(patientId, startsAt, officeId));
+          if (existingAppointment) {
+            // Annulé ou absent dans WebOsteo depuis le premier import : le statut suit.
+            if (completing && status !== 'Confirme' && existingAppointment.status === 'Confirme') {
+              db.prepare('UPDATE appointments SET status = ? WHERE id = ?').run(status, existingAppointment.id);
+            }
+            continue;
+          }
           db.prepare(
             `INSERT INTO appointments (patient_id, starts_at, reason_cipher, status, office_id, local_calendar_id, consultation_id, practitioner, user_id, is_private, private_label_cipher)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
@@ -938,14 +1004,20 @@ export function createWebOsteoImport(db, {
 
     // Factures d'un patient supprimé dans WebOsteo : son identité n'est plus lisible, mais la
     // facture reste une pièce comptable. Elles sont rattachées à une fiche unique, créée au besoin.
+    const holderName = '[Patients supprimés dans WebOsteo]';
     let deletedPatientsHolderId = 0;
+    if (completing) {
+      for (const /** @type {any} */ row of db.prepare('SELECT id, cipher_full_name FROM patients WHERE office_id = ? AND consent_signed = 0').all(officeId)) {
+        try { if (decryptSensitiveField(row.cipher_full_name) === holderName) deletedPatientsHolderId = Number(row.id); } catch { /* illisible : ignoré */ }
+      }
+    }
     const getDeletedPatientsHolderId = () => {
       if (!deletedPatientsHolderId) {
         deletedPatientsHolderId = Number(db.prepare(
           `INSERT INTO patients (cipher_full_name, cipher_phone, cipher_medical_notes, consent_signed, office_id)
            VALUES (?, ?, ?, 0, ?)`
         ).run(
-          encryptSensitiveField('[Patients supprimés dans WebOsteo]'),
+          encryptSensitiveField(holderName),
           encryptSensitiveField('Non renseigne'),
           encryptSensitiveField(JSON.stringify({
             generalRemarks: 'Fiche créée par l\'import WebOsteo pour conserver les factures de patients supprimés dans WebOsteo.'
@@ -956,8 +1028,18 @@ export function createWebOsteoImport(db, {
       return deletedPatientsHolderId;
     };
     const userDisplayName = db.prepare("SELECT trim(first_name || ' ' || last_name) AS name FROM users WHERE username = ?");
-    /** @type {Map<string, { id: number, number: string, base: string, notes: string[] }>} */
+    /** @type {Map<string, { id: number, number: string, base: string, notes: string[], isNew: boolean }>} */
     const invoiceByWeoId = new Map();
+    // Mode « compléter » : factures déjà présentes, par jour et montant. Le numéro WebOsteo
+    // a pu recevoir un suffixe (-2, -3…) au premier import, d'où la comparaison plus bas.
+    /** @type {Map<string, Array<{ id: number, invoice_number: string, status: string }>>} */
+    const existingInvoices = new Map();
+    if (completing) {
+      for (const /** @type {any} */ row of db.prepare('SELECT id, invoice_number, status, issued_at, amount_cents FROM invoices WHERE office_id = ?').all(officeId)) {
+        const key = `${String(row.issued_at).slice(0, 10)}|${row.amount_cents}`;
+        existingInvoices.set(key, [...(existingInvoices.get(key) ?? []), row]);
+      }
+    }
     const insertOperationMeta = db.prepare(
       `INSERT OR REPLACE INTO accounting_operation_meta (source_type, source_id, retrocession_percent, retrocession_recipient)
        VALUES ('invoice', ?, ?, ?)`
@@ -992,69 +1074,92 @@ export function createWebOsteoImport(db, {
         const consultationId = weoConsultationIdToOsteoId.get(str(wf.id_consultation)) ?? null;
         // Use formatted number if available, otherwise raw number, otherwise generate unique fallback
         const baseInvoiceNumber = str(wf.numero_formatte) || str(wf.numero) || `WEO-${str(wf.id)}`;
-        // Le numéro est unique dans OsteoSoft : un doublon WebOsteo garde son numéro, suffixé (-2, -3…).
-        let invoiceNumber = baseInvoiceNumber;
-        for (let n = 2; usedInvoiceNumbers.has(invoiceNumber); n += 1) invoiceNumber = `${baseInvoiceNumber}-${n}`;
-        usedInvoiceNumbers.add(invoiceNumber);
-        // mode_paiement does not exist on the facture table in WebOsteo — derive from the first payment record
-        const firstPfEntry = paiementsByFacture.get(str(wf.id))?.[0];
-        const firstPaiementData = firstPfEntry ? paiementById.get(str(firstPfEntry.id_paiement)) : null;
-        const invoicePaymentMethod = firstPaiementData ? str(firstPaiementData.moyen_paiement) : '';
-
-        const inserted = db.prepare(
-          `INSERT INTO invoices (patient_id, invoice_number, amount_cents, status, issued_at, due_at, notes_cipher, office_id, consultation_id, payment_method)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-        ).run(
-          patientId,
-          invoiceNumber,
-          amountCents,
-          invoiceStatus,
-          issuedAt,
-          issuedAt,
-          encryptSensitiveField(str(wf.commentaire)),
-          officeId,
-          consultationId,
-          invoicePaymentMethod
-        );
-
-        const invoiceId = Number(inserted.lastInsertRowid);
-        invoiceByWeoId.set(str(wf.id), {
-          id: invoiceId, number: invoiceNumber, base: str(wf.commentaire), notes: [str(wf.commentaire), str(wf.commentaire_interne)].filter(Boolean)
-        });
-
-        // Rétrocession : même emplacement que la comptabilité d'OsteoSoft (taux et bénéficiaire par opération).
-        if (num(wf.retro_taux) > 0) {
-          const recipient = str(wf.retro_destinataire);
-          const named = /** @type {any} */ (recipient ? userDisplayName.get(recipient) : null);
-          insertOperationMeta.run(invoiceId, num(wf.retro_taux), (str(named?.name) || recipient).slice(0, 120));
+        const sameDayAndAmount = existingInvoices.get(`${issuedAt.slice(0, 10)}|${amountCents}`) ?? [];
+        const matchIndex = sameDayAndAmount.findIndex((row) => row.invoice_number === baseInvoiceNumber
+          || (row.invoice_number.startsWith(`${baseInvoiceNumber}-`) && /^\d+$/.test(row.invoice_number.slice(baseInvoiceNumber.length + 1))));
+        const existingInvoice = matchIndex >= 0 ? sameDayAndAmount.splice(matchIndex, 1)[0] : null;
+        if (existingInvoice) {
+          // Déjà importée : seuls son état (réglée ou annulée depuis) et ses nouveaux règlements sont repris.
+          if (existingInvoice.status === 'impayee' && invoiceStatus !== 'impayee') {
+            db.prepare('UPDATE invoices SET status = ? WHERE id = ?').run(invoiceStatus, existingInvoice.id);
+          }
+          invoiceByWeoId.set(str(wf.id), { id: existingInvoice.id, number: existingInvoice.invoice_number, base: '', notes: [], isNew: false });
         }
+        let invoiceId = existingInvoice?.id ?? 0;
+        if (!existingInvoice) {
+          // Le numéro est unique dans OsteoSoft : un doublon WebOsteo garde son numéro, suffixé (-2, -3…).
+          let invoiceNumber = baseInvoiceNumber;
+          for (let n = 2; usedInvoiceNumbers.has(invoiceNumber); n += 1) invoiceNumber = `${baseInvoiceNumber}-${n}`;
+          usedInvoiceNumbers.add(invoiceNumber);
+          // mode_paiement does not exist on the facture table in WebOsteo — derive from the first payment record
+          const firstPfEntry = paiementsByFacture.get(str(wf.id))?.[0];
+          const firstPaiementData = firstPfEntry ? paiementById.get(str(firstPfEntry.id_paiement)) : null;
+          const invoicePaymentMethod = firstPaiementData ? str(firstPaiementData.moyen_paiement) : '';
 
-        // Invoice lines
-        const lines = factureLinesByFacture.get(str(wf.id)) ?? [];
-        for (let idx = 0; idx < lines.length; idx++) {
-          const fl = lines[idx];
-          try {
-            db.prepare(
-              `INSERT INTO invoice_line_items (invoice_id, label, quantity, unit_amount_ht_cents, vat_rate, display_order)
-               VALUES (?, ?, ?, ?, ?, ?)`
-            ).run(
-              invoiceId,
-              str(fl.libelle).slice(0, 200),
-              num(fl.quantite) || 1,
-              Math.round(num(fl.montant_ht_unitaire) * 100),
-              num(fl.taux_tva),
-              num(fl.ordre) || idx
-            );
-          } catch { /* ignore line errors */ }
+          const inserted = db.prepare(
+            `INSERT INTO invoices (patient_id, invoice_number, amount_cents, status, issued_at, due_at, notes_cipher, office_id, consultation_id, payment_method)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          ).run(
+            patientId,
+            invoiceNumber,
+            amountCents,
+            invoiceStatus,
+            issuedAt,
+            issuedAt,
+            encryptSensitiveField(str(wf.commentaire)),
+            officeId,
+            consultationId,
+            invoicePaymentMethod
+          );
+
+          invoiceId = Number(inserted.lastInsertRowid);
+          invoiceByWeoId.set(str(wf.id), {
+            id: invoiceId, number: invoiceNumber, base: str(wf.commentaire), notes: [str(wf.commentaire), str(wf.commentaire_interne)].filter(Boolean), isNew: true
+          });
+
+          // Rétrocession : même emplacement que la comptabilité d'OsteoSoft (taux et bénéficiaire par opération).
+          if (num(wf.retro_taux) > 0) {
+            const recipient = str(wf.retro_destinataire);
+            const named = /** @type {any} */ (recipient ? userDisplayName.get(recipient) : null);
+            insertOperationMeta.run(invoiceId, num(wf.retro_taux), (str(named?.name) || recipient).slice(0, 120));
+          }
+
+          // Invoice lines
+          const lines = factureLinesByFacture.get(str(wf.id)) ?? [];
+          for (let idx = 0; idx < lines.length; idx++) {
+            const fl = lines[idx];
+            try {
+              db.prepare(
+                `INSERT INTO invoice_line_items (invoice_id, label, quantity, unit_amount_ht_cents, vat_rate, display_order)
+                 VALUES (?, ?, ?, ?, ?, ?)`
+              ).run(
+                invoiceId,
+                str(fl.libelle).slice(0, 200),
+                num(fl.quantite) || 1,
+                Math.round(num(fl.montant_ht_unitaire) * 100),
+                num(fl.taux_tva),
+                num(fl.ordre) || idx
+              );
+            } catch { /* ignore line errors */ }
+          }
         }
 
         // Payments
         const paiementFactures = paiementsByFacture.get(str(wf.id)) ?? [];
+        // Facture déjà importée : ses règlements présents sont retrouvés par jour et montant.
+        const knownPayments = /** @type {any[]} */ (existingInvoice ? db.prepare('SELECT id, paid_at, amount_cents FROM invoice_payments WHERE invoice_id = ?').all(invoiceId) : []);
+        const hadPayments = knownPayments.length > 0;
         for (const pf of paiementFactures) {
           const paiement = paiementById.get(str(pf.id_paiement));
           if (!paiement) continue;
           try {
             const paidAt = parseWeoDate(paiement.date_paiement) ?? issuedAt;
+            const known = knownPayments.findIndex((p) => String(p.paid_at).slice(0, 10) === paidAt.slice(0, 10) && p.amount_cents === Math.round(num(paiement.montant) * 100));
+            if (known >= 0) {
+              if (!weoPaymentIdToOsteoInvoicePaymentId.has(str(paiement.id))) weoPaymentIdToOsteoInvoicePaymentId.set(str(paiement.id), Number(knownPayments[known].id));
+              knownPayments.splice(known, 1);
+              continue;
+            }
             const ipInserted = db.prepare(
               `INSERT INTO invoice_payments (invoice_id, paid_at, amount_cents, currency, payment_method, bank_name_cipher, cheque_number, reference, notes)
                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
@@ -1081,7 +1186,7 @@ export function createWebOsteoImport(db, {
         // Fallback: if no paiement_facture rows exist for this paid invoice, synthesize
         // a payment using the invoice amount and date (date_paiement / mode_paiement do not
         // exist as columns in the WebOsteo facture table, so we use issuedAt and empty method)
-        if (paiementFactures.length === 0 && invoiceStatus === 'payee') {
+        if (paiementFactures.length === 0 && invoiceStatus === 'payee' && !hadPayments) {
           try {
             db.prepare(
               `INSERT INTO invoice_payments (invoice_id, paid_at, amount_cents, currency, payment_method, bank_name_cipher, cheque_number, reference, notes)
@@ -1100,7 +1205,7 @@ export function createWebOsteoImport(db, {
           } catch { /* ignore */ }
         }
 
-        importedInvoices += 1;
+        if (!existingInvoice) importedInvoices += 1;
       } catch (err) {
         errors.push({ entity: 'facture', message: `ID ${str(wf.id)}: ${err instanceof Error ? err.message : 'Erreur'}` });
       }
@@ -1118,15 +1223,31 @@ export function createWebOsteoImport(db, {
     }
     const setInvoiceNotes = db.prepare('UPDATE invoices SET notes_cipher = ? WHERE id = ?');
     for (const invoice of invoiceByWeoId.values()) {
-      if (invoice.notes.join('\n') !== invoice.base) setInvoiceNotes.run(encryptSensitiveField(invoice.notes.join('\n')), invoice.id);
+      if (invoice.isNew) {
+        if (invoice.notes.join('\n') !== invoice.base) setInvoiceNotes.run(encryptSensitiveField(invoice.notes.join('\n')), invoice.id);
+        continue;
+      }
+      // Facture déjà présente : les mentions d'avoir manquantes s'ajoutent à son commentaire.
+      if (!invoice.notes.length) continue;
+      const current = decryptSensitiveField(/** @type {any} */ (db.prepare('SELECT notes_cipher FROM invoices WHERE id = ?').get(invoice.id)).notes_cipher);
+      const missing = invoice.notes.filter((line) => !current.includes(line));
+      if (missing.length) setInvoiceNotes.run(encryptSensitiveField([current, ...missing].filter(Boolean).join('\n')), invoice.id);
     }
 
     // ---- Contacts ----
     let weoContacts = [];
     try { weoContacts = weoDb.prepare('SELECT * FROM contact').all(); } catch { /* ignore */ }
 
+    // Mode « compléter » : un contact du même prénom et nom est déjà dans le carnet.
+    const contactKey = (/** @type {any} */ first, /** @type {any} */ last) => `${str(first).toLowerCase()}|${str(last).toLowerCase()}`;
+    const knownContacts = new Set(completing
+      ? db.prepare('SELECT first_name, last_name FROM directory_contacts WHERE office_id = ?').all(officeId).map((/** @type {any} */ c) => contactKey(c.first_name, c.last_name))
+      : []);
     for (const wc of weoContacts) {
       try {
+        const key = contactKey(str(wc.prenom).slice(0, 120), str(wc.nom).slice(0, 120));
+        if (completing && knownContacts.has(key)) continue;
+        knownContacts.add(key);
         db.prepare(
           `INSERT INTO directory_contacts (office_id, kind, first_name, last_name, email, mobile_phone, landline_phone, address_line1, address_line2, postal_code, city, country, notes, role, organization, created_by, updated_by)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
@@ -1173,7 +1294,7 @@ export function createWebOsteoImport(db, {
           ? `${parseWeoDate(wc.date_courrier)}T00:00:00.000Z`
           : new Date().toISOString();
 
-        db.prepare(
+        const added = db.prepare(
           `INSERT OR IGNORE INTO patient_documents
             (document_ref, patient_id, consultation_id, office_id, created_by, file_name, mime_type, size_bytes, title_cipher, comment_cipher, content_cipher, document_type, created_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
@@ -1192,7 +1313,7 @@ export function createWebOsteoImport(db, {
           'document',
           createdAt
         );
-        importedDocuments += 1;
+        importedDocuments += Number(added.changes); // déjà présent : ignoré
       } catch (err) {
         errors.push({ entity: 'document', message: `ID ${str(wc.id)}: ${err instanceof Error ? err.message : 'Erreur'}` });
       }
@@ -1237,6 +1358,7 @@ export function createWebOsteoImport(db, {
           const row = db.prepare('SELECT cipher_medical_notes FROM patients WHERE id = ?').get(osteoId);
           if (!row) continue;
           const notes = JSON.parse(decryptSensitiveField(row.cipher_medical_notes));
+          if (completing && str(notes.relatedPeople)) continue; // déjà renseigné : conservé
           notes.relatedPeople = formatRelatedPeople([...relatedNames]);
           db.prepare('UPDATE patients SET cipher_medical_notes = ? WHERE id = ?')
             .run(encryptSensitiveField(JSON.stringify(notes)), osteoId);
@@ -1265,6 +1387,10 @@ export function createWebOsteoImport(db, {
         ? db.prepare('SELECT id FROM users WHERE username = ?').get(createdByLogin)
         : null;
       const ownerUserId = ownerUser ? ownerUser.id : null;
+
+      // Mode « compléter » : la remise du même type, code et jour est déjà là.
+      if (completing && db.prepare('SELECT 1 FROM accounting_deposits WHERE office_id = ? AND type = ? AND deposit_code = ? AND occurred_at = ?')
+        .get(officeId, type, reference || `WEO-${weoRemiseId}`, `${occurredAt}T10:00:00.000Z`)) return;
 
       const depositResult = db.prepare(
         `INSERT INTO accounting_deposits (occurred_at, office_id, owner_user_id, type, deposit_code, bank_name_cipher, account_label, title, amount_cents, currency, notes, retrocession_percent, retrocession_recipient, is_deleted, created_by)
@@ -1418,6 +1544,13 @@ export function createWebOsteoImport(db, {
       linesByOperation.get(key).push(line);
     }
 
+    const knownExpenses = new Map(); // jour|titre|montant -> nombre déjà présent
+    if (completing) {
+      for (const /** @type {any} */ e of db.prepare('SELECT occurred_at, title, amount_cents FROM accounting_expenses WHERE office_id = ?').all(officeId)) {
+        const key = `${String(e.occurred_at).slice(0, 10)}|${e.title}|${e.amount_cents}`;
+        knownExpenses.set(key, (knownExpenses.get(key) ?? 0) + 1);
+      }
+    }
     for (const op of weoOperations) {
       try {
         if (str(op.type_operation).toLowerCase() !== 'depense') continue;
@@ -1436,6 +1569,13 @@ export function createWebOsteoImport(db, {
         const lineLabel = lines.map((/** @type {any} */ line) => str(line.libelle)).filter((/** @type {string} */ label) => label && label !== 'Libellé de l\'opération').join(', ');
         const title = (lineLabel || bankLabel || 'Dépense').slice(0, 200);
         const notes = [lineLabel ? bankLabel : '', str(op.paiement_comment)].filter(Boolean).join(' — ');
+
+        // Mode « compléter » : une dépense du même jour, titre et montant est déjà là.
+        const expenseKey = `${occurredAt}|${title}|${amountCents}`;
+        if ((knownExpenses.get(expenseKey) ?? 0) > 0) {
+          knownExpenses.set(expenseKey, knownExpenses.get(expenseKey) - 1);
+          continue;
+        }
 
         const createdByLogin = str(op.createdby);
         const ownerUser = createdByLogin ? db.prepare('SELECT id FROM users WHERE username = ?').get(createdByLogin) : null;
@@ -1635,6 +1775,7 @@ export function createWebOsteoImport(db, {
       importedSettings,
       importedDocuments,
       updatedRelatedPeople,
+      updatedPatients,
       errors,
       tempPasswords,
       listing: patientListing ? patientListing.stats : null

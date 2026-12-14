@@ -505,6 +505,8 @@ export class SettingsPage implements OnDestroy {
   readonly webosteoImportResult = signal<WebosteoImportResult | null>(null);
   readonly webosteoTargetOfficeId = signal<number | null>(null);
   readonly webosteoImportConfirmOpen = signal(false);
+  // « replace » efface le cabinet avant l'import ; « complete » ajoute seulement ce qui manque.
+  readonly webosteoImportMode = signal<'replace' | 'complete'>('replace');
 
   // Intégration Doctolib : jetons d'accès pour l'extension navigateur.
   readonly doctolibTokens = signal<DoctolibToken[]>([]);
@@ -6398,6 +6400,11 @@ export class SettingsPage implements OnDestroy {
     }
     this.dataManagementError.set('');
     this.dataManagementSuccess.set('');
+    // Compléter n'efface rien : pas de confirmation de remplacement.
+    if (this.webosteoImportMode() === 'complete') {
+      void this.runWebosteoImport();
+      return;
+    }
     this.webosteoImportConfirmOpen.set(true);
   }
 
@@ -6518,13 +6525,14 @@ export class SettingsPage implements OnDestroy {
       const listingFileName = listingBase64 ? this.selectedListingFileName() : undefined;
       // La modale de confirmation vient de s'afficher et l'utilisateur a validé :
       // on confirme le remplacement, sinon le serveur refuse un cabinet peuplé (409).
-      const result = await this.api.importWebosteoData({ officeId, fileName, contentBase64, listingBase64, listingFileName, confirmReplace: true });
+      const mode = this.webosteoImportMode();
+      const result = await this.api.importWebosteoData({ officeId, fileName, contentBase64, listingBase64, listingFileName, mode, confirmReplace: mode === 'replace' });
       this.webosteoImportResult.set(result);
       const listingNote = result.listing
         ? ` Identité en clair posée sur ${result.listing.matched}/${result.listing.total} fiche(s) via l'export.`
         : '';
       this.dataManagementSuccess.set(
-        `Import WebOsteo terminé: ${result.importedPatients} patient(s), ${result.importedConsultations} consultation(s), ${result.importedAppointments} rendez-vous, ${result.importedInvoices} facture(s), ${result.importedContacts} contact(s), ${result.importedDeposits} remise(s), ${result.importedExpenses} dépense(s), ${result.importedSettings} paramètre(s) du cabinet, ${result.updatedRelatedPeople} lien(s) de parenté.${listingNote}`
+        `${mode === 'complete' ? `Complément WebOsteo terminé: ${result.updatedPatients} fiche(s) complétée(s), ` : 'Import WebOsteo terminé: '}${result.importedPatients} patient(s), ${result.importedConsultations} consultation(s), ${result.importedAppointments} rendez-vous, ${result.importedInvoices} facture(s), ${result.importedContacts} contact(s), ${result.importedDeposits} remise(s), ${result.importedExpenses} dépense(s), ${result.importedSettings} paramètre(s) du cabinet, ${result.updatedRelatedPeople} lien(s) de parenté.${listingNote}`
       );
     } catch (error) {
       if (error instanceof HttpErrorResponse) {
