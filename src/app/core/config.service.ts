@@ -37,8 +37,4 @@ export class ConfigService {
   getVersion(): string {
     return this.config()?.version ?? '0.0.2';
   }
-
-  getFullTitle(): string {
-    return `${this.getAppName()} v${this.getVersion()}`;
-  }
 }
