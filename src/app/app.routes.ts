@@ -8,11 +8,13 @@ const confirmSettingsLeave = (page: { confirmLeave(): boolean }) => page.confirm
 export const routes: Routes = [
   {
     path: 'installation',
+    title: 'Installation',
     canActivate: [setupRequiredGuard],
     loadComponent: () => import('./features/setup/installation.page').then((m) => m.InstallationPage)
   },
   {
     path: 'login',
+    title: 'Connexion',
     canActivate: [guestGuard],
     loadComponent: () => import('./features/login/login.page').then((m) => m.LoginPage)
   },

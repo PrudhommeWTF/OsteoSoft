@@ -26,12 +26,14 @@ test.describe.serial('Installation initiale et connexion', () => {
     // Le cabinet existe desormais : l'installation redirige vers la connexion.
     await page.goto('/installation');
     await expect(page).toHaveURL(/\/login$/);
+    await expect(page).toHaveTitle('Connexion - OsteoSoft');
   });
 
   test('la connexion admin mene au tableau de bord', async ({ page }) => {
     await login(page, { password: ADMIN_PASSWORD });
 
     await expect(page).toHaveURL(/\/accueil$/);
+    await expect(page).toHaveTitle('Accueil - OsteoSoft');
     // Un element de coquille authentifiee doit etre present (navigation laterale).
     await expect(page.getByRole('navigation')).toBeVisible();
   });
