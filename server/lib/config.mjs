@@ -61,8 +61,10 @@ export function loadServerConfig(env = process.env, { cwd = process.cwd() } = {}
     ? env.JWT_SECRET
     : DEV_JWT_SECRET;
 
-  return {
+  const config = {
     deployment,
+    // Réglages imposés par le mode hosted (noms seulement, journalisés au démarrage).
+    forcedSettings: /** @type {string[]} */ ([]),
     port: Number(env.API_PORT ?? 4199),
     dataDir,
     dbPath: path.resolve(dataDir, 'osteo.db'),
@@ -127,6 +129,26 @@ export function loadServerConfig(env = process.env, { cwd = process.cwd() } = {}
     // soit 10 ans apres la majorite).
     patientRetentionMinorUntilAge: Number(env.PATIENT_RETENTION_MINOR_UNTIL_AGE ?? 28)
   };
+
+  if (deployment === 'hosted') {
+    // Offre hébergée : l'exploitant met à jour et sert en HTTPS derrière son proxy ;
+    // ces réglages ne dépendent pas des autres variables.
+    config.updateCheckEnabled = false;
+    config.selfUpdateRefusal = 'false';
+    config.forceHttpsUpgrade = true;
+    if (config.trustedProxies === false) config.trustedProxies = 1;
+    config.allowRemoteSetup = false;
+    config.forcedSettings = [
+      'UPDATE_CHECK=false',
+      'OSTEOSOFT_SELF_UPDATE=false',
+      'FORCE_HTTPS=true',
+      `TRUST_PROXY=${config.trustedProxies === 1 ? 'true' : config.trustedProxies}`,
+      'ALLOW_REMOTE_SETUP=false',
+      'OSTEOSOFT_DATA_KEY lue depuis l\'environnement uniquement (aucune écriture dans .env)'
+    ];
+  }
+
+  return config;
 }
 
 /**
