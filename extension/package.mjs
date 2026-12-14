@@ -72,7 +72,8 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     ], { stdio: 'inherit' });
     const target = path.join(out, 'osteosoft-doctolib-safari.zip');
     fs.rmSync(target, { force: true });
-    execFileSync('ditto', ['-c', '-k', '--keepParent', path.join(build, 'Build/Products/Release', `${name}.app`), target]);
+    // L'app porte le nom affiché de l'extension ; le projet Xcode garde son nom d'origine.
+    execFileSync('ditto', ['-c', '-k', '--keepParent', path.join(build, 'Build/Products/Release', 'OsteoSoft Integrations.app'), target]);
     fs.rmSync(build, { recursive: true, force: true });
     console.log('Safari : public/downloads/osteosoft-doctolib-safari.zip');
   }
