@@ -5275,7 +5275,10 @@ app.get('/api/config', publicEndpointLimiter, (_req, res) => {
   const appName = db.prepare('SELECT value FROM config WHERE key = ?').get('app_name');
   res.json({
     app_name: appName?.value ?? 'OsteoSoft',
-    version: APP_VERSION
+    version: APP_VERSION,
+    // Durées de conservation appliquées aux dossiers, reprises par la fiche RGPD du cabinet.
+    patient_retention_years: PATIENT_RETENTION_YEARS,
+    patient_retention_minor_until_age: PATIENT_RETENTION_MINOR_UNTIL_AGE
   });
 });
 

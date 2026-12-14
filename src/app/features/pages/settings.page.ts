@@ -6,6 +6,8 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
 import { ApiService, SmtpAccount, SmtpSecurity } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
+import { ConfigService } from '../../core/config.service';
+import { PdfBuilderService } from '../../core/pdf-builder.service';
 import { BsTooltipDirective } from '../../core/bs-tooltip.directive';
 import { UpdatePanelComponent } from '../updates/update-panel.component';
 import { ProfilePage } from './profile.page';
@@ -203,6 +205,8 @@ Je vous remercie par avance, et vous prie d'agréer mes sincères salutations.`;
 export class SettingsPage implements OnDestroy {
   private readonly fb = inject(FormBuilder);
   private readonly api = inject(ApiService);
+  private readonly config = inject(ConfigService);
+  private readonly pdfBuilder = inject(PdfBuilderService);
   private readonly auth = inject(AuthService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
@@ -505,6 +509,8 @@ export class SettingsPage implements OnDestroy {
   readonly webosteoImportResult = signal<WebosteoImportResult | null>(null);
   readonly webosteoTargetOfficeId = signal<number | null>(null);
   readonly webosteoImportConfirmOpen = signal(false);
+  readonly isBuildingPrivacyNotice = signal(false);
+  readonly privacyNoticeError = signal('');
   // « replace » efface le cabinet avant l'import ; « complete » ajoute seulement ce qui manque.
   readonly webosteoImportMode = signal<'replace' | 'complete'>('replace');
 
@@ -1174,7 +1180,7 @@ export class SettingsPage implements OnDestroy {
   readonly navItems: SettingsNavItem[] = [
     { id: 'overview', group: 'general', label: 'Vue d\'ensemble', icon: 'fa-solid fa-compass', hint: 'Où se trouve chaque réglage, et ce qu\'il reste à terminer.', keywords: 'accueil sommaire', sections: ['overview'] },
     { id: 'offices', group: 'general', label: 'Mes cabinets', icon: 'fa-solid fa-building', hint: 'Ajouter, ouvrir ou supprimer un cabinet.', keywords: 'cabinet créer nouveau lieu', sections: ['offices'] },
-    { id: 'office-identity', group: 'office', label: 'Identité et coordonnées', icon: 'fa-solid fa-id-card', hint: 'Nom, logo, adresse, téléphones, e-mail, durée des séances.', keywords: 'fax site web pays devise email mail', sections: ['offices'], officeTabs: ['general', 'contact-details'] },
+    { id: 'office-identity', group: 'office', label: 'Identité et coordonnées', icon: 'fa-solid fa-id-card', hint: 'Nom, logo, adresse, téléphones, e-mail, durée des séances.', keywords: 'fax site web pays devise email mail rgpd données personnelles information patients cnil', sections: ['offices'], officeTabs: ['general', 'contact-details'] },
     { id: 'office-agenda', group: 'office', label: 'Horaires et agenda', icon: 'fa-solid fa-calendar-days', hint: 'Jours et heures d\'ouverture, agenda du cabinet.', keywords: 'ouverture calendrier rendez-vous planning', sections: ['offices'], officeTabs: ['agendas'] },
     { id: 'office-consultations', group: 'office', label: 'Consultations', icon: 'fa-solid fa-stethoscope', hint: 'Motifs proposés selon le profil du patient.', keywords: 'motif profil adulte enfant nourrisson', sections: ['offices'], officeTabs: ['consultation-reasons'] },
     { id: 'office-billing', group: 'office', label: 'Factures et paiements', icon: 'fa-solid fa-file-invoice', hint: 'Tarifs, moyens de paiement, numérotation, modèle de facture.', keywords: 'prestation prix tva chèque espèces carte mutuelle sécurité sociale numéro', sections: ['offices'], officeTabs: ['billing'] },
@@ -6492,6 +6498,44 @@ export class SettingsPage implements OnDestroy {
       this.selectedListingFileBase64.set('');
       this.selectedListingFileName.set('');
       this.dataManagementError.set('Impossible de lire l\'export « liste patients ».');
+    }
+  }
+
+  /**
+   * Fiche d'information RGPD du cabinet ouvert, avec les coordonnées saisies (même non
+   * enregistrées). « print » l'ouvre dans un onglet qui lance l'impression, sinon téléchargement.
+   */
+  async generatePrivacyNotice(mode: 'print' | 'download'): Promise<void> {
+    if (this.isBuildingPrivacyNotice()) return;
+    // Onglet ouvert avant toute attente, sinon le navigateur le bloque comme une fenêtre surgissante.
+    const printWindow = mode === 'print' ? window.open('about:blank', '_blank') : null;
+    this.isBuildingPrivacyNotice.set(true);
+    this.privacyNoticeError.set('');
+    try {
+      const saved = this.offices().find((office) => office.id === this.editingOfficeId()) ?? null;
+      const office = { ...saved, ...this.officeForm.getRawValue() } as Office;
+      const profile = await this.api.getMyUserProfile().catch(() => null);
+      const config = this.config.config();
+      const blob = this.pdfBuilder.buildOfficePrivacyNoticePdfBlob(office, profile, {
+        years: config?.patient_retention_years ?? 10,
+        minorUntilAge: config?.patient_retention_minor_until_age ?? 28
+      }, { autoPrint: mode === 'print' });
+      const url = URL.createObjectURL(blob);
+      if (mode === 'print') {
+        if (printWindow) printWindow.location.href = url;
+        else window.open(url, '_blank');
+      } else {
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = 'fiche_rgpd_cabinet.pdf';
+        link.click();
+      }
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch {
+      if (printWindow && !printWindow.closed) printWindow.close();
+      this.privacyNoticeError.set('La fiche RGPD n\'a pas pu être générée. Réessayez.');
+    } finally {
+      this.isBuildingPrivacyNotice.set(false);
     }
   }
 

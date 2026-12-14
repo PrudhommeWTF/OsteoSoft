@@ -614,36 +614,11 @@ export class PdfBuilderService {
   }
 
   /**
-   * Builds the GDPR consent form PDF. Identical content in both patient-create and
-   * patient-detail pages; centralised here to avoid duplication.
+   * En-tête d'identité du cabinet (nom, praticien, adresse, contact) des documents patients.
+   * Renvoie l'intitulé du cabinet et la position sous l'en-tête.
    */
-  buildConsentFormPdfBlob(office: Office | null, profile: MyUserProfile | null, patientName = ''): Blob {
-    const pdf = new jsPDF({ unit: 'mm', format: 'a4' });
-    const margin = PDF_MARGIN;
-    const pageWidth = pdf.internal.pageSize.getWidth();
-    const pageHeight = pdf.internal.pageSize.getHeight();
-    const contentWidth = pageWidth - margin * 2;
-    let y = margin;
-
-    const writeLine = (text: string, fontSize = 10, bold = false, spacingAfter = 5): void => {
-      pdf.setFont('helvetica', bold ? 'bold' : 'normal');
-      pdf.setFontSize(fontSize);
-      const lines = pdf.splitTextToSize(this.normalizeMultilineText(text), contentWidth) as string[];
-      if (y + lines.length * 5 > pageHeight - margin) {
-        pdf.addPage();
-        y = margin;
-      }
-      pdf.text(lines, margin, y);
-      y += lines.length * 5 + spacingAfter;
-    };
-
-    const drawRule = (spacingAfter = 5): void => {
-      pdf.setDrawColor(200, 210, 220);
-      pdf.line(margin, y, pageWidth - margin, y);
-      y += spacingAfter;
-    };
-
-    // ── Cabinet header ────────────────────────────────────────
+  private writeOfficeIdentityHeader(pdf: jsPDF, office: Office | null, profile: MyUserProfile | null, margin: number, startY: number): { y: number; officeHeading: string; practitioner: string; suffix: string; addressLine: string; officeContact: string } {
+    let y = startY;
     const officeName = String(office?.name ?? '').trim() || 'Cabinet';
     const officeHeading = officeName.toLowerCase().startsWith('cabinet')
       ? officeName
@@ -681,6 +656,138 @@ export class PdfBuilderService {
       y += 5;
     }
     y += 2;
+
+    return { y, officeHeading, practitioner, suffix, addressLine, officeContact };
+  }
+
+  /**
+   * Fiche d'information RGPD du cabinet, à afficher en salle d'attente ou à remettre aux
+   * patients (articles 13 et 14 du RGPD). La durée de conservation est celle appliquée par
+   * le serveur. autoPrint : le lecteur PDF ouvre la fenêtre d'impression.
+   */
+  buildOfficePrivacyNoticePdfBlob(
+    office: Office | null,
+    profile: MyUserProfile | null,
+    retention: { years: number; minorUntilAge: number },
+    options: { autoPrint?: boolean } = {}
+  ): Blob {
+    const pdf = new jsPDF({ unit: 'mm', format: 'a4' });
+    const margin = PDF_MARGIN;
+    const pageWidth = pdf.internal.pageSize.getWidth();
+    const pageHeight = pdf.internal.pageSize.getHeight();
+    const contentWidth = pageWidth - margin * 2;
+
+    const header = this.writeOfficeIdentityHeader(pdf, office, profile, margin, margin);
+    let y = header.y;
+    pdf.setDrawColor(200, 210, 220);
+    pdf.line(margin, y, pageWidth - margin, y);
+    y += 8;
+
+    pdf.setFont('helvetica', 'bold');
+    pdf.setFontSize(16);
+    pdf.text('Protection de vos données personnelles', pageWidth / 2, y, { align: 'center' });
+    y += 6;
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(9.5);
+    pdf.text('Information des patients du cabinet (RGPD)', pageWidth / 2, y, { align: 'center' });
+    y += 9;
+
+    const section = (title: string, text: string): void => {
+      pdf.setFontSize(9.5);
+      const lines = pdf.splitTextToSize(this.normalizeMultilineText(text), contentWidth) as string[];
+      if (y + 6 + lines.length * 4.4 > pageHeight - 16) {
+        pdf.addPage();
+        y = margin;
+      }
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(10.5);
+      pdf.text(title, margin, y);
+      y += 5;
+      pdf.setFont('helvetica', 'normal');
+      pdf.setFontSize(9.5);
+      pdf.text(lines, margin, y);
+      y += lines.length * 4.4 + 4;
+    };
+
+    const controller = [header.practitioner, header.practitioner && header.suffix, header.officeHeading].filter(Boolean).join(', ');
+    const contact = [header.addressLine, header.officeContact].filter(Boolean).join(' — ');
+    section('Qui est responsable de vos données ?',
+      `${controller}${contact ? ` (${contact})` : ''}. C'est à cette adresse que vous pouvez poser vos questions et exercer vos droits.`);
+    section('Pourquoi vos données sont-elles collectées ?',
+      'Pour assurer votre suivi ostéopathique : tenue de votre dossier, prise et rappel de rendez-vous, facturation et ' +
+      'comptabilité du cabinet, et, avec votre accord, échanges avec les professionnels de santé qui vous suivent.');
+    section('Sur quel fondement ?',
+      'Le contrat de soins qui nous lie (article 6.1.b du RGPD), les obligations légales du cabinet, notamment comptables ' +
+      '(article 6.1.c), et la prise en charge de votre santé par un professionnel tenu au secret (article 9.2.h). ' +
+      'Votre consentement est recueilli lors de l\'ouverture de votre dossier ; vous pouvez le retirer à tout moment.');
+    section('Quelles données ?',
+      '• Identité : nom, prénom, date de naissance, sexe\n' +
+      '• Coordonnées : adresse, téléphone, adresse e-mail\n' +
+      '• Santé : antécédents, motifs de consultation, comptes rendus\n' +
+      '• Administratives : numéro de sécurité sociale, mutuelle, factures et règlements');
+    section('Qui peut y accéder ?',
+      'Les praticiens du cabinet et les personnes qu\'ils habilitent, chacun pour ce que sa mission exige. Avec votre accord, ' +
+      'les professionnels de santé que vous désignez, comme votre médecin traitant. Vos données ne sont ni vendues ni cédées.');
+    section('Combien de temps sont-elles conservées ?',
+      `${retention.years} ans après votre dernière consultation. Pour un patient mineur, au moins jusqu'à ses ${retention.minorUntilAge} ans. ` +
+      'Elles sont ensuite supprimées ou rendues anonymes.');
+    section('Comment sont-elles protégées ?',
+      'Elles sont enregistrées dans le logiciel de gestion du cabinet : données sensibles chiffrées, accès réservé aux ' +
+      'comptes autorisés, consultations et modifications tracées, sauvegardes chiffrées.');
+    section('Quels sont vos droits ?',
+      'Vous pouvez accéder à vos données et en obtenir une copie, les faire rectifier, en demander l\'effacement ou la ' +
+      'limitation dans le respect des durées de conservation obligatoires, vous opposer à leur traitement, les récupérer dans ' +
+      'un format lisible (portabilité) et retirer votre consentement. Adressez votre demande au cabinet : une réponse vous ' +
+      'sera apportée dans un délai d\'un mois.\n' +
+      'Si vous estimez que vos droits ne sont pas respectés, vous pouvez saisir la CNIL (www.cnil.fr).');
+
+    pdf.setDrawColor(200, 210, 220);
+    pdf.line(margin, pageHeight - 10, pageWidth - margin, pageHeight - 10);
+    pdf.setFont('helvetica', 'normal');
+    pdf.setFontSize(7.5);
+    const today = new Date().toLocaleDateString('fr-FR');
+    pdf.text(`Fiche mise à jour le ${today} — ${header.officeHeading}`, pageWidth / 2, pageHeight - 5, { align: 'center' });
+
+    if (options.autoPrint) {
+      pdf.autoPrint();
+    }
+    return pdf.output('blob');
+  }
+
+  /**
+   * Builds the GDPR consent form PDF. Identical content in both patient-create and
+   * patient-detail pages; centralised here to avoid duplication.
+   */
+  buildConsentFormPdfBlob(office: Office | null, profile: MyUserProfile | null, patientName = ''): Blob {
+    const pdf = new jsPDF({ unit: 'mm', format: 'a4' });
+    const margin = PDF_MARGIN;
+    const pageWidth = pdf.internal.pageSize.getWidth();
+    const pageHeight = pdf.internal.pageSize.getHeight();
+    const contentWidth = pageWidth - margin * 2;
+    let y = margin;
+
+    const writeLine = (text: string, fontSize = 10, bold = false, spacingAfter = 5): void => {
+      pdf.setFont('helvetica', bold ? 'bold' : 'normal');
+      pdf.setFontSize(fontSize);
+      const lines = pdf.splitTextToSize(this.normalizeMultilineText(text), contentWidth) as string[];
+      if (y + lines.length * 5 > pageHeight - margin) {
+        pdf.addPage();
+        y = margin;
+      }
+      pdf.text(lines, margin, y);
+      y += lines.length * 5 + spacingAfter;
+    };
+
+    const drawRule = (spacingAfter = 5): void => {
+      pdf.setDrawColor(200, 210, 220);
+      pdf.line(margin, y, pageWidth - margin, y);
+      y += spacingAfter;
+    };
+
+    // ── Cabinet header ────────────────────────────────────────
+    const header = this.writeOfficeIdentityHeader(pdf, office, profile, margin, y);
+    const officeHeading = header.officeHeading;
+    y = header.y;
     drawRule(6);
 
     // ── Title ─────────────────────────────────────────────────

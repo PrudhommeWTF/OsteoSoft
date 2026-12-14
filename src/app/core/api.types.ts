@@ -958,6 +958,9 @@ export type StatisticsPayload = {
 export type AppConfig = {
   app_name: string;
   version: string;
+  // Durées de conservation des dossiers patients appliquées par le serveur.
+  patient_retention_years?: number;
+  patient_retention_minor_until_age?: number;
 };
 
 export type ChangelogEntry = {

@@ -51,6 +51,15 @@ test('parametres : vue d ensemble, recherche, cabinet ouvert dans la page, exten
   await page.getByRole('navigation', { name: 'Rubriques des paramètres' }).getByRole('button', { name: 'Identité et coordonnées' }).click();
   await expect(page.locator('#office-city')).toHaveValue('Rennes');
 
+  // Fiche RGPD du cabinet : générée avec les coordonnées du cabinet.
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Télécharger le PDF' }).click();
+  const pdf = await download;
+  expect(pdf.suggestedFilename()).toBe('fiche_rgpd_cabinet.pdf');
+  const content = readFileSync(await pdf.path()).toString('latin1');
+  expect(content).toContain('Protection de vos donn');
+  expect(content).toContain('Rennes');
+
   // Administration d'un cabinet (comptes non administrateurs) : meme menu, sans recherche ni compte.
   await page.goto('/administration-cabinet');
   const officeMenu = page.getByRole('navigation', { name: 'Rubriques des paramètres' });
