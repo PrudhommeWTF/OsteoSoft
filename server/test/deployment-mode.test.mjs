@@ -3,10 +3,12 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync } from 'node:fs';
-import { join } from 'node:path';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import Database from 'better-sqlite3';
+import { join, resolve } from 'node:path';
 import { loadServerConfig } from '../lib/config.mjs';
-import { startTestServer, setupCleanInstance, DEFAULT_ADMIN_PASSWORD } from './helpers/harness.mjs';
+import { startTestServer, setupCleanInstance, downloadBackup, DEFAULT_ADMIN_PASSWORD } from './helpers/harness.mjs';
 
 describe('OSTEOSOFT_DEPLOYMENT', () => {
   test('absent ou vide : selfhosted', () => {
@@ -103,6 +105,58 @@ describe('mode hosted : réglages d exploitation imposés', () => {
       assert.equal(existsSync(join(server.dir, '.env')), false, 'aucun fichier .env créé');
     } finally {
       await server.stop();
+    }
+  });
+});
+
+describe('OSTEOSOFT_DATA_DIR', () => {
+  test('sans le réglage, le dossier reste server/data', () => {
+    for (const env of [{}, { OSTEOSOFT_DATA_DIR: '  ' }]) {
+      const cfg = loadServerConfig(env, { cwd: '/app' });
+      assert.equal(cfg.dataDir, resolve('/app', 'server/data'));
+      assert.equal(cfg.dbPath, resolve('/app', 'server/data', 'osteo.db'));
+    }
+  });
+
+  test('le réglage choisit le dossier, absolu ou relatif au dossier de lancement', () => {
+    assert.equal(loadServerConfig({ OSTEOSOFT_DATA_DIR: '/srv/osteo' }, { cwd: '/app' }).dbPath, resolve('/srv/osteo', 'osteo.db'));
+    assert.equal(loadServerConfig({ OSTEOSOFT_DATA_DIR: 'donnees' }, { cwd: '/app' }).dataDir, resolve('/app', 'donnees'));
+  });
+
+  test('base, sauvegarde, restauration, documents et mises à jour utilisent ce dossier', async () => {
+    const dataDir = mkdtempSync(join(tmpdir(), 'osteosoft-data-dir-'));
+    const server = await startTestServer({ env: { OSTEOSOFT_DATA_DIR: dataDir } });
+    try {
+      assert.ok(existsSync(join(dataDir, 'osteo.db')), 'base créée dans le dossier choisi');
+      assert.equal(existsSync(join(server.dir, 'server', 'data')), false, 'rien dans server/data');
+
+      const { client } = await setupCleanInstance(server.baseUrl);
+      const created = await client.post('/api/patients', { sex: 'Femme', lastName: 'MARTIN', firstName: 'Camille', birthDate: '1990-01-01' });
+      assert.equal(created.status, 201, JSON.stringify(created.body));
+      const patientId = created.body.patient.id;
+      const doc = await client.post(`/api/patients/${patientId}/documents`, {
+        fileName: 'bilan.pdf', mimeType: 'application/pdf', contentBase64: Buffer.from('%PDF-1.4 bilan').toString('base64')
+      });
+      assert.ok(doc.status < 300, JSON.stringify(doc.body));
+
+      const countIn = (/** @type {string} */ table) => {
+        const db = new Database(join(dataDir, 'osteo.db'), { readonly: true });
+        try { return db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n; } finally { db.close(); }
+      };
+      assert.deepEqual([countIn('patients'), countIn('patient_documents')], [1, 1], 'patient et document dans la base du dossier choisi');
+
+      // État des mises à jour : lu dans ce même dossier.
+      assert.equal((await client.get('/api/system/update')).status, 200);
+
+      // Sauvegarde puis restauration : lues et écrites dans la base du dossier choisi.
+      const backup = await downloadBackup(client);
+      const restore = await client.post('/api/data-management/restore', backup);
+      assert.equal(restore.status, 200, JSON.stringify(restore.body));
+      assert.deepEqual([countIn('patients'), countIn('patient_documents')], [1, 1], 'données restaurées dans ce dossier');
+      assert.equal(existsSync(join(server.dir, 'server', 'data')), false, 'toujours rien dans server/data');
+    } finally {
+      await server.stop();
+      rmSync(dataDir, { recursive: true, force: true });
     }
   });
 });

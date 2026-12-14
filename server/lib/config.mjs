@@ -52,7 +52,9 @@ function readDeploymentMode(env) {
  */
 export function loadServerConfig(env = process.env, { cwd = process.cwd() } = {}) {
   const deployment = readDeploymentMode(env);
-  const dataDir = path.resolve(cwd, 'server/data');
+  // Dossier des données (base SQLite, état des mises à jour). Sans OSTEOSOFT_DATA_DIR :
+  // server/data, comme toujours. Un chemin relatif part du dossier de lancement.
+  const dataDir = path.resolve(cwd, String(env.OSTEOSOFT_DATA_DIR ?? '').trim() || 'server/data');
 
   // Une clé JWT vide ou faite d'espaces est traitée comme absente : elle retombe
   // sur la sentinelle de développement (que la garde rejette ensuite) plutôt que
