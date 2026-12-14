@@ -302,3 +302,27 @@ export function inferConsultationType(/** @type {any} */ reason) {
   }
   return 'Consultation';
 }
+
+/** Nom posé par la reprise WebOsteo quand le nom de famille n'a pu être lu (chiffré dans la sauvegarde). */
+export const UNDECIPHERED_NAME = '[Non dechiffre]';
+
+/**
+ * Nom et prénom d'un patient. Le nom complet est rangé « NOM Prénom » ; un nom composé
+ * (« DE LA FONTAINE ») ne se laisse pas recouper au premier espace, d'où les deux parties
+ * gardées dans les notes. Elles ne servent que si elles redonnent bien le nom complet
+ * (sinon : fiche plus ancienne, ou nom modifié ailleurs), auquel cas on coupe au premier espace.
+ */
+export function splitPatientName(/** @type {any} */ fullName, /** @type {any} */ notes) {
+  const full = String(fullName ?? '').trim();
+  const last = typeof notes?.lastName === 'string' ? notes.lastName.trim() : '';
+  const first = typeof notes?.firstName === 'string' ? notes.firstName.trim() : '';
+  if (last && `${last} ${first}`.trim() === full) return { lastName: last, firstName: first };
+  // Le nom de remplacement de la reprise WebOsteo contient lui-même un espace.
+  if (full === UNDECIPHERED_NAME || full.startsWith(`${UNDECIPHERED_NAME} `)) {
+    return { lastName: UNDECIPHERED_NAME, firstName: full.slice(UNDECIPHERED_NAME.length).trim() };
+  }
+  const space = full.indexOf(' ');
+  return space >= 0
+    ? { lastName: full.slice(0, space), firstName: full.slice(space + 1) }
+    : { lastName: full, firstName: '' };
+}

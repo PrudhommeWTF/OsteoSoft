@@ -1322,6 +1322,8 @@ export type WebosteoListingStats = {
 export type WebosteoImportResult = {
   importedUsers: number;
   importedPatients: number;
+  // Patients créés sans nom de famille lisible (chiffré dans la sauvegarde), à compléter.
+  undecipheredPatients?: number;
   importedConsultations: number;
   importedAppointments: number;
   importedInvoices: number;
@@ -1573,3 +1575,12 @@ export type InvoiceTemplateLayout = {
   signature: InvoiceTemplateBlockLayout;
   _global: InvoiceTemplateGlobalSettings;
 } & Record<InvoiceTemplateBlockId, InvoiceTemplateBlockLayout>;
+
+/** Patient repris de WebOsteo dont le nom de famille n'a pas pu être déchiffré. */
+export type WebosteoUndecipheredPatient = {
+  id: number;
+  firstName: string;
+  birthDate: string;
+  city: string;
+  phone: string;
+};

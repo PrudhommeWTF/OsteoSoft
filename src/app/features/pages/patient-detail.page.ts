@@ -2891,20 +2891,8 @@ export class PatientDetailPage implements OnInit, OnDestroy {
   }
 
   formatRelatedPatientLabel(patient: Patient): string {
-    const normalizedFullName = String(patient.fullName ?? '').trim().replace(/\s+/g, ' ');
-    const tokens = normalizedFullName ? normalizedFullName.split(' ') : [];
-
-    let lastName = '';
-    let firstName = '';
-
-    if (tokens.length === 1) {
-      lastName = tokens[0].toUpperCase();
-    } else if (tokens.length > 1) {
-      firstName = tokens.slice(0, -1).join(' ');
-      lastName = tokens[tokens.length - 1].toUpperCase();
-    }
-
-    const namePart = [lastName, firstName].filter(Boolean).join(' ').trim() || normalizedFullName || 'INCONNU';
+    // Le nom est déjà rangé « NOM Prénom » : on l'affiche tel quel, noms composés compris.
+    const namePart = String(patient.fullName ?? '').trim().replace(/\s+/g, ' ') || 'INCONNU';
     const agePart = patient.age === null ? 'Âge inconnu' : `${patient.age}\u00a0ans`;
     return `${namePart} - ${agePart}`;
   }

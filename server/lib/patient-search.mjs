@@ -2,6 +2,8 @@
 // La plupart des champs sont chiffrés en base : le filtrage se fait ici, sur les
 // fiches déchiffrées, après un tri par SQL des critères en clair (facture, séances…).
 
+import { splitPatientName } from './patients.mjs';
+
 const TEXT_FIELDS = /** @type {const} */ ({
   nom: 'lastName',
   prenom: 'firstName',
@@ -132,13 +134,8 @@ export function createPatientSearch(db, decrypt) {
     if (f.deceased && !p.notes.isDeceased) return false;
     if (f.maritalStatus && (p.notes.maritalStatus ?? p.maritalStatus) !== f.maritalStatus) return false;
     if (f.phone && ![p.phone, p.notes.mobilePhone, p.notes.landlinePhone].some((v) => digits(v).includes(f.phone))) return false;
-    // Le nom est rangé « NOM Prénom » : le premier mot est le nom, comme sur la fiche.
-    const space = p.fullName.indexOf(' ');
-    const values = {
-      ...p.notes,
-      lastName: space >= 0 ? p.fullName.slice(0, space) : p.fullName,
-      firstName: space >= 0 ? p.fullName.slice(space + 1) : ''
-    };
+    // Nom et prénom découpés comme sur la fiche (noms composés compris).
+    const values = { ...p.notes, ...splitPatientName(p.fullName, p.notes) };
     for (const [key, term] of Object.entries(f.texts)) {
       if (!fold(values[TEXT_FIELDS[/** @type {keyof typeof TEXT_FIELDS} */ (key)]]).includes(fold(term))) return false;
     }

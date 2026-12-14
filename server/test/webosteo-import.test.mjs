@@ -451,6 +451,9 @@ describe('Import WebOsteo', () => {
     const patientId = openTestDb(server).prepare('SELECT id FROM patients ORDER BY id LIMIT 1').get().id;
     // Saisi dans OsteoSoft depuis le premier import : ne doit pas être écrasé.
     assert.ok((await admin.put(`/api/patients/${patientId}`, { insuranceNumber: 'Mutuelle saisie OsteoSoft' })).status < 300);
+    // Nom de famille saisi à la main (cas d'un nom illisible) : la fiche reste reconnue par son
+    // numéro WebOsteo, au lieu d'être recréée en double avec ses séances.
+    assert.ok((await admin.put(`/api/patients/${patientId}`, { lastName: 'DE LA FONTAINE', firstName: 'Jean' })).status < 300);
     const dbu = new Database(server.dbPath); // écriture : simule une facture restée impayée au premier import
     const unpaid = dbu.prepare("SELECT id FROM invoices WHERE invoice_number = 'WEO-0006'").get().id;
     dbu.prepare("UPDATE invoices SET status = 'impayee' WHERE id = ?").run(unpaid);
@@ -474,9 +477,11 @@ describe('Import WebOsteo', () => {
     assert.match(patient, /"primaryDoctor":"Dr Camille Martin"/, 'champ vide rempli');
     assert.match(patient, /Situation familiale : en couple/, 'ligne ajoutée aux remarques');
     assert.match(patient, /"insuranceNumber":"Mutuelle saisie OsteoSoft"/, 'champ saisi dans OsteoSoft conservé');
+    assert.match(patient, /"lastName":"DE LA FONTAINE","firstName":"Jean"/, 'nom saisi conservé');
     const db = openTestDb(server);
     assert.equal(db.prepare("SELECT status FROM invoices WHERE invoice_number = 'WEO-0006'").get().status, 'payee');
     db.close();
 
   });
+
 });

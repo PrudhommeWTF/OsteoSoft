@@ -102,6 +102,8 @@ import {
   buildDefaultPatientNotes,
   inferConsultationType,
   buildDataImportPatientKey,
+  splitPatientName,
+  UNDECIPHERED_NAME,
   CONSULTATION_SECTION_KEYS
 } from './lib/patients.mjs';
 import { createPatientRecords } from './lib/patient-records.mjs';
@@ -2713,6 +2715,8 @@ function seedDemoInstanceDataForOffice(officeId, options = {}) {
       const childrenCount = Math.floor(seededUnit(patientSeedBase + 17) * 4);
 
       const medicalRecord = {
+        lastName: patient.lastName,
+        firstName: patient.firstName,
         generalRemarks: patient.notes,
         medicalHistory: '',
         consultationNote: '',
@@ -7373,6 +7377,8 @@ app.post('/api/data-management/import', heavyOperationLimiter, authMiddleware, r
         const normalizedRelatedPeople = formatRelatedPeople(parseRelatedPeople(patient.relatedPeople));
 
         const medicalRecord = {
+          lastName,
+          firstName,
           generalRemarks: patient.generalRemarks.trim(),
           medicalHistory: patient.medicalHistory.trim(),
           consultationNote: '',
@@ -7440,7 +7446,7 @@ app.post('/api/data-management/import', heavyOperationLimiter, authMiddleware, r
     if (consultationRows.length > 0) {
       const patientRowsForOffice = db
         .prepare(
-          `SELECT id, cipher_full_name, birth_date
+          `SELECT id, cipher_full_name, cipher_medical_notes, birth_date
            FROM patients
            WHERE is_deleted = 0
              AND office_id = ?`
@@ -7449,13 +7455,12 @@ app.post('/api/data-management/import', heavyOperationLimiter, authMiddleware, r
 
       for (const patientRow of patientRowsForOffice) {
         const fullName = decryptSensitiveField(patientRow.cipher_full_name);
-        const parts = fullName.trim().split(/\s+/).filter(Boolean);
-        if (parts.length === 0) {
+        if (!fullName.trim()) {
           continue;
         }
-
-        const lastName = parts[0] ?? '';
-        const firstName = parts.slice(1).join(' ');
+        let storedNotes = {};
+        try { storedNotes = JSON.parse(decryptSensitiveField(patientRow.cipher_medical_notes)) ?? {}; } catch { storedNotes = {}; }
+        const { lastName, firstName } = splitPatientName(fullName, storedNotes);
         const key = buildDataImportPatientKey(lastName, firstName, String(patientRow.birth_date ?? ''));
         if (!consultationPatientLookup.has(key)) {
           consultationPatientLookup.set(key, Number(patientRow.id));
@@ -8016,6 +8021,42 @@ const { importWebOsteoDatabase } = createWebOsteoImport(db, {
   findOrCreatePrivatePlaceholderPatient,
   addPrimaryDoctorToDirectory,
   CURRENT_CONSENT_FORM_VERSION
+});
+
+// Patients repris de WebOsteo dont le nom de famille n'a pas pu être déchiffré : la personne
+// qui fait l'import le saisit ensuite (PUT /api/patients/:id avec nom et prénom).
+app.get('/api/data-management/webosteo-undeciphered', authMiddleware, requirePermission('manage-data-import'), (req, res) => {
+  const officeId = Number(req.query.officeId);
+  if (!Number.isInteger(officeId) || officeId <= 0) {
+    return res.status(400).json({ message: 'Cabinet invalide' });
+  }
+  if (!new Set(getDataManagementScopedOfficeIds(req.userAccess)).has(officeId)) {
+    return res.status(403).json({ message: 'Acces refuse au cabinet cible' });
+  }
+
+  const patients = [];
+  const rows = db
+    .prepare('SELECT id, cipher_full_name, cipher_medical_notes, birth_date FROM patients WHERE office_id = ? AND is_deleted = 0')
+    .all(officeId);
+  for (const row of rows) {
+    const fullName = decryptSensitiveField(row.cipher_full_name);
+    if (!fullName.startsWith(UNDECIPHERED_NAME)) continue;
+    let notes = {};
+    try { notes = JSON.parse(decryptSensitiveField(row.cipher_medical_notes)) ?? {}; } catch { notes = {}; }
+    const { lastName, firstName } = splitPatientName(fullName, notes);
+    if (lastName !== UNDECIPHERED_NAME) continue;
+    patients.push({
+      id: row.id,
+      firstName,
+      birthDate: row.birth_date ?? '',
+      city: notes.city ?? '',
+      phone: notes.mobilePhone || notes.landlinePhone || ''
+    });
+  }
+  patients.sort((a, b) => a.firstName.localeCompare(b.firstName, 'fr') || a.birthDate.localeCompare(b.birthDate));
+
+  writeAuditLog(req.user.sub, 'READ', 'patients', 'webosteo-undeciphered', { officeId, count: patients.length });
+  return res.json({ patients });
 });
 
 app.post('/api/data-management/webosteo-import', heavyOperationLimiter, authMiddleware, requirePermission('manage-data-import'), async (req, res) => {
@@ -10092,6 +10133,8 @@ app.post('/api/patients', authSessionOrToken, requirePermission('create-patient-
   const normalizedRelatedPeople = formatRelatedPeople(parseRelatedPeople(payload.relatedPeople));
 
   const medicalRecord = {
+    lastName,
+    firstName,
     generalRemarks: payload.generalRemarks.trim(),
     medicalHistory: payload.medicalHistory.trim(),
     consultationNote: payload.consultationNote.trim(),
@@ -10806,9 +10849,7 @@ app.get('/api/patients/:id', authMiddleware, requirePermission('read-patient-rec
   let notes = {};
   try { notes = JSON.parse(decryptSensitiveField(row.cipher_medical_notes)) ?? {}; } catch { notes = {}; }
 
-  const spaceIdx = fullName.indexOf(' ');
-  const lastName = spaceIdx >= 0 ? fullName.slice(0, spaceIdx) : fullName;
-  const firstName = spaceIdx >= 0 ? fullName.slice(spaceIdx + 1) : '';
+  const { lastName, firstName } = splitPatientName(fullName, notes);
 
   writeAuditLog(req.user.sub, 'READ_DETAIL', 'patients', String(id));
 
@@ -11270,19 +11311,23 @@ app.put('/api/patients/:id', authMiddleware, requirePermission('create-patient-r
   const existingRelatedPeople = String(existingNotes.relatedPeople ?? '');
   const data = parsed.data;
   let fullName;
+  /** @type {{ lastName: string, firstName: string } | null} */
+  let nameParts = null;
   if (data.lastName !== undefined || data.firstName !== undefined) {
-    const existingSpaceIdx = existingFullName.indexOf(' ');
-    const existingLast = existingSpaceIdx >= 0 ? existingFullName.slice(0, existingSpaceIdx) : existingFullName;
-    const existingFirst = existingSpaceIdx >= 0 ? existingFullName.slice(existingSpaceIdx + 1) : '';
-    const lastN = (data.lastName ?? existingLast).trim();
-    const firstN = (data.firstName ?? existingFirst).trim();
-    fullName = `${lastN} ${firstN}`.trim();
+    const existingParts = splitPatientName(existingFullName, existingNotes);
+    nameParts = {
+      lastName: (data.lastName ?? existingParts.lastName).trim(),
+      firstName: (data.firstName ?? existingParts.firstName).trim()
+    };
+    fullName = `${nameParts.lastName} ${nameParts.firstName}`.trim();
   } else {
     fullName = data.fullName !== undefined ? data.fullName.trim() : existingFullName;
   }
 
   const updatedNotes = {
     ...existingNotes,
+    // Nom et prénom gardés séparément : un nom composé ne se recoupe pas au premier espace.
+    ...(nameParts ?? {}),
     ...(data.mobilePhone !== undefined && { mobilePhone: data.mobilePhone.trim() }),
     ...(data.landlinePhone !== undefined && { landlinePhone: data.landlinePhone.trim() }),
     ...(data.email !== undefined && { email: data.email.trim() }),
