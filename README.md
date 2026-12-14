@@ -104,7 +104,11 @@ docker compose up -d --build
 
 Ouvrez l'application dans votre navigateur : l'assistant d'installation se lance tout seul. Il propose de créer votre cabinet, de reprendre une sauvegarde WebOsteo ou de charger une instance de démonstration avec des données fictives.
 
-L'assistant ne sait pas encore restaurer une sauvegarde OsteoSoft. Pour reprendre une sauvegarde sur une nouvelle installation, créez d'abord le cabinet avec l'assistant, puis restaurez-la depuis Paramètres → Sauvegardes.
+L'assistant ne sait pas encore restaurer une sauvegarde OsteoSoft. Pour reprendre une sauvegarde sur une nouvelle installation :
+
+1. Démarrez la nouvelle installation avec la même clé `OSTEOSOFT_DATA_KEY` que l'ancienne. Les données des patients sont chiffrées avec cette clé : sans elle, une sauvegarde chiffrée est refusée et une sauvegarde simple resterait illisible.
+2. Créez un cabinet avec l'assistant, pour pouvoir vous connecter.
+3. Restaurez la sauvegarde depuis Paramètres → Sauvegardes. Elle remplace tout le contenu de la nouvelle installation, y compris le cabinet et le compte créés à l'étape 2.
 
 Le guide complet (variables d'environnement, clé de chiffrement, sauvegardes, dépannage) est dans [INSTALLATION.md](INSTALLATION.md).
 
