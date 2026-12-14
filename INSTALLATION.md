@@ -36,6 +36,17 @@ node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
 
 > ⚠️ **Sécurité** : ne jamais inclure `OSTEOSOFT_DATA_KEY` dans une sauvegarde. Conservez-la dans un gestionnaire de secrets séparé (Vault, Bitwarden Secrets, variable d'environnement système chiffrée).
 
+### Mode de déploiement et dossier des données
+
+- `OSTEOSOFT_DEPLOYMENT` : `selfhosted` (défaut) ou `hosted`. Laissez-le absent ou à `selfhosted` pour toute installation chez vous (Docker, LXC Proxmox, Node) : rien ne change. `hosted` est **réservé à l'offre hébergée**. Il impose, quelles que soient les autres variables :
+  - pas de vérification ni d'installation de mise à jour depuis l'interface (`UPDATE_CHECK` et `OSTEOSOFT_SELF_UPDATE` ignorés) ;
+  - `FORCE_HTTPS` et `TRUST_PROXY` actifs ;
+  - `ALLOW_REMOTE_SETUP` ignoré : l'assistant de premier démarrage reste fermé à distance ;
+  - `OSTEOSOFT_DATA_KEY` fournie par l'environnement, sinon refus de démarrer ; rien n'est écrit dans `.env`.
+
+  Le mode actif et les réglages imposés sont écrits dans le journal au démarrage. Toute autre valeur bloque le démarrage.
+- `OSTEOSOFT_DATA_DIR` : dossier des données (base SQLite, état des mises à jour). Défaut : `server/data`. Un chemin relatif part du dossier de lancement. En Docker, montez le volume sur ce dossier. **Ne le changez pas sur une installation LXC Proxmox** : la mise à jour en un clic y attend `server/data`.
+
 ## Option A - Installation locale Node.js
 
 1. Installer les dépendances:
