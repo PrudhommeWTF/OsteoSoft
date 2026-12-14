@@ -2618,6 +2618,30 @@
                               />
                             </div>
                           </div>
+
+                          @if (isEditingOffice()) {
+                            <section class="border rounded p-3 mt-4" aria-labelledby="office-privacy-notice-title">
+                              <h3 id="office-privacy-notice-title" class="h6 mb-1">
+                                <i class="fa-solid fa-user-shield me-2 text-secondary" aria-hidden="true"></i>Fiche RGPD du cabinet
+                              </h3>
+                              <p class="small text-secondary mb-3">
+                                L'information que le RGPD vous demande de donner à vos patients&nbsp;: qui traite leurs données, pourquoi, combien de temps et
+                                comment exercer leurs droits. À afficher en salle d'attente ou à remettre au patient. Elle reprend le nom, l'adresse et les
+                                coordonnées ci-dessus, et votre nom tel qu'il figure dans votre compte.
+                              </p>
+                              <div class="d-flex flex-wrap gap-2">
+                                <button type="button" class="btn btn-primary btn-sm" [disabled]="isBuildingPrivacyNotice()" (click)="generatePrivacyNotice('print')">
+                                  <i class="fa-solid fa-print me-1" aria-hidden="true"></i>Imprimer la fiche
+                                </button>
+                                <button type="button" class="btn btn-outline-secondary btn-sm" [disabled]="isBuildingPrivacyNotice()" (click)="generatePrivacyNotice('download')">
+                                  <i class="fa-solid fa-file-pdf me-1" aria-hidden="true"></i>Télécharger le PDF
+                                </button>
+                              </div>
+                              @if (privacyNoticeError()) {
+                                <div class="alert alert-danger small py-2 mt-2 mb-0" role="alert">{{ privacyNoticeError() }}</div>
+                              }
+                            </section>
+                          }
                         </div>
                       } @else if (officeModalTab() === 'billing') {
                         <div id="office-tab-billing">
