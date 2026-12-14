@@ -1043,6 +1043,17 @@ export type NewConsultationDraftPayload = {
   draft: NewConsultationDraft | null;
 };
 
+// Contact du carnet d'adresses rapproché du médecin traitant d'un patient.
+export type PrimaryDoctorContact = {
+  id: number;
+  fullName: string;
+  role: string;
+  email: string;
+  mobilePhone: string;
+  landlinePhone: string;
+  city: string;
+};
+
 export type PatientDetail = {
   id: number;
   fullName: string;
@@ -1067,6 +1078,8 @@ export type PatientDetail = {
   occupationOrSchool: string;
   hobbies: string;
   primaryDoctor: string;
+  // Null si aucun contact du carnet ne correspond, ou sans droit de lecture du répertoire.
+  primaryDoctorContact?: PrimaryDoctorContact | null;
   socialSecurityNumber: string;
   insuranceNumber?: string;
   referredBy: string;

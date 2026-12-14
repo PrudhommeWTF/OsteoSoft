@@ -538,6 +538,31 @@
               <div class="pd-info-content">
                 <span>{{ patient()!.primaryDoctor }}</span>
                 <span class="pd-info-label">Médecin traitant</span>
+                @if (patient()!.primaryDoctorContact; as doctor) {
+                  <div class="pd-doctor-contact">
+                    @if (doctor.mobilePhone) {
+                      <a [href]="'tel:' + doctor.mobilePhone" class="pd-info-link tabular-nums" [attr.aria-label]="'Appeler le portable du médecin traitant : ' + doctor.mobilePhone">
+                        <i class="fa-solid fa-mobile-screen me-1" aria-hidden="true"></i>{{ doctor.mobilePhone }}
+                      </a>
+                    }
+                    @if (doctor.landlinePhone) {
+                      <a [href]="'tel:' + doctor.landlinePhone" class="pd-info-link tabular-nums" [attr.aria-label]="'Appeler le fixe du médecin traitant : ' + doctor.landlinePhone">
+                        <i class="fa-solid fa-phone me-1" aria-hidden="true"></i>{{ doctor.landlinePhone }}
+                      </a>
+                    }
+                    @if (doctor.email) {
+                      <a [href]="'mailto:' + doctor.email" class="pd-info-link" [attr.aria-label]="'Écrire au médecin traitant : ' + doctor.email">
+                        <i class="fa-solid fa-envelope me-1" aria-hidden="true"></i>{{ doctor.email }}
+                      </a>
+                    }
+                    @if (!doctor.mobilePhone && !doctor.landlinePhone && !doctor.email) {
+                      <span class="pd-info-empty">Aucune coordonnée dans le répertoire</span>
+                    }
+                    <a routerLink="/repertoire" [queryParams]="{ q: doctor.fullName }" class="pd-info-link small">
+                      {{ doctor.mobilePhone || doctor.landlinePhone || doctor.email ? 'Voir dans le répertoire' : 'Compléter dans le répertoire' }}
+                    </a>
+                  </div>
+                }
               </div>
             </div>
           }
