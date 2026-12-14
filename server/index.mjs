@@ -137,6 +137,7 @@ const app = express();
 // Les noms locaux sont conservés à l'identique via l'aliasing de la déstructuration
 // afin de ne changer aucun site d'appel.
 const {
+  deployment,
   port,
   dataDir,
   dbPath,
@@ -186,6 +187,7 @@ const CURRENT_CONSENT_FORM_VERSION = '1.0';
 // Garde de démarrage : refuse la clé JWT publique de développement hors mode
 // développement, avertit si elle est utilisée en développement.
 assertConfigUsable({ isDevelopment, jwtSecret }, { onWarn: (message) => console.warn(message) });
+console.log(`Mode de déploiement : ${deployment}`);
 
 if (!fs.existsSync(dataDir)) {
   fs.mkdirSync(dataDir, { recursive: true });

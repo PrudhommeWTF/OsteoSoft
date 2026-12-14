@@ -23,12 +23,35 @@ export const SESSION_COOKIE_NAME = 'os_session';
 export const CSRF_COOKIE_NAME = 'os_csrf';
 export const SESSION_COOKIE_PATH = '/';
 
+// Modes de déploiement (OSTEOSOFT_DEPLOYMENT) : « selfhosted », le défaut, pour une
+// installation chez le praticien (Docker, LXC Proxmox) ; « hosted », réservé à
+// l'offre hébergée.
+export const DEPLOYMENT_MODES = ['selfhosted', 'hosted'];
+
+/**
+ * Lit OSTEOSOFT_DEPLOYMENT. Absent ou vide : « selfhosted ». Toute valeur inconnue
+ * fait échouer le démarrage, pour ne jamais tourner dans un mode non voulu.
+ * @param {NodeJS.ProcessEnv} env
+ */
+function readDeploymentMode(env) {
+  const raw = String(env.OSTEOSOFT_DEPLOYMENT ?? '').trim().toLowerCase();
+  if (!raw) return 'selfhosted';
+  if (!DEPLOYMENT_MODES.includes(raw)) {
+    throw new Error(
+      `OSTEOSOFT_DEPLOYMENT="${String(env.OSTEOSOFT_DEPLOYMENT).trim()}" n'est pas une valeur reconnue. ` +
+      `Valeurs possibles : ${DEPLOYMENT_MODES.join(' ou ')} (défaut : selfhosted).`
+    );
+  }
+  return raw;
+}
+
 /**
  * Construit la configuration serveur à partir de l'environnement.
  * @param {NodeJS.ProcessEnv} [env]
  * @param {{ cwd?: string }} [options]
  */
 export function loadServerConfig(env = process.env, { cwd = process.cwd() } = {}) {
+  const deployment = readDeploymentMode(env);
   const dataDir = path.resolve(cwd, 'server/data');
 
   // Une clé JWT vide ou faite d'espaces est traitée comme absente : elle retombe
@@ -39,6 +62,7 @@ export function loadServerConfig(env = process.env, { cwd = process.cwd() } = {}
     : DEV_JWT_SECRET;
 
   return {
+    deployment,
     port: Number(env.API_PORT ?? 4199),
     dataDir,
     dbPath: path.resolve(dataDir, 'osteo.db'),

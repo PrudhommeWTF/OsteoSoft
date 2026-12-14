@@ -75,6 +75,8 @@ export async function startTestServer(options = {}) {
     dir,
     dataKey,
     dbPath: join(dir, 'server', 'data', 'osteo.db'),
+    // Journal du serveur depuis son démarrage (sortie standard et erreurs).
+    logs: () => logs,
     async stop() {
       try { proc.kill('SIGTERM'); } catch {}
       try { rmSync(dir, { recursive: true, force: true }); } catch {}
