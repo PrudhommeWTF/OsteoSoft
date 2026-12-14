@@ -8,7 +8,7 @@ Ce document décrit les options d'installation d'OsteoSoft:
 
 ### Option locale
 
-- Node.js 20+
+- Node.js 22 ou plus
 - npm 10+
 
 ### Option Docker
@@ -99,7 +99,7 @@ cd OsteoSoft/deploy/lxc
 ```
 
 Le script crée le conteneur, y transfère le code (fonctionne aussi pour un
-dépôt privé) puis lance l'installation (Node 20, build, secrets générés,
+dépôt privé) puis lance l'installation (Node 22, build, secrets générés,
 service systemd). L'application est ensuite accessible sur
 `http://<ip-du-lxc>:4199/`. TLS, options réseau, exploitation et sauvegarde :
 voir [`deploy/lxc/README.md`](deploy/lxc/README.md).
