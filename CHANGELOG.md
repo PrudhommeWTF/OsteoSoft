@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [0.4.1-rc.24](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.23...v0.4.1-rc.24) (2026-12-14)
+
+
+### Features
+
+* **serveur:** réglage OSTEOSOFT_DEPLOYMENT, selfhosted par défaut ou hosted ([7a10ce0](https://github.com/PrudhommeWTF/OsteoSoft/commit/7a10ce0))
+* **serveur:** le mode hosted impose les réglages d'exploitation ([62295ec](https://github.com/PrudhommeWTF/OsteoSoft/commit/62295ec))
+* **serveur:** réglage OSTEOSOFT_DATA_DIR pour le dossier des données ([e85dbb0](https://github.com/PrudhommeWTF/OsteoSoft/commit/e85dbb0))
+* **reprise WebOsteo:** liste des patients au nom de famille illisible, avec saisie du nom ([b60efba](https://github.com/PrudhommeWTF/OsteoSoft/commit/b60efba))
+
+### Bug Fixes
+
+* les noms de famille composés ne sont plus coupés au premier espace ([b60efba](https://github.com/PrudhommeWTF/OsteoSoft/commit/b60efba))
+
 ### [0.4.1-rc.23](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.22...v0.4.1-rc.23) (2026-12-14)
 
 
