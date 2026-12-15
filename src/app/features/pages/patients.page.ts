@@ -1,3 +1,4 @@
+import { NgTemplateOutlet } from '@angular/common';
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal } from '@angular/core';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
@@ -48,9 +49,22 @@ const SITUATION_FILTERS: TextFilter[] = [
 const AGE_MAX = 120;
 const frDate = (iso: string): string => iso.split('-').reverse().join('/');
 
+type PatientSortKey = 'patient' | 'age' | 'derniere' | 'prochain';
+const PATIENT_SORT_KEYS: PatientSortKey[] = ['patient', 'age', 'derniere', 'prochain'];
+const DEFAULT_SORT: { key: PatientSortKey; desc: boolean } = { key: 'patient', desc: false };
+type SortColumn = { key: PatientSortKey; label: string; css: string };
+
+/** Valeur comparable d'une colonne, null si elle manque. La dernière visite arrive en jj/mm/aaaa. */
+function sortValue(patient: Patient, key: Exclude<PatientSortKey, 'patient'>): number | string | null {
+  if (key === 'age') return patient.age ?? null;
+  if (key === 'prochain') return patient.nextAppointment || null;
+  const match = /^(\d{2})\/(\d{2})\/(\d{4})/.exec(patient.lastVisit ?? '');
+  return match ? `${match[3]}-${match[2]}-${match[1]}` : null;
+}
+
 @Component({
   selector: 'app-patients-page',
-  imports: [RouterLink, ReactiveFormsModule, DialogFocusDirective, DateRangePickerComponent, DatePickerComponent],
+  imports: [RouterLink, ReactiveFormsModule, NgTemplateOutlet, DialogFocusDirective, DateRangePickerComponent, DatePickerComponent],
   templateUrl: './patients.page.html',
   styleUrl: './patients.page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush
@@ -103,6 +117,11 @@ export class PatientsPage {
   readonly pageSizeOptions = [10, 25, 50, 100];
   readonly pageSize = signal(25);
   readonly currentPage = signal(1);
+  /** Tri du tableau : par nom de patient (A → Z) par défaut. */
+  readonly sort = signal<{ key: PatientSortKey; desc: boolean }>(DEFAULT_SORT);
+  /** Colonnes triables, avant et après la colonne Téléphone. */
+  readonly sortColumnsBeforePhone: SortColumn[] = [{ key: 'patient', label: 'Patient·e', css: 'pat-col-patient' }, { key: 'age', label: 'Âge', css: 'pat-col-age' }];
+  readonly sortColumnsAfterPhone: SortColumn[] = [{ key: 'derniere', label: 'Dernière visite', css: 'pat-col-visit' }, { key: 'prochain', label: 'Prochain rendez-vous', css: 'pat-col-next' }];
   readonly patients = signal<Patient[]>([]);
   // Affichage uniquement : évite de montrer « aucun patient » pendant le chargement
   readonly isLoading = signal(true);
@@ -156,6 +175,11 @@ export class PatientsPage {
       this.pageSize.set(size);
     }
 
+    const [sortKey, sortDir] = (params.get('tri') ?? '').split('-');
+    if (PATIENT_SORT_KEYS.includes(sortKey as PatientSortKey)) {
+      this.sort.set({ key: sortKey as PatientSortKey, desc: sortDir === 'desc' });
+    }
+
     const page = Number(params.get('page'));
     if (Number.isInteger(page) && page > 1) {
       this.currentPage.set(page);
@@ -184,6 +208,7 @@ export class PatientsPage {
         q: this.search().trim() || null,
         page: this.currentPage() > 1 ? this.currentPage() : null,
         parPage: this.pageSize() !== 25 ? this.pageSize() : null,
+        tri: this.sort().key === DEFAULT_SORT.key && !this.sort().desc ? null : `${this.sort().key}${this.sort().desc ? '-desc' : ''}`,
         cabinet: this.isAllOfficesOverride() ? 'tous' : null,
         ...Object.fromEntries(PATIENT_FILTER_KEYS.map((key) => [key, this.filters()[key] || null]))
       },
@@ -277,6 +302,38 @@ export class PatientsPage {
     this.scheduleFilterReload();
   }
 
+  /** Liste triée ; les valeurs manquantes (âge, visite) restent en fin de liste dans les deux sens. */
+  readonly sortedPatients = computed(() => {
+    const { key, desc } = this.sort();
+    const byName = (a: Patient, b: Patient) => a.fullName.localeCompare(b.fullName, 'fr', { sensitivity: 'base', numeric: true });
+    return [...this.filteredPatients()].sort((a, b) => {
+      if (key === 'patient') return desc ? byName(b, a) : byName(a, b);
+      const va = sortValue(a, key);
+      const vb = sortValue(b, key);
+      if (va === null || vb === null) return va === vb ? byName(a, b) : va === null ? 1 : -1;
+      const order = va < vb ? -1 : va > vb ? 1 : 0;
+      return (desc ? -order : order) || byName(a, b);
+    });
+  });
+
+  /** Clic sur un en-tête : trie par cette colonne, ou inverse l'ordre si elle est déjà triée. */
+  toggleSort(key: PatientSortKey): void {
+    this.sort.update((current) => ({ key, desc: current.key === key ? !current.desc : false }));
+    this.currentPage.set(1);
+    this.syncUrl();
+  }
+
+  sortIcon(key: PatientSortKey): string {
+    const { key: active, desc } = this.sort();
+    if (active !== key) return 'fa-solid fa-sort pat-sort-icon';
+    return `fa-solid ${desc ? 'fa-sort-down' : 'fa-sort-up'} pat-sort-icon`;
+  }
+
+  sortLabel(key: PatientSortKey, label: string): string {
+    const { key: active, desc } = this.sort();
+    return active === key ? `${label}, trié par ordre ${desc ? 'décroissant' : 'croissant'}. Inverser le tri` : `Trier par ${label.toLowerCase()}`;
+  }
+
   readonly totalPages = computed(() => Math.max(1, Math.ceil(this.filteredPatients().length / this.pageSize())));
   readonly safeCurrentPage = computed(() => Math.min(this.currentPage(), this.totalPages()));
 
@@ -292,7 +349,7 @@ export class PatientsPage {
   readonly pagedPatients = computed(() => {
     const page = this.safeCurrentPage();
     const size = this.pageSize();
-    return this.filteredPatients().slice((page - 1) * size, page * size);
+    return this.sortedPatients().slice((page - 1) * size, page * size);
   });
 
   setPageSize(size: number): void {

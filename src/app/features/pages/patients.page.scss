@@ -192,6 +192,42 @@ $pat-cols: 2.4fr 1fr 1.4fr 1.3fr 1.1fr 34px;
   color: var(--text-soft);
 }
 
+.pat-sort {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  color: inherit;
+  cursor: pointer;
+  transition: color 0.15s ease;
+
+  &:hover,
+  &.is-active {
+    color: var(--text);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--bs-primary);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+}
+
+.pat-sort-icon {
+  font-size: 10px;
+  opacity: 0.45;
+
+  .is-active & {
+    opacity: 1;
+  }
+}
+
 .pat-row {
   display: grid;
   grid-template-columns: $pat-cols;

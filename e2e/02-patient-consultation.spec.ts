@@ -65,6 +65,16 @@ test.describe.serial('Creation patient et consultation', () => {
     // Le lien est revenu sur la fiche de Camille, vers celle de Louis.
     await expect(page.locator('.pd-related-list a')).toContainText(`Autre${SUFFIX}`, { ignoreCase: true });
 
+    // Liste triée par nom par défaut ; un clic sur l'en-tête inverse l'ordre (gardé dans l'adresse).
+    await page.goto('/patients');
+    await page.locator('input.pat-search-input').fill(SUFFIX);
+    const names = page.locator('.pat-row .pat-name');
+    await expect(names).toHaveCount(2);
+    await expect(names.first()).toContainText(`Autre${SUFFIX}`, { ignoreCase: true });
+    await page.getByRole('button', { name: /^Patient·e, trié par ordre croissant/ }).click();
+    await expect(names.first()).toContainText(LAST_NAME, { ignoreCase: true });
+    await expect(page).toHaveURL(/tri=patient-desc/);
+
     // Recherche avancée : décocher « Femme » et « Indéterminé » garde Louis et écarte Camille.
     await page.goto('/patients');
     await page.locator('input.pat-search-input').fill(SUFFIX);
