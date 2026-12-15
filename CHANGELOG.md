@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [0.4.1-rc.26](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.25...v0.4.1-rc.26) (2026-12-15)
+
+
+### Features
+
+* **sécurité:** sessions révocables côté serveur, bouton « Déconnecter mes autres sessions » ([28a70d5](https://github.com/PrudhommeWTF/OsteoSoft/commit/28a70d5))
+* **sécurité:** mot de passe oublié par e-mail (lien de 15 minutes à usage unique) ([28a70d5](https://github.com/PrudhommeWTF/OsteoSoft/commit/28a70d5))
+* **sécurité:** invitation par e-mail des nouveaux utilisateurs (lien de 72 heures) ([28a70d5](https://github.com/PrudhommeWTF/OsteoSoft/commit/28a70d5))
+* **paramètres:** conseil d'ajouter un second administrateur ([28a70d5](https://github.com/PrudhommeWTF/OsteoSoft/commit/28a70d5))
+* **hébergé:** interface en mode hébergé et création d'un cabinet par script ([6a0f77c](https://github.com/PrudhommeWTF/OsteoSoft/commit/6a0f77c))
+
 ### [0.4.1-rc.25](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.24...v0.4.1-rc.25) (2026-12-15)
 
 
