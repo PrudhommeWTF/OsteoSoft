@@ -1,4 +1,4 @@
-import { Injectable, inject, signal } from '@angular/core';
+import { Injectable, computed, inject, signal } from '@angular/core';
 
 import { ApiService } from './api.service';
 import { AppConfig } from './api.types';
@@ -9,6 +9,8 @@ export class ConfigService {
 
   readonly config = signal<AppConfig | null>(null);
   readonly isLoaded = signal(false);
+  /** Offre hébergée : mises à jour, clé de chiffrement et installation sont gérées par l'hébergeur. */
+  readonly isHosted = computed(() => this.config()?.deployment === 'hosted');
 
   constructor() {
     this.loadConfig();

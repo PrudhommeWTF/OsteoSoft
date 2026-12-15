@@ -5303,6 +5303,8 @@ app.get('/api/config', publicEndpointLimiter, (_req, res) => {
   res.json({
     app_name: appName?.value ?? 'OsteoSoft',
     version: APP_VERSION,
+    // « selfhosted » ou « hosted » : l'interface masque ce que l'hébergeur gère lui-même.
+    deployment,
     // Durées de conservation appliquées aux dossiers, reprises par la fiche RGPD du cabinet.
     patient_retention_years: PATIENT_RETENTION_YEARS,
     patient_retention_minor_until_age: PATIENT_RETENTION_MINOR_UNTIL_AGE

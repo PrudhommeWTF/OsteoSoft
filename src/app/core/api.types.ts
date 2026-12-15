@@ -958,6 +958,8 @@ export type StatisticsPayload = {
 export type AppConfig = {
   app_name: string;
   version: string;
+  // Mode de déploiement du serveur ; absent sur un serveur plus ancien (= selfhosted).
+  deployment?: 'selfhosted' | 'hosted';
   // Durées de conservation des dossiers patients appliquées par le serveur.
   patient_retention_years?: number;
   patient_retention_minor_until_age?: number;

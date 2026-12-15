@@ -160,3 +160,29 @@ describe('OSTEOSOFT_DATA_DIR', () => {
     }
   });
 });
+
+describe('mode de déploiement exposé à l interface', () => {
+  for (const mode of ['selfhosted', 'hosted']) {
+    test(`/api/config renvoie ${mode}, sans secret`, async () => {
+      const server = await startTestServer({ env: { OSTEOSOFT_DEPLOYMENT: mode } });
+      try {
+        const response = await fetch(`${server.baseUrl}/api/config`);
+        const raw = await response.text();
+        assert.equal(response.status, 200);
+        assert.equal(JSON.parse(raw).deployment, mode);
+        assert.ok(!raw.includes(server.dataKey), 'jamais la clé de chiffrement');
+      } finally {
+        await server.stop();
+      }
+    });
+  }
+
+  test('/api/config sans réglage : selfhosted', async () => {
+    const server = await startTestServer();
+    try {
+      assert.equal((await (await fetch(`${server.baseUrl}/api/config`)).json()).deployment, 'selfhosted');
+    } finally {
+      await server.stop();
+    }
+  });
+});
