@@ -8,7 +8,8 @@ import { tmpdir } from 'node:os';
 import Database from 'better-sqlite3';
 import { join, resolve } from 'node:path';
 import { loadServerConfig } from '../lib/config.mjs';
-import { startTestServer, setupCleanInstance, downloadBackup, DEFAULT_ADMIN_PASSWORD } from './helpers/harness.mjs';
+import { randomBytes } from 'node:crypto';
+import { startTestServer, setupCleanInstance, downloadBackup, createClient, DEFAULT_ADMIN_PASSWORD } from './helpers/harness.mjs';
 
 describe('OSTEOSOFT_DEPLOYMENT', () => {
   test('absent ou vide : selfhosted', () => {
@@ -181,6 +182,45 @@ describe('mode de déploiement exposé à l interface', () => {
     const server = await startTestServer();
     try {
       assert.equal((await (await fetch(`${server.baseUrl}/api/config`)).json()).deployment, 'selfhosted');
+    } finally {
+      await server.stop();
+    }
+  });
+});
+
+describe('mode hosted : mises à jour et clé refusées par le serveur', () => {
+  test('hosted : réglage et suivi des mises à jour refusés, clé refusée, assistant jamais proposé', async () => {
+    const server = await startTestServer({ env: { OSTEOSOFT_DEPLOYMENT: 'hosted' } });
+    try {
+      const status = await (await fetch(`${server.baseUrl}/api/setup/status`)).json();
+      assert.deepEqual(status, { requiresSetup: false, hasEncryptionKey: true }, 'pas d assistant ni de saisie de clé');
+
+      const anonymous = createClient(server.baseUrl);
+      const withKey = await anonymous.post('/api/setup/office', {
+        name: 'Cabinet', adminPassword: DEFAULT_ADMIN_PASSWORD, encryptionKey: randomBytes(32).toString('base64')
+      });
+      assert.equal(withKey.status, 403, JSON.stringify(withKey.body));
+      assert.match(withKey.body.message, /gérée par l'hébergeur/);
+
+      const { client } = await setupCleanInstance(server.baseUrl);
+      const channel = await client.put('/api/system/update/channel', { channel: 'prerelease' });
+      assert.equal(channel.status, 409, JSON.stringify(channel.body));
+      assert.equal((await client.get('/api/system/update/status')).status, 409);
+      const install = await client.post('/api/system/update', { password: DEFAULT_ADMIN_PASSWORD });
+      assert.equal(install.status, 409);
+      assert.match(install.body.message, /l'hébergeur s'en charge/);
+    } finally {
+      await server.stop();
+    }
+  });
+
+  test('selfhosted : rien ne change (assistant proposé, canal et suivi accessibles)', async () => {
+    const server = await startTestServer();
+    try {
+      assert.deepEqual(await (await fetch(`${server.baseUrl}/api/setup/status`)).json(), { requiresSetup: true, hasEncryptionKey: true });
+      const { client } = await setupCleanInstance(server.baseUrl);
+      assert.equal((await client.put('/api/system/update/channel', { channel: 'prerelease' })).status, 200);
+      assert.equal((await client.get('/api/system/update/status')).status, 200);
     } finally {
       await server.stop();
     }

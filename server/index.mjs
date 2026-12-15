@@ -5423,6 +5423,16 @@ const triggerUpdateSchema = z.object({
   tag: z.string().max(64).optional()
 });
 
+// Offre hébergée : l'hébergeur installe les mises à jour ; le serveur refuse d'en lancer
+// ou d'en régler. La lecture (GET /api/system/update) reste permise : elle ne contacte
+// rien (vérification coupée) et n'indique que la version en service.
+function refuseUpdatesWhenHosted(_req, res, next) {
+  if (deployment === 'hosted') {
+    return res.status(409).json({ message: 'Mise à jour désactivée sur ce serveur : l\'hébergeur s\'en charge.' });
+  }
+  return next();
+}
+
 app.get('/api/system/update', authMiddleware, adminOnlyMiddleware, async (req, res) => {
   const channel = readUpdateChannel();
   const capability = currentSelfUpdateCapability();
@@ -5462,7 +5472,7 @@ app.get('/api/system/update', authMiddleware, adminOnlyMiddleware, async (req, r
   }
 });
 
-app.put('/api/system/update/channel', authMiddleware, adminOnlyMiddleware, (req, res) => {
+app.put('/api/system/update/channel', authMiddleware, adminOnlyMiddleware, refuseUpdatesWhenHosted, (req, res) => {
   const parsed = updateChannelSchema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({ message: 'Canal de mise à jour invalide.' });
@@ -5477,11 +5487,11 @@ app.put('/api/system/update/channel', authMiddleware, adminOnlyMiddleware, (req,
   return res.json({ channel: readUpdateChannel() });
 });
 
-app.get('/api/system/update/status', authMiddleware, adminOnlyMiddleware, (_req, res) => {
+app.get('/api/system/update/status', authMiddleware, adminOnlyMiddleware, refuseUpdatesWhenHosted, (_req, res) => {
   return res.json({ ...readUpdateStatus(dataDir), current: APP_VERSION });
 });
 
-app.post('/api/system/update', heavyOperationLimiter, authMiddleware, adminOnlyMiddleware, async (req, res) => {
+app.post('/api/system/update', heavyOperationLimiter, authMiddleware, adminOnlyMiddleware, refuseUpdatesWhenHosted, async (req, res) => {
   // Ce bouton fait exécuter du code en root sur le conteneur : réservé au
   // super-administrateur application, et confirmé par le mot de passe (un jeton
   // de session dérobé ne doit pas suffire).
@@ -6515,6 +6525,11 @@ app.get('/api/offices/:id/delegations/export', authMiddleware, requirePermission
 });
 
 app.get('/api/setup/status', (_req, res) => {
+  // Offre hébergée : le cabinet est créé par l'hébergeur (server/scripts/provision-office.mjs),
+  // l'interface ne propose jamais l'assistant de premier démarrage ni la saisie de la clé.
+  if (deployment === 'hosted') {
+    return res.json({ requiresSetup: false, hasEncryptionKey: true });
+  }
   const { requiresSetup } = getSetupStatusSnapshot();
   return res.json({ requiresSetup, hasEncryptionKey: !!rawDataKey });
 });
@@ -7850,6 +7865,11 @@ app.post('/api/setup/office', setupLimiter, setupBootstrapGuard, async (req, res
 
   if (!name || typeof name !== 'string' || !name.trim()) {
     return res.status(400).json({ message: 'Le nom du cabinet est obligatoire' });
+  }
+
+  // Offre hébergée : la clé de chiffrement vient de l'hébergeur, jamais d'une requête.
+  if (deployment === 'hosted' && encryptionKey !== undefined) {
+    return res.status(403).json({ message: 'La clé de chiffrement est gérée par l\'hébergeur.' });
   }
 
   if (!isStrongPassword(adminPassword)) {

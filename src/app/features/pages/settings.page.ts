@@ -818,7 +818,9 @@ export class SettingsPage implements OnDestroy {
   readonly pageDescription = computed(() =>
     this.isOfficeAdminOnlyMode()
       ? 'Réglages des cabinets auxquels vous avez accès\u00a0: coordonnées, horaires, tarifs et utilisateurs.'
-      : 'Réglez ici vos cabinets, les comptes utilisateurs, les sauvegardes et les mises à jour.'
+      : this.config.isHosted()
+        ? 'Réglez ici vos cabinets, les comptes utilisateurs et les sauvegardes.'
+        : 'Réglez ici vos cabinets, les comptes utilisateurs, les sauvegardes et les mises à jour.'
   );
 
   readonly canReadOfficeSettings = computed(() => this.auth.hasPermission('read-office-settings'));
@@ -900,7 +902,8 @@ export class SettingsPage implements OnDestroy {
       )
       : this.sections;
 
-    return base;
+    // Offre hébergée : l'hébergeur installe les mises à jour.
+    return this.config.isHosted() ? base.filter((section) => section.id !== 'updates') : base;
   });
 
   /**
@@ -981,6 +984,13 @@ export class SettingsPage implements OnDestroy {
   }
 
   constructor() {
+    // Offre hébergée (connue une fois /api/config chargée) : pas de rubrique Mises à jour,
+    // son adresse ouvre la vue d'ensemble.
+    effect(() => {
+      if (this.config.isHosted() && this.activeSectionId() === 'updates') {
+        untracked(() => this.selectSection('overview'));
+      }
+    });
     // Un seul cabinet : il est la cible de la reprise WebOsteo, et ses noms à compléter s'affichent d'emblée.
     effect(() => {
       const offices = this.offices();
@@ -1217,10 +1227,17 @@ export class SettingsPage implements OnDestroy {
   readonly navOffice = computed(() => this.offices().find((office) => office.id === this.navOfficeId()) ?? this.offices()[0] ?? null);
   readonly isEditingOffice = computed(() => this.isOfficeModalOpen() && this.editingOfficeId() !== null);
 
+  /** Offre hébergée : la rubrique Système n'annonce plus les mises à jour (gérées par l'hébergeur). */
+  private readonly modeNavItems = computed(() => this.config.isHosted()
+    ? this.navItems.map((item) => (item.id === 'system'
+      ? { ...item, hint: 'Historique des actions, Doctolib, Microsoft 365, Google.' }
+      : item))
+    : this.navItems);
+
   private readonly allowedNavItems = computed(() => {
     const sectionIds = new Set(this.visibleSections().map((section) => section.id));
     const dataTabIds = new Set(this.visibleDataManagementTabs().map((tab) => tab.id));
-    return this.navItems.filter((item) =>
+    return this.modeNavItems().filter((item) =>
       item.sections.some((id) => sectionIds.has(id))
       && (!item.dataTabs || item.dataTabs.some((id) => dataTabIds.has(id)))
       && (!item.officeTabs || (this.canUpdateOfficeSettings() && this.offices().length > 0))
@@ -1245,7 +1262,7 @@ export class SettingsPage implements OnDestroy {
 
   readonly activeNavItem = computed(() => {
     const sectionId = this.activeSectionId();
-    const find = (predicate: (item: SettingsNavItem) => boolean | undefined) => this.navItems.find(predicate);
+    const find = (predicate: (item: SettingsNavItem) => boolean | undefined) => this.modeNavItems().find(predicate);
     if (sectionId === 'offices') {
       const tab = this.officeModalTab();
       return (this.isEditingOffice() ? find((item) => item.officeTabs?.includes(tab)) : undefined) ?? find((item) => item.id === 'offices')!;
@@ -1254,7 +1271,7 @@ export class SettingsPage implements OnDestroy {
       const tab = this.activeDataManagementTabId();
       return find((item) => item.dataTabs?.includes(tab)) ?? find((item) => item.id === 'backups')!;
     }
-    return find((item) => !item.officeTabs && item.sections.includes(sectionId)) ?? this.navItems[0];
+    return find((item) => !item.officeTabs && item.sections.includes(sectionId)) ?? this.modeNavItems()[0];
   });
 
   /** Rubriques réunies sous l'entrée de menu ouverte (onglets affichés s'il y en a plusieurs). */
