@@ -19,6 +19,7 @@ import { AutofocusDirective } from '../../core/autofocus.directive';
 import { WeekCalendar } from './week-calendar';
 import { DialogFocusDirective } from '../../core/dialog-focus.directive';
 import { sanitizeCellValue } from '../../core/xlsx-export.utils';
+import { splitPatientName } from '../../core/patient-name';
 
 @Component({
   selector: 'app-agenda-page',
@@ -465,9 +466,7 @@ export class AgendaPage implements OnDestroy {
     this.createPatientSearch.set(patient.fullName);
     this.createAppointmentForm.controls.patientId.setValue(patient.id);
 
-    const parts = patient.fullName.trim().split(/\s+/);
-    const lastName = parts.length > 0 ? parts[0] : '';
-    const firstName = parts.length > 1 ? parts.slice(1).join(' ') : '';
+    const { lastName, firstName } = splitPatientName(patient.fullName);
     this.createAppointmentForm.controls.patientLastName.setValue(lastName);
     this.createAppointmentForm.controls.patientFirstName.setValue(firstName);
   }

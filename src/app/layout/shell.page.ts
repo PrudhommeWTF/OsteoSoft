@@ -23,6 +23,7 @@ import { TopbarService } from '../core/topbar.service';
 import { BsTooltipDirective } from '../core/bs-tooltip.directive';
 import { SendEmailDialogComponent } from '../shared/send-email-dialog/send-email-dialog.component';
 import { RUNTIME_CREDITS, TOOLING_CREDITS } from './credits.generated';
+import { patientInitials, splitPatientName } from '../core/patient-name';
 
 type NavItem = {
   label: string;
@@ -310,16 +311,12 @@ export class ShellPage implements OnInit, OnDestroy {
   }
 
   formatPatientName(fullName: string): string {
-    const parts = fullName.trim().split(/\s+/);
-    if (parts.length <= 1) return fullName;
-    const [lastName, ...firstNameParts] = parts;
-    return `${lastName.toUpperCase()} ${firstNameParts.join(' ')}`;
+    const { lastName, firstName } = splitPatientName(fullName);
+    return firstName ? `${lastName.toUpperCase()} ${firstName}` : fullName;
   }
 
   getPatientInitials(fullName: string): string {
-    const parts = fullName.trim().split(/\s+/);
-    if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
-    return fullName.slice(0, 2).toUpperCase();
+    return patientInitials(fullName);
   }
 
   async logout(): Promise<void> {

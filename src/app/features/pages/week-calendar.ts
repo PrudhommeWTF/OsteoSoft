@@ -8,6 +8,7 @@ import { BsTooltipDirective } from '../../core/bs-tooltip.directive';
 import { DatePickerComponent } from '../../shared/date-picker/date-picker.component';
 import { DialogFocusDirective } from '../../core/dialog-focus.directive';
 import { AgendaSettings, CancelAppointmentPayload, DashboardEvent, LocalAgendaCalendar, OfficeOpeningHours, OfficeWeekDay, Practitioner, RescheduleAppointmentPayload } from '../../core/api.types';
+import { patientInitials } from '../../core/patient-name';
 
 type ConsultationConflictCandidate = {
   id: number;
@@ -498,10 +499,7 @@ export class WeekCalendar {
   }
 
   getEventInitials(name: string): string {
-    const parts = String(name ?? '').trim().split(/\s+/).filter(Boolean);
-    if (parts.length === 0) return '?';
-    if (parts.length === 1) return parts[0].charAt(0).toUpperCase();
-    return (parts[0].charAt(0) + parts[parts.length - 1].charAt(0)).toUpperCase();
+    return patientInitials(name);
   }
 
   getStatusLabel(status: string): string {

@@ -44,6 +44,7 @@ import { PdfBuilderService, PAYMENT_PENDING_LABEL } from '../../core/pdf-builder
 import { ConsultationCanvasComponent } from '../consultation-canvas/consultation-canvas.component';
 import { DatePickerComponent } from '../../shared/date-picker/date-picker.component';
 import { PatientEmailService } from '../../core/patient-email.service';
+import { patientInitials } from '../../core/patient-name';
 
 type ConsultationEditorSection = 'motifMainHtml' | 'testsHtml' | 'schemaHtml' | 'treatmentsHtml' | 'remarksHtml';
 type WorkspaceTab = 'consultation' | 'documents' | 'courriers' | 'paiement';
@@ -290,12 +291,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
   readonly canCancelInvoice = computed(() => this.authService.hasPermission('cancel-invoice'));
   readonly canManagePayments = computed(() => this.authService.hasPermission('mark-payment'));
 
-  readonly patientInitials = computed(() => {
-    const name = this.patient()?.fullName ?? '';
-    const parts = name.trim().split(/\s+/);
-    if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
-    return name.slice(0, 2).toUpperCase();
-  });
+  readonly patientInitials = computed(() => patientInitials(this.patient()?.fullName ?? ''));
 
   readonly sexIcon = computed(() => {
     const sex = this.patient()?.sex;
