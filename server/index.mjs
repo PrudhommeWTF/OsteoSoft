@@ -74,6 +74,13 @@ import { createSmtpMail, SmtpMailError } from './lib/smtp-mail.mjs';
 import { createSessionStore } from './lib/sessions.mjs';
 import { createPasswordTokens, RESET_TOKEN_TTL_MS, INVITE_TOKEN_TTL_MS } from './lib/password-tokens.mjs';
 import { createSystemMailer } from './lib/system-mail.mjs';
+import { createMfaStore, MFA_POLICIES, MFA_LOCK_MINUTES } from './lib/mfa.mjs';
+import {
+  generateRegistrationOptions,
+  verifyRegistrationResponse,
+  generateAuthenticationOptions,
+  verifyAuthenticationResponse
+} from '@simplewebauthn/server';
 import { createGoogleBusinessIntegration, GoogleBusinessError } from './lib/google-business.mjs';
 import {
   normalizeStatisticsScopeMode,
@@ -1114,6 +1121,8 @@ const smtpMail = createSmtpMail(db, { encrypt: encryptSensitiveField, decrypt: d
 const sessions = createSessionStore(db);
 // Liens « mot de passe oublié » et invitations, envoyés par les e-mails de l'application.
 const passwordTokens = createPasswordTokens(db);
+// Double authentification : secret TOTP chiffré avec la clé de données.
+const mfa = createMfaStore(db, { encrypt: encryptSensitiveField, decrypt: decryptSensitiveField });
 const systemMailer = createSystemMailer({ db, smtpMail, microsoft365, platformSmtp, allowInsecure: smtpAllowInsecure });
 if (deployment === 'hosted') {
   console.log(`Envoi d'e-mails de la plateforme : ${platformSmtp ? 'configuré' : 'non configuré'}`);
@@ -5089,6 +5098,9 @@ const backupDataSchema = z.object({
   patientDocuments: z.array(z.record(z.string(), z.unknown())).optional().default([]),
   config: z.array(z.record(z.string(), z.unknown())).optional().default([]),
   patientDrafts: z.array(z.record(z.string(), z.unknown())).optional().default([]),
+  userMfaTotp: z.array(z.record(z.string(), z.unknown())).optional().default([]),
+  userPasskeys: z.array(z.record(z.string(), z.unknown())).optional().default([]),
+  userRecoveryCodes: z.array(z.record(z.string(), z.unknown())).optional().default([]),
   auditLogs: z.array(z.record(z.string(), z.unknown())).optional().default([])
 });
 
@@ -7860,6 +7872,7 @@ app.post('/api/data-management/restore/encrypted', heavyOperationLimiter, authMi
     // restaure (elle affiche ensuite les mots de passe temporaires).
     sessions.revokeAll(req.user.sid);
     passwordTokens.revoke();
+    mfa.clearPending();
     writeAuditLog(req.user.sub, 'RESTORE', 'data-management', null, { encrypted: true });
     return res.status(200).json({ tempPasswords });
   } catch (error) {
@@ -8138,6 +8151,7 @@ app.post('/api/data-management/restore', heavyOperationLimiter, authMiddleware, 
     // restaure (elle affiche ensuite les mots de passe temporaires).
     sessions.revokeAll(req.user.sid);
     passwordTokens.revoke();
+    mfa.clearPending();
     return res.status(200).json({ tempPasswords });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'La restauration de la sauvegarde a echoue';
@@ -9321,6 +9335,7 @@ app.delete('/api/users/:id', authMiddleware, adminOnlyMiddleware, (req, res) => 
   removeUser();
   sessions.revokeAllForUser(userId);
   passwordTokens.revoke(userId);
+  mfa.clearAll(userId);
 
   writeAuditLog(req.user.sub, 'DELETE', 'users', String(userId), {
     targetUsername: targetUser.username
@@ -9629,10 +9644,40 @@ app.post('/api/auth/login', loginLimiter, async (req, res) => {
     rememberAdminOrigin(req);
   }
 
-  const token = signTokenForSession(user, Boolean(parsed.data.remember));
+  const remember = Boolean(parsed.data.remember);
+
+  // Second facteur : la session n'est ouverte qu'après lui. Politique « désactivée » :
+  // connexion comme avant, les facteurs enregistrés sont gardés mais pas demandés.
+  const policy = mfaPolicy();
+  if (policy !== 'disabled') {
+    const factors = mfa.status(user.id);
+    if (factors.enabled) {
+      writeAuthSecurityLog(req, 'login_password_accepted', { reason: 'second_factor_required', statusCode: 200, attemptedUsername, userId: Number(user.id) });
+      return res.json({
+        mfaRequired: true,
+        pendingToken: mfa.createPending(user.id, remember, 'verify'),
+        methods: { totp: factors.totp, passkey: factors.passkeys.length > 0, recoveryCode: factors.recoveryCodesRemaining > 0 }
+      });
+    }
+    if (policy === 'required') {
+      writeAuthSecurityLog(req, 'login_password_accepted', { reason: 'second_factor_enrollment_required', statusCode: 200, attemptedUsername, userId: Number(user.id) });
+      return res.json({ mfaEnrollmentRequired: true, pendingToken: mfa.createPending(user.id, remember, 'enroll') });
+    }
+  }
+
+  return res.json(openSession(req, res, user, remember, attemptedUsername));
+});
+
+/**
+ * Ouvre la session (cookies) une fois toutes les vérifications passées : mot de passe, et
+ * second facteur s'il est demandé. Seuls la connexion et les routes de second facteur l'appellent.
+ * @param {any} req @param {any} res @param {any} user @param {boolean} remember @param {string} attemptedUsername
+ */
+function openSession(req, res, user, remember, attemptedUsername) {
+  const token = signTokenForSession(user, remember);
   const secureCookies = shouldUseSecureCookies(req);
-  res.cookie(SESSION_COOKIE_NAME, token, buildSessionCookieOptions(Boolean(parsed.data.remember), secureCookies));
-  res.cookie(CSRF_COOKIE_NAME, generateCsrfToken(), buildCsrfCookieOptions(Boolean(parsed.data.remember), secureCookies));
+  res.cookie(SESSION_COOKIE_NAME, token, buildSessionCookieOptions(remember, secureCookies));
+  res.cookie(CSRF_COOKIE_NAME, generateCsrfToken(), buildCsrfCookieOptions(remember, secureCookies));
 
   writeAuditLog(user.id, 'LOGIN', 'auth', String(user.id));
   writeAuthSecurityLog(req, 'login_attempt_succeeded', {
@@ -9644,7 +9689,7 @@ app.post('/api/auth/login', loginLimiter, async (req, res) => {
 
   const access = getUserAccessContext(user.id);
 
-  return res.json({
+  return {
     user: {
       id: user.id,
       username: user.username,
@@ -9656,8 +9701,8 @@ app.post('/api/auth/login', loginLimiter, async (req, res) => {
       rights: access?.rights ?? buildAccessRights(false),
       mustChangePassword: user.must_change_password === 1
     }
-  });
-});
+  };
+}
 
 app.post('/api/auth/logout', authMiddleware, (req, res) => {
   sessions.revoke(req.user.sid);
@@ -9667,6 +9712,459 @@ app.post('/api/auth/logout', authMiddleware, (req, res) => {
   writeAuditLog(req.user.sub, 'LOGOUT', 'auth', String(req.user.sub));
   res.status(204).send();
 });
+
+// ---------------------------------------------------------------------------
+// Double authentification (application TOTP, passkeys, codes de secours)
+// ---------------------------------------------------------------------------
+
+const MFA_POLICY_CONFIG_KEY = 'mfa_policy';
+const MFA_STEP_EXPIRED_MESSAGE = 'Cette étape de connexion a expiré. Saisissez à nouveau votre identifiant et votre mot de passe.';
+const MFA_WRONG_CODE_MESSAGE = 'Code incorrect. Vérifiez-le puis réessayez.';
+const MFA_LOCKED_MESSAGE = `Trop d'essais : la connexion de ce compte est bloquée ${MFA_LOCK_MINUTES} minutes.`;
+const PASSKEY_INSECURE_MESSAGE = 'Les passkeys et clés de sécurité ne fonctionnent qu\'en HTTPS (ou sur localhost). Utilisez une application d\'authentification.';
+
+/** « facultative » tant qu'aucun administrateur n'a changé le réglage. */
+function mfaPolicy() {
+  const value = String(db.prepare('SELECT value FROM config WHERE key = ?').get(MFA_POLICY_CONFIG_KEY)?.value ?? '');
+  return MFA_POLICIES.includes(/** @type {any} */ (value)) ? value : 'optional';
+}
+
+/** @param {number} userId @param {string} event @param {Record<string, unknown>} [details] @param {number | null} [actorId] */
+function auditMfa(userId, event, details = {}, actorId = userId) {
+  writeAuditLog(actorId, 'SECURITY', 'mfa', String(userId), { event, ...details });
+}
+
+/**
+ * Site WebAuthn : OSTEOSOFT_PUBLIC_URL, sinon l'adresse réelle de connexion. null hors contexte
+ * sécurisé (HTTP sur une adresse IP du réseau local) : les navigateurs y refusent les passkeys.
+ * @param {any} req
+ */
+function webauthnContext(req) {
+  let origin = publicUrl;
+  if (!origin) {
+    const host = String(req.get('host') ?? '').toLowerCase();
+    if (!/^([a-z0-9.-]+|\[[0-9a-f:]+\])(:\d{1,5})?$/.test(host)) return null;
+    origin = `${req.protocol === 'https' ? 'https' : 'http'}://${host}`;
+  }
+  const url = new URL(origin);
+  const secure = url.protocol === 'https:' || url.hostname === 'localhost' || url.hostname.endsWith('.localhost');
+  // Une adresse IP n'est jamais un identifiant de site WebAuthn valable.
+  if (!secure || /^[\d.]+$/.test(url.hostname) || url.hostname.startsWith('[')) return null;
+  return { origin: url.origin, rpID: url.hostname };
+}
+
+/** @param {number} userId */
+function loadActiveLoginUser(userId) {
+  /** @type {any} */
+  const user = db.prepare('SELECT id, username, role, is_active, profile_id, must_change_password FROM users WHERE id = ?').get(userId);
+  return user && user.is_active ? user : null;
+}
+
+/** @param {number} userId @param {unknown} password */
+async function verifyOwnPassword(userId, password) {
+  /** @type {any} */
+  const row = db.prepare('SELECT password_hash FROM users WHERE id = ?').get(userId);
+  if (!row || typeof password !== 'string' || !password || password.length > 256) return false;
+  try {
+    return await argon2.verify(row.password_hash, password);
+  } catch {
+    return false;
+  }
+}
+
+const mfaLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  max: 20,
+  handler: (req, res) => {
+    writeAuthSecurityLog(req, 'mfa_rate_limit_blocked', { reason: 'rate_limit', statusCode: 429 });
+    return res.status(429).json({ message: 'Trop de tentatives. Réessayez dans quelques minutes.' });
+  }
+});
+
+/**
+ * Second facteur réussi à la connexion : étape consommée, session ouverte.
+ * @param {any} req @param {any} res @param {string} pendingToken @param {any} user @param {boolean} remember
+ */
+function completeMfaLogin(req, res, pendingToken, user, remember) {
+  if (!mfa.consumePending(pendingToken)) {
+    return res.status(401).json({ message: MFA_STEP_EXPIRED_MESSAGE });
+  }
+  mfa.resetFailures(user.id);
+  return res.json(openSession(req, res, user, remember, String(user.username)));
+}
+
+/**
+ * Échec de second facteur : compté pour le verrouillage du compte, journalisé sans le code.
+ * @param {any} req @param {any} res @param {number} userId @param {string} method
+ */
+function failMfa(req, res, userId, method) {
+  const locked = mfa.recordFailure(userId);
+  auditMfa(userId, 'second_factor_failed', { method, locked }, null);
+  writeAuthSecurityLog(req, 'mfa_attempt_failed', { reason: locked ? 'locked' : 'invalid_second_factor', method, userId, statusCode: locked ? 429 : 401 });
+  return res.status(locked ? 429 : 401).json({ message: locked ? MFA_LOCKED_MESSAGE : MFA_WRONG_CODE_MESSAGE });
+}
+
+/** Lit l'étape « second facteur » de la connexion ; répond lui-même en cas de refus. */
+function readVerifyStep(req, res) {
+  const entry = mfa.getPending(req.body?.pendingToken, 'verify');
+  const user = entry ? loadActiveLoginUser(entry.userId) : null;
+  if (!entry || !user) {
+    res.status(401).json({ message: MFA_STEP_EXPIRED_MESSAGE });
+    return null;
+  }
+  if (mfa.isLocked(user.id)) {
+    writeAuthSecurityLog(req, 'mfa_attempt_failed', { reason: 'locked', userId: Number(user.id), statusCode: 429 });
+    res.status(429).json({ message: MFA_LOCKED_MESSAGE });
+    return null;
+  }
+  return { entry, user };
+}
+
+// Connexion, étape 2 : code de l'application ou code de secours.
+app.post('/api/auth/mfa/verify', mfaLimiter, (req, res) => {
+  const step = readVerifyStep(req, res);
+  if (!step) return;
+  const { entry, user } = step;
+  const method = req.body?.method === 'recovery' ? 'recovery' : 'totp';
+  const ok = method === 'recovery' ? mfa.useRecoveryCode(user.id, req.body?.code) : mfa.verifyTotp(user.id, req.body?.code);
+  if (!ok) return failMfa(req, res, Number(user.id), method);
+  if (method === 'recovery') {
+    auditMfa(Number(user.id), 'recovery_code_used', { remaining: mfa.remainingRecoveryCodes(user.id) });
+  }
+  return completeMfaLogin(req, res, req.body.pendingToken, user, entry.remember);
+});
+
+// Connexion, étape 2 : passkey. Le défi est propre à cette étape et ne sert qu'une fois.
+app.post('/api/auth/mfa/passkey/options', mfaLimiter, async (req, res) => {
+  const step = readVerifyStep(req, res);
+  if (!step) return;
+  const context = webauthnContext(req);
+  if (!context) return res.status(400).json({ message: PASSKEY_INSECURE_MESSAGE });
+  const options = await generateAuthenticationOptions({
+    rpID: context.rpID,
+    allowCredentials: mfa.passkeyDescriptors(step.user.id),
+    userVerification: 'preferred'
+  });
+  step.entry.challenge = options.challenge;
+  return res.json(options);
+});
+
+app.post('/api/auth/mfa/passkey/verify', mfaLimiter, async (req, res) => {
+  const step = readVerifyStep(req, res);
+  if (!step) return;
+  const { entry, user } = step;
+  const expectedChallenge = entry.challenge;
+  delete entry.challenge;
+  const context = webauthnContext(req);
+  const passkey = typeof req.body?.response?.id === 'string' ? mfa.passkeyForUser(user.id, req.body.response.id) : null;
+  if (!context || !expectedChallenge || !passkey) return failMfa(req, res, Number(user.id), 'passkey');
+  let verification;
+  try {
+    verification = await verifyAuthenticationResponse({
+      response: req.body.response,
+      expectedChallenge,
+      expectedOrigin: context.origin,
+      expectedRPID: context.rpID,
+      credential: passkey.credential,
+      requireUserVerification: false
+    });
+  } catch {
+    verification = null;
+  }
+  if (!verification?.verified) return failMfa(req, res, Number(user.id), 'passkey');
+  mfa.touchPasskey(passkey.rowId, verification.authenticationInfo.newCounter);
+  return completeMfaLogin(req, res, req.body.pendingToken, user, entry.remember);
+});
+
+/**
+ * Activation d'un facteur : depuis le profil (session ouverte), ou pendant la connexion quand
+ * le cabinet l'exige (étape « enroll » : pas encore de session, elle s'ouvre à la fin).
+ */
+function mfaSubject(req, res, next) {
+  if (req.body?.pendingToken !== undefined) {
+    const entry = mfa.getPending(req.body.pendingToken, 'enroll');
+    const user = entry ? loadActiveLoginUser(entry.userId) : null;
+    if (!entry || !user) return res.status(401).json({ message: MFA_STEP_EXPIRED_MESSAGE });
+    req.mfaUser = user;
+    req.mfaEnroll = { token: req.body.pendingToken, entry };
+    return next();
+  }
+  return authMiddleware(req, res, () => {
+    const user = loadActiveLoginUser(Number(req.user.sub));
+    if (!user) return res.status(401).json({ message: 'Session expirée' });
+    req.mfaUser = user;
+    return next();
+  });
+}
+
+/**
+ * Un facteur vient d'être ajouté. Première activation : 10 codes de secours, montrés une seule
+ * fois. Pendant la connexion : la session s'ouvre.
+ */
+function finishEnrollment(req, res) {
+  const userId = Number(req.mfaUser.id);
+  const recoveryCodes = mfa.remainingRecoveryCodes(userId) === 0 ? mfa.regenerateRecoveryCodes(userId) : null;
+  if (recoveryCodes) auditMfa(userId, 'recovery_codes_generated');
+  if (req.mfaEnroll) {
+    if (!mfa.consumePending(req.mfaEnroll.token)) return res.status(401).json({ message: MFA_STEP_EXPIRED_MESSAGE });
+    return res.json({ recoveryCodes, ...openSession(req, res, req.mfaUser, req.mfaEnroll.entry.remember, String(req.mfaUser.username)) });
+  }
+  return res.json({ recoveryCodes, status: mfa.status(userId) });
+}
+
+app.get('/api/profile/mfa', authMiddleware, (req, res) => {
+  return res.json({ policy: mfaPolicy(), ...mfa.status(Number(req.user.sub)) });
+});
+
+/**
+ * Ajout d'un facteur depuis le profil : mot de passe redemandé, pour qu'une session volée ne
+ * suffise pas à enregistrer le facteur d'un attaquant. Pendant la connexion, le mot de passe
+ * vient d'être vérifié.
+ */
+async function checkAddFactor(req, res) {
+  if (mfaPolicy() === 'disabled') {
+    res.status(403).json({ message: 'La double authentification est désactivée pour ce cabinet.' });
+    return false;
+  }
+  if (!req.mfaEnroll && !(await verifyOwnPassword(Number(req.mfaUser.id), req.body?.password))) {
+    auditMfa(Number(req.mfaUser.id), 'mfa_change_refused', { reason: 'wrong_password' });
+    res.status(403).json({ message: 'Mot de passe incorrect : saisissez votre mot de passe actuel pour ajouter une méthode.' });
+    return false;
+  }
+  return true;
+}
+
+app.post('/api/profile/mfa/totp/start', mfaLimiter, mfaSubject, async (req, res) => {
+  if (!(await checkAddFactor(req, res))) return;
+  const setup = await mfa.startTotp(Number(req.mfaUser.id), String(req.mfaUser.username));
+  if (!setup) return res.status(409).json({ message: 'Une application d\'authentification est déjà active.' });
+  return res.json(setup);
+});
+
+app.post('/api/profile/mfa/totp/confirm', mfaLimiter, mfaSubject, (req, res) => {
+  const userId = Number(req.mfaUser.id);
+  if (!mfa.confirmTotp(userId, req.body?.code)) {
+    return res.status(400).json({ message: MFA_WRONG_CODE_MESSAGE });
+  }
+  auditMfa(userId, 'totp_enabled');
+  return finishEnrollment(req, res);
+});
+
+app.post('/api/profile/mfa/passkeys/options', mfaLimiter, mfaSubject, async (req, res) => {
+  if (!(await checkAddFactor(req, res))) return;
+  const context = webauthnContext(req);
+  if (!context) return res.status(400).json({ message: PASSKEY_INSECURE_MESSAGE });
+  const userId = Number(req.mfaUser.id);
+  const options = await generateRegistrationOptions({
+    rpName: 'OsteoSoft',
+    rpID: context.rpID,
+    userName: String(req.mfaUser.username),
+    userID: new TextEncoder().encode(`osteosoft-user-${userId}`),
+    attestationType: 'none',
+    excludeCredentials: mfa.passkeyDescriptors(userId),
+    authenticatorSelection: { residentKey: 'preferred', userVerification: 'preferred' }
+  });
+  if (req.mfaEnroll) req.mfaEnroll.entry.challenge = options.challenge;
+  else mfa.setRegistrationChallenge(userId, options.challenge);
+  return res.json(options);
+});
+
+app.post('/api/profile/mfa/passkeys', mfaLimiter, mfaSubject, async (req, res) => {
+  const userId = Number(req.mfaUser.id);
+  let expectedChallenge;
+  if (req.mfaEnroll) {
+    expectedChallenge = req.mfaEnroll.entry.challenge;
+    delete req.mfaEnroll.entry.challenge;
+  } else {
+    expectedChallenge = mfa.takeRegistrationChallenge(userId);
+  }
+  const context = webauthnContext(req);
+  if (!context) return res.status(400).json({ message: PASSKEY_INSECURE_MESSAGE });
+  const name = String(req.body?.name ?? '').replace(/[\u0000-\u001f]/g, '').trim().slice(0, 60) || 'Clé de sécurité';
+  let verification;
+  try {
+    verification = expectedChallenge ? await verifyRegistrationResponse({
+      response: req.body?.response,
+      expectedChallenge,
+      expectedOrigin: context.origin,
+      expectedRPID: context.rpID,
+      requireUserVerification: false
+    }) : null;
+  } catch {
+    verification = null;
+  }
+  if (!verification?.verified || !verification.registrationInfo) {
+    auditMfa(userId, 'passkey_registration_failed');
+    return res.status(400).json({ message: 'La passkey n\'a pas pu être enregistrée. Réessayez.' });
+  }
+  try {
+    mfa.addPasskey(userId, verification.registrationInfo.credential, name);
+  } catch {
+    return res.status(409).json({ message: 'Cette passkey est déjà enregistrée.' });
+  }
+  auditMfa(userId, 'passkey_added', { name });
+  return finishEnrollment(req, res);
+});
+
+/**
+ * Retrait d'un facteur ou nouveaux codes : mot de passe redemandé. En politique « obligatoire »,
+ * le dernier facteur ne peut pas être retiré.
+ */
+async function checkSensitiveMfaChange(req, res, removing) {
+  const userId = Number(req.user.sub);
+  if (!(await verifyOwnPassword(userId, req.body?.password))) {
+    auditMfa(userId, 'mfa_change_refused', { reason: 'wrong_password' });
+    res.status(403).json({ message: 'Mot de passe incorrect.' });
+    return null;
+  }
+  if (removing && mfaPolicy() === 'required') {
+    const factors = mfa.status(userId);
+    if ((factors.totp ? 1 : 0) + factors.passkeys.length <= 1) {
+      res.status(409).json({ message: 'La double authentification est obligatoire dans ce cabinet : gardez au moins une méthode.' });
+      return null;
+    }
+  }
+  return userId;
+}
+
+app.post('/api/profile/mfa/totp/remove', mfaLimiter, authMiddleware, async (req, res) => {
+  const userId = await checkSensitiveMfaChange(req, res, true);
+  if (userId === null) return;
+  if (!mfa.removeTotp(userId)) return res.status(404).json({ message: 'Aucune application d\'authentification active.' });
+  mfa.dropRecoveryCodesIfNoFactor(userId);
+  auditMfa(userId, 'totp_removed');
+  return res.json({ status: mfa.status(userId) });
+});
+
+app.post('/api/profile/mfa/passkeys/:id/remove', mfaLimiter, authMiddleware, async (req, res) => {
+  const passkeyId = Number(req.params.id);
+  const userId = await checkSensitiveMfaChange(req, res, true);
+  if (userId === null) return;
+  if (!Number.isInteger(passkeyId) || !mfa.removePasskey(userId, passkeyId)) {
+    return res.status(404).json({ message: 'Passkey introuvable.' });
+  }
+  mfa.dropRecoveryCodesIfNoFactor(userId);
+  auditMfa(userId, 'passkey_removed', { passkeyId });
+  return res.json({ status: mfa.status(userId) });
+});
+
+app.post('/api/profile/mfa/recovery-codes', mfaLimiter, authMiddleware, async (req, res) => {
+  const userId = await checkSensitiveMfaChange(req, res, false);
+  if (userId === null) return;
+  if (!mfa.hasFactor(userId)) return res.status(409).json({ message: 'Activez d\'abord une méthode de double authentification.' });
+  const recoveryCodes = mfa.regenerateRecoveryCodes(userId);
+  auditMfa(userId, 'recovery_codes_regenerated');
+  return res.json({ recoveryCodes, status: mfa.status(userId) });
+});
+
+// Politique du cabinet (administrateurs).
+app.get('/api/settings/mfa-policy', authMiddleware, adminOnlyMiddleware, (_req, res) => {
+  return res.json({ policy: mfaPolicy() });
+});
+
+app.put('/api/settings/mfa-policy', authMiddleware, adminOnlyMiddleware, (req, res) => {
+  const policy = req.body?.policy;
+  if (!MFA_POLICIES.includes(policy)) return res.status(400).json({ message: 'Réglage invalide' });
+  const previous = mfaPolicy();
+  db.prepare(
+    `INSERT INTO config (key, value) VALUES (?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`
+  ).run(MFA_POLICY_CONFIG_KEY, policy);
+  writeAuditLog(req.user.sub, 'SECURITY', 'mfa', null, { event: 'policy_changed', from: previous, to: policy });
+  return res.json({ policy });
+});
+
+/**
+ * Remise à zéro des seconds facteurs d'un compte : tout est supprimé, sessions fermées.
+ * @param {number} userId @param {number | null} actorId @param {string} reason
+ */
+function resetUserMfa(userId, actorId, reason) {
+  mfa.clearAll(userId);
+  const sessionsClosed = sessions.revokeAllForUser(userId);
+  auditMfa(userId, 'second_factor_reset', { reason, sessionsClosed }, actorId);
+  return sessionsClosed;
+}
+
+// Un administrateur réinitialise le second facteur d'un autre compte, après son propre mot de passe.
+app.post('/api/users/:id/mfa/reset', mfaLimiter, authMiddleware, adminOnlyMiddleware, async (req, res) => {
+  const userId = Number(req.params.id);
+  if (!Number.isInteger(userId) || userId <= 0) return res.status(400).json({ message: 'ID utilisateur invalide' });
+  if (userId === Number(req.user.sub)) {
+    return res.status(403).json({ message: 'Vous ne pouvez pas réinitialiser votre propre double authentification.' });
+  }
+  if (!(await verifyOwnPassword(Number(req.user.sub), req.body?.password))) {
+    auditMfa(userId, 'second_factor_reset_refused', { reason: 'wrong_admin_password' }, Number(req.user.sub));
+    return res.status(403).json({ message: 'Mot de passe incorrect.' });
+  }
+  /** @type {any} */
+  const target = db.prepare('SELECT id, username, email FROM users WHERE id = ?').get(userId);
+  if (!target) return res.status(404).json({ message: 'Utilisateur introuvable' });
+  const sessionsClosed = resetUserMfa(userId, Number(req.user.sub), 'admin');
+  const email = String(target.email ?? '').trim();
+  if (email && systemMailer.available()) {
+    void sendSystemMail({
+      to: email,
+      subject: 'Votre double authentification OsteoSoft a été réinitialisée',
+      text: [
+        'Bonjour,',
+        '',
+        `Un administrateur de votre cabinet vient de réinitialiser la double authentification de votre compte OsteoSoft (identifiant : ${target.username}).`,
+        'Vos sessions ouvertes ont été fermées. Vous pourrez réactiver la double authentification depuis votre profil.',
+        '',
+        'Si vous n\'étiez pas au courant, prévenez sans attendre l\'administrateur de votre cabinet.'
+      ].join('\n')
+    }).catch(() => {});
+  }
+  return res.json({ sessionsClosed });
+});
+
+/**
+ * Dernier recours (script reset-admin-access.mjs, sur le serveur) : un administrateur qui a tout
+ * perdu. Mot de passe temporaire, seconds facteurs supprimés, sessions fermées, trace d'audit,
+ * alerte à l'adresse e-mail du cabinet si l'envoi est configuré.
+ * @param {string} username
+ */
+export async function resetAdminAccess(username) {
+  /** @type {any} */
+  const user = db.prepare('SELECT id, username, role, profile_id, is_active FROM users WHERE lower(username) = lower(?)').get(String(username ?? '').trim());
+  if (!user) throw new Error('Aucun compte ne porte cet identifiant.');
+  if (!user.is_active) throw new Error('Ce compte est désactivé : rien n\'a été modifié.');
+  if (user.role !== 'admin' && user.profile_id !== SUPER_ADMIN_PROFILE_ID) {
+    throw new Error('Ce compte n\'est pas administrateur : un administrateur du cabinet peut le réinitialiser depuis Paramètres › Équipe et accès.');
+  }
+  const temporaryPassword = generateTemporaryPassword();
+  const passwordHash = await argon2.hash(temporaryPassword, { type: argon2.argon2id, memoryCost: 2 ** 16, timeCost: 3, parallelism: 1 });
+  db.prepare('UPDATE users SET password_hash = ?, must_change_password = 1, failed_login_attempts = 0, locked_until = NULL WHERE id = ?')
+    .run(passwordHash, user.id);
+  passwordTokens.revoke(Number(user.id));
+  const sessionsClosed = resetUserMfa(Number(user.id), null, 'server_script');
+  writeAuditLog(null, 'SECURITY', 'users', String(user.id), { event: 'admin_access_reset_by_server_script', sessionsClosed });
+
+  let alertSent = false;
+  /** @type {any} */
+  const office = db.prepare("SELECT email FROM offices WHERE trim(coalesce(email, '')) <> '' ORDER BY id LIMIT 1").get();
+  const officeEmail = String(office?.email ?? '').trim();
+  if (officeEmail && systemMailer.available()) {
+    try {
+      await sendSystemMail({
+        to: officeEmail,
+        subject: 'Alerte OsteoSoft : accès administrateur réinitialisé',
+        text: [
+          'Bonjour,',
+          '',
+          `L'accès du compte administrateur « ${user.username} » vient d'être réinitialisé directement sur le serveur OsteoSoft :`,
+          'mot de passe temporaire, double authentification supprimée, sessions fermées.',
+          '',
+          'Si personne de votre cabinet n\'a demandé cette opération, contactez sans attendre la personne qui gère votre serveur.'
+        ].join('\n')
+      });
+      alertSent = true;
+    } catch {
+      alertSent = false;
+    }
+  }
+  return { username: String(user.username), temporaryPassword, alertSent };
+}
 
 // ---------------------------------------------------------------------------
 // Mot de passe oublié et invitations (liens à usage unique envoyés par e-mail)

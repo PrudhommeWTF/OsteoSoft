@@ -117,6 +117,9 @@ export const BACKUP_COLLECTION_LIMITS = {
   patientDocuments: Number(process.env.MAX_BACKUP_PATIENT_DOCUMENTS ?? 150000),
   config: Number(process.env.MAX_BACKUP_CONFIG_ITEMS ?? 5000),
   patientDrafts: Number(process.env.MAX_BACKUP_PATIENT_DRAFTS ?? 10000),
+  userMfaTotp: Number(process.env.MAX_BACKUP_USERS ?? 500),
+  userPasskeys: 20000,
+  userRecoveryCodes: 20000,
   auditLogs: Number(process.env.MAX_BACKUP_AUDIT_LOGS ?? 1000000)
 };
 
@@ -221,6 +224,9 @@ export function filterBackupDataByOfficeIds(data, officeIds) {
       directoryContacts: [],
       config: [],
       patientDrafts: [],
+      userMfaTotp: [],
+      userPasskeys: [],
+      userRecoveryCodes: [],
       auditLogs: []
     };
   }
@@ -310,6 +316,10 @@ export function filterBackupDataByOfficeIds(data, officeIds) {
     directoryContacts: data.directoryContacts.filter((/** @type {any} */ row) => officeIdSet.has(Number(row.office_id))),
     config: [],
     patientDrafts: [],
+    // Seconds facteurs : ceux des comptes gardés dans la sauvegarde restreinte.
+    userMfaTotp: (data.userMfaTotp ?? []).filter((/** @type {any} */ row) => userIdSet.has(Number(row.user_id))),
+    userPasskeys: (data.userPasskeys ?? []).filter((/** @type {any} */ row) => userIdSet.has(Number(row.user_id))),
+    userRecoveryCodes: (data.userRecoveryCodes ?? []).filter((/** @type {any} */ row) => userIdSet.has(Number(row.user_id))),
     auditLogs: data.auditLogs.filter((/** @type {any} */ row) => userIdSet.has(Number(row.user_id)))
   };
 }
@@ -556,6 +566,20 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex 
          FROM draft
          ORDER BY user_id ASC, flow_key ASC`
       ).all(),
+      // Seconds facteurs actifs. Le secret TOTP reste chiffré par la clé de données, les codes
+      // de secours ne sont que des empreintes, les passkeys n'ont que leur clé publique.
+      userMfaTotp: db.prepare(
+        `SELECT user_id, secret_cipher, confirmed_at, last_used_step, created_at
+         FROM user_mfa_totp WHERE confirmed_at IS NOT NULL ORDER BY user_id ASC`
+      ).all(),
+      userPasskeys: db.prepare(
+        `SELECT user_id, credential_id, public_key, counter, transports, name, created_at, last_used_at
+         FROM user_passkeys ORDER BY id ASC`
+      ).all(),
+      userRecoveryCodes: db.prepare(
+        `SELECT user_id, code_hash, used_at, created_at
+         FROM user_recovery_codes ORDER BY id ASC`
+      ).all(),
       auditLogs: db.prepare(
         `SELECT id, user_id, action, entity, entity_id, metadata, created_at, integrity_hash
          FROM audit_logs
@@ -625,6 +649,10 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex 
       db.prepare('DELETE FROM local_calendars').run();
       db.prepare('DELETE FROM directory_contacts').run();
       db.prepare('DELETE FROM config').run();
+      db.prepare('DELETE FROM user_mfa_totp').run();
+      db.prepare('DELETE FROM user_passkeys').run();
+      db.prepare('DELETE FROM user_recovery_codes').run();
+      db.prepare('DELETE FROM user_mfa_lockout').run();
 
       const insertAccessProfile = db.prepare(
         `INSERT INTO access_profiles (id, label, description, rights_json, immutable, created_at, updated_at)
@@ -1166,6 +1194,26 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex 
           Number(row.step) || 1,
           row.updated_at ?? new Date().toISOString()
         );
+      }
+
+      const insertMfaTotp = db.prepare(
+        'INSERT INTO user_mfa_totp (user_id, secret_cipher, confirmed_at, last_used_step, created_at) VALUES (?, ?, ?, ?, ?)'
+      );
+      for (const row of Array.isArray(backup.userMfaTotp) ? backup.userMfaTotp : []) {
+        if (!row.confirmed_at || !row.secret_cipher) continue;
+        insertMfaTotp.run(Number(row.user_id), String(row.secret_cipher), String(row.confirmed_at), Number(row.last_used_step) || 0, row.created_at ?? new Date().toISOString());
+      }
+      const insertPasskey = db.prepare(
+        `INSERT INTO user_passkeys (user_id, credential_id, public_key, counter, transports, name, created_at, last_used_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      );
+      for (const row of Array.isArray(backup.userPasskeys) ? backup.userPasskeys : []) {
+        insertPasskey.run(Number(row.user_id), String(row.credential_id), String(row.public_key), Number(row.counter) || 0,
+          String(row.transports ?? '[]'), String(row.name ?? 'Clé de sécurité'), row.created_at ?? new Date().toISOString(), row.last_used_at ?? null);
+      }
+      const insertRecoveryCode = db.prepare('INSERT INTO user_recovery_codes (user_id, code_hash, used_at, created_at) VALUES (?, ?, ?, ?)');
+      for (const row of Array.isArray(backup.userRecoveryCodes) ? backup.userRecoveryCodes : []) {
+        insertRecoveryCode.run(Number(row.user_id), String(row.code_hash), row.used_at ?? null, row.created_at ?? new Date().toISOString());
       }
 
       for (const row of Array.isArray(backup.auditLogs) ? backup.auditLogs : []) {

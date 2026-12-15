@@ -13,6 +13,51 @@
   <section class="login-card">
     <h2 id="login-title" class="login-card-title">Connexion</h2>
 
+    @if (authService.pendingMfa(); as pending) {
+      @if (recoveryCodes(); as codes) {
+        <app-recovery-codes [codes]="codes" (done)="continueAfterLogin()" />
+      } @else if (pending.enrollment) {
+        <div class="login-form">
+          <p class="lf-forgot">Votre cabinet demande une double authentification. Activez une méthode pour accéder au logiciel.</p>
+          <app-mfa-enroll [pendingToken]="pending.pendingToken" (enrolled)="onEnrolled($event)" />
+          <button type="button" class="btn btn-link btn-sm" (click)="cancelMfa()">Annuler</button>
+        </div>
+      } @else {
+        <form class="login-form" novalidate (submit)="$event.preventDefault(); verifyCode()">
+          @if (useRecoveryCode() || !pending.methods?.totp) {
+            <div class="lf-field">
+              <label class="lf-label" for="mfa-code">Code de secours</label>
+              <input id="mfa-code" class="lf-input" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX" />
+            </div>
+          } @else {
+            <div class="lf-field">
+              <label class="lf-label" for="mfa-code">Code de l’application d’authentification</label>
+              <input id="mfa-code" class="lf-input" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="6 chiffres" />
+            </div>
+          }
+          @if (errorMessage()) {
+            <div class="lf-error" role="alert">
+              <i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i>
+              {{ errorMessage() }}
+            </div>
+          }
+          <button type="submit" class="lf-submit" [attr.aria-busy]="isSubmitting() ? 'true' : null">Valider</button>
+          @if (pending.methods?.passkey) {
+            @if (passkeysUsable) {
+              <button type="button" class="btn btn-outline-primary" (click)="usePasskey()">Utiliser une passkey</button>
+            } @else {
+              <p class="lf-forgot">Les passkeys ne fonctionnent qu’avec une adresse sécurisée (https://) : utilisez votre application ou un code de secours.</p>
+            }
+          }
+          @if (pending.methods?.totp && pending.methods?.recoveryCode) {
+            <button type="button" class="btn btn-link btn-sm" (click)="useRecoveryCode.set(!useRecoveryCode())">
+              {{ useRecoveryCode() ? 'Utiliser le code de l’application' : 'Utiliser un code de secours' }}
+            </button>
+          }
+          <button type="button" class="btn btn-link btn-sm" (click)="cancelMfa()">Annuler</button>
+        </form>
+      }
+    } @else {
     <form [formGroup]="form" (ngSubmit)="submit()" novalidate class="login-form">
 
       <div class="lf-field">
@@ -92,6 +137,7 @@
         <p class="lf-forgot">Mot de passe oublié&nbsp;? Demandez à l’administrateur de votre cabinet de vous en créer un nouveau.</p>
       }
     </form>
+    }
   </section>
 
   <p class="login-meta">{{ configService.getAppName() }}</p>

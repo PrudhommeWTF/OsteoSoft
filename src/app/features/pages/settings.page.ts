@@ -41,7 +41,8 @@ import {
   PaymentMethodSetting,
   ServiceTypeSetting,
   SystemAuditLog,
-  UserAccountPayload
+  UserAccountPayload,
+  MfaPolicy
 } from '../../core/api.types';
 import { PatientEmailService } from '../../core/patient-email.service';
 import { GoogleBusinessHours, GoogleBusinessLocation, GoogleBusinessState, Microsoft365DeviceCode, Microsoft365Settings } from '../../core/api.service';
@@ -361,6 +362,52 @@ export class SettingsPage implements OnDestroy {
       localStorage.setItem(this.secondAdminHintKey(), '1');
     } catch {
       // Stockage indisponible : la bannière reste masquée jusqu'au prochain chargement.
+    }
+  }
+
+  /** Double authentification : réglage du cabinet et réinitialisation d'un compte. */
+  readonly mfaPolicy = signal<MfaPolicy | null>(null);
+  readonly mfaPolicyMessage = signal('');
+  readonly mfaResetTarget = signal<AccessManagedUser | null>(null);
+  readonly mfaResetPassword = signal('');
+  readonly mfaResetMessage = signal('');
+  readonly mfaResetBusy = signal(false);
+
+  async saveMfaPolicy(policy: MfaPolicy): Promise<void> {
+    this.mfaPolicyMessage.set('');
+    try {
+      await this.api.setMfaPolicy(policy);
+      this.mfaPolicy.set(policy);
+      this.mfaPolicyMessage.set('Réglage enregistré.');
+    } catch {
+      this.mfaPolicyMessage.set('Le réglage n’a pas pu être enregistré. Réessayez.');
+    }
+  }
+
+  startMfaReset(user: AccessManagedUser): void {
+    this.mfaResetPassword.set('');
+    this.mfaResetMessage.set('');
+    this.mfaResetTarget.set(user);
+    setTimeout(() => document.getElementById('mfa-reset-password')?.focus());
+  }
+
+  async confirmMfaReset(): Promise<void> {
+    const target = this.mfaResetTarget();
+    if (!target || this.mfaResetBusy()) return;
+    if (!this.mfaResetPassword()) {
+      this.mfaResetMessage.set('Saisissez votre mot de passe.');
+      return;
+    }
+    this.mfaResetBusy.set(true);
+    try {
+      await this.api.resetUserMfa(target.id, this.mfaResetPassword());
+      this.mfaResetTarget.set(null);
+      this.userProfileLinkSuccess.set(`Double authentification de ${target.username} réinitialisée : ses sessions sont fermées.`);
+    } catch (error) {
+      this.mfaResetMessage.set(error instanceof HttpErrorResponse && error.error?.message ? String(error.error.message) : 'La réinitialisation n’a pas abouti.');
+    } finally {
+      this.mfaResetPassword.set('');
+      this.mfaResetBusy.set(false);
     }
   }
 
@@ -1078,6 +1125,8 @@ export class SettingsPage implements OnDestroy {
     void this.loadAccessProfiles();
     void this.loadCurrentUser();
     void this.loadUsers();
+    // Réservé aux administrateurs : l'appel échoue (403) pour les autres, le bloc reste caché.
+    this.api.getMfaPolicy().then((policy) => this.mfaPolicy.set(policy), () => this.mfaPolicy.set(null));
     void this.loadOffices();
     void this.loadGeneralSettings();
   }

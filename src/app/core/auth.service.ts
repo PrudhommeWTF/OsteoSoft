@@ -2,9 +2,12 @@ import { computed, Injectable, inject, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
 
 import { ApiService } from './api.service';
-import { AuthUser, OfficeOption } from './api.types';
+import { AuthUser, MfaMethods, OfficeOption } from './api.types';
 
-export type LoginResult = 'success' | 'invalid-credentials' | 'account-locked' | 'server-unreachable';
+export type LoginResult = 'success' | 'mfa-required' | 'mfa-enrollment-required' | 'invalid-credentials' | 'account-locked' | 'server-unreachable';
+
+/** Étape 2 de la connexion : jeton d'étape (5 minutes) et méthodes du compte. */
+export type PendingMfa = { pendingToken: string; methods: MfaMethods | null; enrollment: boolean };
 
 const ACTIVE_OFFICE_STORAGE_KEY = 'osteosoft:active-office-id';
 const SUPER_ADMIN_PROFILE_ID = 'super-admin';
@@ -50,6 +53,8 @@ export class AuthService {
   readonly activeOfficeId = computed(() => this.session().activeOfficeId);
   readonly isSuperAdmin = computed(() => this.session().profileId === SUPER_ADMIN_PROFILE_ID);
   readonly mustChangePassword = computed(() => this.session().mustChangePassword);
+  /** Mot de passe accepté, second facteur attendu (ou à activer). Gardé en mémoire seulement. */
+  readonly pendingMfa = signal<PendingMfa | null>(null);
 
   setActiveOfficeId(value: number | null): void {
     const session = this.session();
@@ -87,9 +92,19 @@ export class AuthService {
 
   async login(username: string, password: string, remember: boolean): Promise<LoginResult> {
     try {
-      const user = await this.api.login(username, password, remember);
-      this.setSessionFromUser(user);
-      return 'success';
+      const response = await this.api.login(username, password, remember);
+      if (response.user) {
+        this.pendingMfa.set(null);
+        this.setSessionFromUser(response.user);
+        return 'success';
+      }
+      this.clearSession();
+      this.pendingMfa.set({
+        pendingToken: String(response.pendingToken ?? ''),
+        methods: response.methods ?? null,
+        enrollment: response.mfaEnrollmentRequired === true
+      });
+      return response.mfaEnrollmentRequired ? 'mfa-enrollment-required' : 'mfa-required';
     } catch (error) {
       this.clearSession();
 
@@ -103,6 +118,12 @@ export class AuthService {
 
       return 'server-unreachable';
     }
+  }
+
+  /** Second facteur validé : le serveur a ouvert la session. */
+  completeMfaLogin(user: AuthUser): void {
+    this.pendingMfa.set(null);
+    this.setSessionFromUser(user);
   }
 
   async logout(): Promise<void> {

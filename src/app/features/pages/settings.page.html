@@ -1474,6 +1474,40 @@
               <div class="alert alert-success py-2 mb-3" role="status">{{ userProfileLinkSuccess() }}</div>
             }
 
+            @if (mfaPolicy(); as policy) {
+              <div class="border rounded p-3 mb-3">
+                <label class="form-label fw-semibold" for="mfa-policy">Double authentification</label>
+                <select id="mfa-policy" class="form-select form-select-sm w-auto" [value]="policy" (change)="saveMfaPolicy($any($event.target).value)">
+                  <option value="disabled">Désactivée</option>
+                  <option value="optional">Facultative : chacun décide</option>
+                  <option value="required">Obligatoire pour tous</option>
+                </select>
+                <p class="form-text mb-0">
+                  « Obligatoire » : un utilisateur sans second facteur devra l’activer à sa prochaine connexion avant d’accéder au logiciel.
+                  « Désactivée » : il n’est ni proposé ni demandé.
+                </p>
+                <p class="small mb-0" role="status">{{ mfaPolicyMessage() }}</p>
+              </div>
+            }
+
+            @if (mfaResetTarget(); as target) {
+              <form class="alert alert-warning mb-3" (submit)="$event.preventDefault(); confirmMfaReset()">
+                <p class="mb-2">
+                  Réinitialiser la double authentification de <strong>{{ target.username }}</strong> ? Ses méthodes seront supprimées et ses sessions fermées.
+                </p>
+                <label class="form-label small" for="mfa-reset-password">Votre mot de passe, pour confirmer</label>
+                <div class="d-flex flex-wrap gap-2">
+                  <input id="mfa-reset-password" type="password" class="form-control form-control-sm w-auto" autocomplete="current-password"
+                    [value]="mfaResetPassword()" (input)="mfaResetPassword.set($any($event.target).value)" />
+                  <button type="submit" class="btn btn-sm btn-warning" [disabled]="mfaResetBusy()">Réinitialiser</button>
+                  <button type="button" class="btn btn-sm btn-outline-secondary" (click)="mfaResetTarget.set(null)">Annuler</button>
+                </div>
+                @if (mfaResetMessage()) {
+                  <p class="small mt-2 mb-0" role="alert">{{ mfaResetMessage() }}</p>
+                }
+              </form>
+            }
+
             @if (isUsersLoading()) {
               <p class="text-secondary mb-0" role="status">Chargement des utilisateurs…</p>
             } @else {
@@ -1538,6 +1572,17 @@
                                 [attr.aria-label]="'Réinitialiser le mot de passe de ' + user.username"
                                bsTooltip>
                                 <i class="fa-solid fa-key" aria-hidden="true"></i>
+                              </button>
+                            }
+                            @if (user.id !== currentUser()?.id) {
+                              <button
+                                type="button"
+                                class="btn btn-sm btn-outline-secondary ms-1"
+                                (click)="startMfaReset(user)"
+                                title="Réinitialiser la double authentification"
+                                [attr.aria-label]="'Réinitialiser la double authentification de ' + user.username"
+                               bsTooltip>
+                                <i class="fa-solid fa-shield-halved" aria-hidden="true"></i>
                               </button>
                             }
                           </td>
