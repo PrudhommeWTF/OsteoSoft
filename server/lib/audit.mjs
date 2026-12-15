@@ -37,6 +37,26 @@ export function mapAuditLogRow(row) {
 }
 
 /**
+ * Maillon de la chaîne d'intégrité : HMAC de la ligne précédente et des champs immuables.
+ * Fonction pure, partagée avec le rechiffrement d'une sauvegarde (lib/backup-rekey.mjs).
+ * @param {Buffer} key
+ * @param {string} prevHash
+ * @param {string} action
+ * @param {string} entity
+ * @param {string|number|null} entityId
+ * @param {string} createdAt
+ * @returns {string}
+ */
+export function auditIntegrityHash(key, prevHash, action, entity, entityId, createdAt) {
+  return crypto
+    .createHmac('sha256', key)
+    // Séparateur NUL (comme l'original) : il ne peut pas apparaître dans les
+    // champs, ce qui évite toute ambiguïté d'assemblage avant le HMAC.
+    .update([prevHash ?? '', action ?? '', entity ?? '', entityId ?? '', createdAt ?? ''].join('\0'))
+    .digest('hex');
+}
+
+/**
  * Crée les primitives du journal d'audit liées à une base et une clé.
  * @param {Db} db
  * @param {() => Buffer} getKey Getter de la clé courante (redéfinissable au runtime).
@@ -51,12 +71,7 @@ export function createAuditLog(db, getKey) {
    * @returns {string}
    */
   function computeAuditIntegrityHash(prevHash, action, entity, entityId, createdAt) {
-    return crypto
-      .createHmac('sha256', getKey())
-      // Séparateur NUL (comme l'original) : il ne peut pas apparaître dans les
-      // champs, ce qui évite toute ambiguïté d'assemblage avant le HMAC.
-      .update([prevHash ?? '', action ?? '', entity ?? '', entityId ?? '', createdAt ?? ''].join('\0'))
-      .digest('hex');
+    return auditIntegrityHash(getKey(), prevHash, action, entity, entityId, createdAt);
   }
 
   /**
