@@ -59,6 +59,8 @@ test('liste les doublons et fusionne un triplon sans perdre de séance', async (
 
   const merged = await admin.post('/api/data-management/duplicates/merge', { keepId: keep, mergeIds: [typo, noCity] });
   assert.equal(merged.status, 200, merged.raw?.slice(0, 200));
+  assert.equal(merged.body.moved.consultations, 1);
+  assert.equal(merged.body.moved.patient_relations, 1);
 
   const consultations = (await admin.get(`/api/patients/${keep}/consultations`)).body;
   assert.equal((consultations.consultations ?? consultations).length, 2);
@@ -110,6 +112,13 @@ test('fusion : les antécédents des deux fiches sont réunis, sans doublon exac
       '2020|Traumatologie|Entorse poignet',
       '|Allergie|Pénicilline'
     ].sort());
+    // Journal : le nombre d'éléments déplacés par type, sans donnée médicale.
+    const audit = db.prepare("SELECT metadata FROM audit_logs WHERE entity = 'patient' AND entity_id = ? ORDER BY id DESC LIMIT 1").get(String(keep)).metadata;
+    assert.deepEqual(JSON.parse(audit), {
+      action: 'merge-duplicates', mergedPatientIds: [twin], duplicateAntecedents: 1,
+      moved: { consultations: 0, appointments: 0, invoices: 0, patient_documents: 0, patient_payment_credits: 0, patient_relations: 0, patient_antecedents: 2 }
+    });
+    assert.ok(!/Appendicectomie|Pénicilline|Entorse|Chirurgie|Allergie/.test(audit));
     const keptNotes = notesOf(keep);
     assert.deepEqual(keptNotes.webosteoAliases, ['W-77', 'W-12'], 'un nouvel import WebOsteo retrouve la fiche gardée');
     assert.equal(keptNotes.isDeceased, true);

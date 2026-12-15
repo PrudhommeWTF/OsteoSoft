@@ -7168,16 +7168,19 @@ app.post('/api/data-management/duplicates/merge', authMiddleware, requirePermiss
 
   const placeholders = mergeIds.map(() => '?').join(', ');
   const lastVisit = rows.map((row) => row.last_visit).filter(Boolean).sort().pop();
+  /** Nombre d'éléments déplacés par table, pour le journal (aucune donnée médicale). @type {Record<string, number>} */
+  const moved = {};
+  let duplicateAntecedents = 0;
   db.transaction(() => {
     for (const table of MERGE_MOVED_TABLES) {
-      db.prepare(`UPDATE ${table} SET patient_id = ? WHERE patient_id IN (${placeholders})`).run(keepId, ...mergeIds);
+      moved[table] = db.prepare(`UPDATE ${table} SET patient_id = ? WHERE patient_id IN (${placeholders})`).run(keepId, ...mergeIds).changes;
     }
     // Liens de parenté : repris sur la fiche gardée, sauf ceux entre les fiches fusionnées et ceux qu'elle a déjà.
-    db.prepare(
+    moved.patient_relations = db.prepare(
       `INSERT OR IGNORE INTO patient_relations (patient_id, related_patient_id, relation_cipher)
        SELECT ?, related_patient_id, relation_cipher FROM patient_relations
        WHERE patient_id IN (${placeholders}) AND related_patient_id <> ? AND related_patient_id NOT IN (${placeholders})`
-    ).run(keepId, ...mergeIds, keepId, ...mergeIds);
+    ).run(keepId, ...mergeIds, keepId, ...mergeIds).changes;
     db.prepare(
       `INSERT OR IGNORE INTO patient_relations (patient_id, related_patient_id, relation_cipher)
        SELECT patient_id, ?, relation_cipher FROM patient_relations
@@ -7193,11 +7196,12 @@ app.post('/api/data-management/duplicates/merge', authMiddleware, requirePermiss
     const antecedentKey = (/** @type {any} */ a) => [a.date_display, a.category, a.description].map((v) => safeDecryptField(v ?? '').trim()).join('\u0000');
     const keptAntecedents = new Set(db.prepare('SELECT date_display, category, description FROM patient_antecedents WHERE patient_id = ?').all(keepId).map(antecedentKey));
     const moveAntecedent = db.prepare('UPDATE patient_antecedents SET patient_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?');
+    moved.patient_antecedents = 0;
     for (const antecedent of db.prepare(`SELECT id, date_display, category, description FROM patient_antecedents WHERE patient_id IN (${placeholders}) ORDER BY id`).all(...mergeIds)) {
       const key = antecedentKey(antecedent);
-      if (keptAntecedents.has(key)) continue; // doublon : reste sur la fiche retirée, rien n'est effacé
+      if (keptAntecedents.has(key)) { duplicateAntecedents += 1; continue; } // doublon : reste sur la fiche retirée, rien n'est effacé
       keptAntecedents.add(key);
-      moveAntecedent.run(keepId, antecedent.id);
+      moved.patient_antecedents += moveAntecedent.run(keepId, antecedent.id).changes;
     }
     // Données cachées de la fiche : le lien vers WebOsteo des fiches retirées devient un alias de la fiche
     // gardée (un nouvel import « compléter » ne les recrée pas), et « décédé » n'est jamais perdu.
@@ -7217,8 +7221,8 @@ app.post('/api/data-management/duplicates/merge', authMiddleware, requirePermiss
     if (lastVisit) updatePatientRetentionFields(keepId, lastVisit);
   })();
 
-  writeAuditLog(req.user.sub, 'UPDATE', 'patient', keepId, { action: 'merge-duplicates', mergedPatientIds: mergeIds });
-  return res.json({ keepId, mergedIds: mergeIds });
+  writeAuditLog(req.user.sub, 'UPDATE', 'patient', String(keepId), { action: 'merge-duplicates', mergedPatientIds: mergeIds, moved, duplicateAntecedents });
+  return res.json({ keepId, mergedIds: mergeIds, moved, duplicateAntecedents });
 });
 
 app.get('/api/data-management/retention-status', authMiddleware, requirePermission('manage-data-rgpd'), (req, res) => {
