@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [0.4.1-rc.30](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.29...v0.4.1-rc.30) (2026-12-15)
+
+
+### Corrections de bugs
+
+* **noms:** un nom de famille composé n'est plus coupé au premier espace 24ad596
+
+
+### Nouvelles fonctionnalités
+
+* **liens de parenté:** liens par numéro de fiche, reprise des liens écrits en texte cf82697
+* **réconciliation:** carte suivante amenée en haut, copie du prénom et de la date 88fcdec
+
 ### [0.4.1-rc.29](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.28...v0.4.1-rc.29) (2026-12-15)
 
 
