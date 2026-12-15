@@ -1,0 +1,19 @@
+{
+  "note": "Sauvegardes produites par main (commit 01c6572) avant la phase 3, avec des données fictives. Clé et phrase de passe de test uniquement.",
+  "dataKey": "GiVPvN7OiyVpoEW3rwRbgCnIwT/jCqPDgxp3sZ0jPeQ=",
+  "passphrase": "phrase-de-passe-des-tests",
+  "adminPassword": "Str0ng!Passw0rd",
+  "totpSecret": "XK7XRZZYXRHRHCEWHEZE7FWBQZEZRYBP",
+  "recoveryCodes": [
+    "DV8F-6XBR-Z2YR-2TXH",
+    "VNPJ-K5DF-8NDX-NFXZ",
+    "KQJR-UHNQ-X8ZS-H747",
+    "9T2K-DFXF-BN2H-UP6X",
+    "ACZ2-F9NE-ZG9G-G228",
+    "CVU4-46YE-H2FY-6A2C",
+    "5SHA-6JA9-W4XP-BGTU",
+    "Z8D7-3FEX-96GG-ZT2C",
+    "7VHQ-4GB2-NXUX-MY49",
+    "DWDV-CA28-7MNY-DC2R"
+  ]
+}

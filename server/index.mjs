@@ -41,7 +41,7 @@ import {
   loadServerConfig,
   assertConfigUsable
 } from './lib/config.mjs';
-import { BACKUP_MANIFEST_FORMAT, createBackupService, encryptBackupArchive, decryptBackupArchive } from './lib/backup.mjs';
+import { BACKUP_MANIFEST_FORMAT, BACKUP_WHOLE_TABLES, createBackupService, encryptBackupArchive, decryptBackupArchive } from './lib/backup.mjs';
 import { createWebOsteoImport } from './lib/webosteo-import.mjs';
 import { createWebosteoReconciliation } from './lib/webosteo-reconciliation.mjs';
 import { createPrimaryDoctorDirectory } from './lib/primary-doctor-directory.mjs';
@@ -5101,7 +5101,10 @@ const backupDataSchema = z.object({
   userMfaTotp: z.array(z.record(z.string(), z.unknown())).optional().default([]),
   userPasskeys: z.array(z.record(z.string(), z.unknown())).optional().default([]),
   userRecoveryCodes: z.array(z.record(z.string(), z.unknown())).optional().default([]),
-  auditLogs: z.array(z.record(z.string(), z.unknown())).optional().default([])
+  auditLogs: z.array(z.record(z.string(), z.unknown())).optional().default([]),
+  // Tables sauvegardées en entier (phase 3) : pas de valeur par défaut, leur absence veut dire
+  // « sauvegarde ancienne, ne pas toucher à ces tables ».
+  ...Object.fromEntries(BACKUP_WHOLE_TABLES.map(({ key }) => [key, z.array(z.record(z.string(), z.unknown())).optional()]))
 });
 
 const dataRestoreSchema = z.object({

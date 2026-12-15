@@ -1,0 +1,126 @@
+// La sauvegarde contient tout ce qu'il faut pour changer d'instance sans perte (phase 3), et
+// les sauvegardes faites avant ce changement se restaurent encore.
+
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import JSZip from 'jszip';
+
+import { startTestServer, setupCleanInstance, downloadBackup, openTestDb, decryptField } from './helpers/harness.mjs';
+import { BACKUP_WHOLE_TABLES } from '../lib/backup.mjs';
+import { SEED_PATIENT, changeTemporaryPassword } from './helpers/backup-seed.mjs';
+
+// Ce qui reste volontairement hors sauvegarde : secrets et états propres à une instance.
+const EXCLUDED_TABLES = new Set(['user_sessions', 'password_tokens', 'user_mfa_lockout', 'schema_migrations']);
+const EXCLUDED_COLUMNS = new Set([
+  'users.password_hash', 'users.must_change_password', 'users.failed_login_attempts', 'users.locked_until',
+  'user_passkeys.id', 'user_recovery_codes.id'
+]);
+
+const FIXTURE = new URL('./fixtures/sauvegarde-avant-phase-3/', import.meta.url);
+export const legacyFixture = () => ({
+  info: JSON.parse(readFileSync(new URL('infos.json', FIXTURE), 'utf8')),
+  zip: readFileSync(new URL('sauvegarde.zip', FIXTURE)),
+  encrypted: readFileSync(new URL('sauvegarde.osteobackup', FIXTURE))
+});
+
+describe('Sauvegarde complète', () => {
+  test('chaque colonne de chaque table est sauvegardée, sauf les exclusions voulues', async () => {
+    const source = readFileSync(new URL('../lib/backup.mjs', import.meta.url), 'utf8');
+    /** @type {Map<string, string[]>} */
+    const selected = new Map();
+    for (const match of source.matchAll(/SELECT ([\s\S]*?)\s+FROM (\w+)/g)) {
+      selected.set(match[2], [...(selected.get(match[2]) ?? []), ...match[1].split(',').map((column) => column.trim())]);
+    }
+    const whole = new Set(BACKUP_WHOLE_TABLES.map(({ table }) => table));
+
+    const server = await startTestServer();
+    try {
+      await setupCleanInstance(server.baseUrl);
+      const db = openTestDb(server);
+      const tables = db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all().map((row) => row.name);
+      const missing = [];
+      for (const table of tables) {
+        if (EXCLUDED_TABLES.has(table) || whole.has(table)) continue;
+        const columns = db.prepare(`PRAGMA table_info(${table})`).all().map((row) => row.name);
+        if (!selected.has(table)) { missing.push(`${table} (table entière)`); continue; }
+        for (const column of columns) {
+          if (!selected.get(table).includes(column) && !EXCLUDED_COLUMNS.has(`${table}.${column}`)) missing.push(`${table}.${column}`);
+        }
+      }
+      db.close();
+      assert.deepEqual(missing, [], `absent de la sauvegarde : ${missing.join(', ')}`);
+    } finally {
+      await server.stop();
+    }
+  });
+
+  test('cabinet, numérotation des factures et réglages passent d\'une instance à l\'autre', async () => {
+    const source = await startTestServer();
+    const target = await startTestServer({ dataKey: source.dataKey });
+    try {
+      const { client } = await setupCleanInstance(source.baseUrl, { officeName: 'Cabinet des Tilleuls' });
+      const patient = await client.post('/api/patients', { sex: 'Homme', lastName: 'Numero', firstName: 'Paul', consentSigned: true });
+      const invoice = (number) => client.post('/api/billing/invoices', {
+        patientId: patient.body.patient.id, invoiceNumber: 'X', amountCents: 5000, status: 'payee', issuedAt: '2026-06-1' + number,
+        currency: 'EUR', paymentMethod: 'Espèces', lineItems: [{ label: 'Séance', quantity: 1, unitAmountHtCents: 5000, vatRate: 0, displayOrder: 0 }],
+        payments: [{ amountCents: 5000, paidAt: '2026-06-1' + number, currency: 'EUR', paymentMethod: 'Espèces' }]
+      });
+      const first = await invoice(1);
+      assert.equal(first.status, 201, first.raw);
+      const backup = await downloadBackup(client);
+      assert.equal(backup.data.offices.length, 1);
+      assert.ok(backup.data.invoiceNumberSequences.length >= 1, 'la numérotation des factures est sauvegardée');
+
+      const { client: targetClient } = await setupCleanInstance(target.baseUrl, { officeName: 'Autre nom' });
+      const restore = await targetClient.post('/api/data-management/restore', backup);
+      assert.equal(restore.status, 200, restore.raw);
+
+      const db = openTestDb(target);
+      assert.deepEqual(db.prepare('SELECT id, name FROM offices').all(), [{ id: backup.data.offices[0].id, name: 'Cabinet des Tilleuls' }]);
+      db.close();
+
+      // La numérotation continue : pas de doublon de numéro de facture après le déménagement.
+      const temp = restore.body.tempPasswords.find((entry) => entry.username === 'admin').tempPassword;
+      const login = await targetClient.login('admin', temp);
+      assert.equal(login.status, 200, login.raw);
+      await changeTemporaryPassword(targetClient, 'Nouv3au!MotDePasse');
+      assert.equal((await targetClient.login('admin', 'Nouv3au!MotDePasse')).status, 200);
+      const next = await targetClient.post('/api/billing/invoices', {
+        patientId: patient.body.patient.id, invoiceNumber: 'X', amountCents: 5000, status: 'payee', issuedAt: '2026-06-12', currency: 'EUR',
+        paymentMethod: 'Espèces', lineItems: [{ label: 'Séance', quantity: 1, unitAmountHtCents: 5000, vatRate: 0, displayOrder: 0 }],
+        payments: [{ amountCents: 5000, paidAt: '2026-06-12', currency: 'EUR', paymentMethod: 'Espèces' }]
+      });
+      assert.equal(next.status, 201, next.raw);
+      assert.notEqual(next.body.invoiceNumber, first.body.invoiceNumber, 'le numéro suivant ne reprend pas un numéro déjà utilisé');
+    } finally {
+      await source.stop();
+      await target.stop();
+    }
+  });
+
+  test('une sauvegarde .zip faite avant la phase 3 se restaure encore (Paramètres → Sauvegardes)', async () => {
+    const { info, zip } = legacyFixture();
+    const server = await startTestServer({ dataKey: info.dataKey });
+    try {
+      const { client } = await setupCleanInstance(server.baseUrl);
+      const archive = await JSZip.loadAsync(zip);
+      const payload = {
+        manifest: JSON.parse(await archive.file('manifest.json').async('string')),
+        data: JSON.parse(await archive.file('data.json').async('string'))
+      };
+      assert.equal(payload.data.offices, undefined, 'la sauvegarde de référence est bien au format d\'avant');
+      const restore = await client.post('/api/data-management/restore', payload);
+      assert.equal(restore.status, 200, restore.raw);
+
+      const db = openTestDb(server);
+      const names = db.prepare('SELECT cipher_full_name FROM patients').all().map((row) => decryptField(info.dataKey, row.cipher_full_name));
+      assert.ok(names.some((name) => name.includes(SEED_PATIENT.lastName)), 'le patient se déchiffre');
+      assert.equal(db.prepare('SELECT COUNT(*) AS n FROM patient_documents').get().n, 1);
+      assert.equal(db.prepare('SELECT COUNT(*) AS n FROM user_mfa_totp').get().n, 1);
+      db.close();
+    } finally {
+      await server.stop();
+    }
+  });
+});
