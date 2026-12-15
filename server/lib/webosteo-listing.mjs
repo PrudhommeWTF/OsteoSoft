@@ -190,7 +190,18 @@ export function createListingMatcher(records) {
     return { ...pick, _confidence: /** @type {any} */ (confidence) };
   }
 
-  return { match, stats };
+  /**
+   * Toutes les lignes de l'export au même prénom, naissance et sexe : proposées au choix quand
+   * match() n'a pas pu trancher (homonymes). nameLengthMatch : la longueur du nom concorde
+   * avec celle du nom chiffré de la sauvegarde.
+   * @param {PatientDescriptor} p
+   */
+  function candidates(p) {
+    const k = `${norm(p.prenom)}|${String(p.dob ?? '').trim()}|${norm(p.sexe)}`;
+    return (byKey.get(k) || []).map((r) => ({ ...r, nameLengthMatch: utf8Len(r.nom) === p.encLen.nom }));
+  }
+
+  return { match, candidates, stats };
 }
 
 /**

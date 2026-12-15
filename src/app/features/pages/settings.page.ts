@@ -1,8 +1,8 @@
 import { ChangeDetectionStrategy, Component, ElementRef, OnDestroy, computed, effect, inject, signal, untracked } from '@angular/core';
-import { DatePipe } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
-import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
+import { WebosteoReconciliationDialog } from './webosteo-reconciliation-dialog';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
 import { ApiService, SmtpAccount, SmtpSecurity } from '../../core/api.service';
@@ -23,7 +23,8 @@ import {
   DataImportFormat,
   DataImportResult,
   WebosteoImportResult,
-  WebosteoUndecipheredPatient,
+  WebosteoReconciliation,
+  WebosteoReconciliationResult,
   DoctolibToken,
   GeneralSettingsPayload,
   InvoiceTemplateBlockId,
@@ -196,7 +197,7 @@ Je vous remercie par avance, et vous prie d'agréer mes sincères salutations.`;
 
 @Component({
   selector: 'app-settings-page',
-  imports: [ReactiveFormsModule, BsTooltipDirective, UpdatePanelComponent, ProfilePage, DatePipe, RouterLink],
+  imports: [ReactiveFormsModule, BsTooltipDirective, UpdatePanelComponent, ProfilePage, WebosteoReconciliationDialog],
   templateUrl: './settings.page.html',
   styleUrl: './settings.page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -509,13 +510,15 @@ export class SettingsPage implements OnDestroy {
   readonly selectedListingFileName = signal('');
   readonly selectedListingFileBase64 = signal('');
   readonly webosteoImportResult = signal<WebosteoImportResult | null>(null);
-  // Patients repris sans nom de famille lisible, et noms saisis pour eux (par id).
-  readonly undecipheredPatients = signal<WebosteoUndecipheredPatient[]>([]);
-  readonly undecipheredNames = signal<Partial<Record<number, string>>>({});
-  readonly isSavingUndecipheredNames = signal(false);
-  readonly undecipheredNamesMessage = signal('');
-  readonly undecipheredNamesError = signal('');
-  readonly undecipheredNamesFilled = computed(() => Object.values(this.undecipheredNames()).filter((name) => name?.trim()).length);
+  // Assistant de réconciliation WebOsteo : ce qui reste à rapprocher dans le cabinet choisi.
+  readonly reconciliation = signal<WebosteoReconciliation | null>(null);
+  readonly isReconciliationOpen = signal(false);
+  readonly reconciliationMessage = signal('');
+  readonly reconciliationError = signal('');
+  readonly reconciliationSessionGroups = computed(() => (this.reconciliation()?.groups ?? []).filter((g) => g.consultations.length || g.appointmentCount).length);
+  readonly reconciliationNameCount = computed(() => this.reconciliation()?.patients.length ?? 0);
+  readonly reconciliationOtherGroups = computed(() => (this.reconciliation()?.groups.length ?? 0) - this.reconciliationSessionGroups());
+  readonly reconciliationPending = computed(() => this.reconciliationNameCount() + (this.reconciliation()?.groups.length ?? 0));
   readonly webosteoTargetOfficeId = signal<number | null>(null);
   readonly webosteoImportConfirmOpen = signal(false);
   readonly isBuildingPrivacyNotice = signal(false);
@@ -6408,55 +6411,39 @@ export class SettingsPage implements OnDestroy {
     this.webosteoImportResult.set(null);
     this.dataManagementError.set('');
     this.dataManagementSuccess.set('');
-    void this.loadUndecipheredPatients();
+    void this.loadReconciliation();
   }
 
-  /** Liste des patients du cabinet choisi dont le nom de famille WebOsteo reste à saisir. */
-  async loadUndecipheredPatients(): Promise<void> {
+  /** Ce qui reste à rapprocher après une reprise WebOsteo, pour le cabinet choisi. */
+  async loadReconciliation(): Promise<void> {
     const officeId = this.webosteoTargetOfficeId();
-    this.undecipheredNames.set({});
-    this.undecipheredNamesError.set('');
+    this.reconciliationError.set('');
     if (!officeId) {
-      this.undecipheredPatients.set([]);
+      this.reconciliation.set(null);
       return;
     }
     try {
-      const patients = await this.api.getWebosteoUndecipheredPatients(officeId);
-      if (this.webosteoTargetOfficeId() === officeId) this.undecipheredPatients.set(patients);
+      const data = await this.api.getWebosteoReconciliation(officeId);
+      if (this.webosteoTargetOfficeId() === officeId) this.reconciliation.set(data);
     } catch {
-      this.undecipheredPatients.set([]);
-      this.undecipheredNamesError.set('Impossible de charger les patients sans nom de famille.');
+      this.reconciliation.set(null);
+      this.reconciliationError.set('Impossible de charger les éléments à rapprocher.');
     }
   }
 
-  setUndecipheredName(patientId: number, value: string): void {
-    this.undecipheredNames.update((names) => ({ ...names, [patientId]: value }));
-    this.undecipheredNamesMessage.set('');
+  openReconciliation(): void {
+    this.reconciliationMessage.set('');
+    this.isReconciliationOpen.set(true);
   }
 
-  /** Enregistre les noms saisis ; les patients restés vides demeurent dans la liste. */
-  async saveUndecipheredNames(): Promise<void> {
-    if (this.isSavingUndecipheredNames()) return;
-    const names = this.undecipheredNames();
-    const toSave = this.undecipheredPatients().filter((patient) => (names[patient.id] ?? '').trim());
-    if (!toSave.length) return;
-    this.isSavingUndecipheredNames.set(true);
-    this.undecipheredNamesMessage.set('');
-    this.undecipheredNamesError.set('');
-    let saved = 0;
-    try {
-      for (const patient of toSave) {
-        // Prénom renvoyé tel quel : le serveur ne sait pas le séparer du nom de remplacement.
-        await this.api.updatePatient(patient.id, { lastName: (names[patient.id] ?? '').trim(), firstName: patient.firstName });
-        saved += 1;
-      }
-    } catch {
-      this.undecipheredNamesError.set(`${saved} nom(s) enregistré(s), puis une erreur est survenue. Réessayez pour les suivants.`);
-    } finally {
-      this.isSavingUndecipheredNames.set(false);
-      await this.loadUndecipheredPatients();
-      if (saved && !this.undecipheredNamesError()) this.undecipheredNamesMessage.set(`${saved} nom(s) de famille enregistré(s).`);
-    }
+  async onReconciliationClosed(result: WebosteoReconciliationResult | null): Promise<void> {
+    this.isReconciliationOpen.set(false);
+    if (!result) return;
+    this.reconciliationMessage.set(
+      `${result.named} nom(s) de famille enregistré(s), ${result.consultations} séance(s), ${result.appointments} rendez-vous, `
+      + `${result.invoices} facture(s) et ${result.documents} document(s) rattachés.`
+    );
+    await this.loadReconciliation();
   }
 
   openWebosteoImportConfirm(): void {
@@ -6637,7 +6624,7 @@ export class SettingsPage implements OnDestroy {
       const mode = this.webosteoImportMode();
       const result = await this.api.importWebosteoData({ officeId, fileName, contentBase64, listingBase64, listingFileName, mode, confirmReplace: mode === 'replace' });
       this.webosteoImportResult.set(result);
-      void this.loadUndecipheredPatients();
+      void this.loadReconciliation();
       const listingNote = result.listing
         ? ` Identité en clair posée sur ${result.listing.matched}/${result.listing.total} fiche(s) via l'export.`
         : '';

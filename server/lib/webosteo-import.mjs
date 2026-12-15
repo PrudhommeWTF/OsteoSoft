@@ -12,7 +12,7 @@
 
 import crypto from 'node:crypto';
 import argon2 from 'argon2';
-import { parseOfficeConsultationProfiles, normalizeOfficeConsultationProfiles, UNDECIPHERED_NAME, splitPatientName } from './patients.mjs';
+import { parseOfficeConsultationProfiles, normalizeOfficeConsultationProfiles, UNDECIPHERED_NAME, DELETED_PATIENTS_HOLDER_NAME, splitPatientName } from './patients.mjs';
 
 /** @typedef {any} Db */
 
@@ -206,7 +206,7 @@ export function createWebOsteoImport(db, {
    * `mode` : « replace » (défaut) efface les données du cabinet puis importe ; « complete »
    * n'efface rien, ajoute ce qui manque (retrouvé par nom + naissance, date, numéro, montant)
    * et remplit seulement les champs vides des fiches existantes.
-   * @param {{ weoDb: Db, officeId: number, userId: number, weoDocumentFiles: Map<string, { base64: string, mimeType: string, sizeBytes: number }>, patientListing?: { match: (p: any) => any, stats: any } | null, mode?: 'replace' | 'complete' }} params
+   * @param {{ weoDb: Db, officeId: number, userId: number, weoDocumentFiles: Map<string, { base64: string, mimeType: string, sizeBytes: number }>, patientListing?: { match: (p: any) => any, candidates?: (p: any) => any[], stats: any } | null, mode?: 'replace' | 'complete' }} params
    */
   async function importWebOsteoDatabase({ weoDb, officeId, userId, weoDocumentFiles, patientListing = null, mode = 'replace' }) {
     const completing = mode === 'complete';
@@ -300,6 +300,8 @@ export function createWebOsteoImport(db, {
     let importedPatients = 0;
     // Patients créés sans nom de famille lisible, à compléter à la main après l'import.
     let undecipheredPatients = 0;
+    // Patients supprimés dans WebOsteo dont des éléments sont rangés sur la fiche des patients supprimés.
+    let orphanGroupCount = 0;
     let importedConsultations = 0;
     let importedAppointments = 0;
     let importedInvoices = 0;
@@ -497,8 +499,11 @@ export function createWebOsteoImport(db, {
     const patientIdByWebosteoId = new Map();
     if (completing) {
       for (const row of /** @type {any[]} */ (db.prepare('SELECT id, cipher_medical_notes FROM patients WHERE office_id = ? AND is_deleted = 0').all(officeId))) {
-        const weoId = str(readNotes(row.cipher_medical_notes).webosteoId);
-        if (weoId && !patientIdByWebosteoId.has(weoId)) patientIdByWebosteoId.set(weoId, Number(row.id));
+        const notes = readNotes(row.cipher_medical_notes);
+        // webosteoAliases : patients supprimés dans WebOsteo, rattachés à cette fiche par l'assistant.
+        for (const weoId of [str(notes.webosteoId), ...(Array.isArray(notes.webosteoAliases) ? notes.webosteoAliases.map(str) : [])]) {
+          if (weoId && !patientIdByWebosteoId.has(weoId)) patientIdByWebosteoId.set(weoId, Number(row.id));
+        }
       }
     }
 
@@ -509,7 +514,7 @@ export function createWebOsteoImport(db, {
 
         // Identite : priorite a l'export « liste patients » (clair), puis a la
         // recuperation via l'agenda, puis aux champs bruts de la base (chiffres).
-        const listed = patientListing ? patientListing.match({
+        const descriptor = {
           prenom: str(wp.prenom),
           sexe: str(wp.sexe),
           dob: str(wp.date_naissance),
@@ -521,7 +526,8 @@ export function createWebOsteoImport(db, {
             ville: encLen(wp.ville),
             email: encLen(wp.email)
           }
-        }) : null;
+        };
+        const listed = patientListing ? patientListing.match(descriptor) : null;
         const recovered = nameRecovery.get(pid);
         const paid = paymentRecovery.get(pid);
         // Nom : export « liste patients » (clair), puis agenda, puis instantané de
@@ -606,9 +612,19 @@ export function createWebOsteoImport(db, {
         const mutuelle = str(billingCard.mutuelle);
         const deathDate = parseWeoDate(str(wp.decede_date).slice(0, 8));
 
+        // Homonymes dans l'export (même prénom, naissance et sexe) : leurs lignes, en clair, sont
+        // gardées dans la fiche (chiffrée) pour que l'assistant de réconciliation les propose.
+        const listingCandidates = !listed && lastName === UNDECIPHERED_NAME && patientListing
+          ? (patientListing.candidates?.(descriptor) ?? []).map((/** @type {any} */ r) => ({
+            nom: str(r.nom), telephone1: str(r.telephone1), telephone2: str(r.telephone2), adresse1: str(r.adresse1), adresse2: str(r.adresse2),
+            code_postal: str(r.code_postal), ville: str(r.ville), email: str(r.email), secu: str(r.secu), nameLengthMatch: Boolean(r.nameLengthMatch)
+          })).filter((/** @type {any} */ r) => r.nom)
+          : [];
+
         const medicalRecord = {
           // Numéro du patient dans WebOsteo : une reprise ultérieure le retrouve même renommé.
           webosteoId: pid,
+          ...(listingCandidates.length ? { webosteoListingCandidates: listingCandidates } : {}),
           // Nom et prénom gardés séparément : un nom composé ne se recoupe pas au premier espace.
           lastName,
           firstName,
@@ -731,6 +747,58 @@ export function createWebOsteoImport(db, {
       antecedentById.set(str(a.id), a);
     }
 
+    // Séances, rendez-vous, factures et documents d'un patient supprimé dans WebOsteo : son
+    // identité n'est plus lisible, mais rien n'est perdu. Ils sont rangés sur une fiche unique,
+    // créée au besoin, et regroupés par numéro WebOsteo pour l'assistant de réconciliation.
+    const holderName = DELETED_PATIENTS_HOLDER_NAME;
+    let deletedPatientsHolderId = 0;
+    if (completing) {
+      for (const /** @type {any} */ row of db.prepare('SELECT id, cipher_full_name FROM patients WHERE office_id = ? AND consent_signed = 0').all(officeId)) {
+        try { if (decryptSensitiveField(row.cipher_full_name) === holderName) deletedPatientsHolderId = Number(row.id); } catch { /* illisible : ignoré */ }
+      }
+    }
+    const getDeletedPatientsHolderId = () => {
+      if (!deletedPatientsHolderId) {
+        deletedPatientsHolderId = Number(db.prepare(
+          `INSERT INTO patients (cipher_full_name, cipher_phone, cipher_medical_notes, consent_signed, office_id)
+           VALUES (?, ?, ?, 0, ?)`
+        ).run(
+          encryptSensitiveField(holderName),
+          encryptSensitiveField('Non renseigne'),
+          encryptSensitiveField(JSON.stringify({
+            generalRemarks: 'Fiche créée par l\'import WebOsteo pour conserver les séances, factures et documents de patients supprimés dans WebOsteo.'
+          })),
+          officeId
+        ).lastInsertRowid);
+      }
+      return deletedPatientsHolderId;
+    };
+    /** @type {Map<string, { consultations: number[], appointments: number[], invoices: number[], documents: number[], clues: string[], firstName: string, birthDate: string }>} */
+    const orphanGroups = new Map();
+    /** @param {string} weoPid */
+    const orphanGroup = (weoPid) => {
+      let group = orphanGroups.get(weoPid);
+      if (!group) {
+        group = { consultations: [], appointments: [], invoices: [], documents: [], clues: [], firstName: '', birthDate: '' };
+        orphanGroups.set(weoPid, group);
+      }
+      return group;
+    };
+    // Indice en clair (nom du payeur, libellé de rendez-vous) ; un champ chiffré ressemble à du base64.
+    /** @param {{ clues: string[] }} group @param {any} value */
+    const addClue = (group, value) => {
+      const text = str(value).replace(/\s+/g, ' ').trim();
+      if (text && text.length <= 80 && !/^[A-Za-z0-9+/=]{16,}$/.test(text) && !group.clues.includes(text)) group.clues.push(text);
+    };
+    /** Fiche OsteoSoft d'un patient WebOsteo : la sienne, celle où l'assistant l'a rattaché, sinon la fiche des patients supprimés. */
+    const patientForWeo = (/** @type {string} */ weoPid) => weoPatientIdToOsteoId.get(weoPid)
+      ?? patientIdByWebosteoId.get(weoPid)
+      ?? (weoPid ? getDeletedPatientsHolderId() : 0);
+    /** Range l'élément dans son groupe s'il est sur la fiche des patients supprimés. */
+    const trackOrphan = (/** @type {string} */ weoPid, /** @type {number} */ patientId) => (
+      patientId && patientId === deletedPatientsHolderId ? orphanGroup(weoPid) : null
+    );
+
     const knownAntecedents = new Map(); // mode « compléter » : patient -> antécédents déjà présents
     for (const ap of weoAntecedentPatients) {
       try {
@@ -833,16 +901,19 @@ export function createWebOsteoImport(db, {
     );
     for (const wc of weoConsultations) {
       try {
-        const patientId = weoPatientIdToOsteoId.get(str(wc.patient));
+        const patientId = patientForWeo(str(wc.patient));
         if (!patientId) continue;
 
         const startedAt = parseWeoDateTime(wc.date_consult);
         if (!startedAt) continue;
+        const orphan = trackOrphan(str(wc.patient), patientId);
+        if (orphan) addClue(orphan, wc.paiement_nom);
 
         // Idempotency: skip if this consultation was already imported
         const existingConsult = findExistingConsultation.get(patientId, startedAt, officeId);
         if (existingConsult) {
           weoConsultationIdToOsteoId.set(str(wc.id), Number(existingConsult.id));
+          orphan?.consultations.push(Number(existingConsult.id));
           continue;
         }
 
@@ -881,6 +952,7 @@ export function createWebOsteoImport(db, {
 
         const consultationId = Number(inserted.lastInsertRowid);
         weoConsultationIdToOsteoId.set(str(wc.id), consultationId);
+        orphan?.consultations.push(consultationId);
 
         replaceConsultationSections(consultationId, {
           motifMainHtml: str(wc.remarques_motifs ?? wc.motif),
@@ -891,7 +963,8 @@ export function createWebOsteoImport(db, {
         });
 
         // « non_facturable » dans WebOsteo : la consultation ne doit pas rester « à facturer ».
-        if (str(wc.etat_facturation).toLowerCase() === 'non_facturable') {
+        // Séance d'un patient supprimé dans WebOsteo : historique, rien à facturer non plus.
+        if (str(wc.etat_facturation).toLowerCase() === 'non_facturable' || orphan) {
           db.prepare('UPDATE consultations SET not_billable = 1 WHERE id = ?').run(consultationId);
         }
 
@@ -917,8 +990,10 @@ export function createWebOsteoImport(db, {
       try {
         // Sans patient, c'est un créneau personnel (congés, réunion…) : rendez-vous privé d'OsteoSoft.
         const isPrivate = !str(wa.patient) && Boolean(findOrCreatePrivatePlaceholderPatient);
-        const patientId = isPrivate ? findOrCreatePrivatePlaceholderPatient?.(officeId) : weoPatientIdToOsteoId.get(str(wa.patient));
+        const patientId = isPrivate ? findOrCreatePrivatePlaceholderPatient?.(officeId) : patientForWeo(str(wa.patient));
         if (!patientId) continue;
+        const orphan = isPrivate ? null : trackOrphan(str(wa.patient), patientId);
+        if (orphan) addClue(orphan, wa.libelle);
 
         // Journée entière : OsteoSoft n'a pas ce type de créneau, il est posé en début de journée et signalé.
         const isAllDay = ['1', 'true', 'oui'].includes(str(wa.allday).toLowerCase());
@@ -943,9 +1018,10 @@ export function createWebOsteoImport(db, {
             if (completing && status !== 'Confirme' && existingAppointment.status === 'Confirme') {
               db.prepare('UPDATE appointments SET status = ? WHERE id = ?').run(status, existingAppointment.id);
             }
+            orphan?.appointments.push(Number(existingAppointment.id));
             continue;
           }
-          db.prepare(
+          const insertedAppointment = db.prepare(
             `INSERT INTO appointments (patient_id, starts_at, reason_cipher, status, office_id, local_calendar_id, consultation_id, practitioner, user_id, is_private, private_label_cipher)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
           ).run(
@@ -961,6 +1037,7 @@ export function createWebOsteoImport(db, {
             isPrivate ? 1 : 0,
             encryptSensitiveField(isPrivate ? libelle || 'Indisponible' : '')
           );
+          orphan?.appointments.push(Number(insertedAppointment.lastInsertRowid));
           importedAppointments += 1;
         }
       } catch (err) {
@@ -1042,31 +1119,6 @@ export function createWebOsteoImport(db, {
     // Numéros déjà pris (toutes origines) : WebOsteo contient de vrais doublons de numéro.
     const usedInvoiceNumbers = new Set(db.prepare('SELECT invoice_number FROM invoices').all().map((/** @type {any} */ r) => String(r.invoice_number)));
 
-    // Factures d'un patient supprimé dans WebOsteo : son identité n'est plus lisible, mais la
-    // facture reste une pièce comptable. Elles sont rattachées à une fiche unique, créée au besoin.
-    const holderName = '[Patients supprimés dans WebOsteo]';
-    let deletedPatientsHolderId = 0;
-    if (completing) {
-      for (const /** @type {any} */ row of db.prepare('SELECT id, cipher_full_name FROM patients WHERE office_id = ? AND consent_signed = 0').all(officeId)) {
-        try { if (decryptSensitiveField(row.cipher_full_name) === holderName) deletedPatientsHolderId = Number(row.id); } catch { /* illisible : ignoré */ }
-      }
-    }
-    const getDeletedPatientsHolderId = () => {
-      if (!deletedPatientsHolderId) {
-        deletedPatientsHolderId = Number(db.prepare(
-          `INSERT INTO patients (cipher_full_name, cipher_phone, cipher_medical_notes, consent_signed, office_id)
-           VALUES (?, ?, ?, 0, ?)`
-        ).run(
-          encryptSensitiveField(holderName),
-          encryptSensitiveField('Non renseigne'),
-          encryptSensitiveField(JSON.stringify({
-            generalRemarks: 'Fiche créée par l\'import WebOsteo pour conserver les factures de patients supprimés dans WebOsteo.'
-          })),
-          officeId
-        ).lastInsertRowid);
-      }
-      return deletedPatientsHolderId;
-    };
     const userDisplayName = db.prepare("SELECT trim(first_name || ' ' || last_name) AS name FROM users WHERE username = ?");
     /** @type {Map<string, { id: number, number: string, base: string, notes: string[], isNew: boolean }>} */
     const invoiceByWeoId = new Map();
@@ -1091,9 +1143,15 @@ export function createWebOsteoImport(db, {
         const personne = personneById.get(str(wf.personne_client));
         let patientId = null;
         if (personne && str(personne.type_entite) === 'patient') {
-          patientId = weoPatientIdToOsteoId.get(str(personne.id_entite)) ?? getDeletedPatientsHolderId();
+          patientId = patientForWeo(str(personne.id_entite));
         }
         if (!patientId) continue;
+        const orphan = personne ? trackOrphan(str(personne.id_entite), patientId) : null;
+        if (orphan) {
+          // Prénom et naissance du client de la facture, en clair dans WebOsteo comme ceux du patient.
+          if (!orphan.firstName && /^[\p{L}' -]{1,40}$/u.test(str(personne.prenom))) orphan.firstName = str(personne.prenom);
+          if (!orphan.birthDate) orphan.birthDate = parseWeoDate(str(personne.date_naissance).slice(0, 8)) ?? '';
+        }
 
         // date_facture vaut YYYYMMDD ou YYYYMMDDHHMMSS selon la version de WebOsteo ;
         // à défaut, la date de la consultation puis celle de création.
@@ -1126,6 +1184,7 @@ export function createWebOsteoImport(db, {
           invoiceByWeoId.set(str(wf.id), { id: existingInvoice.id, number: existingInvoice.invoice_number, base: '', notes: [], isNew: false });
         }
         let invoiceId = existingInvoice?.id ?? 0;
+        if (existingInvoice) orphan?.invoices.push(Number(existingInvoice.id));
         if (!existingInvoice) {
           // Le numéro est unique dans OsteoSoft : un doublon WebOsteo garde son numéro, suffixé (-2, -3…).
           let invoiceNumber = baseInvoiceNumber;
@@ -1153,6 +1212,7 @@ export function createWebOsteoImport(db, {
           );
 
           invoiceId = Number(inserted.lastInsertRowid);
+          orphan?.invoices.push(invoiceId);
           invoiceByWeoId.set(str(wf.id), {
             id: invoiceId, number: invoiceNumber, base: str(wf.commentaire), notes: [str(wf.commentaire), str(wf.commentaire_interne)].filter(Boolean), isNew: true
           });
@@ -1322,7 +1382,7 @@ export function createWebOsteoImport(db, {
     // patient_documents cascade-delete from patients, so no explicit DELETE is needed here.
     for (const wc of weoCourriers) {
       try {
-        const patientId = weoPatientIdToOsteoId.get(str(wc.patient));
+        const patientId = patientForWeo(str(wc.patient));
         if (!patientId) continue;
         const fileName = str(wc.titre);
         if (!fileName) continue;
@@ -1354,6 +1414,11 @@ export function createWebOsteoImport(db, {
           createdAt
         );
         importedDocuments += Number(added.changes); // déjà présent : ignoré
+        const orphan = trackOrphan(str(wc.patient), patientId);
+        if (orphan) {
+          const doc = /** @type {any} */ (db.prepare('SELECT id FROM patient_documents WHERE document_ref = ?').get(`doc-weo-${str(wc.id)}`));
+          if (doc) orphan.documents.push(Number(doc.id));
+        }
       } catch (err) {
         errors.push({ entity: 'document', message: `ID ${str(wc.id)}: ${err instanceof Error ? err.message : 'Erreur'}` });
       }
@@ -1801,12 +1866,32 @@ export function createWebOsteoImport(db, {
         importedDocuments += Number(added.changes);
       }
     } catch { /* table absente */ }
+    // Groupes d'éléments orphelins, ajoutés à ceux déjà notés sur la fiche des patients supprimés.
+    if (orphanGroups.size && deletedPatientsHolderId) {
+      const holderRow = /** @type {any} */ (db.prepare('SELECT cipher_medical_notes FROM patients WHERE id = ?').get(deletedPatientsHolderId));
+      const holderNotes = readNotes(holderRow?.cipher_medical_notes);
+      const known = holderNotes.webosteoOrphans && typeof holderNotes.webosteoOrphans === 'object' ? holderNotes.webosteoOrphans : {};
+      for (const [weoPid, group] of orphanGroups) {
+        const before = known[weoPid] ?? {};
+        /** @param {'consultations'|'appointments'|'invoices'|'documents'|'clues'} key */
+        const union = (key) => [...new Set([...(Array.isArray(before[key]) ? before[key] : []), ...group[key]])];
+        known[weoPid] = {
+          consultations: union('consultations'), appointments: union('appointments'), invoices: union('invoices'),
+          documents: union('documents'), clues: union('clues'),
+          firstName: str(before.firstName) || group.firstName, birthDate: str(before.birthDate) || group.birthDate
+        };
+      }
+      holderNotes.webosteoOrphans = known;
+      orphanGroupCount = orphanGroups.size;
+      db.prepare('UPDATE patients SET cipher_medical_notes = ? WHERE id = ?').run(encryptSensitiveField(JSON.stringify(holderNotes)), deletedPatientsHolderId);
+    }
     })(); // end of atomic import transaction
 
     return {
       importedUsers,
       importedPatients,
       undecipheredPatients,
+      orphanGroups: orphanGroupCount,
       importedConsultations,
       importedAppointments,
       importedInvoices,

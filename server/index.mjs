@@ -43,6 +43,7 @@ import {
 } from './lib/config.mjs';
 import { BACKUP_MANIFEST_FORMAT, createBackupService, encryptBackupArchive, decryptBackupArchive } from './lib/backup.mjs';
 import { createWebOsteoImport } from './lib/webosteo-import.mjs';
+import { createWebosteoReconciliation } from './lib/webosteo-reconciliation.mjs';
 import { createPrimaryDoctorDirectory } from './lib/primary-doctor-directory.mjs';
 import { createPatientSearch, parsePatientSearchFilters } from './lib/patient-search.mjs';
 import {
@@ -103,7 +104,6 @@ import {
   inferConsultationType,
   buildDataImportPatientKey,
   splitPatientName,
-  UNDECIPHERED_NAME,
   CONSULTATION_SECTION_KEYS
 } from './lib/patients.mjs';
 import { createPatientRecords } from './lib/patient-records.mjs';
@@ -8035,40 +8035,55 @@ const { importWebOsteoDatabase } = createWebOsteoImport(db, {
   CURRENT_CONSENT_FORM_VERSION
 });
 
-// Patients repris de WebOsteo dont le nom de famille n'a pas pu être déchiffré : la personne
-// qui fait l'import le saisit ensuite (PUT /api/patients/:id avec nom et prénom).
-app.get('/api/data-management/webosteo-undeciphered', authMiddleware, requirePermission('manage-data-import'), (req, res) => {
-  const officeId = Number(req.query.officeId);
+// Assistant de réconciliation après une reprise WebOsteo : noms de famille illisibles, puis
+// séances, factures et documents de patients supprimés dans WebOsteo (lib/webosteo-reconciliation.mjs).
+const webosteoReconciliation = createWebosteoReconciliation({ db, encryptSensitiveField, decryptSensitiveField, updatePatientRetentionFields });
+
+/** Cabinet de la requête, s'il fait partie de ceux que l'utilisateur gère ; sinon la réponse d'erreur est envoyée. */
+function reconciliationOfficeId(req, res, raw) {
+  const officeId = Number(raw);
   if (!Number.isInteger(officeId) || officeId <= 0) {
-    return res.status(400).json({ message: 'Cabinet invalide' });
+    res.status(400).json({ message: 'Cabinet invalide' });
+    return 0;
   }
   if (!new Set(getDataManagementScopedOfficeIds(req.userAccess)).has(officeId)) {
-    return res.status(403).json({ message: 'Acces refuse au cabinet cible' });
+    res.status(403).json({ message: 'Acces refuse au cabinet cible' });
+    return 0;
   }
+  return officeId;
+}
 
-  const patients = [];
-  const rows = db
-    .prepare('SELECT id, cipher_full_name, cipher_medical_notes, birth_date FROM patients WHERE office_id = ? AND is_deleted = 0')
-    .all(officeId);
-  for (const row of rows) {
-    const fullName = decryptSensitiveField(row.cipher_full_name);
-    if (!fullName.startsWith(UNDECIPHERED_NAME)) continue;
-    let notes = {};
-    try { notes = JSON.parse(decryptSensitiveField(row.cipher_medical_notes)) ?? {}; } catch { notes = {}; }
-    const { lastName, firstName } = splitPatientName(fullName, notes);
-    if (lastName !== UNDECIPHERED_NAME) continue;
-    patients.push({
-      id: row.id,
-      firstName,
-      birthDate: row.birth_date ?? '',
-      city: notes.city ?? '',
-      phone: notes.mobilePhone || notes.landlinePhone || ''
-    });
+app.get('/api/data-management/webosteo-reconciliation', authMiddleware, requirePermission('manage-data-import'), (req, res) => {
+  const officeId = reconciliationOfficeId(req, res, req.query.officeId);
+  if (!officeId) return undefined;
+  const result = webosteoReconciliation.list(officeId);
+  writeAuditLog(req.user.sub, 'READ', 'patients', 'webosteo-reconciliation', { officeId, patients: result.patients.length, groups: result.groups.length });
+  return res.json(result);
+});
+
+const webosteoReconciliationSchema = z.object({
+  officeId: z.number().int().positive(),
+  names: z.array(z.object({
+    patientId: z.number().int().positive(),
+    lastName: z.string().trim().min(1).max(100),
+    candidateIndex: z.number().int().min(0).nullable().optional()
+  })).max(5000).default([]),
+  attach: z.array(z.object({
+    key: z.string().min(1).max(64),
+    patientId: z.number().int().positive()
+  })).max(5000).default([])
+});
+
+app.post('/api/data-management/webosteo-reconciliation', authMiddleware, requirePermission('manage-data-import'), (req, res) => {
+  const parsed = webosteoReconciliationSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ message: 'Choix de réconciliation invalides' });
   }
-  patients.sort((a, b) => a.firstName.localeCompare(b.firstName, 'fr') || a.birthDate.localeCompare(b.birthDate));
-
-  writeAuditLog(req.user.sub, 'READ', 'patients', 'webosteo-undeciphered', { officeId, count: patients.length });
-  return res.json({ patients });
+  const officeId = reconciliationOfficeId(req, res, parsed.data.officeId);
+  if (!officeId) return undefined;
+  const result = webosteoReconciliation.apply(officeId, parsed.data);
+  writeAuditLog(req.user.sub, 'UPDATE', 'patients', 'webosteo-reconciliation', { officeId, ...result });
+  return res.json(result);
 });
 
 app.post('/api/data-management/webosteo-import', heavyOperationLimiter, authMiddleware, requirePermission('manage-data-import'), async (req, res) => {

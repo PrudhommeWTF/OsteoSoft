@@ -59,7 +59,9 @@ import {
   DataImportResult,
   WebosteoImportPayload,
   WebosteoImportResult,
-  WebosteoUndecipheredPatient,
+  WebosteoReconciliation,
+  WebosteoReconciliationPayload,
+  WebosteoReconciliationResult,
   DoctolibToken,
   DoctolibTokenCreated,
   GeneralSettingsPayload,
@@ -1121,11 +1123,16 @@ export class ApiService {
     );
   }
 
-  async getWebosteoUndecipheredPatients(officeId: number): Promise<WebosteoUndecipheredPatient[]> {
-    const response = await firstValueFrom(
-      this.http.get<{ patients: WebosteoUndecipheredPatient[] }>(`${this.baseUrl}/data-management/webosteo-undeciphered`, { params: { officeId } })
+  async getWebosteoReconciliation(officeId: number): Promise<WebosteoReconciliation> {
+    return firstValueFrom(
+      this.http.get<WebosteoReconciliation>(`${this.baseUrl}/data-management/webosteo-reconciliation`, { params: { officeId } })
     );
-    return response.patients ?? [];
+  }
+
+  async applyWebosteoReconciliation(payload: WebosteoReconciliationPayload): Promise<WebosteoReconciliationResult> {
+    return firstValueFrom(
+      this.http.post<WebosteoReconciliationResult>(`${this.baseUrl}/data-management/webosteo-reconciliation`, payload)
+    );
   }
 
   async importWebosteoData(payload: WebosteoImportPayload): Promise<WebosteoImportResult> {

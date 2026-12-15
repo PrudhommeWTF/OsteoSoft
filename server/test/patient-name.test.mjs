@@ -56,17 +56,17 @@ test('reprise WebOsteo : patients sans nom de famille listés, puis nom saisi', 
   assert.equal(created.status, 201, JSON.stringify(created.body));
   const id = created.body.patient.id;
 
-  let list = await client.get(`/api/data-management/webosteo-undeciphered?officeId=${officeId}`);
+  let list = await client.get(`/api/data-management/webosteo-reconciliation?officeId=${officeId}`);
   assert.equal(list.status, 200, JSON.stringify(list.body));
   assert.deepEqual(list.body.patients.map((p) => [p.id, p.firstName, p.birthDate]), [[id, 'Marie Claire', '1980-02-03']]);
 
   const saved = await client.put(`/api/patients/${id}`, { lastName: 'DE LA FONTAINE', firstName: 'Marie Claire' });
   assert.ok(saved.status < 300, String(saved.status));
-  list = await client.get(`/api/data-management/webosteo-undeciphered?officeId=${officeId}`);
+  list = await client.get(`/api/data-management/webosteo-reconciliation?officeId=${officeId}`);
   assert.deepEqual(list.body.patients, []);
   const detail = (await client.get(`/api/patients/${id}`)).body.patient;
   assert.equal(detail.lastName, 'DE LA FONTAINE');
   assert.equal(detail.firstName, 'Marie Claire');
 
-  assert.equal((await client.get('/api/data-management/webosteo-undeciphered?officeId=abc')).status, 400);
+  assert.equal((await client.get('/api/data-management/webosteo-reconciliation?officeId=abc')).status, 400);
 });
