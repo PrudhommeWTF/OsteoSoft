@@ -143,3 +143,10 @@ test('fusion refusée pour une fiche technique', async () => {
   }
   assert.equal((await admin.post('/api/data-management/duplicates/merge', { keepId: keep, mergeIds: [other] })).status, 400);
 });
+
+test('fusion refusée pour une fiche au nom illisible (à nommer avec la réconciliation)', async () => {
+  const keep = await create('Illisible', { firstName: 'Nina' });
+  const other = await create('[Non dechiffre]', { firstName: 'Nina' });
+  assert.equal((await admin.post('/api/data-management/duplicates/merge', { keepId: keep, mergeIds: [other] })).status, 400);
+  assert.equal((await admin.get(`/api/patients/${other}`)).status, 200, 'la fiche reste dans la liste');
+});

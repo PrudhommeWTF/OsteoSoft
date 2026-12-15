@@ -118,6 +118,7 @@ import {
   buildDataImportPatientKey,
   splitPatientName,
   normalizePersonNameKey,
+  UNDECIPHERED_NAME,
   CONSULTATION_SECTION_KEYS
 } from './lib/patients.mjs';
 import { createPatientRecords } from './lib/patient-records.mjs';
@@ -7150,7 +7151,7 @@ app.post('/api/data-management/duplicates/merge', authMiddleware, requirePermiss
   }
   const officeIds = new Set(getDataManagementScopedOfficeIds(req.userAccess));
   const ids = [keepId, ...mergeIds];
-  const rows = db.prepare(`SELECT id, office_id, last_visit, cipher_medical_notes FROM patients WHERE is_deleted = 0 AND id IN (${ids.map(() => '?').join(', ')})`).all(...ids);
+  const rows = db.prepare(`SELECT id, office_id, last_visit, cipher_full_name, cipher_medical_notes FROM patients WHERE is_deleted = 0 AND id IN (${ids.map(() => '?').join(', ')})`).all(...ids);
   if (rows.length !== ids.length || rows.some((row) => !officeIds.has(row.office_id))) {
     return res.status(404).json({ message: 'Fiche introuvable ou hors de vos cabinets' });
   }
@@ -7164,6 +7165,10 @@ app.post('/api/data-management/duplicates/merge', authMiddleware, requirePermiss
   // Fiches techniques (rendez-vous privés, éléments orphelins d'une reprise WebOsteo) : jamais fusionnées.
   if ([...notesById.values()].some((notes) => notes.systemPlaceholder || notes.webosteoOrphans)) {
     return res.status(400).json({ message: 'Cette fiche technique ne peut pas être fusionnée' });
+  }
+  // Nom illisible (reprise WebOsteo) : à nommer d'abord avec l'assistant de réconciliation.
+  if (rows.some((row) => safeDecryptField(row.cipher_full_name).startsWith(UNDECIPHERED_NAME))) {
+    return res.status(400).json({ message: 'Une fiche au nom illisible se nomme d\'abord avec l\'assistant de réconciliation WebOsteo' });
   }
 
   const placeholders = mergeIds.map(() => '?').join(', ');

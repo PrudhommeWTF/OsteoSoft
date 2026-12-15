@@ -31,7 +31,9 @@ test('doublons, triplons, faute de frappe, ville manquante, pivots différents',
     person(14, 'Rous', 'Nantes'), // nom court : une lettre d'écart ne suffit pas
     person(15, 'Kerjean', 'Vannes'),
     person(16, 'Kerjean', 'Lorient'),
-    person(17, 'Kerjean', '') // sans ville, entre deux villes : ne les relie pas
+    person(17, 'Kerjean', ''), // sans ville, entre deux villes : ne les relie pas
+    person(18, '[Non dechiffre]', 'Rennes'), // nom illisible (reprise WebOsteo) : des personnes différentes
+    person(19, '[Non dechiffre]', 'Rennes')
   ]);
   assert.deepEqual(groups, [
     { ids: [1, 2, 3], missingCity: true },
