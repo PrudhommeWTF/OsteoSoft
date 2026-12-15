@@ -5038,7 +5038,9 @@ const userAccountFieldsSchema = z.object({
 });
 
 const createUserAccountSchema = userAccountFieldsSchema.extend({
-  password: z.string().min(1).max(256)
+  // Vide quand le compte est créé par invitation (sendInvitation) : la personne choisit son mot de passe.
+  password: z.string().max(256).optional().default(''),
+  sendInvitation: z.boolean().optional().default(false)
 });
 
 const updateUserAccountSchema = userAccountFieldsSchema;
@@ -8011,7 +8013,13 @@ export async function provisionHostedOffice(input) {
     { username: email, password: temporaryPassword, named: true, firstName, lastName, email }
   );
   writeAuditLog(null, 'CREATE', 'office', officeId, { provisioned: true });
-  return { officeId, username: email, temporaryPassword };
+  // Envoi d'e-mails configuré : invitation (lien de 72 heures) ; sinon mot de passe temporaire affiché.
+  /** @type {any} */
+  const admin = db.prepare('SELECT id FROM users WHERE lower(username) = lower(?)').get(email);
+  if (admin && await sendInvitation(Number(admin.id), null)) {
+    return { officeId, username: email, invitationSent: true, temporaryPassword: null };
+  }
+  return { officeId, username: email, invitationSent: false, temporaryPassword };
 }
 
 app.post('/api/setup/office', setupLimiter, setupBootstrapGuard, async (req, res) => {
@@ -9006,13 +9014,18 @@ app.post('/api/users', authMiddleware, adminOnlyMiddleware, async (req, res) => 
 
   const payload = parsed.data;
   const username = payload.username.trim();
-  const password = payload.password.trim();
+  const invite = payload.sendInvitation;
+  // Invitation : mot de passe aléatoire jamais montré, remplacé par celui que la personne choisit.
+  const password = invite ? generateTemporaryPassword() : payload.password.trim();
   const profileId = payload.profileId.trim();
   const officeIds = normalizeOfficeIds(payload.officeIds, payload.officeId);
   const officeId = officeIds.length > 0 ? officeIds[0] : null;
 
   if (!username || !password || !profileId) {
     return res.status(400).json({ message: 'Champs requis manquants' });
+  }
+  if (invite && (!payload.isActive || !payload.email.trim() || !passwordLinksAvailable())) {
+    return res.status(400).json({ message: 'Invitation impossible : le compte doit être actif, avoir une adresse e-mail, et l\'envoi d\'e-mails doit être configuré.' });
   }
 
   const existing = db.prepare('SELECT id FROM users WHERE lower(username) = lower(?)').get(username);
@@ -9118,7 +9131,8 @@ app.post('/api/users', authMiddleware, adminOnlyMiddleware, async (req, res) => 
     )
     .get(createdUserId);
 
-  return res.status(201).json({ user: mapUserAccountRow(createdUser) });
+  const invitationSent = invite ? await sendInvitation(createdUserId, req.user.sub) : false;
+  return res.status(201).json({ user: mapUserAccountRow(createdUser), ...(invite ? { invitationSent } : {}) });
 });
 
 app.put('/api/users/:id', authMiddleware, adminOnlyMiddleware, async (req, res) => {
@@ -9697,6 +9711,42 @@ function passwordLinksAvailable() {
  */
 function passwordLink(kind, token) {
   return `${publicOrigin()}/mot-de-passe#${kind}=${token}`;
+}
+
+/**
+ * Invitation : lien de 72 heures pour choisir son mot de passe. Renvoie false si l'e-mail
+ * n'est pas parti (l'administrateur peut alors réinitialiser le mot de passe à la main).
+ * @param {number} userId @param {number | null} actorId
+ */
+async function sendInvitation(userId, actorId) {
+  /** @type {any} */
+  const user = db.prepare('SELECT u.id, u.username, u.email, u.first_name, (SELECT name FROM offices WHERE id = u.office_id) AS office_name FROM users u WHERE u.id = ?').get(userId);
+  const email = String(user?.email ?? '').trim();
+  if (!user || !email || !passwordLinksAvailable()) return false;
+  const token = passwordTokens.issue(userId, 'invite', INVITE_TOKEN_TTL_MS);
+  try {
+    await sendSystemMail({
+      to: email,
+      subject: 'Invitation à OsteoSoft',
+      text: [
+        `Bonjour${user.first_name ? ` ${user.first_name}` : ''},`,
+        '',
+        `Un compte OsteoSoft vient d'être créé pour vous${user.office_name ? ` (${user.office_name})` : ''}.`,
+        `Votre identifiant : ${user.username}`,
+        '',
+        'Pour choisir votre mot de passe, ouvrez ce lien dans les 72 heures :',
+        '',
+        passwordLink('invitation', token),
+        '',
+        'Le lien ne sert qu\'une fois. Passé ce délai, demandez une nouvelle invitation à l\'administrateur du cabinet.'
+      ].join('\n')
+    });
+    writeAuditLog(actorId, 'SECURITY', 'users', String(userId), { event: 'invitation_sent' });
+    return true;
+  } catch {
+    writeAuditLog(actorId, 'SECURITY', 'users', String(userId), { event: 'invitation_failed' });
+    return false;
+  }
 }
 
 /** Envoie un e-mail de l'application ; en cas d'échec, seul le code d'erreur est journalisé. */

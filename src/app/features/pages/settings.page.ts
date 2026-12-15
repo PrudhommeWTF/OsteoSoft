@@ -342,6 +342,9 @@ export class SettingsPage implements OnDestroy {
     profileId: ['super-admin', [Validators.required]]
   });
 
+  /** Création d'un compte : invitation par e-mail proposée si l'application sait envoyer des e-mails. */
+  readonly passwordLinksAvailable = signal(false);
+  readonly sendUserInvitation = signal(false);
   readonly userForm = this.fb.nonNullable.group({
     isActive: [true],
     profileId: ['super-admin', [Validators.required]],
@@ -2753,6 +2756,11 @@ export class SettingsPage implements OnDestroy {
   }
 
   startCreateUserAccount(): void {
+    this.sendUserInvitation.set(false);
+    this.api.getPasswordResetAvailable().then(
+      (available) => this.passwordLinksAvailable.set(available),
+      () => this.passwordLinksAvailable.set(false)
+    );
     this.selectedUserId.set(null);
     this.selectedUserProfileId.set(this.superAdminId);
     this.isCreatingUserMode.set(true);
@@ -3975,12 +3983,18 @@ export class SettingsPage implements OnDestroy {
     const password = String(raw.password ?? '').trim();
     const confirmPassword = String(raw.confirmPassword ?? '').trim();
 
-    if (isCreate && !password) {
+    const invite = isCreate && this.sendUserInvitation();
+    if (invite) {
+      if (!payload.isActive || !payload.email.trim()) {
+        this.userProfileLinkError.set('Pour envoyer une invitation, le compte doit être actif et avoir une adresse e-mail.');
+        return;
+      }
+    } else if (isCreate && !password) {
       this.userProfileLinkError.set('Le mot de passe est obligatoire pour créer un compte.');
       return;
     }
 
-    if (password || confirmPassword) {
+    if (!invite && (password || confirmPassword)) {
       if (!password || !confirmPassword) {
         this.userProfileLinkError.set('Pour changer le mot de passe, saisissez-le deux fois\u00a0: mot de passe et confirmation.');
         return;
@@ -4000,10 +4014,17 @@ export class SettingsPage implements OnDestroy {
 
     try {
       if (isCreate) {
-        const createdUser = await this.api.createUserAccount(payload);
+        const created = await this.api.createUserAccount(invite ? { ...payload, password: '', sendInvitation: true } : payload);
+        const createdUser = created.user;
         this.users.update((items) => [...items, createdUser].sort((a, b) => a.username.localeCompare(b.username)));
         this.selectUserForProfileLink(createdUser.id);
-        this.userProfileLinkSuccess.set('Compte utilisateur créé.');
+        if (!invite) {
+          this.userProfileLinkSuccess.set('Compte utilisateur créé.');
+        } else if (created.invitationSent) {
+          this.userProfileLinkSuccess.set(`Compte créé. Une invitation valable 72 heures a été envoyée à ${payload.email.trim()}.`);
+        } else {
+          this.userProfileLinkError.set('Compte créé, mais l’invitation n’a pas pu être envoyée. Utilisez « Réinitialiser le mot de passe » pour lui donner un mot de passe temporaire.');
+        }
         this.closeUserModal(true);
       } else {
         await this.api.updateUserAccount(userId, payload);

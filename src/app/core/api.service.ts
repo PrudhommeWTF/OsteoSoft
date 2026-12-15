@@ -1046,12 +1046,10 @@ export class ApiService {
     );
   }
 
-  async createUserAccount(payload: UserAccountPayload): Promise<AccessManagedUser> {
-    const response = await firstValueFrom(
-      this.http.post<{ user: AccessManagedUser }>(`${this.baseUrl}/users`, payload)
+  async createUserAccount(payload: UserAccountPayload): Promise<{ user: AccessManagedUser; invitationSent?: boolean }> {
+    return firstValueFrom(
+      this.http.post<{ user: AccessManagedUser; invitationSent?: boolean }>(`${this.baseUrl}/users`, payload)
     );
-
-    return response.user;
   }
 
   async updateUserAccount(userId: number, payload: UserAccountPayload): Promise<void> {

@@ -1683,6 +1683,17 @@
                           }
                         </div>
 
+                        @if (isCreatingUserMode() && passwordLinksAvailable()) {
+                          <div class="col-12">
+                            <div class="form-check">
+                              <input id="user-send-invitation" type="checkbox" class="form-check-input" [checked]="sendUserInvitation()" (change)="sendUserInvitation.set($any($event.target).checked)" />
+                              <label class="form-check-label" for="user-send-invitation">Envoyer une invitation par e-mail</label>
+                            </div>
+                            <div class="form-text">La personne reçoit un lien, valable 72 heures, pour choisir elle-même son mot de passe. L’adresse e-mail est alors obligatoire.</div>
+                          </div>
+                        }
+
+                        @if (!(isCreatingUserMode() && sendUserInvitation())) {
                         <div class="col-12 col-md-6">
                           <label class="form-label" for="user-password">Mot de passe</label>
                           <input
@@ -1704,6 +1715,7 @@
                             [placeholder]="isCreatingUserMode() ? 'Obligatoire' : 'À remplir seulement si vous changez le mot de passe…'"
                           />
                         </div>
+                        }
 
                         <div class="col-12 col-md-6">
                           <label class="form-label" for="user-last-name">Nom</label>

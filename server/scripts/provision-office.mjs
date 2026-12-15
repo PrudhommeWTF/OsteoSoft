@@ -66,6 +66,10 @@ try {
 console.log('');
 console.log(`Cabinet créé : ${values.cabinet.trim()}`);
 console.log(`Identifiant de l'administrateur : ${result.username}`);
-console.log(`Mot de passe temporaire (affiché une seule fois) : ${result.temporaryPassword}`);
-console.log('Transmettez-le par un canal sûr ; il devra être changé à la première connexion.');
+if (result.invitationSent) {
+  console.log(`Invitation envoyée à ${result.username} : lien valable 72 heures pour choisir le mot de passe.`);
+} else {
+  console.log(`Mot de passe temporaire (affiché une seule fois) : ${result.temporaryPassword}`);
+  console.log('Transmettez-le par un canal sûr ; il devra être changé à la première connexion.');
+}
 process.exit(0);

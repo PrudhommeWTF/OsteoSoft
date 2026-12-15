@@ -80,7 +80,10 @@ docker compose exec osteosoft node server/scripts/provision-office.mjs \
   --cabinet "Cabinet Dupont" --prenom Camille --nom Dupont --email camille.dupont@example.fr
 ```
 
-Le script crée le cabinet et son administrateur (profil super-administrateur). L'identifiant de connexion est l'adresse e-mail. Un mot de passe temporaire aléatoire est affiché **une seule fois** dans le terminal, et n'est écrit ni dans le journal ni ailleurs : transmettez-le par un canal sûr. Il doit être changé à la première connexion.
+Le script crée le cabinet et son administrateur (profil super-administrateur). L'identifiant de connexion est l'adresse e-mail.
+
+- Si le SMTP de la plateforme (`OSTEOSOFT_PLATFORM_SMTP_*`) et `OSTEOSOFT_PUBLIC_URL` sont réglés, l'administrateur reçoit une **invitation** : un lien à usage unique, valable 72 heures, pour choisir son mot de passe.
+- Sinon, un mot de passe temporaire aléatoire est affiché **une seule fois** dans le terminal, et n'est écrit ni dans le journal ni ailleurs : transmettez-le par un canal sûr. Il doit être changé à la première connexion.
 
 Le script refuse de tourner hors mode `hosted`, avec une information manquante ou une adresse invalide, ou si un cabinet existe déjà sur l'instance (rien n'est alors modifié).
 
