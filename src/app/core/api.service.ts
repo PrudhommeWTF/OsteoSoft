@@ -151,6 +151,30 @@ export class ApiService {
     await firstValueFrom(this.http.post<void>(`${this.baseUrl}/auth/logout`, {}));
   }
 
+  /** Le lien « Mot de passe oublié » est-il proposé (boîte d'envoi configurée) ? */
+  async getPasswordResetAvailable(): Promise<boolean> {
+    const result = await firstValueFrom(this.http.get<{ available: boolean }>(`${this.baseUrl}/auth/password-reset/available`));
+    return result.available === true;
+  }
+
+  /** Demande un lien ; la réponse est la même que le compte existe ou non. */
+  async requestPasswordReset(identifier: string): Promise<string> {
+    const result = await firstValueFrom(this.http.post<{ message: string }>(`${this.baseUrl}/auth/password-reset/request`, { identifier }));
+    return result.message;
+  }
+
+  /** Choisit le mot de passe avec le jeton d'un lien reçu par e-mail (mot de passe oublié ou invitation). */
+  async confirmPasswordReset(token: string, password: string): Promise<{ purpose: 'reset' | 'invite'; username: string }> {
+    return firstValueFrom(
+      this.http.post<{ purpose: 'reset' | 'invite'; username: string }>(`${this.baseUrl}/auth/password-reset/confirm`, { token, password })
+    );
+  }
+
+  /** Ferme toutes les autres sessions du compte (autres navigateurs ou appareils). */
+  async revokeOtherSessions(): Promise<{ revoked: number }> {
+    return firstValueFrom(this.http.post<{ revoked: number }>(`${this.baseUrl}/auth/sessions/revoke-others`, {}));
+  }
+
   async getSetupStatus(): Promise<SetupStatus> {
     return firstValueFrom(this.http.get<SetupStatus>(`${this.baseUrl}/setup/status`));
   }
@@ -1022,12 +1046,10 @@ export class ApiService {
     );
   }
 
-  async createUserAccount(payload: UserAccountPayload): Promise<AccessManagedUser> {
-    const response = await firstValueFrom(
-      this.http.post<{ user: AccessManagedUser }>(`${this.baseUrl}/users`, payload)
+  async createUserAccount(payload: UserAccountPayload): Promise<{ user: AccessManagedUser; invitationSent?: boolean }> {
+    return firstValueFrom(
+      this.http.post<{ user: AccessManagedUser; invitationSent?: boolean }>(`${this.baseUrl}/users`, payload)
     );
-
-    return response.user;
   }
 
   async updateUserAccount(userId: number, payload: UserAccountPayload): Promise<void> {

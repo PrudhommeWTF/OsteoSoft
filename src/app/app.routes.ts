@@ -19,6 +19,20 @@ export const routes: Routes = [
     loadComponent: () => import('./features/login/login.page').then((m) => m.LoginPage)
   },
   {
+    path: 'mot-de-passe-oublie',
+    title: 'Mot de passe oublié',
+    canActivate: [guestGuard],
+    data: { mode: 'request' },
+    loadComponent: () => import('./features/login/password-reset.page').then((m) => m.PasswordResetPage)
+  },
+  {
+    // Lien reçu par e-mail : le jeton est dans le fragment (#jeton=… ou #invitation=…).
+    path: 'mot-de-passe',
+    title: 'Choisir un mot de passe',
+    data: { mode: 'choose' },
+    loadComponent: () => import('./features/login/password-reset.page').then((m) => m.PasswordResetPage)
+  },
+  {
     path: '',
     canActivate: [authGuard],
     loadComponent: () => import('./layout/shell.page').then((m) => m.ShellPage),

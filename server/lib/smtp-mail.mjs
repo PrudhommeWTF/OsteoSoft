@@ -136,8 +136,9 @@ export function createSmtpMail(db, deps) {
   /**
    * @param {number} userId
    * @param {{ to: string, subject: string, body: string, html?: string, attachments: { fileName: string, mimeType: string, contentBase64: string }[] }} mail
+   * @param {{ noCopy?: boolean }} [options] noCopy : pas de copie cachée à l'expéditeur (e-mails de l'application).
    */
-  async function sendMail(userId, mail) {
+  async function sendMail(userId, mail, options = {}) {
     const r = row(userId);
     if (!r) throw new SmtpMailError('not_configured');
     const bytes = mail.attachments.reduce((sum, a) => sum + Math.floor((a.contentBase64.length * 3) / 4), 0);
@@ -148,7 +149,7 @@ export function createSmtpMail(db, deps) {
         from: { name: String(r.from_name), address: String(r.from_email) },
         to: mail.to,
         // SMTP ne range rien dans « Éléments envoyés » : la copie cachée en tient lieu.
-        bcc: r.copy_to_self ? String(r.from_email) : undefined,
+        bcc: r.copy_to_self && !options.noCopy ? String(r.from_email) : undefined,
         subject: mail.subject,
         text: mail.body,
         html: mail.html,

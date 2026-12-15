@@ -64,6 +64,8 @@ export type AccessManagedUsersPayload = {
 };
 
 export type UserAccountPayload = {
+  /** Création seulement : envoie un lien pour choisir le mot de passe au lieu d'en fixer un. */
+  sendInvitation?: boolean;
   isActive: boolean;
   profileId: string;
   role?: string;

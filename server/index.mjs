@@ -71,6 +71,9 @@ import {
 import { createMicrosoft365Integration, Microsoft365Error } from './lib/microsoft365.mjs';
 import { renderPatientEmailHtml } from './lib/patient-email-template.mjs';
 import { createSmtpMail, SmtpMailError } from './lib/smtp-mail.mjs';
+import { createSessionStore } from './lib/sessions.mjs';
+import { createPasswordTokens, RESET_TOKEN_TTL_MS, INVITE_TOKEN_TTL_MS } from './lib/password-tokens.mjs';
+import { createSystemMailer } from './lib/system-mail.mjs';
 import { createGoogleBusinessIntegration, GoogleBusinessError } from './lib/google-business.mjs';
 import {
   normalizeStatisticsScopeMode,
@@ -141,6 +144,8 @@ const app = express();
 const {
   deployment,
   forcedSettings,
+  publicUrl,
+  platformSmtp,
   port,
   dataDir,
   dbPath,
@@ -994,7 +999,8 @@ const { encryptSensitiveField, decryptSensitiveField, safeDecryptField, restoreC
 
 function signTokenForSession(user, remember) {
   const tokenTtl = remember ? SESSION_REMEMBER_TTL : SESSION_DEFAULT_TTL;
-  const payload = { sub: user.id, role: user.role, username: user.username };
+  const sid = sessions.create(Number(user.id), remember ? SESSION_REMEMBER_MAX_AGE_MS : SESSION_DEFAULT_MAX_AGE_MS);
+  const payload = { sub: user.id, role: user.role, username: user.username, sid };
   if (user.must_change_password === 1) {
     payload.mcp = true;
   }
@@ -1104,6 +1110,14 @@ const microsoft365 = createMicrosoft365Integration(db, {
   graphBase: microsoftGraphBase
 });
 const smtpMail = createSmtpMail(db, { encrypt: encryptSensitiveField, decrypt: decryptSensitiveField, allowInsecure: smtpAllowInsecure });
+// Sessions révocables : chaque jeton porte un identifiant de session vérifié à chaque requête.
+const sessions = createSessionStore(db);
+// Liens « mot de passe oublié » et invitations, envoyés par les e-mails de l'application.
+const passwordTokens = createPasswordTokens(db);
+const systemMailer = createSystemMailer({ db, smtpMail, microsoft365, platformSmtp, allowInsecure: smtpAllowInsecure });
+if (deployment === 'hosted') {
+  console.log(`Envoi d'e-mails de la plateforme : ${platformSmtp ? 'configuré' : 'non configuré'}`);
+}
 const googleBusiness = createGoogleBusinessIntegration(db, {
   encrypt: encryptSensitiveField,
   decrypt: decryptSensitiveField,
@@ -4691,6 +4705,15 @@ function authMiddleware(req, res, next) {
 
   try {
     const payload = jwt.verify(token, jwtSecret, { algorithms: ['HS256'] });
+    // Session révoquée (déconnexion, mot de passe changé, compte désactivé ou supprimé),
+    // expirée, ou jeton d'avant les sessions révocables (sans sid) : reconnexion demandée.
+    if (!sessions.isValid(payload.sid, payload.sub)) {
+      writeAuthSecurityLog(req, 'unauthenticated_request_blocked', {
+        reason: 'revoked_or_unknown_session',
+        statusCode: 401
+      });
+      return res.status(401).json({ message: 'Session expirée' });
+    }
     req.user = payload;
 
     // Enforce must_change_password: fast-path from JWT flag (mcp=true) or fallback DB
@@ -5015,7 +5038,9 @@ const userAccountFieldsSchema = z.object({
 });
 
 const createUserAccountSchema = userAccountFieldsSchema.extend({
-  password: z.string().min(1).max(256)
+  // Vide quand le compte est créé par invitation (sendInvitation) : la personne choisit son mot de passe.
+  password: z.string().max(256).optional().default(''),
+  sendInvitation: z.boolean().optional().default(false)
 });
 
 const updateUserAccountSchema = userAccountFieldsSchema;
@@ -5835,6 +5860,8 @@ app.put('/api/profile/me', authMiddleware, async (req, res) => {
     });
 
     db.prepare('UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ?').run(passwordHash, req.user.sub);
+    // Mot de passe changé : toutes les sessions du compte sont fermées, celle-ci est remplacée.
+    sessions.revokeAllForUser(req.user.sub);
 
     // Re-issue session cookie so the new JWT no longer carries mcp=true
     const updatedUser = db.prepare('SELECT id, role, username, must_change_password FROM users WHERE id = ?').get(req.user.sub);
@@ -7829,6 +7856,10 @@ app.post('/api/data-management/restore/encrypted', heavyOperationLimiter, authMi
     }
 
     restoreDataBackupSnapshot(parsed.data, prehashedUserPasswords);
+    // Tous les mots de passe sont remplacés : les sessions sont fermées, sauf celle qui
+    // restaure (elle affiche ensuite les mots de passe temporaires).
+    sessions.revokeAll(req.user.sid);
+    passwordTokens.revoke();
     writeAuditLog(req.user.sub, 'RESTORE', 'data-management', null, { encrypted: true });
     return res.status(200).json({ tempPasswords });
   } catch (error) {
@@ -7982,7 +8013,13 @@ export async function provisionHostedOffice(input) {
     { username: email, password: temporaryPassword, named: true, firstName, lastName, email }
   );
   writeAuditLog(null, 'CREATE', 'office', officeId, { provisioned: true });
-  return { officeId, username: email, temporaryPassword };
+  // Envoi d'e-mails configuré : invitation (lien de 72 heures) ; sinon mot de passe temporaire affiché.
+  /** @type {any} */
+  const admin = db.prepare('SELECT id FROM users WHERE lower(username) = lower(?)').get(email);
+  if (admin && await sendInvitation(Number(admin.id), null)) {
+    return { officeId, username: email, invitationSent: true, temporaryPassword: null };
+  }
+  return { officeId, username: email, invitationSent: false, temporaryPassword };
 }
 
 app.post('/api/setup/office', setupLimiter, setupBootstrapGuard, async (req, res) => {
@@ -8097,6 +8134,10 @@ app.post('/api/data-management/restore', heavyOperationLimiter, authMiddleware, 
     }
 
     restoreDataBackupSnapshot(parsed.data, prehashedUserPasswords);
+    // Tous les mots de passe sont remplacés : les sessions sont fermées, sauf celle qui
+    // restaure (elle affiche ensuite les mots de passe temporaires).
+    sessions.revokeAll(req.user.sid);
+    passwordTokens.revoke();
     return res.status(200).json({ tempPasswords });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'La restauration de la sauvegarde a echoue';
@@ -8973,13 +9014,18 @@ app.post('/api/users', authMiddleware, adminOnlyMiddleware, async (req, res) => 
 
   const payload = parsed.data;
   const username = payload.username.trim();
-  const password = payload.password.trim();
+  const invite = payload.sendInvitation;
+  // Invitation : mot de passe aléatoire jamais montré, remplacé par celui que la personne choisit.
+  const password = invite ? generateTemporaryPassword() : payload.password.trim();
   const profileId = payload.profileId.trim();
   const officeIds = normalizeOfficeIds(payload.officeIds, payload.officeId);
   const officeId = officeIds.length > 0 ? officeIds[0] : null;
 
   if (!username || !password || !profileId) {
     return res.status(400).json({ message: 'Champs requis manquants' });
+  }
+  if (invite && (!payload.isActive || !payload.email.trim() || !passwordLinksAvailable())) {
+    return res.status(400).json({ message: 'Invitation impossible : le compte doit être actif, avoir une adresse e-mail, et l\'envoi d\'e-mails doit être configuré.' });
   }
 
   const existing = db.prepare('SELECT id FROM users WHERE lower(username) = lower(?)').get(username);
@@ -9085,7 +9131,8 @@ app.post('/api/users', authMiddleware, adminOnlyMiddleware, async (req, res) => 
     )
     .get(createdUserId);
 
-  return res.status(201).json({ user: mapUserAccountRow(createdUser) });
+  const invitationSent = invite ? await sendInvitation(createdUserId, req.user.sub) : false;
+  return res.status(201).json({ user: mapUserAccountRow(createdUser), ...(invite ? { invitationSent } : {}) });
 });
 
 app.put('/api/users/:id', authMiddleware, adminOnlyMiddleware, async (req, res) => {
@@ -9231,6 +9278,11 @@ app.put('/api/users/:id', authMiddleware, adminOnlyMiddleware, async (req, res) 
     db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(passwordHash, userId);
   }
 
+  // Mot de passe changé ou compte désactivé : ses sessions sont fermées.
+  if (nextPassword || !payload.isActive) {
+    sessions.revokeAllForUser(userId, userId === req.user.sub ? req.user.sid : undefined);
+  }
+
   writeAuditLog(req.user.sub, 'UPDATE', 'users', String(userId), {
     username,
     profileId,
@@ -9267,6 +9319,8 @@ app.delete('/api/users/:id', authMiddleware, adminOnlyMiddleware, (req, res) => 
   });
 
   removeUser();
+  sessions.revokeAllForUser(userId);
+  passwordTokens.revoke(userId);
 
   writeAuditLog(req.user.sub, 'DELETE', 'users', String(userId), {
     targetUsername: targetUser.username
@@ -9303,6 +9357,7 @@ app.post('/api/users/:id/reset-password', authMiddleware, adminOnlyMiddleware, a
   });
 
   db.prepare('UPDATE users SET password_hash = ?, must_change_password = 1 WHERE id = ?').run(hashedPassword, userId);
+  sessions.revokeAllForUser(userId);
 
   writeAuditLog(req.user.sub, 'UPDATE', 'users', String(userId), {
     action: 'admin_password_reset',
@@ -9570,6 +9625,9 @@ app.post('/api/auth/login', loginLimiter, async (req, res) => {
   }
 
   db.prepare('UPDATE users SET failed_login_attempts = 0, locked_until = NULL WHERE id = ?').run(user.id);
+  if (user.role === 'admin' || user.profile_id === SUPER_ADMIN_PROFILE_ID) {
+    rememberAdminOrigin(req);
+  }
 
   const token = signTokenForSession(user, Boolean(parsed.data.remember));
   const secureCookies = shouldUseSecureCookies(req);
@@ -9602,11 +9660,244 @@ app.post('/api/auth/login', loginLimiter, async (req, res) => {
 });
 
 app.post('/api/auth/logout', authMiddleware, (req, res) => {
+  sessions.revoke(req.user.sid);
   const secureCookies = shouldUseSecureCookies(req);
   clearSessionCookie(res, secureCookies);
   clearCsrfCookie(res, secureCookies);
   writeAuditLog(req.user.sub, 'LOGOUT', 'auth', String(req.user.sub));
   res.status(204).send();
+});
+
+// ---------------------------------------------------------------------------
+// Mot de passe oublié et invitations (liens à usage unique envoyés par e-mail)
+// ---------------------------------------------------------------------------
+
+const PUBLIC_ORIGIN_CONFIG_KEY = 'public_origin';
+const PASSWORD_RESET_GENERIC_MESSAGE = 'Si un compte correspond, un e-mail vient d\'être envoyé. Le lien est valable 15 minutes.';
+const PASSWORD_LINK_INVALID_MESSAGE = 'Ce lien n\'est plus valable : il a expiré, a déjà servi ou a été remplacé par une demande plus récente.';
+const PASSWORD_RESET_MAX_PER_ACCOUNT_PER_HOUR = 3;
+
+/**
+ * Adresse mise dans les liens des e-mails : OSTEOSOFT_PUBLIC_URL, sinon la dernière adresse
+ * utilisée par un administrateur pour se connecter. Jamais l'en-tête Host de la demande de
+ * réinitialisation : un attaquant pourrait y glisser son propre domaine et capter le lien.
+ */
+function publicOrigin() {
+  if (publicUrl) return publicUrl;
+  return String(db.prepare('SELECT value FROM config WHERE key = ?').get(PUBLIC_ORIGIN_CONFIG_KEY)?.value ?? '');
+}
+
+/** À la connexion d'un administrateur : l'adresse réelle de son navigateur. */
+function rememberAdminOrigin(req) {
+  const host = String(req.get('host') ?? '');
+  if (!/^([a-z0-9.-]+|\[[0-9a-f:]+\])(:\d{1,5})?$/i.test(host)) return;
+  const origin = `${req.protocol === 'https' ? 'https' : 'http'}://${host.toLowerCase()}`;
+  if (origin === publicOrigin()) return;
+  db.prepare(
+    `INSERT INTO config (key, value) VALUES (?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`
+  ).run(PUBLIC_ORIGIN_CONFIG_KEY, origin);
+}
+
+/** Un lien peut être envoyé : une boîte d'envoi existe et l'adresse publique est connue. */
+function passwordLinksAvailable() {
+  return Boolean(publicOrigin()) && systemMailer.available();
+}
+
+/**
+ * Lien vers l'écran « choisir un mot de passe ». Le jeton est dans le fragment (#) : il
+ * n'est jamais envoyé au serveur, ni écrit dans un journal d'accès, ni transmis en Referer.
+ * @param {'jeton' | 'invitation'} kind @param {string} token
+ */
+function passwordLink(kind, token) {
+  return `${publicOrigin()}/mot-de-passe#${kind}=${token}`;
+}
+
+/**
+ * Invitation : lien de 72 heures pour choisir son mot de passe. Renvoie false si l'e-mail
+ * n'est pas parti (l'administrateur peut alors réinitialiser le mot de passe à la main).
+ * @param {number} userId @param {number | null} actorId
+ */
+async function sendInvitation(userId, actorId) {
+  /** @type {any} */
+  const user = db.prepare('SELECT u.id, u.username, u.email, u.first_name, (SELECT name FROM offices WHERE id = u.office_id) AS office_name FROM users u WHERE u.id = ?').get(userId);
+  const email = String(user?.email ?? '').trim();
+  if (!user || !email || !passwordLinksAvailable()) return false;
+  const token = passwordTokens.issue(userId, 'invite', INVITE_TOKEN_TTL_MS);
+  try {
+    await sendSystemMail({
+      to: email,
+      subject: 'Invitation à OsteoSoft',
+      text: [
+        `Bonjour${user.first_name ? ` ${user.first_name}` : ''},`,
+        '',
+        `Un compte OsteoSoft vient d'être créé pour vous${user.office_name ? ` (${user.office_name})` : ''}.`,
+        `Votre identifiant : ${user.username}`,
+        '',
+        'Pour choisir votre mot de passe, ouvrez ce lien dans les 72 heures :',
+        '',
+        passwordLink('invitation', token),
+        '',
+        'Le lien ne sert qu\'une fois. Passé ce délai, demandez une nouvelle invitation à l\'administrateur du cabinet.'
+      ].join('\n')
+    });
+    writeAuditLog(actorId, 'SECURITY', 'users', String(userId), { event: 'invitation_sent' });
+    return true;
+  } catch {
+    writeAuditLog(actorId, 'SECURITY', 'users', String(userId), { event: 'invitation_failed' });
+    return false;
+  }
+}
+
+/** Envoie un e-mail de l'application ; en cas d'échec, seul le code d'erreur est journalisé. */
+async function sendSystemMail(mail) {
+  try {
+    return await systemMailer.send(mail);
+  } catch (error) {
+    console.warn('Envoi d\'un e-mail de l\'application impossible :', String(error?.code ?? error?.name ?? 'erreur'));
+    throw error;
+  }
+}
+
+function accountLabel(user) {
+  return `${user.first_name ?? ''} ${user.last_name ?? ''}`.trim();
+}
+
+const passwordResetRequestLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 5,
+  handler: (req, res) => {
+    writeAuthSecurityLog(req, 'password_reset_rate_limit_blocked', { reason: 'rate_limit', statusCode: 429 });
+    return res.status(429).json({ message: 'Trop de demandes. Réessayez dans un quart d\'heure.' });
+  }
+});
+
+const passwordResetConfirmLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 10,
+  handler: (req, res) => {
+    writeAuthSecurityLog(req, 'password_reset_rate_limit_blocked', { reason: 'rate_limit', statusCode: 429 });
+    return res.status(429).json({ message: 'Trop de tentatives. Réessayez dans un quart d\'heure.' });
+  }
+});
+
+app.get('/api/auth/password-reset/available', publicEndpointLimiter, (_req, res) => {
+  return res.json({ available: passwordLinksAvailable() });
+});
+
+/** Traite une demande après la réponse : même délai et même réponse, que le compte existe ou non. */
+async function handlePasswordResetRequest(req, identifier) {
+  const attemptedIdentifier = identifier.slice(0, 120);
+  if (!passwordLinksAvailable()) {
+    writeAuthSecurityLog(req, 'password_reset_requested', { reason: 'mail_unavailable', attemptedIdentifier, sent: false });
+    return;
+  }
+  // Identifiant d'abord ; sinon une adresse e-mail portée par un seul compte actif.
+  /** @type {any} */
+  let user = db.prepare('SELECT id, username, email, first_name, last_name, is_active FROM users WHERE lower(username) = lower(?)').get(identifier);
+  if (!user) {
+    const byEmail = db.prepare('SELECT id, username, email, first_name, last_name, is_active FROM users WHERE lower(email) = lower(?) AND is_active = 1').all(identifier);
+    user = byEmail.length === 1 ? byEmail[0] : null;
+  }
+  const email = String(user?.email ?? '').trim();
+  if (!user || !user.is_active || !email) {
+    writeAuthSecurityLog(req, 'password_reset_requested', {
+      reason: !user ? 'unknown_account' : (!user.is_active ? 'inactive_account' : 'no_email'),
+      attemptedIdentifier,
+      userId: user ? Number(user.id) : null,
+      sent: false
+    });
+    return;
+  }
+  if (passwordTokens.countRecent(user.id, 'reset', 60 * 60 * 1000) >= PASSWORD_RESET_MAX_PER_ACCOUNT_PER_HOUR) {
+    writeAuthSecurityLog(req, 'password_reset_requested', { reason: 'account_rate_limited', attemptedIdentifier, userId: Number(user.id), sent: false });
+    return;
+  }
+  const token = passwordTokens.issue(user.id, 'reset', RESET_TOKEN_TTL_MS);
+  try {
+    const via = await sendSystemMail({
+      to: email,
+      subject: 'Réinitialisation de votre mot de passe OsteoSoft',
+      text: [
+        'Bonjour,',
+        '',
+        `Une demande de nouveau mot de passe a été faite pour votre compte OsteoSoft (identifiant : ${user.username}).`,
+        'Pour choisir votre nouveau mot de passe, ouvrez ce lien dans les 15 minutes :',
+        '',
+        passwordLink('jeton', token),
+        '',
+        'Le lien ne sert qu\'une fois.',
+        'Si vous n\'êtes pas à l\'origine de cette demande, ignorez ce message : votre mot de passe actuel reste valable.'
+      ].join('\n')
+    });
+    writeAuthSecurityLog(req, 'password_reset_requested', { reason: 'link_sent', attemptedIdentifier, userId: Number(user.id), sent: true, via });
+  } catch {
+    writeAuthSecurityLog(req, 'password_reset_requested', { reason: 'mail_failed', attemptedIdentifier, userId: Number(user.id), sent: false });
+  }
+}
+
+app.post('/api/auth/password-reset/request', passwordResetRequestLimiter, (req, res) => {
+  const identifier = String(req.body?.identifier ?? '').trim().slice(0, 254);
+  // Réponse envoyée avant tout traitement : identique et aussi rapide pour tout identifiant.
+  res.status(202).json({ message: PASSWORD_RESET_GENERIC_MESSAGE });
+  if (identifier) {
+    void handlePasswordResetRequest(req, identifier).catch(() => {});
+  }
+});
+
+/**
+ * Choix du mot de passe depuis un lien (mot de passe oublié ou invitation).
+ * Point d'accroche de la double authentification (phase 2b) : cette route n'ouvre JAMAIS de
+ * session. Le nouveau mot de passe ne sert qu'à se connecter ensuite par l'écran de connexion,
+ * qui demandera le second facteur : changer de mot de passe ne permet pas de le contourner.
+ */
+app.post('/api/auth/password-reset/confirm', passwordResetConfirmLimiter, async (req, res) => {
+  const password = String(req.body?.password ?? '').trim();
+  // Le mot de passe est vérifié avant d'utiliser le lien : une faute de saisie ne le gâche pas.
+  if (!isStrongPassword(password)) {
+    return res.status(400).json({
+      message: 'Le mot de passe doit contenir au moins 12 caractères, une majuscule, une minuscule, un chiffre et un caractère spécial.'
+    });
+  }
+  const consumed = passwordTokens.consume(req.body?.token);
+  /** @type {any} */
+  const user = consumed ? db.prepare('SELECT id, username, email, first_name, last_name, is_active FROM users WHERE id = ?').get(consumed.userId) : null;
+  if (!consumed || !user || !user.is_active) {
+    writeAuthSecurityLog(req, 'password_link_rejected', { reason: consumed ? 'inactive_account' : 'invalid_expired_or_used', statusCode: 400 });
+    return res.status(400).json({ message: PASSWORD_LINK_INVALID_MESSAGE });
+  }
+
+  const passwordHash = await argon2.hash(password, { type: argon2.argon2id, memoryCost: 2 ** 16, timeCost: 3, parallelism: 1 });
+  db.prepare('UPDATE users SET password_hash = ?, must_change_password = 0, failed_login_attempts = 0, locked_until = NULL WHERE id = ?')
+    .run(passwordHash, user.id);
+  const revoked = sessions.revokeAllForUser(user.id);
+  writeAuditLog(user.id, 'UPDATE', 'users', String(user.id), {
+    action: consumed.purpose === 'invite' ? 'invitation_accepted' : 'password_reset_completed',
+    revokedSessions: revoked
+  });
+
+  if (consumed.purpose === 'reset' && String(user.email ?? '').trim()) {
+    void sendSystemMail({
+      to: String(user.email).trim(),
+      subject: 'Votre mot de passe OsteoSoft a été modifié',
+      text: [
+        'Bonjour,',
+        '',
+        `Le mot de passe de votre compte OsteoSoft (identifiant : ${user.username}) vient d'être modifié.`,
+        'Par sécurité, toutes vos sessions ouvertes ont été fermées.',
+        '',
+        'Si vous n\'êtes pas à l\'origine de ce changement, prévenez sans attendre l\'administrateur de votre cabinet.'
+      ].join('\n')
+    }).catch(() => {});
+  }
+  return res.json({ purpose: consumed.purpose, username: user.username });
+});
+
+// « Déconnecter mes autres sessions » (profil) : ferme toutes les sessions du compte sauf celle-ci.
+app.post('/api/auth/sessions/revoke-others', authMiddleware, (req, res) => {
+  const revoked = sessions.revokeAllForUser(req.user.sub, req.user.sid);
+  writeAuditLog(req.user.sub, 'SECURITY', 'auth', String(req.user.sub), { event: 'other_sessions_revoked', revoked });
+  return res.json({ revoked });
 });
 
 app.get('/api/auth/me', authMiddleware, (req, res) => {
@@ -15553,6 +15844,13 @@ if (process.env.OSTEOSOFT_SCRIPT_MODE !== '1') {
   // au-dela de la retention) restent automatiques.
   processExpiredDrafts();
   processExpiredAuditLogs();
+  sessions.purgeExpired();
+  passwordTokens.purge();
+  // Sessions expirées et vieux liens de mot de passe retirés toutes les heures.
+  setInterval(() => {
+    sessions.purgeExpired();
+    passwordTokens.purge();
+  }, 60 * 60 * 1000).unref();
 
   const retentionCheckIntervalMs = 24 * 60 * 60 * 1000;
   const draftPurgeInterval = setInterval(processExpiredDrafts, retentionCheckIntervalMs);
