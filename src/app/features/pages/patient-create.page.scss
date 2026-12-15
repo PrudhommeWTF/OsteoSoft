@@ -491,3 +491,11 @@
 		.btn { width: 100%; }
 	}
 }
+
+// Lien de parenté saisi dans l'étiquette du proche (« mère », « conjoint »…).
+.related-relation-input {
+  width: 9rem;
+  min-height: 0;
+  padding: 1px 6px;
+  font-size: 12px;
+}

@@ -12,6 +12,7 @@ import { BsTooltipDirective } from '../../core/bs-tooltip.directive';
 import { PdfBuilderService } from '../../core/pdf-builder.service';
 import { DatePickerComponent } from '../../shared/date-picker/date-picker.component';
 import { DialogFocusDirective } from '../../core/dialog-focus.directive';
+import { RelatedPatient, formatRelatedPeople } from '../../core/related-people';
 
 type AntecedentPrecision = 'date' | 'month' | 'year';
 
@@ -102,7 +103,7 @@ export class PatientCreatePage implements OnInit, OnDestroy {
   readonly errorMessage = signal('');
   readonly relatedSearch = signal('');
   readonly relatedSearchResults = signal<Patient[]>([]);
-  readonly selectedRelatedPatients = signal<Patient[]>([]);
+  readonly selectedRelatedPatients = signal<RelatedPatient[]>([]);
   readonly relatedContactCards = signal<ParentPrefillCandidate[]>([]);
   readonly isSearchingRelated = signal(false);
   readonly isParentPrefillModalOpen = signal(false);
@@ -232,7 +233,7 @@ export class PatientCreatePage implements OnInit, OnDestroy {
     referredBy: ['', [Validators.maxLength(160)]],
     manualPreference: this.formBuilder.nonNullable.control<'Non renseigne' | 'Droitier' | 'Gaucher'>('Non renseigne'),
     generalRemarks: ['', [Validators.maxLength(5000)]],
-    relatedPeople: ['', [Validators.maxLength(500)]],
+    relatedPeople: ['', [Validators.maxLength(1000)]],
     isDeceased: [false],
     medicalHistory: ['', [Validators.maxLength(5000)]],
     consultationNote: ['', [Validators.maxLength(30000)]],
@@ -425,13 +426,18 @@ export class PatientCreatePage implements OnInit, OnDestroy {
       if (items.some((item) => item.id === patient.id)) {
         return items;
       }
-      return [...items, patient];
+      return [...items, { ...patient, relation: '' }];
     });
 
     this.relatedSearch.set('');
     this.relatedSearchResults.set([]);
     this.syncRelatedPeopleField();
     void this.refreshRelatedContactCards();
+  }
+
+  setRelatedRelation(patientId: number, relation: string): void {
+    this.selectedRelatedPatients.update((items) => items.map((item) => (item.id === patientId ? { ...item, relation } : item)));
+    this.syncRelatedPeopleField();
   }
 
   removeRelatedPatient(patientId: number): void {
@@ -1088,8 +1094,7 @@ export class PatientCreatePage implements OnInit, OnDestroy {
   }
 
   private syncRelatedPeopleField(): void {
-    const value = this.selectedRelatedPatients().map((item) => item.fullName).join(', ');
-    this.form.controls.relatedPeople.setValue(value);
+    this.form.controls.relatedPeople.setValue(formatRelatedPeople(this.selectedRelatedPatients()));
   }
 
   private async prefillCoordinatesFromRelatedParentsIfNeeded(): Promise<void> {

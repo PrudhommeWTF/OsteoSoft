@@ -381,6 +381,7 @@
                       } @else {
                         <span>{{ formatRelatedPatientLabel(person) }}</span>
                       }
+                      <input type="text" class="form-control form-control-sm related-relation-input" maxlength="60" placeholder="Lien (ex.&nbsp;: mère)" autocomplete="off" [value]="person.relation ?? ''" [attr.aria-label]="'Lien de parenté avec ' + person.fullName" (input)="setRelatedRelation(person.id, $any($event.target).value)" />
                       <button type="button" class="btn-close btn-close-xs ms-1" [attr.aria-label]="'Retirer ' + person.fullName" (click)="removeRelatedPatient(person.id)"></button>
                     </span>
                   }
@@ -521,6 +522,28 @@
           }
           @if (!patient()!.mobilePhone && !patient()!.landlinePhone && !patient()!.phone && !patient()!.email && !fullAddress()) {
             <span class="pd-info-empty">Aucune coordonnée renseignée</span>
+          }
+          @if (viewRelatedPatients().length > 0) {
+            <div class="pd-info-row">
+              <i class="fa-solid fa-people-roof pd-info-icon" aria-hidden="true"></i>
+              <div class="pd-info-content">
+                <span class="pd-info-label">Liens de parenté</span>
+                <ul class="pd-related-list">
+                  @for (person of viewRelatedPatients(); track person.id) {
+                    <li>
+                      @if (person.id > 0) {
+                        <a class="pd-info-link" [routerLink]="['/patients', person.id]">{{ person.fullName }}</a>
+                      } @else {
+                        <span>{{ person.fullName }}</span>
+                      }
+                      @if (person.relation) {
+                        <span class="pd-info-label"> · {{ person.relation }}</span>
+                      }
+                    </li>
+                  }
+                </ul>
+              </div>
+            </div>
           }
         </div>
       </div>

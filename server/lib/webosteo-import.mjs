@@ -218,6 +218,7 @@ export function parseWeoAddress(raw) {
  *   resolveUserIdFromPractitionerText: (text: any) => any,
  *   parseImportedNullableNumber: (value: any) => any,
  *   formatRelatedPeople: (names: any) => any,
+ *   formatRelatedEntry: (name: any, relation: any) => string,
  *   updatePatientRetentionFields: (patientId: any, consultationDateIso: any) => any,
  *   computePatientRetentionDateIso: (birthDateIso: any) => any,
  *   syncUserOffices: (userId: any, officeIds: any) => any,
@@ -234,6 +235,7 @@ export function createWebOsteoImport(db, {
   resolveUserIdFromPractitionerText,
   parseImportedNullableNumber,
   formatRelatedPeople,
+  formatRelatedEntry,
   updatePatientRetentionFields,
   computePatientRetentionDateIso,
   syncUserOffices,
@@ -1507,8 +1509,11 @@ export function createWebOsteoImport(db, {
           const name1 = weoPatientIdToFullName.get(pid1);
           const name2 = weoPatientIdToFullName.get(pid2);
 
-          if (osteoId1 && name2) addRelated(osteoId1, name2);
-          if (osteoId2 && name1) addRelated(osteoId2, name1);
+          // Le commentaire de WebOsteo (« fille », « conjoint »…) ne dit pas dans quel sens il se lit :
+          // il est repris tel quel sur les deux fiches.
+          const relation = weoHtmlToText(lp.comment);
+          if (osteoId1 && name2) addRelated(osteoId1, formatRelatedEntry(name2, relation));
+          if (osteoId2 && name1) addRelated(osteoId2, formatRelatedEntry(name1, relation));
         } catch (err) {
           errors.push({ entity: 'lien_parente', message: err instanceof Error ? err.message : 'Erreur' });
         }
