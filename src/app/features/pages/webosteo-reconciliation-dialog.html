@@ -35,11 +35,14 @@
               choisissez la bonne : le téléphone et la ville font la différence. Laissez vide si vous ne savez pas.
             </p>
             @for (p of data().patients; track p.id) {
-              <div class="border rounded-3 p-3 mb-3" [class.border-success]="typedName(p.id)">
+              <div class="reco-item border rounded-3 p-3 mb-3" [class.border-success]="typedName(p.id)" [attr.data-reco-id]="'patient-' + p.id" [attr.data-reco-done]="typedName(p.id) ? 'true' : null">
                 <div class="row g-2 align-items-center mb-2">
                   <div class="col-md-5">
-                    <div class="fw-semibold">{{ p.firstName }}
+                    <div class="fw-semibold">{{ p.firstName }}<ng-container [ngTemplateOutlet]="copyButton" [ngTemplateOutletContext]="{ id: 'p' + p.id + '-prenom', value: p.firstName, what: 'le prénom' }"></ng-container>
                       <span class="fw-normal text-secondary">· {{ sexLabel(p.sex) ? sexLabel(p.sex) + ', ' : '' }}{{ sexLabel(p.sex) === 'Homme' ? 'né' : 'née' }} le {{ p.birthDate ? (p.birthDate | date: 'dd/MM/yyyy') : '?' }}</span>
+                      @if (p.birthDate) {
+                        <ng-container [ngTemplateOutlet]="copyButton" [ngTemplateOutletContext]="{ id: 'p' + p.id + '-date', value: (p.birthDate | date: 'dd/MM/yyyy'), what: 'la date de naissance' }"></ng-container>
+                      }
                     </div>
                     @if (p.occupation) { <div class="small text-secondary">{{ p.occupation }}</div> }
                   </div>
@@ -84,7 +87,8 @@
                   {{ p.candidates.length ? 'Aucune ne correspond ? Nom de famille' : 'Nom de famille' }}
                   <input type="text" class="form-control form-control-sm reco-name-input text-uppercase" maxlength="100" autocomplete="off" spellcheck="false"
                     [value]="names()[p.id]?.candidateIndex === null ? (names()[p.id]?.lastName ?? '') : ''"
-                    (input)="typeName(p.id, $any($event.target).value)">
+                    (input)="typeName(p.id, $any($event.target).value)"
+                    (change)="confirmTypedName(p.id)" (keydown.enter)="$event.preventDefault(); confirmTypedName(p.id, true)">
                 </label>
               </div>
             } @empty {
@@ -164,10 +168,18 @@
 </div>
 <div class="modal-backdrop fade show"></div>
 
+<ng-template #copyButton let-id="id" let-value="value" let-what="what">
+  <button type="button" class="btn btn-link btn-sm reco-copy" [attr.aria-label]="'Copier ' + what + ' ' + value" [title]="'Copier ' + what" (click)="copy(id, value)">
+    <i [class]="copied() === id ? 'fa-solid fa-check text-success' : 'fa-regular fa-copy'" aria-hidden="true"></i>
+  </button>
+  @if (copied() === id) { <span class="small text-success fw-normal" role="status">Copié</span> }
+</ng-template>
+
 <ng-template #groupCard let-g>
   @let decision = decisions()[g.key];
   @let suggestion = suggestions()[g.key];
-  <div class="border rounded-3 p-3 mb-3" [class.border-success]="decision?.kind === 'attach'" [class.bg-body-tertiary]="decision?.kind === 'skip'">
+  <div class="reco-item border rounded-3 p-3 mb-3" [class.border-success]="decision?.kind === 'attach'" [class.bg-body-tertiary]="decision?.kind === 'skip'"
+    [attr.data-reco-id]="'group-' + g.key" [attr.data-reco-done]="decision ? 'true' : null">
     <div class="row g-3 align-items-center">
       <div class="col-lg-4">
         @if (g.consultations.length) {
@@ -186,7 +198,13 @@
         <div class="small mt-1">
           <span class="text-secondary">Indice :</span>
           @if (g.clues.length || g.firstName) {
-            {{ g.clues.join(' · ') }}{{ g.clues.length && g.firstName ? ' · ' : '' }}{{ g.firstName ? 'client ' + g.firstName : '' }}{{ g.birthDate ? ', né(e) le ' + (g.birthDate | date: 'dd/MM/yyyy') : '' }}
+            {{ g.clues.join(' · ') }}{{ g.clues.length && g.firstName ? ' · ' : '' }}
+            @if (g.firstName) {
+              client {{ g.firstName }}<ng-container [ngTemplateOutlet]="copyButton" [ngTemplateOutletContext]="{ id: g.key + '-prenom', value: g.firstName, what: 'le prénom' }"></ng-container>
+            }
+            @if (g.birthDate) {
+              , né(e) le {{ g.birthDate | date: 'dd/MM/yyyy' }}<ng-container [ngTemplateOutlet]="copyButton" [ngTemplateOutletContext]="{ id: g.key + '-date', value: (g.birthDate | date: 'dd/MM/yyyy'), what: 'la date de naissance' }"></ng-container>
+            }
           } @else { aucun }
         </div>
       </div>
