@@ -364,12 +364,13 @@ describe('Import WebOsteo', () => {
     ).all().map((r) => [r.starts_at.slice(0, 16), r.status, r.consultation?.slice(0, 16) ?? null]);
     db.close();
     assert.deepEqual(rows, [
-      ['2024-01-15T09:30', 'Termine', '2024-01-15T10:00'],
-      ['2024-01-15T17:00', 'Confirme', null],
-      ['2024-02-20T14:00', 'Termine', '2024-02-20T14:00'],
-      ['2024-03-01T09:00', 'Annule', null], // supprimé dans WebOsteo
+      // Heures en UTC : WebOsteo note l'heure de Paris (09:30 en janvier = 08:30 UTC, 08:00 en mai = 06:00 UTC).
+      ['2024-01-15T08:30', 'Termine', '2024-01-15T09:00'],
+      ['2024-01-15T16:00', 'Confirme', null],
+      ['2024-02-20T13:00', 'Termine', '2024-02-20T13:00'],
+      ['2024-03-01T08:00', 'Annule', null], // supprimé dans WebOsteo
       // Créneau personnel sur la journée entière, répété jusqu'au 8 mai : un rendez-vous privé par jour.
-      ['2024-05-06T08:00', 'Confirme', null], ['2024-05-07T08:00', 'Confirme', null], ['2024-05-08T08:00', 'Confirme', null]
+      ['2024-05-06T06:00', 'Confirme', null], ['2024-05-07T06:00', 'Confirme', null], ['2024-05-08T06:00', 'Confirme', null]
     ]);
     const dbp = openTestDb(server);
     assert.equal(dbp.prepare('SELECT COUNT(*) n FROM appointments WHERE is_private = 1').get().n, 3);
