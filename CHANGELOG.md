@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [0.4.1-rc.28](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.27...v0.4.1-rc.28) (2026-12-15)
+
+
+### Corrections de bugs
+
+* **import WebOsteo:** homonymes jamais fusionnés, heures de Paris converties 9f611c8
+* **import WebOsteo:** le HTML des champs texte devient du texte simple 020faa9
+
 ### [0.4.1-rc.27](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.26...v0.4.1-rc.27) (2026-12-15)
 
 
