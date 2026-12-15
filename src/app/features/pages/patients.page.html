@@ -114,14 +114,21 @@
 <section class="pat-card" aria-label="Liste des patients">
 
   <!-- Column headers -->
-  <div class="pat-table-head" aria-hidden="true">
-    <span class="pat-col-patient">Patient·e</span>
-    <span class="pat-col-age">Âge</span>
+  <div class="pat-table-head">
+    @for (col of sortColumnsBeforePhone; track col.key) {
+      <span [class]="col.css"><ng-container [ngTemplateOutlet]="sortButton" [ngTemplateOutletContext]="{ $implicit: col }"></ng-container></span>
+    }
     <span class="pat-col-phone">Téléphone</span>
-    <span class="pat-col-visit">Dernière visite</span>
-    <span class="pat-col-next">Prochain rendez-vous</span>
-    <span class="pat-col-arrow"></span>
+    @for (col of sortColumnsAfterPhone; track col.key) {
+      <span [class]="col.css"><ng-container [ngTemplateOutlet]="sortButton" [ngTemplateOutletContext]="{ $implicit: col }"></ng-container></span>
+    }
+    <span class="pat-col-arrow" aria-hidden="true"></span>
   </div>
+  <ng-template #sortButton let-col>
+    <button type="button" class="pat-sort" [class.is-active]="sort().key === col.key" [attr.aria-label]="sortLabel(col.key, col.label)" (click)="toggleSort(col.key)">
+      {{ col.label }}<i [class]="sortIcon(col.key)" aria-hidden="true"></i>
+    </button>
+  </ng-template>
 
   <!-- Rows -->
   @if (isLoading() && patients().length === 0) {
