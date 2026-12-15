@@ -7764,9 +7764,39 @@ app.get('/api/data-management/backup', heavyOperationLimiter, authMiddleware, re
   return res.status(200).send(archive);
 });
 
-// Sauvegarde chiffrée (autoportante) : archive ZIP chiffrée par phrase de passe
-// (scrypt + AES-256-GCM), incluant la clé de chiffrement des données (key.json)
-// pour permettre une reprise après sinistre avec la seule phrase de passe.
+/**
+ * Sauvegarde chiffrée (autoportante) : archive ZIP chiffrée par phrase de passe
+ * (scrypt + AES-256-GCM), incluant la clé de chiffrement des données (key.json)
+ * pour permettre une reprise après sinistre, ou un changement d'installation, avec la
+ * seule phrase de passe.
+ * @param {{ manifest: any, data: any, meta: any }} snapshot
+ * @param {string} passphrase
+ */
+async function buildEncryptedBackupArchive(snapshot, passphrase) {
+  const zip = new JSZip();
+  zip.file('manifest.json', JSON.stringify(snapshot.manifest, null, 2));
+  zip.file('data.json', JSON.stringify(snapshot.data, null, 2));
+  zip.file('meta.json', JSON.stringify(snapshot.meta, null, 2));
+  zip.file('key.json', JSON.stringify({ dataKey: dataKey.toString('base64') }));
+  const archive = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE', compressionOptions: { level: 9 } });
+  return encryptBackupArchive(archive, passphrase);
+}
+
+function markBackupDone() {
+  db.prepare(
+    `INSERT INTO config (key, value) VALUES (?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`
+  ).run('settings_last_backup_at', new Date().toISOString());
+}
+
+/** @param {import('express').Response} res @param {Buffer} encrypted @param {string} prefix */
+function sendEncryptedBackup(res, encrypted, prefix) {
+  const now = new Date().toISOString().replace(/[:.]/g, '-');
+  res.setHeader('Content-Type', 'application/octet-stream');
+  res.setHeader('Content-Disposition', `attachment; filename="${prefix}-${now}.osteobackup"`);
+  return res.status(200).send(encrypted);
+}
+
 app.post('/api/data-management/backup/encrypted', heavyOperationLimiter, authMiddleware, requirePermission('manage-data-backup-restore'), async (req, res) => {
   const passphrase = String(req.body?.passphrase ?? '');
   if (passphrase.length < 12) {
@@ -7778,28 +7808,44 @@ app.post('/api/data-management/backup/encrypted', heavyOperationLimiter, authMid
     isApplicationSuperAdmin(req.userAccess) ? {} : { officeIds: scopedOfficeIds }
   );
 
-  const zip = new JSZip();
-  zip.file('manifest.json', JSON.stringify(snapshot.manifest, null, 2));
-  zip.file('data.json', JSON.stringify(snapshot.data, null, 2));
-  zip.file('meta.json', JSON.stringify(snapshot.meta, null, 2));
-  // Clé de chiffrement des données embarquée : l'archive est autoportante, la
-  // phrase de passe protège l'ensemble. Indispensable à la reprise après sinistre.
-  zip.file('key.json', JSON.stringify({ dataKey: dataKey.toString('base64') }));
-
-  const archive = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE', compressionOptions: { level: 9 } });
-  const encrypted = encryptBackupArchive(archive, passphrase);
-
-  db.prepare(
-    `INSERT INTO config (key, value) VALUES (?, ?)
-     ON CONFLICT(key) DO UPDATE SET value = excluded.value`
-  ).run('settings_last_backup_at', new Date().toISOString());
-
+  const encrypted = await buildEncryptedBackupArchive(snapshot, passphrase);
+  markBackupDone();
   writeAuditLog(req.user.sub, 'BACKUP', 'data-management', null, { encrypted: true });
+  return sendEncryptedBackup(res, encrypted, 'osteosoft-backup');
+});
 
-  const now = new Date().toISOString().replace(/[:.]/g, '-');
-  res.setHeader('Content-Type', 'application/octet-stream');
-  res.setHeader('Content-Disposition', `attachment; filename="osteosoft-backup-${now}.osteobackup"`);
-  return res.status(200).send(encrypted);
+// Offre hébergée : « Télécharger mon cabinet ». Le cabinet repart avec toutes ses données, dans la
+// sauvegarde chiffrée habituelle (.osteobackup), pour la restaurer chez lui (INSTALLATION.md).
+// Réservé à l'administrateur, confirmé par son mot de passe (une session dérobée ne doit pas
+// suffire à emporter tous les dossiers patients), et tracé dans le journal d'audit.
+app.post('/api/data-management/office-download', heavyOperationLimiter, authMiddleware, requirePermission('manage-data-backup-restore'), async (req, res) => {
+  if (deployment !== 'hosted') {
+    return res.status(409).json({ message: 'Réservé à l\'offre hébergée : chez vous, utilisez la sauvegarde chiffrée.' });
+  }
+  if (!isApplicationSuperAdmin(req.userAccess)) {
+    writeAuthSecurityLog(req, 'authorization_denied', { userId: req.user.sub, permissionId: 'office-download', reason: 'application_super_admin_required' });
+    return res.status(403).json({ message: 'Réservé à l\'administrateur du cabinet.' });
+  }
+  const passphrase = String(req.body?.passphrase ?? '');
+  if (passphrase.length < 12) {
+    return res.status(400).json({ message: 'Phrase de passe trop courte (au moins 12 caractères).' });
+  }
+  const user = db.prepare('SELECT password_hash FROM users WHERE id = ?').get(req.user.sub);
+  let passwordOk = false;
+  try {
+    passwordOk = Boolean(user?.password_hash) && await argon2.verify(user.password_hash, String(req.body?.password ?? ''));
+  } catch {
+    passwordOk = false;
+  }
+  if (!passwordOk) {
+    writeAuthSecurityLog(req, 'office_download_password_rejected', { userId: req.user.sub });
+    return res.status(403).json({ message: 'Mot de passe incorrect.' });
+  }
+
+  const encrypted = await buildEncryptedBackupArchive(buildDataBackupSnapshot({}), passphrase);
+  markBackupDone();
+  writeAuditLog(req.user.sub, 'BACKUP', 'office-download', null, { encrypted: true });
+  return sendEncryptedBackup(res, encrypted, 'mon-cabinet-osteosoft');
 });
 
 /** Erreur de restauration, avec le code HTTP à renvoyer. */

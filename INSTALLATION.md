@@ -111,6 +111,10 @@ Après une restauration, chaque compte reçoit un mot de passe temporaire, affic
 
 Une sauvegarde `.zip` ne contient pas sa clé : elle ne se restaure que sur l'installation qui l'a produite, ou sur une installation qui a la même clé (`OSTEOSOFT_DATA_KEY`).
 
+### Quitter l'offre hébergée : « Télécharger mon cabinet »
+
+Dans l'offre hébergée, l'administrateur du cabinet trouve dans Paramètres → Sauvegardes le bouton **Télécharger mon cabinet**. Il confirme avec son mot de passe, choisit une phrase de passe (au moins 12 caractères), et reçoit le fichier `.osteobackup` de tout le cabinet. Le téléchargement est noté dans le journal d'audit. Il se restaure ensuite chez soi comme ci-dessous.
+
 ### Restaurer chez soi, au premier démarrage
 
 Installez OsteoSoft (options A, B ou C ci-dessous), ouvrez-le depuis la machine qui l'héberge, puis choisissez **Restaurer** sur l'écran d'installation. Déposez le fichier `.osteobackup`, saisissez sa phrase de passe, puis notez les mots de passe temporaires affichés.

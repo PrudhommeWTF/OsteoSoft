@@ -514,6 +514,12 @@ export class SettingsPage implements OnDestroy {
   readonly isResettingDemo = signal(false);
   // Sauvegarde chiffrée (phrase de passe)
   readonly encryptedBackupPassphrase = signal('');
+  // Offre hébergée : « Télécharger mon cabinet »
+  readonly officeDownloadPassword = signal('');
+  readonly officeDownloadPassphrase = signal('');
+  readonly isDownloadingOffice = signal(false);
+  readonly canDownloadOffice = computed(() => this.config.isHosted() && this.auth.isSuperAdmin());
+  readonly officeRestoreGuideUrl = 'https://github.com/PrudhommeWTF/OsteoSoft/blob/main/INSTALLATION.md#changer-dinstallation-sans-perte--sauvegarde-et-restauration';
   readonly encryptedRestorePassphrase = signal('');
   readonly selectedEncryptedBackupFile = signal<File | null>(null);
   readonly selectedEncryptedBackupFileName = signal('');
@@ -3145,6 +3151,43 @@ export class SettingsPage implements OnDestroy {
       this.dataManagementError.set('La sauvegarde chiffrée n\'a pas pu être créée. Vérifiez votre connexion puis réessayez.');
     } finally {
       this.isDownloadingBackup.set(false);
+    }
+  }
+
+  async downloadOffice(): Promise<void> {
+    this.dataManagementError.set('');
+    this.dataManagementSuccess.set('');
+    if (!this.officeDownloadPassword()) {
+      this.dataManagementError.set('Saisissez votre mot de passe pour confirmer.');
+      this.focusFieldById('office-download-password');
+      return;
+    }
+    if (this.officeDownloadPassphrase().length < 12) {
+      this.dataManagementError.set('La phrase de passe doit contenir au moins 12 caractères.');
+      this.focusFieldById('office-download-passphrase');
+      return;
+    }
+    this.isDownloadingOffice.set(true);
+    try {
+      const blob = await this.api.downloadOfficeArchive(this.officeDownloadPassword(), this.officeDownloadPassphrase());
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `mon-cabinet-osteosoft-${new Date().toISOString().slice(0, 10)}.osteobackup`;
+      document.body.append(anchor);
+      anchor.click();
+      anchor.remove();
+      URL.revokeObjectURL(url);
+      this.officeDownloadPassword.set('');
+      this.officeDownloadPassphrase.set('');
+      this.dataManagementSuccess.set('Votre cabinet est téléchargé. Gardez la phrase de passe en lieu sûr, séparément du fichier\u00a0: elle est indispensable pour le restaurer.');
+      this.lastBackupAt.set(new Date().toISOString());
+    } catch (error) {
+      this.dataManagementError.set(error instanceof HttpErrorResponse && error.status === 403
+        ? 'Mot de passe incorrect.'
+        : 'Le téléchargement a échoué. Vérifiez votre connexion puis réessayez.');
+    } finally {
+      this.isDownloadingOffice.set(false);
     }
   }
 

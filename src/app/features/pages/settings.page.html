@@ -213,6 +213,29 @@
                     <i class="fa-solid fa-lock me-1" aria-hidden="true"></i>Télécharger une sauvegarde chiffrée
                   </button>
                 </form>
+
+                @if (canDownloadOffice()) {
+                  <hr class="my-3" />
+                  <p class="settings-card-status mb-1">Télécharger mon cabinet</p>
+                  <p class="small text-secondary mb-2">Récupérez tout votre cabinet (patients, consultations, documents, agenda, factures, comptes) dans un seul fichier chiffré, pour l'installer chez vous. <a [href]="officeRestoreGuideUrl" target="_blank" rel="noopener noreferrer">Comment le restaurer chez vous<span class="visually-hidden"> (nouvel onglet)</span></a></p>
+                  <form (submit)="$event.preventDefault(); downloadOffice()" novalidate>
+                    <div class="mb-2">
+                      <label class="form-label mb-1" for="office-download-password">Votre mot de passe</label>
+                      <input id="office-download-password" name="office-download-password" type="password" class="form-control" autocomplete="current-password"
+                             [value]="officeDownloadPassword()" (input)="officeDownloadPassword.set($any($event.target).value)" [disabled]="isDownloadingOffice()" />
+                    </div>
+                    <div class="mb-2">
+                      <label class="form-label mb-1" for="office-download-passphrase">Phrase de passe du fichier (au moins 12&nbsp;caractères)</label>
+                      <input id="office-download-passphrase" name="office-download-passphrase" type="password" class="form-control" autocomplete="new-password"
+                             aria-describedby="office-download-passphrase-hint"
+                             [value]="officeDownloadPassphrase()" (input)="officeDownloadPassphrase.set($any($event.target).value)" [disabled]="isDownloadingOffice()" />
+                      <div id="office-download-passphrase-hint" class="form-text">Elle vous sera demandée pour restaurer le cabinet. Notez-la séparément du fichier.</div>
+                    </div>
+                    <button type="submit" class="btn btn-outline-primary" [disabled]="isDownloadingOffice()" [attr.aria-busy]="isDownloadingOffice() ? 'true' : null">
+                      @if (isDownloadingOffice()) { <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Préparation du fichier… } @else { <i class="fa-solid fa-box-archive me-1" aria-hidden="true"></i>Télécharger mon cabinet }
+                    </button>
+                  </form>
+                }
               </article>
             </div>
 
