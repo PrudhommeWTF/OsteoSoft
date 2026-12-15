@@ -53,7 +53,7 @@
                   <div class="col-6 col-md-4 small">
                     <div class="text-secondary">Dernière séance</div>
                     <div class="fw-semibold">
-                      {{ p.lastConsultationAt ? (p.lastConsultationAt | date: 'dd/MM/yyyy') : '—' }}@if (p.lastConsultationTitle) { · {{ p.lastConsultationTitle }} }
+                      {{ p.lastConsultationAt ? (p.lastConsultationAt | date: 'dd/MM/yyyy') : '—' }}@if (p.lastConsultationAt) {<ng-container [ngTemplateOutlet]="copyButton" [ngTemplateOutletContext]="{ id: 'p' + p.id + '-seance', value: (p.lastConsultationAt | date: 'dd/MM/yyyy'), what: 'la date de la dernière séance' }"></ng-container>}@if (p.lastConsultationTitle) { · {{ p.lastConsultationTitle }} }
                     </div>
                   </div>
                 </div>
