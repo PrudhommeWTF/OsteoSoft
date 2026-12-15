@@ -1,0 +1,233 @@
+<div class="modal fade show d-block" role="dialog" aria-modal="true" aria-labelledby="reconciliation-title" appDialogFocus (dialogEscape)="close()">
+  <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header align-items-start">
+        <div>
+          <h2 id="reconciliation-title" class="modal-title h5 mb-1">Réconcilier la reprise WebOsteo</h2>
+          <p class="small text-secondary mb-0">Quatre étapes. Rien n’est modifié avant la dernière.</p>
+        </div>
+        <button type="button" class="btn-close" aria-label="Fermer" (click)="close()" [disabled]="isApplying()"></button>
+      </div>
+
+      <ol class="reco-steps list-unstyled mb-0 px-3 pt-3 pb-3 border-bottom">
+        @for (s of steps(); track s.n) {
+          <li class="reco-step" [class.is-current]="step() === s.n" [class.is-done]="step() > s.n">
+            <span class="reco-step-bar" aria-hidden="true"></span>
+            <button type="button" class="reco-step-button" (click)="goTo(s.n)" [attr.aria-current]="step() === s.n ? 'step' : null">
+              <span class="reco-step-dot" aria-hidden="true">
+                @if (step() > s.n) { <i class="fa-solid fa-check"></i> } @else { {{ s.n }} }
+              </span>
+              <span class="d-flex flex-column text-start">
+                <span class="fw-semibold small">{{ s.label }}</span>
+                <span class="text-secondary small">{{ s.sub }}</span>
+              </span>
+            </button>
+          </li>
+        }
+      </ol>
+
+      <div class="modal-body">
+        @switch (step()) {
+          @case (1) {
+            <h3 class="h6 mb-1">Qui sont ces patients ?</h3>
+            <p class="small text-secondary mb-3">
+              WebOsteo a chiffré leur nom de famille. Quand l’export « liste patients » contient plusieurs personnes avec le même prénom et la même date de naissance,
+              choisissez la bonne : le téléphone et la ville font la différence. Laissez vide si vous ne savez pas.
+            </p>
+            @for (p of data().patients; track p.id) {
+              <div class="border rounded-3 p-3 mb-3" [class.border-success]="typedName(p.id)">
+                <div class="row g-2 align-items-center mb-2">
+                  <div class="col-md-5">
+                    <div class="fw-semibold">{{ p.firstName }}
+                      <span class="fw-normal text-secondary">· {{ sexLabel(p.sex) ? sexLabel(p.sex) + ', ' : '' }}{{ sexLabel(p.sex) === 'Homme' ? 'né' : 'née' }} le {{ p.birthDate ? (p.birthDate | date: 'dd/MM/yyyy') : '?' }}</span>
+                    </div>
+                    @if (p.occupation) { <div class="small text-secondary">{{ p.occupation }}</div> }
+                  </div>
+                  <div class="col-6 col-md-3 small">
+                    <div class="text-secondary">Séances</div>
+                    <div class="fw-semibold">{{ p.consultationCount }}</div>
+                  </div>
+                  <div class="col-6 col-md-4 small">
+                    <div class="text-secondary">Dernière séance</div>
+                    <div class="fw-semibold">
+                      {{ p.lastConsultationAt ? (p.lastConsultationAt | date: 'dd/MM/yyyy') : '—' }}@if (p.lastConsultationTitle) { · {{ p.lastConsultationTitle }} }
+                    </div>
+                  </div>
+                </div>
+
+                @if (p.candidates.length) {
+                  <fieldset class="mb-2">
+                    <legend class="small text-secondary mb-2">{{ p.candidates.length }} personnes de l’export « liste patients » ont ce prénom et cette date de naissance</legend>
+                    @for (c of p.candidates; track c.index) {
+                      <label class="reco-candidate d-flex flex-wrap align-items-center gap-3 border rounded-2 px-3 py-2 mb-1"
+                        [class.is-picked]="names()[p.id]?.candidateIndex === c.index" [class.is-used]="c.used">
+                        <input type="radio" class="form-check-input m-0" [name]="'cand-' + p.id"
+                          [checked]="names()[p.id]?.candidateIndex === c.index" (change)="pickCandidate(p.id, c.index, c.lastName)">
+                        <span class="fw-semibold reco-candidate-name">{{ c.lastName }}</span>
+                        <span class="tabular-nums reco-candidate-phone">{{ c.phone || 'Téléphone non renseigné' }}</span>
+                        <span class="text-secondary">{{ c.city }}</span>
+                        @if (c.used) {
+                          <span class="small text-secondary ms-md-auto">Déjà attribuée à une autre fiche</span>
+                        } @else if (c.nameLengthMatch) {
+                          <span class="small text-success ms-md-auto">Longueur du nom concordante</span>
+                        }
+                      </label>
+                    }
+                  </fieldset>
+                } @else {
+                  <p class="small text-warning-emphasis bg-warning-subtle rounded-2 px-3 py-2 mb-2">
+                    Absent de l’export « liste patients » : téléphone inconnu, saisissez le nom à la main.
+                  </p>
+                }
+
+                <label class="d-flex flex-wrap align-items-center gap-2 small text-secondary mb-0">
+                  {{ p.candidates.length ? 'Aucune ne correspond ? Nom de famille' : 'Nom de famille' }}
+                  <input type="text" class="form-control form-control-sm reco-name-input text-uppercase" maxlength="100" autocomplete="off" spellcheck="false"
+                    [value]="names()[p.id]?.candidateIndex === null ? (names()[p.id]?.lastName ?? '') : ''"
+                    (input)="typeName(p.id, $any($event.target).value)">
+                </label>
+              </div>
+            } @empty {
+              <p class="text-secondary">Tous les noms de famille sont lisibles. Passez à l’étape suivante.</p>
+            }
+          }
+
+          @case (2) {
+            <h3 class="h6 mb-1">Séances sans patient</h3>
+            <p class="small text-secondary mb-3">Ces séances visaient un patient supprimé dans WebOsteo. OsteoSoft propose une fiche quand un indice concorde.</p>
+            @for (g of sessionGroups(); track g.key) {
+              <ng-container [ngTemplateOutlet]="groupCard" [ngTemplateOutletContext]="{ $implicit: g }"></ng-container>
+            } @empty {
+              <p class="text-secondary">Aucune séance sans patient.</p>
+            }
+          }
+
+          @case (3) {
+            <h3 class="h6 mb-1">Factures et documents</h3>
+            <p class="small text-secondary mb-3">Rangés pour l’instant sur la fiche « Patients supprimés dans WebOsteo ». Une facture rattachée garde son numéro et ses règlements.</p>
+            @for (g of otherGroups(); track g.key) {
+              <ng-container [ngTemplateOutlet]="groupCard" [ngTemplateOutletContext]="{ $implicit: g }"></ng-container>
+            } @empty {
+              <p class="text-secondary">Aucune facture ni aucun document sans patient.</p>
+            }
+          }
+
+          @case (4) {
+            <h3 class="h6 mb-1">Vérifier et appliquer</h3>
+            <p class="small text-secondary mb-3">Ce qui sera fait quand vous cliquerez sur « Appliquer les rapprochements ».</p>
+            <div class="row g-3 mb-3">
+              <div class="col-md-4">
+                <div class="border rounded-3 p-3 h-100">
+                  <div class="fs-3 fw-bold text-primary tabular-nums">{{ namedCount() }} <span class="fs-6 text-secondary fw-normal">/ {{ data().patients.length }}</span></div>
+                  <div class="fw-semibold">Noms de famille saisis</div>
+                  <div class="small text-secondary">{{ data().patients.length - namedCount() }} restent « [Non dechiffre] »</div>
+                </div>
+              </div>
+              <div class="col-md-4">
+                <div class="border rounded-3 p-3 h-100">
+                  <div class="fs-3 fw-bold text-primary tabular-nums">{{ attachedSessions() }} <span class="fs-6 text-secondary fw-normal">/ {{ sessionGroups().length }}</span></div>
+                  <div class="fw-semibold">Groupes de séances rattachés</div>
+                  <div class="small text-secondary">Séances, rendez-vous et factures liées suivent</div>
+                </div>
+              </div>
+              <div class="col-md-4">
+                <div class="border rounded-3 p-3 h-100">
+                  <div class="fs-3 fw-bold text-primary tabular-nums">{{ attachedOthers() }} <span class="fs-6 text-secondary fw-normal">/ {{ otherGroups().length }}</span></div>
+                  <div class="fw-semibold">Factures et documents rattachés</div>
+                  <div class="small text-secondary">Déplacés vers la fiche choisie</div>
+                </div>
+              </div>
+            </div>
+            <p class="small bg-body-tertiary rounded-3 px-3 py-2 mb-0">
+              Ce qui est laissé de côté reste sur la fiche « Patients supprimés dans WebOsteo ». Vous pourrez relancer cet assistant à tout moment depuis Import et reprise.
+            </p>
+            @if (error()) {
+              <div class="alert alert-danger small py-2 mt-3 mb-0" role="alert">{{ error() }}</div>
+            }
+          }
+        }
+      </div>
+
+      <div class="modal-footer justify-content-between">
+        <button type="button" class="btn btn-outline-secondary" (click)="goTo(step() - 1)" [class.invisible]="step() === 1" [disabled]="isApplying()">Précédent</button>
+        <span class="small text-secondary">Étape {{ step() }} sur 4</span>
+        @if (step() < 4) {
+          <button type="button" class="btn btn-primary" (click)="goTo(step() + 1)">Suivant</button>
+        } @else {
+          <button type="button" class="btn btn-primary" (click)="apply()" [disabled]="isApplying()" [attr.aria-busy]="isApplying() ? 'true' : null">
+            Appliquer les rapprochements
+          </button>
+        }
+      </div>
+    </div>
+  </div>
+</div>
+<div class="modal-backdrop fade show"></div>
+
+<ng-template #groupCard let-g>
+  @let decision = decisions()[g.key];
+  @let suggestion = suggestions()[g.key];
+  <div class="border rounded-3 p-3 mb-3" [class.border-success]="decision?.kind === 'attach'" [class.bg-body-tertiary]="decision?.kind === 'skip'">
+    <div class="row g-3 align-items-center">
+      <div class="col-lg-4">
+        @if (g.consultations.length) {
+          <div class="fw-semibold">{{ g.consultations.length }} séance{{ g.consultations.length > 1 ? 's' : '' }}@if (g.appointmentCount) { · {{ g.appointmentCount }} rendez-vous }</div>
+          <div class="small text-secondary">
+            @for (c of g.consultations.slice(0, 4); track c.id; let last = $last) { {{ c.date | date: 'dd/MM/yyyy' }}{{ c.title ? ' (' + c.title + ')' : '' }}{{ last ? '' : ', ' }} }
+            @if (g.consultations.length > 4) { … }
+          </div>
+        }
+        @for (i of g.invoices; track i.id) {
+          <div class="small"><span class="fw-semibold">Facture {{ i.number }}</span> · {{ euros(i.amountCents) }} · {{ i.date | date: 'dd/MM/yyyy' }}</div>
+        }
+        @for (d of g.documents; track d.id) {
+          <div class="small"><span class="fw-semibold">Document {{ d.fileName }}</span> · {{ d.date | date: 'dd/MM/yyyy' }}</div>
+        }
+        <div class="small mt-1">
+          <span class="text-secondary">Indice :</span>
+          @if (g.clues.length || g.firstName) {
+            {{ g.clues.join(' · ') }}{{ g.clues.length && g.firstName ? ' · ' : '' }}{{ g.firstName ? 'client ' + g.firstName : '' }}{{ g.birthDate ? ', né(e) le ' + (g.birthDate | date: 'dd/MM/yyyy') : '' }}
+          } @else { aucun }
+        </div>
+      </div>
+
+      <div class="col-lg-5">
+        @if (decision?.kind === 'attach') {
+          <div class="small text-secondary">Rattaché à</div>
+          <div class="fw-semibold">{{ attachedName(g.key) }}</div>
+        } @else if (suggestion) {
+          <div class="d-flex flex-wrap align-items-center gap-2">
+            <span class="badge" [class.text-bg-success]="suggestion.strength === 'forte'" [class.text-bg-warning]="suggestion.strength === 'probable'">
+              {{ suggestion.strength === 'forte' ? 'Concordance forte' : 'Probable' }}
+            </span>
+            <span class="fw-semibold">{{ suggestion.name }}</span>
+          </div>
+          <div class="small text-secondary">{{ suggestion.reason }}</div>
+        } @else {
+          <label class="small text-secondary d-block mb-1" [attr.for]="'reco-search-' + g.key">Aucune proposition : chercher un patient</label>
+          <input type="search" class="form-control form-control-sm" [id]="'reco-search-' + g.key" placeholder="Nom ou prénom" autocomplete="off"
+            (input)="search(g, $any($event.target).value)">
+          @if ((searchResults()[g.key] ?? []).length) {
+            <div class="list-group mt-1">
+              @for (patient of searchResults()[g.key] ?? []; track patient.id) {
+                <button type="button" class="list-group-item list-group-item-action small" (click)="attach(g, patient.id, patient.fullName)">
+                  {{ patient.fullName }}@if (patient.phone && patient.phone !== 'Non renseigne') { · {{ patient.phone }} }@if (patient.city) { · {{ patient.city }} }
+                </button>
+              }
+            </div>
+          }
+        }
+      </div>
+
+      <div class="col-lg-3 d-flex flex-wrap gap-2 justify-content-lg-end">
+        <button type="button" class="btn btn-sm btn-outline-secondary" [class.active]="decision?.kind === 'skip'" (click)="skip(g)">Laisser de côté</button>
+        @if (suggestion && decision?.kind !== 'attach') {
+          <button type="button" class="btn btn-sm btn-primary" (click)="attach(g, suggestion.patientId, suggestion.name)">Rattacher</button>
+        }
+        @if (decision?.kind === 'attach') {
+          <span class="btn btn-sm btn-success disabled" aria-disabled="true"><i class="fa-solid fa-check me-1" aria-hidden="true"></i>Rattaché</span>
+        }
+      </div>
+    </div>
+  </div>
+</ng-template>

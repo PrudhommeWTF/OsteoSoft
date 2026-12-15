@@ -1324,6 +1324,8 @@ export type WebosteoImportResult = {
   importedPatients: number;
   // Patients créés sans nom de famille lisible (chiffré dans la sauvegarde), à compléter.
   undecipheredPatients?: number;
+  // Patients supprimés dans WebOsteo dont des éléments sont à rattacher.
+  orphanGroups?: number;
   importedConsultations: number;
   importedAppointments: number;
   importedInvoices: number;
@@ -1576,11 +1578,57 @@ export type InvoiceTemplateLayout = {
   _global: InvoiceTemplateGlobalSettings;
 } & Record<InvoiceTemplateBlockId, InvoiceTemplateBlockLayout>;
 
-/** Patient repris de WebOsteo dont le nom de famille n'a pas pu être déchiffré. */
-export type WebosteoUndecipheredPatient = {
+/** Assistant de réconciliation WebOsteo : patient au nom de famille illisible. */
+export type WebosteoReconciliationPatient = {
   id: number;
   firstName: string;
+  sex: string;
   birthDate: string;
-  city: string;
-  phone: string;
+  occupation: string;
+  consultationCount: number;
+  lastConsultationAt: string | null;
+  lastConsultationTitle: string;
+  // Homonymes de l'export « liste patients » (même prénom, naissance et sexe).
+  candidates: Array<{ index: number; lastName: string; phone: string; city: string; nameLengthMatch: boolean; used: boolean }>;
+};
+
+export type WebosteoReconciliationSuggestion = {
+  patientId: number;
+  name: string;
+  birthDate: string;
+  strength: 'forte' | 'probable';
+  reason: string;
+};
+
+/** Éléments d'un patient supprimé dans WebOsteo, rangés sur la fiche des patients supprimés. */
+export type WebosteoOrphanGroup = {
+  key: string;
+  consultations: Array<{ id: number; date: string; title: string }>;
+  appointmentCount: number;
+  invoices: Array<{ id: number; number: string; amountCents: number; status: string; date: string }>;
+  documents: Array<{ id: number; fileName: string; date: string }>;
+  clues: string[];
+  firstName: string;
+  birthDate: string;
+  suggestion: WebosteoReconciliationSuggestion | null;
+};
+
+export type WebosteoReconciliation = {
+  patients: WebosteoReconciliationPatient[];
+  groups: WebosteoOrphanGroup[];
+};
+
+export type WebosteoReconciliationPayload = {
+  officeId: number;
+  names: Array<{ patientId: number; lastName: string; candidateIndex: number | null }>;
+  attach: Array<{ key: string; patientId: number }>;
+};
+
+export type WebosteoReconciliationResult = {
+  named: number;
+  attached: number;
+  consultations: number;
+  appointments: number;
+  invoices: number;
+  documents: number;
 };

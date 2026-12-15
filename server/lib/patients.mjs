@@ -306,6 +306,9 @@ export function inferConsultationType(/** @type {any} */ reason) {
 /** Nom posé par la reprise WebOsteo quand le nom de famille n'a pu être lu (chiffré dans la sauvegarde). */
 export const UNDECIPHERED_NAME = '[Non dechiffre]';
 
+/** Fiche où la reprise WebOsteo range ce qui appartenait à un patient supprimé dans WebOsteo. */
+export const DELETED_PATIENTS_HOLDER_NAME = '[Patients supprimés dans WebOsteo]';
+
 /**
  * Nom et prénom d'un patient. Le nom complet est rangé « NOM Prénom » ; un nom composé
  * (« DE LA FONTAINE ») ne se laisse pas recouper au premier espace, d'où les deux parties
