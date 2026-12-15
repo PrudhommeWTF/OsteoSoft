@@ -43,9 +43,26 @@ node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
   - `FORCE_HTTPS` et `TRUST_PROXY` actifs ;
   - `ALLOW_REMOTE_SETUP` ignoré : l'assistant de premier démarrage reste fermé à distance ;
   - `OSTEOSOFT_DATA_KEY` fournie par l'environnement, sinon refus de démarrer ; rien n'est écrit dans `.env`.
+  - l'interface masque la rubrique Mises à jour, la cloche de nouvelle version, l'assistant de premier démarrage et la saisie de la clé ; le serveur refuse les requêtes correspondantes ;
+  - aucun compte `admin`/`admin` n'est créé : le cabinet est créé par le script décrit dans « Offre hébergée : création d'un cabinet ».
 
   Le mode actif et les réglages imposés sont écrits dans le journal au démarrage. Toute autre valeur bloque le démarrage.
 - `OSTEOSOFT_DATA_DIR` : dossier des données (base SQLite, état des mises à jour). Défaut : `server/data`. Un chemin relatif part du dossier de lancement. En Docker, montez le volume sur ce dossier. **Ne le changez pas sur une installation LXC Proxmox** : la mise à jour en un clic y attend `server/data`.
+
+### Offre hébergée : création d'un cabinet
+
+> Section réservée à l'exploitant de l'offre hébergée (`OSTEOSOFT_DEPLOYMENT=hosted`). Une installation chez vous utilise l'assistant de premier démarrage.
+
+Sur une instance démarrée et encore vide, lancez dans le conteneur, avec le même environnement que le serveur :
+
+```bash
+docker compose exec osteosoft node server/scripts/provision-office.mjs \
+  --cabinet "Cabinet Dupont" --prenom Camille --nom Dupont --email camille.dupont@example.fr
+```
+
+Le script crée le cabinet et son administrateur (profil super-administrateur). L'identifiant de connexion est l'adresse e-mail. Un mot de passe temporaire aléatoire est affiché **une seule fois** dans le terminal, et n'est écrit ni dans le journal ni ailleurs : transmettez-le par un canal sûr. Il doit être changé à la première connexion.
+
+Le script refuse de tourner hors mode `hosted`, avec une information manquante ou une adresse invalide, ou si un cabinet existe déjà sur l'instance (rien n'est alors modifié).
 
 ## Option A - Installation locale Node.js
 
