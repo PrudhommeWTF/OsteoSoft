@@ -7878,8 +7878,17 @@ async function restoreBackupPayload(rawPayload, { sourceKeyBase64 = null, refuse
     throw new BackupRestoreError(400, 'Fichier de sauvegarde invalide');
   }
 
+  // Intégrité et version contrôlées sur la sauvegarde telle qu'elle a été produite : la validation
+  // ajoute les collections absentes des sauvegardes plus anciennes (listes vides), ce qui
+  // changerait l'empreinte et ferait refuser à tort, par exemple, une sauvegarde d'avant la
+  // double authentification.
+  try {
+    normalizeBackupEnvelope(rawPayload);
+  } catch (error) {
+    throw new BackupRestoreError(400, error instanceof Error ? error.message : 'Sauvegarde invalide');
+  }
   /** @type {any} */
-  let backup = parsed.data;
+  let backup = { data: parsed.data.data };
   let rekeyed = false;
   const sourceKey = sourceKeyBase64 ? Buffer.from(String(sourceKeyBase64), 'base64') : null;
   if (sourceKey && sourceKey.length !== 32) {
@@ -7887,9 +7896,6 @@ async function restoreBackupPayload(rawPayload, { sourceKeyBase64 = null, refuse
   }
   try {
     if (sourceKey && !sourceKey.equals(dataKey)) {
-      // Intégrité et version contrôlées sur la sauvegarde telle qu'elle a été produite, avant de
-      // rechiffrer (le rechiffrement change les valeurs, donc l'empreinte).
-      normalizeBackupEnvelope(backup);
       backup = { data: rekeyBackupData(backup.data, sourceKey, dataKey) };
       rekeyed = true;
     } else if (refuseForeignKey && !sourceKey && isBackupFromAnotherKey(backup.data, dataKey)) {

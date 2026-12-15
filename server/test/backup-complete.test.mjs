@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import JSZip from 'jszip';
 
 import { startTestServer, setupCleanInstance, downloadBackup, openTestDb, decryptField } from './helpers/harness.mjs';
-import { BACKUP_WHOLE_TABLES } from '../lib/backup.mjs';
+import { BACKUP_WHOLE_TABLES, computeBackupDataSha256 } from '../lib/backup.mjs';
 import { SEED_PATIENT, changeTemporaryPassword } from './helpers/backup-seed.mjs';
 
 // Ce qui reste volontairement hors sauvegarde : secrets et états propres à une instance.
@@ -119,6 +119,45 @@ describe('Sauvegarde complète', () => {
       assert.equal(db.prepare('SELECT COUNT(*) AS n FROM patient_documents').get().n, 1);
       assert.equal(db.prepare('SELECT COUNT(*) AS n FROM user_mfa_totp').get().n, 1);
       db.close();
+    } finally {
+      await server.stop();
+    }
+  });
+});
+
+describe('Sauvegardes d\'avant la double authentification', () => {
+  test('une sauvegarde sans les collections de double authentification se restaure', async () => {
+    const { info, zip } = legacyFixture();
+    const archive = await JSZip.loadAsync(zip);
+    const manifest = JSON.parse(await archive.file('manifest.json').async('string'));
+    const data = JSON.parse(await archive.file('data.json').async('string'));
+    // Ces collections n'existaient pas avant la phase 2b : l'empreinte d'origine ne les couvre pas.
+    for (const key of ['userMfaTotp', 'userPasskeys', 'userRecoveryCodes']) delete data[key];
+    manifest.dataSha256 = computeBackupDataSha256(data);
+
+    const server = await startTestServer({ dataKey: info.dataKey });
+    try {
+      const { client } = await setupCleanInstance(server.baseUrl);
+      const restore = await client.post('/api/data-management/restore', { manifest, data });
+      assert.equal(restore.status, 200, restore.raw);
+    } finally {
+      await server.stop();
+    }
+  });
+
+  test('une sauvegarde modifiée après coup reste refusée', async () => {
+    const { info, zip } = legacyFixture();
+    const archive = await JSZip.loadAsync(zip);
+    const manifest = JSON.parse(await archive.file('manifest.json').async('string'));
+    const data = JSON.parse(await archive.file('data.json').async('string'));
+    data.patients[0].sex = 'Homme';
+
+    const server = await startTestServer({ dataKey: info.dataKey });
+    try {
+      const { client } = await setupCleanInstance(server.baseUrl);
+      const restore = await client.post('/api/data-management/restore', { manifest, data });
+      assert.equal(restore.status, 400);
+      assert.match(restore.body.message, /checksum/);
     } finally {
       await server.stop();
     }
