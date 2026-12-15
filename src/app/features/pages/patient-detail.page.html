@@ -379,7 +379,7 @@
                           {{ formatRelatedPatientLabel(person) }}
                         </a>
                       } @else {
-                        <span>{{ formatRelatedPatientLabel(person) }}</span>
+                        <span title="Pas relié à une fiche : retirez-le puis ajoutez la bonne fiche avec la recherche">{{ person.fullName }} <span class="text-muted">(pas de fiche liée)</span></span>
                       }
                       <input type="text" class="form-control form-control-sm related-relation-input" maxlength="60" placeholder="Lien (ex.&nbsp;: mère)" autocomplete="off" [value]="person.relation ?? ''" [attr.aria-label]="'Lien de parenté avec ' + person.fullName" (input)="setRelatedRelation(person.id, $any($event.target).value)" />
                       <button type="button" class="btn-close btn-close-xs ms-1" [attr.aria-label]="'Retirer ' + person.fullName" (click)="removeRelatedPatient(person.id)"></button>

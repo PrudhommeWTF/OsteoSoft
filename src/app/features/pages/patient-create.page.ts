@@ -12,7 +12,7 @@ import { BsTooltipDirective } from '../../core/bs-tooltip.directive';
 import { PdfBuilderService } from '../../core/pdf-builder.service';
 import { DatePickerComponent } from '../../shared/date-picker/date-picker.component';
 import { DialogFocusDirective } from '../../core/dialog-focus.directive';
-import { RelatedPatient, formatRelatedPeople } from '../../core/related-people';
+import { RelatedPatient, unlinkedRelatedText } from '../../core/related-people';
 
 type AntecedentPrecision = 'date' | 'month' | 'year';
 
@@ -1094,7 +1094,7 @@ export class PatientCreatePage implements OnInit, OnDestroy {
   }
 
   private syncRelatedPeopleField(): void {
-    this.form.controls.relatedPeople.setValue(formatRelatedPeople(this.selectedRelatedPatients()));
+    this.form.controls.relatedPeople.setValue(unlinkedRelatedText(this.selectedRelatedPatients()));
   }
 
   private async prefillCoordinatesFromRelatedParentsIfNeeded(): Promise<void> {
@@ -1264,6 +1264,12 @@ export class PatientCreatePage implements OnInit, OnDestroy {
     this.form.controls.medicalHistory.setValue(JSON.stringify(serialized));
   }
 
+  private restoreRelatedPatientsFromDraft(payload: unknown): void {
+    const people = (payload as { relatedPatients?: RelatedPatient[] } | null)?.relatedPatients;
+    const defaults = { phone: '', lastVisit: '', city: '', consultationCount: 0, sex: 'Non renseigne' as const, age: null };
+    this.selectedRelatedPatients.set(Array.isArray(people) ? people.filter((person) => person?.id > 0 && person.fullName).map((person) => ({ ...defaults, ...person })) : []);
+  }
+
   private async loadDraft(): Promise<void> {
     let loadedFromApi = false;
 
@@ -1278,6 +1284,7 @@ export class PatientCreatePage implements OnInit, OnDestroy {
       const safeStep = draft.step >= 1 && draft.step <= 4 ? draft.step : 1;
       this.currentStep.set(safeStep as WizardStep);
       this.form.patchValue({ ...draft.payload, isDeceased: false, consultationNote: '' });
+      this.restoreRelatedPatientsFromDraft(draft.payload);
       this.primaryDoctorSearch.set(String(draft.payload.primaryDoctor ?? ''));
       this.updateLocationSuggestions(
         String(draft.payload.postalCode ?? ''),
@@ -1457,6 +1464,7 @@ export class PatientCreatePage implements OnInit, OnDestroy {
 
       this.currentStep.set(safeStep as WizardStep);
       this.form.patchValue({ ...payload, isDeceased: false, consultationNote: '' });
+      this.restoreRelatedPatientsFromDraft(parsed.payload);
       this.primaryDoctorSearch.set(String(payload.primaryDoctor ?? ''));
       this.updateLocationSuggestions(String(payload.postalCode ?? ''), String(payload.city ?? ''));
 
@@ -1511,6 +1519,8 @@ export class PatientCreatePage implements OnInit, OnDestroy {
 
     return {
       ...raw,
+      // Fiches entières : le brouillon s'en sert pour réafficher les proches (le serveur ne garde que numéro et lien).
+      relatedPatients: this.selectedRelatedPatients().filter((person) => person.id > 0).map((person) => ({ ...person, relation: String(person.relation ?? '').trim() })),
       isDeceased: false,
       consultationNote: ''
     };

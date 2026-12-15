@@ -318,6 +318,7 @@ export type CreatePatientPayload = {
   manualPreference: 'Non renseigne' | 'Droitier' | 'Gaucher';
   generalRemarks: string;
   relatedPeople: string;
+  relatedPatients?: Array<{ id: number; relation: string }>;
   isDeceased: boolean;
   medicalHistory: string;
   consultationNote: string;
@@ -1120,7 +1121,10 @@ export type PatientDetail = {
   manualPreference: 'Non renseigne' | 'Droitier' | 'Gaucher';
   generalRemarks: string;
   medicalHistory: string;
+  /** Proches seulement écrits en texte (« NOM Prénom (lien) »), sans fiche liée. */
   relatedPeople: string;
+  /** Proches liés par fiche, avec le lien vu depuis ce patient. */
+  relatedPatients: Array<{ id: number; fullName: string; sex: 'Non renseigne' | 'Femme' | 'Homme'; age: number | null; relation: string }>;
   isDeceased: boolean;
   consentSigned: boolean;
   consentSignedAt: string | null;
@@ -1420,6 +1424,7 @@ export type UpdatePatientPayload = {
   manualPreference?: 'Non renseigne' | 'Droitier' | 'Gaucher';
   generalRemarks?: string;
   relatedPeople?: string;
+  relatedPatients?: Array<{ id: number; relation: string }>;
   medicalHistory?: string;
 };
 

@@ -1,5 +1,5 @@
 // Données fictives couvrant les champs chiffrés de la sauvegarde : patient, consultation,
-// rendez-vous privé, facture payée, document joint et double authentification par application.
+// rendez-vous privé, facture payée, document joint, lien de parenté et double authentification par application.
 // Sert aux tests de sauvegarde, de restauration et de migration entre instances.
 
 import { enableTotp } from './mfa.mjs';
@@ -17,6 +17,10 @@ export async function seedBackupData(client, adminPassword) {
   const patient = await client.post('/api/patients', { sex: 'Femme', ...SEED_PATIENT, consentSigned: true });
   if (patient.status !== 201) throw new Error(`patient : ${patient.status} ${patient.raw?.slice(0, 200)}`);
   const patientId = patient.body.patient.id;
+  const relative = await client.post('/api/patients', {
+    sex: 'Homme', lastName: SEED_PATIENT.lastName, firstName: 'Dominique', consentSigned: true, relatedPatients: [{ id: patientId, relation: 'mère' }]
+  });
+  if (relative.status !== 201) throw new Error(`proche : ${relative.status} ${relative.raw?.slice(0, 200)}`);
 
   const consultation = await client.post(`/api/patients/${patientId}/consultations`, {
     startedAt: '2026-06-10T09:00:00.000Z', title: 'Lombalgie fictive', practitioner: 'Praticien', reasonItems: [],

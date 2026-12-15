@@ -8,8 +8,7 @@ import {
   computed,
   inject,
   signal,
-  viewChild,
-  WritableSignal
+  viewChild
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormBuilder, FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
@@ -48,7 +47,7 @@ import { ConsultationCanvasComponent } from '../consultation-canvas/consultation
 import { DatePickerComponent } from '../../shared/date-picker/date-picker.component';
 import { PatientEmailService } from '../../core/patient-email.service';
 import { patientInitials } from '../../core/patient-name';
-import { RelatedPatient, formatRelatedPeople, relatedEntryName, relatedEntryRelation } from '../../core/related-people';
+import { RelatedPatient, RelatedPatientLink, relatedPatientLinks, relatedPatientsOf, unlinkedRelatedText } from '../../core/related-people';
 
 declare const bootstrap: any;
 
@@ -326,6 +325,7 @@ export class PatientDetailPage implements OnInit, OnDestroy {
     manualPreference: ['Non renseigne' as PatientDetail['manualPreference']],
     generalRemarks: ['', Validators.maxLength(5000)],
     relatedPeople: ['', Validators.maxLength(1000)],
+    relatedPatientLinks: [[] as RelatedPatientLink[]],
     medicalHistory: ['', Validators.maxLength(5000)],
     isDeceased: [false]
   });
@@ -2917,7 +2917,7 @@ export class PatientDetailPage implements OnInit, OnDestroy {
       ]);
 
       this.patient.set(patient);
-      this.hydrateRelatedPatients(patient.relatedPeople, this.viewRelatedPatients);
+      this.viewRelatedPatients.set(relatedPatientsOf(patient));
       this.consultations.set(consultations);
       this.patientDocuments.set(documents);
       this.preferences.set(preferences);
@@ -2985,58 +2985,9 @@ export class PatientDetailPage implements OnInit, OnDestroy {
     this.saveError.set('');
     this.primaryDoctorSearch.set(patient.primaryDoctor ?? '');
     this.primaryDoctorIsNew.set(false);
-    this.hydrateRelatedPatients(patient.relatedPeople, this.selectedRelatedPatients);
+    this.selectedRelatedPatients.set(relatedPatientsOf(patient));
+    this.syncRelatedPeopleField();
     this.updateLocationSuggestions(patient.postalCode, patient.city);
-  }
-
-  private hydrateRelatedPatients(relatedPeople: string, target: WritableSignal<RelatedPatient[]>): void {
-    const entries = String(relatedPeople ?? '')
-      .split(',')
-      .map((value) => value.trim())
-      .filter(Boolean);
-    const names = entries.map(relatedEntryName);
-
-    target.set(
-      entries.map((entry, index) => ({
-        id: -(index + 1),
-        fullName: relatedEntryName(entry),
-        relation: relatedEntryRelation(entry),
-        phone: '',
-        lastVisit: '',
-        sex: 'Non renseigne',
-        age: null,
-        city: '',
-        consultationCount: 0
-      }))
-    );
-
-    void this.enrichRelatedPatientsWithRealData(names, target);
-  }
-
-  private async enrichRelatedPatientsWithRealData(names: string[], target: WritableSignal<RelatedPatient[]>): Promise<void> {
-    if (names.length === 0) {
-      return;
-    }
-
-    const normalize = (value: string): string => value.trim().replace(/\s+/g, ' ').toLowerCase();
-
-    await Promise.all(
-      names.map(async (name) => {
-        try {
-          const results = await this.api.getPatients(name);
-          const match = results.find((p) => normalize(p.fullName) === normalize(name));
-          if (match) {
-            target.update((items) =>
-              items.map((item) => (normalize(item.fullName) === normalize(name) && item.id < 0 ? { ...match, relation: item.relation } : item))
-            );
-          }
-        } catch (error) {
-          console.error(`[enrichRelatedPatients] Failed to look up patient "${name}":`, error);
-        }
-      })
-    );
-
-    this.cdr.markForCheck();
   }
 
   private async loadLocationPairs(): Promise<void> {
@@ -3167,7 +3118,8 @@ export class PatientDetailPage implements OnInit, OnDestroy {
   }
 
   private syncRelatedPeopleField(): void {
-    this.editForm.controls.relatedPeople.setValue(formatRelatedPeople(this.selectedRelatedPatients()));
+    this.editForm.controls.relatedPeople.setValue(unlinkedRelatedText(this.selectedRelatedPatients()));
+    this.editForm.controls.relatedPatientLinks.setValue(relatedPatientLinks(this.selectedRelatedPatients()));
   }
 
   private parseAntecedents(raw: string): AntecedentTimelineItem[] {
@@ -4006,15 +3958,12 @@ export class PatientDetailPage implements OnInit, OnDestroy {
     return null;
   }
 
-  private buildPatientUpdatePayload(): ReturnType<typeof this.editForm.getRawValue> {
-    const { relatedPeople, ...rest } = this.editForm.getRawValue();
-    return {
-      ...rest,
-      relatedPeople: this.editForm.controls.relatedPeople.value
-    };
+  private buildPatientUpdatePayload() {
+    const { relatedPatientLinks: links, ...rest } = this.editForm.getRawValue();
+    return { ...rest, relatedPatients: links };
   }
 
-  private applyPatientSnapshot(payload: ReturnType<typeof this.editForm.getRawValue>): void {
+  private applyPatientSnapshot({ relatedPatients: _links, ...payload }: ReturnType<typeof this.buildPatientUpdatePayload>): void {
     this.patient.update((current) => {
       if (!current) {
         return current;

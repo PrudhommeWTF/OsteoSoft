@@ -64,6 +64,9 @@ describe('Rechiffrement d\'une sauvegarde vers une autre clé', () => {
       const dump = dumpDatabase(target);
       const restored = plainBackupData({ patients: dump.patients }, target.dataKey);
       assert.ok(restored.patients.some((row) => row.cipher_full_name.includes(SEED_PATIENT.lastName)), 'le patient se lit avec la clé de l\'instance');
+      const relations = plainBackupData({ patientRelations: dump.patient_relations }, target.dataKey).patientRelations;
+      assert.equal(relations.length, 2, 'le lien de parenté est restauré dans les deux sens');
+      assert.deepEqual(relations.map((row) => row.relation_cipher).filter(Boolean), ['mère'], 'le lien se lit avec la clé de l\'instance');
 
       const temp = restore.body.tempPasswords.find((entry) => entry.username === 'admin').tempPassword;
       const login = createClient(target.baseUrl);

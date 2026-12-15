@@ -303,6 +303,11 @@ export function inferConsultationType(/** @type {any} */ reason) {
   return 'Consultation';
 }
 
+/** Clé de comparaison d'un nom : espaces réduits, minuscules. @param {unknown} name */
+export function normalizePersonNameKey(name) {
+  return String(name ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
 /** Nom posé par la reprise WebOsteo quand le nom de famille n'a pu être lu (chiffré dans la sauvegarde). */
 export const UNDECIPHERED_NAME = '[Non dechiffre]';
 
