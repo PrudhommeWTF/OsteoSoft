@@ -101,6 +101,55 @@ Le script crée le cabinet et son administrateur (profil super-administrateur). 
 
 Le script refuse de tourner hors mode `hosted`, avec une information manquante ou une adresse invalide, ou si un cabinet existe déjà sur l'instance (rien n'est alors modifié).
 
+## Changer d'installation sans perte : sauvegarde et restauration
+
+Un cabinet passe d'une installation chez lui à l'offre hébergée, ou l'inverse, avec **un seul fichier** : la sauvegarde chiffrée `.osteobackup` (Paramètres → Sauvegardes → sauvegarde chiffrée, avec une phrase de passe d'au moins 12 caractères). Elle contient toutes les données du cabinet et sa clé de chiffrement, protégée par la phrase de passe.
+
+À la restauration, si la sauvegarde vient d'une installation qui a une autre clé, toutes les données chiffrées sont **rechiffrées avec la clé de l'installation qui reçoit**. La clé de cette installation ne change jamais. Si un seul élément ne se rechiffre pas, rien n'est modifié.
+
+Après une restauration, chaque compte reçoit un mot de passe temporaire, affiché une seule fois, à changer à la première connexion. La double authentification de chacun reste active (même application, mêmes codes de secours).
+
+Les **passkeys**, elles, sont liées à l'adresse du site : après un changement d'adresse (offre hébergée → chez soi, par exemple), elles ne fonctionnent plus. Connectez-vous avec l'application d'authentification ou un code de secours, puis recréez la passkey dans Mon profil. Un compte qui n'avait qu'une passkey et plus aucun code de secours se débloque avec `reset-admin-access.mjs` (voir « Double authentification »).
+
+Une sauvegarde `.zip` ne contient pas sa clé : elle ne se restaure que sur l'installation qui l'a produite, ou sur une installation qui a la même clé (`OSTEOSOFT_DATA_KEY`).
+
+### Taille des sauvegardes
+
+La création d'une sauvegarde n'a pas de limite de taille. Pour la **restaurer**, une installation accepte par défaut jusqu'à 128 Mo de données (documents compris), dont 100 Mo de documents : c'est ce qui tient dans un conteneur de 2 Go de mémoire. Une sauvegarde plus grosse est refusée sans rien modifier, avec un message qui indique sa taille et le réglage à relever.
+
+| Variable | Défaut | Rôle |
+|---|---|---|
+| `MAX_BACKUP_RESTORE_PAYLOAD_BYTES` | `134217728` (128 Mo) | taille des données de la sauvegarde, documents compris |
+| `MAX_BACKUP_DOCUMENT_PAYLOAD_BYTES` | `104857600` (100 Mo) | taille des documents patients de la sauvegarde |
+| `API_LARGE_BODY_LIMIT` | `200mb` | taille d'un envoi depuis le navigateur (le fichier, plus un tiers) |
+| `MAX_BACKUP_PATIENTS`, `MAX_BACKUP_CONSULTATIONS`, … | voir `server/lib/backup.mjs` | nombre de lignes par type de donnée |
+
+La restauration se fait en mémoire. Comptez environ **10 fois** la taille des données en mémoire vive, et **4 fois** en mémoire JavaScript de Node, qui vaut par défaut le quart de la mémoire de la machine. Pour restaurer 300 Mo de données, par exemple : 4 Go de mémoire, `MAX_BACKUP_RESTORE_PAYLOAD_BYTES=314572800`, `MAX_BACKUP_DOCUMENT_PAYLOAD_BYTES=314572800`, `API_LARGE_BODY_LIMIT=600mb` et `NODE_OPTIONS=--max-old-space-size=1536` ; cette dernière se règle dans l'environnement du service (le fichier `.env` est lu trop tard pour elle), puis redémarrer le service. Le script `import-backup.mjs` utilise les mêmes réglages : il suffit de les lui passer dans son environnement.
+
+### Quitter l'offre hébergée : « Télécharger mon cabinet »
+
+Dans l'offre hébergée, l'administrateur du cabinet trouve dans Paramètres → Sauvegardes le bouton **Télécharger mon cabinet**. Il confirme avec son mot de passe, choisit une phrase de passe (au moins 12 caractères), et reçoit le fichier `.osteobackup` de tout le cabinet. Le téléchargement est noté dans le journal d'audit. Il se restaure ensuite chez soi comme ci-dessous.
+
+### Restaurer chez soi, au premier démarrage
+
+Installez OsteoSoft (options A, B ou C ci-dessous), ouvrez-le depuis la machine qui l'héberge, puis choisissez **Restaurer** sur l'écran d'installation. Déposez le fichier `.osteobackup`, saisissez sa phrase de passe, puis notez les mots de passe temporaires affichés.
+
+Cette restauration n'est possible que sur une installation encore vide. Pour remplacer les données d'une installation en service, utilisez Paramètres → Sauvegardes.
+
+### Offre hébergée : reprendre le cabinet d'un client
+
+> Section réservée à l'exploitant de l'offre hébergée. L'assistant d'installation y reste fermé.
+
+Sur une instance démarrée et encore vide (sans `provision-office.mjs`), copiez le fichier dans le conteneur, puis lancez avec le même environnement que le serveur :
+
+```bash
+docker compose cp cabinet.osteobackup osteosoft:/tmp/cabinet.osteobackup
+docker compose exec -it osteosoft node server/scripts/import-backup.mjs --fichier /tmp/cabinet.osteobackup
+docker compose exec osteosoft rm /tmp/cabinet.osteobackup
+```
+
+Le script demande la phrase de passe (elle ne s'affiche pas), montre un résumé de la sauvegarde (cabinets, nombre de patients, de consultations, comptes…), puis demande de taper `RESTAURER`. Il affiche ensuite une seule fois les mots de passe temporaires des comptes : transmettez-les par un canal sûr. Il refuse de tourner si l'instance contient déjà des données ; une confirmation différente, une mauvaise phrase de passe ou un fichier abîmé ne modifient rien.
+
 ## Option A - Installation locale Node.js
 
 1. Installer les dépendances:

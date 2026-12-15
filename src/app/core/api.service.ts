@@ -1186,6 +1186,16 @@ export class ApiService {
     );
   }
 
+  /** Offre hébergée : « Télécharger mon cabinet », sauvegarde chiffrée complète confirmée par le mot de passe. */
+  async downloadOfficeArchive(password: string, passphrase: string): Promise<Blob> {
+    return firstValueFrom(this.http.post(`${this.baseUrl}/data-management/office-download`, { password, passphrase }, { responseType: 'blob' }));
+  }
+
+  /** Premier démarrage : restaure une sauvegarde (.zip, ou .osteobackup avec sa phrase de passe) sur l'installation vide. */
+  async restoreSetupBackup(archiveBase64: string, passphrase: string): Promise<BackupRestoreResult> {
+    return firstValueFrom(this.http.post<BackupRestoreResult>(`${this.baseUrl}/setup/restore`, { archiveBase64, passphrase }));
+  }
+
   async restoreEncryptedDataBackup(archiveBase64: string, passphrase: string): Promise<BackupRestoreResult> {
     return firstValueFrom(
       this.http.post<BackupRestoreResult>(`${this.baseUrl}/data-management/restore/encrypted`, {

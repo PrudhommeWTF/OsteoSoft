@@ -63,12 +63,47 @@
           </p>
         }
 
-        <!-- ── RESTORE: file drop zone ── -->
+        <!-- ── RESTORE: sauvegarde OsteoSoft (.osteobackup ou .zip) ── -->
         @if (flowMode() === 'restore') {
-          <div class="setup-dropzone">
-            <i class="fa-solid fa-file-arrow-up" aria-hidden="true"></i>
-            <div>Glissez votre fichier de sauvegarde <strong>.osteo</strong> ici, ou cliquez pour parcourir.</div>
-          </div>
+          @if (!restoreDone()) {
+            <h2 class="setup-section-title">Restaurer une sauvegarde</h2>
+            <p class="setup-section-desc">Toutes les données de la sauvegarde sont reprises&nbsp;: cabinets, patients, consultations, documents, agenda, factures et comptes.</p>
+
+            <div class="setup-dropzone" [class.setup-dropzone--over]="restoreDragOver()"
+                 (dragover)="onRestoreDragOver($event)" (dragleave)="restoreDragOver.set(false)" (drop)="onRestoreDrop($event)">
+              <i class="fa-solid fa-file-arrow-up" aria-hidden="true"></i>
+              <label class="wiz-label" for="setup-restore-file">Fichier de sauvegarde (.osteobackup ou .zip)</label>
+              <input id="setup-restore-file" type="file" class="wiz-file" name="restore-file" accept=".osteobackup,.zip"
+                     aria-describedby="setup-restore-file-hint" (change)="onRestoreFileSelected($event)" />
+              <div id="setup-restore-file-hint">Vous pouvez aussi glisser le fichier ici.</div>
+            </div>
+
+            @if (restoreNeedsPassphrase()) {
+              <div class="wiz-field mt-3">
+                <label class="wiz-label" for="setup-restore-passphrase">Phrase de passe de la sauvegarde <span class="wiz-required">*</span></label>
+                <input id="setup-restore-passphrase" type="password" class="wiz-input" name="restore-passphrase" autocomplete="off"
+                       aria-describedby="setup-restore-passphrase-hint" [value]="restorePassphrase()"
+                       (input)="restorePassphrase.set($any($event.target).value)" (keydown.enter)="restoreFromBackup()" />
+                <div id="setup-restore-passphrase-hint" class="wiz-hint">Celle choisie au moment de créer la sauvegarde chiffrée.</div>
+              </div>
+            } @else {
+              <p class="wiz-hint mt-3">Une sauvegarde <strong>.zip</strong> ne contient pas sa clé de chiffrement&nbsp;: elle ne se restaure que sur une installation qui a la même clé. Pour changer d'installation, utilisez la sauvegarde chiffrée (<strong>.osteobackup</strong>).</p>
+            }
+          } @else {
+            <h2 class="setup-section-title">Sauvegarde restaurée</h2>
+            <p class="setup-section-desc">Pour des raisons de sécurité, chaque compte a reçu un mot de passe temporaire, à remplacer à la première connexion. La double authentification de chacun reste active.</p>
+            @if (restoreTempPasswords().length > 0) {
+              <div class="setup-alert setup-alert-warning" role="status">Notez ces mots de passe maintenant&nbsp;: ils ne seront plus jamais affichés.</div>
+              <table class="table table-sm mt-2" aria-label="Mots de passe temporaires">
+                <thead><tr><th scope="col">Identifiant</th><th scope="col">Mot de passe temporaire</th></tr></thead>
+                <tbody>
+                  @for (entry of restoreTempPasswords(); track entry.userId) {
+                    <tr><td>{{ entry.username }}</td><td><code>{{ entry.tempPassword }}</code></td></tr>
+                  }
+                </tbody>
+              </table>
+            }
+          }
         }
 
         <!-- ── CREATE: multi-step wizard ── -->
@@ -649,12 +684,23 @@
         }
 
         @if (flowMode() === 'restore') {
-          <button type="button" class="setup-footer-ghost" (click)="backToWelcome()">
-            <i class="fa-solid fa-arrow-left me-1" aria-hidden="true"></i>Retour
-          </button>
-          <button type="button" class="setup-footer-cta">
-            <i class="fa-solid fa-check me-1" aria-hidden="true"></i>Restaurer le cabinet
-          </button>
+          @if (!restoreDone()) {
+            <button type="button" class="setup-footer-ghost" [disabled]="isRestoring()" (click)="backToWelcome()">
+              <i class="fa-solid fa-arrow-left me-1" aria-hidden="true"></i>Retour
+            </button>
+            <button type="button" class="setup-footer-cta" [disabled]="isRestoring()" [attr.aria-busy]="isRestoring() ? 'true' : null" (click)="restoreFromBackup()">
+              @if (isRestoring()) {
+                <i class="fa-solid fa-circle-notch fa-spin me-1" aria-hidden="true"></i>Restauration en cours…
+              } @else {
+                <i class="fa-solid fa-check me-1" aria-hidden="true"></i>Restaurer le cabinet
+              }
+            </button>
+          } @else {
+            <span></span>
+            <button type="button" class="setup-footer-cta" (click)="goToLogin()">
+              Aller à la connexion<i class="fa-solid fa-arrow-right ms-1" aria-hidden="true"></i>
+            </button>
+          }
         }
 
         @if (flowMode() === 'create') {

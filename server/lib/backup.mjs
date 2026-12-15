@@ -87,10 +87,38 @@ export function isEncryptedBackupArchive(buffer) {
     && buffer.subarray(0, ENCRYPTED_BACKUP_MAGIC.length).equals(ENCRYPTED_BACKUP_MAGIC);
 }
 
+/**
+ * Tables sauvegardées telles quelles (toutes leurs colonnes), ajoutées en phase 3 pour qu'un
+ * cabinet change d'instance sans perte : cabinets, numérotation des factures, avoirs, réglages
+ * des comptes et connexions. Une sauvegarde plus ancienne ne les contient pas : la restauration
+ * laisse alors ces tables comme elles sont (comportement d'avant).
+ * Restent hors sauvegarde : sessions, liens de mot de passe, verrouillages et migrations.
+ */
+export const BACKUP_WHOLE_TABLES = [
+  { key: 'offices', table: 'offices' },
+  { key: 'invoiceNumberSequences', table: 'invoice_number_sequences' },
+  { key: 'patientPaymentCredits', table: 'patient_payment_credits' },
+  { key: 'patientPaymentCreditAllocations', table: 'patient_payment_credit_allocations' },
+  { key: 'userPreferences', table: 'user_preference' },
+  { key: 'smtpAccounts', table: 'smtp_accounts' },
+  { key: 'microsoft365Settings', table: 'microsoft365_settings' },
+  { key: 'microsoft365Accounts', table: 'microsoft365_accounts' },
+  { key: 'googleBusinessConnections', table: 'google_business_connections' },
+  { key: 'doctolibIntegrationTokens', table: 'doctolib_integration_tokens' }
+];
+
+/** Limite de lignes réglable par variable d'environnement. @param {string} name @param {number} fallback */
+const envLimit = (name, fallback) => Number(process.env[name] ?? fallback);
+
 export const BACKUP_MANIFEST_FORMAT = 'osteosoft-backup';
 export const BACKUP_MANIFEST_VERSION = 1;
-export const MAX_BACKUP_RESTORE_PAYLOAD_BYTES = Number(process.env.MAX_BACKUP_RESTORE_PAYLOAD_BYTES ?? 35 * 1024 * 1024);
-export const MAX_BACKUP_DOCUMENT_PAYLOAD_BYTES = Number(process.env.MAX_BACKUP_DOCUMENT_PAYLOAD_BYTES ?? 20 * 1024 * 1024);
+// Taille maximale d'une sauvegarde à restaurer (données en JSON compact, documents compris) et de
+// ses documents. La restauration se fait en mémoire : il faut compter environ 10 fois cette taille
+// en mémoire vive et 4 fois en mémoire JavaScript (Node). Les valeurs par défaut tiennent dans un
+// conteneur de 2 Go (mémoire JavaScript d'environ 512 Mo) ; voir INSTALLATION.md pour les relever.
+export const MAX_BACKUP_RESTORE_PAYLOAD_BYTES = Number(process.env.MAX_BACKUP_RESTORE_PAYLOAD_BYTES ?? 128 * 1024 * 1024);
+export const MAX_BACKUP_DOCUMENT_PAYLOAD_BYTES = Number(process.env.MAX_BACKUP_DOCUMENT_PAYLOAD_BYTES ?? 100 * 1024 * 1024);
+const toMiB = (/** @type {number} */ bytes) => Math.ceil(bytes / (1024 * 1024));
 export const BACKUP_COLLECTION_LIMITS = {
   accessProfiles: Number(process.env.MAX_BACKUP_ACCESS_PROFILES ?? 200),
   users: Number(process.env.MAX_BACKUP_USERS ?? 500),
@@ -118,9 +146,19 @@ export const BACKUP_COLLECTION_LIMITS = {
   config: Number(process.env.MAX_BACKUP_CONFIG_ITEMS ?? 5000),
   patientDrafts: Number(process.env.MAX_BACKUP_PATIENT_DRAFTS ?? 10000),
   userMfaTotp: Number(process.env.MAX_BACKUP_USERS ?? 500),
-  userPasskeys: 20000,
-  userRecoveryCodes: 20000,
-  auditLogs: Number(process.env.MAX_BACKUP_AUDIT_LOGS ?? 1000000)
+  userPasskeys: envLimit('MAX_BACKUP_USER_PASSKEYS', 20000),
+  userRecoveryCodes: envLimit('MAX_BACKUP_USER_RECOVERY_CODES', 20000),
+  auditLogs: Number(process.env.MAX_BACKUP_AUDIT_LOGS ?? 1000000),
+  offices: envLimit('MAX_BACKUP_OFFICES', 500),
+  invoiceNumberSequences: envLimit('MAX_BACKUP_INVOICE_NUMBER_SEQUENCES', 100000),
+  patientPaymentCredits: envLimit('MAX_BACKUP_PATIENT_PAYMENT_CREDITS', 300000),
+  patientPaymentCreditAllocations: envLimit('MAX_BACKUP_PATIENT_PAYMENT_CREDIT_ALLOCATIONS', 600000),
+  userPreferences: envLimit('MAX_BACKUP_USERS', 500),
+  smtpAccounts: envLimit('MAX_BACKUP_USERS', 500),
+  microsoft365Settings: envLimit('MAX_BACKUP_OFFICES', 500),
+  microsoft365Accounts: envLimit('MAX_BACKUP_USERS', 500),
+  googleBusinessConnections: envLimit('MAX_BACKUP_OFFICES', 500),
+  doctolibIntegrationTokens: envLimit('MAX_BACKUP_DOCTOLIB_TOKENS', 20000)
 };
 
 /**
@@ -146,30 +184,68 @@ export function parseMajorVersion(version) {
  * @returns {string}
  */
 export function computeBackupDataSha256(data) {
-  /**
-   * @param {any} value
-   * @returns {any}
-   */
-  const normalizeForStableHash = (value) => {
-    if (Array.isArray(value)) {
-      return value.map((/** @type {any} */ item) => normalizeForStableHash(item));
-    }
+  return digestBackupData(data).sha256;
+}
 
-    if (value && typeof value === 'object') {
-      const sortedEntries = Object.entries(value)
-        .sort(([left], [right]) => left.localeCompare(right))
-        .map(([key, nestedValue]) => [key, normalizeForStableHash(nestedValue)]);
-      return Object.fromEntries(sortedEntries);
+/**
+ * Empreinte stable et taille en JSON compact des données d'une sauvegarde, en un seul passage.
+ * Produit exactement l'empreinte historique (clés triées par localeCompare, puis JSON.stringify),
+ * mais sans copier les données ni construire une chaîne de toute la sauvegarde : la mémoire
+ * reste proportionnelle à la plus grande valeur, pas à la sauvegarde entière.
+ * @param {any} data
+ * @returns {{ sha256: string, bytes: number }}
+ */
+export function digestBackupData(data) {
+  const hash = crypto.createHash('sha256');
+  let bytes = 0;
+  let pending = '';
+  /** @param {string} text */
+  const write = (text) => {
+    pending += text;
+    if (pending.length >= 1 << 20) {
+      hash.update(pending);
+      bytes += Buffer.byteLength(pending, 'utf8');
+      pending = '';
     }
-
-    return value;
   };
-
-  const stableData = normalizeForStableHash(data);
-  return crypto
-    .createHash('sha256')
-    .update(JSON.stringify(stableData))
-    .digest('hex');
+  /** Valeurs que JSON.stringify omet dans un objet (et écrit null dans un tableau). @param {any} value */
+  const isOmitted = (value) => value === undefined || typeof value === 'function' || typeof value === 'symbol';
+  /** @param {any} value */
+  const emit = (value) => {
+    if (Array.isArray(value)) {
+      write('[');
+      value.forEach((item, index) => {
+        if (index > 0) write(',');
+        if (isOmitted(item)) write('null'); else emit(item);
+      });
+      write(']');
+      return;
+    }
+    if (value && typeof value === 'object') {
+      // Même ordre que l'ancien Object.fromEntries(entrées triées) : les clés numériques
+      // passent devant, dans l'ordre croissant, comme le fait JavaScript.
+      const sortedKeys = Object.keys(value).sort((left, right) => left.localeCompare(right));
+      const orderedKeys = Object.keys(Object.fromEntries(sortedKeys.map((key) => [key, 0])));
+      write('{');
+      let first = true;
+      for (const key of orderedKeys) {
+        const nested = value[key];
+        if (isOmitted(nested)) continue;
+        if (!first) write(',');
+        first = false;
+        write(JSON.stringify(key));
+        write(':');
+        emit(nested);
+      }
+      write('}');
+      return;
+    }
+    write(JSON.stringify(value));
+  };
+  emit(data);
+  hash.update(pending);
+  bytes += Buffer.byteLength(pending, 'utf8');
+  return { sha256: hash.digest('hex'), bytes };
 }
 
 /**
@@ -227,7 +303,8 @@ export function filterBackupDataByOfficeIds(data, officeIds) {
       userMfaTotp: [],
       userPasskeys: [],
       userRecoveryCodes: [],
-      auditLogs: []
+      auditLogs: [],
+      ...Object.fromEntries(BACKUP_WHOLE_TABLES.map(({ key }) => [key, []]))
     };
   }
 
@@ -320,7 +397,34 @@ export function filterBackupDataByOfficeIds(data, officeIds) {
     userMfaTotp: (data.userMfaTotp ?? []).filter((/** @type {any} */ row) => userIdSet.has(Number(row.user_id))),
     userPasskeys: (data.userPasskeys ?? []).filter((/** @type {any} */ row) => userIdSet.has(Number(row.user_id))),
     userRecoveryCodes: (data.userRecoveryCodes ?? []).filter((/** @type {any} */ row) => userIdSet.has(Number(row.user_id))),
-    auditLogs: data.auditLogs.filter((/** @type {any} */ row) => userIdSet.has(Number(row.user_id)))
+    auditLogs: data.auditLogs.filter((/** @type {any} */ row) => userIdSet.has(Number(row.user_id))),
+    ...filterWholeTablesByOffices(data, officeIdSet, userIdSet, patientIdSet)
+  };
+}
+
+/**
+ * Part des tables sauvegardées en entier qui revient aux cabinets choisis. Les clés absentes
+ * (sauvegarde ancienne) restent absentes.
+ * @param {any} data @param {Set<number>} officeIds @param {Set<number>} userIds @param {Set<number>} patientIds
+ */
+function filterWholeTablesByOffices(data, officeIds, userIds, patientIds) {
+  /** @param {string} key @param {(row: any) => boolean} keep */
+  const pick = (key, keep) => (Array.isArray(data[key]) ? { [key]: data[key].filter(keep) } : {});
+  const inOffice = (/** @type {any} */ row) => officeIds.has(Number(row.office_id));
+  const ofUser = (/** @type {any} */ row) => userIds.has(Number(row.user_id));
+  const credits = (data.patientPaymentCredits ?? []).filter((/** @type {any} */ row) => inOffice(row) || patientIds.has(Number(row.patient_id)));
+  const creditIds = new Set(credits.map((/** @type {any} */ row) => Number(row.id)));
+  return {
+    ...pick('offices', (row) => officeIds.has(Number(row.id))),
+    ...pick('invoiceNumberSequences', inOffice),
+    ...pick('patientPaymentCredits', (row) => credits.includes(row)),
+    ...pick('patientPaymentCreditAllocations', (row) => creditIds.has(Number(row.credit_id))),
+    ...pick('userPreferences', ofUser),
+    ...pick('smtpAccounts', ofUser),
+    ...pick('microsoft365Settings', inOffice),
+    ...pick('microsoft365Accounts', ofUser),
+    ...pick('googleBusinessConnections', inOffice),
+    ...pick('doctolibIntegrationTokens', (row) => inOffice(row) || ofUser(row))
   };
 }
 
@@ -330,6 +434,50 @@ export function filterBackupDataByOfficeIds(data, officeIds) {
  * @param {{ restoreCipherField: (value: any) => any, normalizeColorHex: (value: any, fallback?: string) => string }} deps
  */
 export function createBackupService(db, { restoreCipherField, normalizeColorHex }) {
+  /** Colonnes d'une table de la base ([] si elle n'existe pas). @param {string} table @returns {string[]} */
+  function tableColumns(table) {
+    return db.prepare(`PRAGMA table_info(${table})`).all().map((/** @type {any} */ column) => String(column.name));
+  }
+
+  /**
+   * Remplace le contenu d'une table sauvegardée en entier. Seules les colonnes connues de la
+   * table sont écrites : une colonne inconnue (version plus récente) est ignorée, une colonne
+   * absente (version plus ancienne) prend sa valeur par défaut.
+   * @param {string} table @param {any[]} rows
+   */
+  function replaceWholeTable(table, rows) {
+    const columns = new Set(tableColumns(table));
+    db.prepare(`DELETE FROM ${table}`).run();
+    for (const row of rows) {
+      const keys = Object.keys(row ?? {}).filter((key) => columns.has(key));
+      if (keys.length === 0) continue;
+      db.prepare(`INSERT INTO ${table} (${keys.join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`)
+        .run(...keys.map((key) => row[key]));
+    }
+  }
+
+  /**
+   * Sauvegarde ancienne, sans la table des cabinets : chaque cabinet cité par les données mais
+   * absent de cette instance est recréé avec un nom provisoire, pour que rien ne reste orphelin
+   * (première installation). Son nom et ses coordonnées se corrigent ensuite dans les réglages.
+   * @param {any} backup
+   */
+  function createMissingOffices(backup) {
+    const referenced = new Set();
+    for (const key of ['users', 'userOffices', 'officeUserDelegations', 'patients', 'appointments', 'invoices', 'consultations',
+      'serviceTypes', 'paymentMethods', 'localCalendars', 'directoryContacts', 'accountingDeposits', 'accountingExpenses']) {
+      for (const row of Array.isArray(backup[key]) ? backup[key] : []) {
+        const officeId = Number(row?.office_id);
+        if (Number.isInteger(officeId) && officeId > 0) referenced.add(officeId);
+      }
+    }
+    const exists = db.prepare('SELECT 1 FROM offices WHERE id = ?');
+    const insert = db.prepare('INSERT INTO offices (id, name, display_order) VALUES (?, ?, ?)');
+    for (const officeId of [...referenced].sort((a, b) => a - b)) {
+      if (!exists.get(officeId)) insert.run(officeId, `Cabinet ${officeId} (à renommer)`, officeId);
+    }
+  }
+
   /**
    * Valide et normalise une enveloppe de sauvegarde (taille, limites de volume,
    * manifest et checksum, compatibilité de version majeure).
@@ -341,9 +489,11 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex 
       throw new Error('Format de sauvegarde invalide');
     }
 
-    const payloadSizeBytes = Buffer.byteLength(JSON.stringify(data), 'utf8');
+    const digest = digestBackupData(data);
+    const payloadSizeBytes = digest.bytes;
     if (payloadSizeBytes > MAX_BACKUP_RESTORE_PAYLOAD_BYTES) {
-      throw new Error('Sauvegarde trop volumineuse pour restauration');
+      throw new Error(`Sauvegarde trop volumineuse pour cette installation (${toMiB(payloadSizeBytes)} Mo, limite ${toMiB(MAX_BACKUP_RESTORE_PAYLOAD_BYTES)} Mo). `
+        + 'Rien n\'a été modifié. Relevez MAX_BACKUP_RESTORE_PAYLOAD_BYTES (voir INSTALLATION.md, « Taille des sauvegardes »).');
     }
 
     for (const [collectionKey, maxItems] of Object.entries(BACKUP_COLLECTION_LIMITS)) {
@@ -353,7 +503,8 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex 
       }
 
       if (rows.length > maxItems) {
-        throw new Error(`Sauvegarde invalide: volume excessif pour ${collectionKey}`);
+        throw new Error(`Sauvegarde invalide: volume excessif pour ${collectionKey} (${rows.length}, limite ${maxItems}). `
+          + 'Voir les limites MAX_BACKUP_* dans INSTALLATION.md, « Taille des sauvegardes ».');
       }
     }
 
@@ -363,7 +514,8 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex 
         0
       );
       if (documentsPayloadBytes > MAX_BACKUP_DOCUMENT_PAYLOAD_BYTES) {
-        throw new Error('Sauvegarde invalide: volume de documents excessif');
+        throw new Error(`Sauvegarde invalide: volume de documents excessif (${toMiB(documentsPayloadBytes)} Mo, limite ${toMiB(MAX_BACKUP_DOCUMENT_PAYLOAD_BYTES)} Mo). `
+          + 'Rien n\'a été modifié. Relevez MAX_BACKUP_DOCUMENT_PAYLOAD_BYTES (voir INSTALLATION.md, « Taille des sauvegardes »).');
       }
     }
 
@@ -381,10 +533,9 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex 
       }
 
       const expectedChecksum = String(manifest.dataSha256 ?? '').toLowerCase();
-      const actualChecksum = computeBackupDataSha256(data);
-      const legacyChecksum = computeBackupDataSha256Legacy(data);
+      // L'empreinte historique (sans tri) n'est calculée que si l'empreinte stable ne correspond pas.
       const isChecksumValid = expectedChecksum
-        && (expectedChecksum === actualChecksum || expectedChecksum === legacyChecksum);
+        && (expectedChecksum === digest.sha256 || expectedChecksum === computeBackupDataSha256Legacy(data));
 
       if (!isChecksumValid) {
         throw new Error('Integrite de la sauvegarde invalide (checksum)');
@@ -432,7 +583,7 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex 
                 letter_header, letter_footer, signature_text, color_hex,
                 bank_name_cipher, iban_cipher, retrocession_percent, retrocession_recipient,
                 default_agenda_view, visible_calendars, default_service, invoice_mentions,
-                created_at
+                include_free_consultations, show_consultation_hour, created_at
          FROM users
          ORDER BY id ASC`
       ).all(),
@@ -450,7 +601,7 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex 
         `SELECT id, cipher_full_name, cipher_phone, cipher_medical_notes,
               sex, marital_status, children_count, office_id,
               birth_date, last_visit, consent_signed, consent_signed_at, consent_form_version, consent_withdrawn_at,
-              retention_until, is_deleted, created_at, updated_at
+              retention_until, processing_restricted, is_deleted, created_at, updated_at
          FROM patients
          ORDER BY id ASC`
       ).all(),
@@ -505,7 +656,7 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex 
       ).all(),
       consultations: db.prepare(
         `SELECT id, patient_id, started_at, office_id, practitioner, user_id, title, important,
-                height_cm, weight_kg, eva_before, eva_after, profile, created_at
+                height_cm, weight_kg, eva_before, eva_after, profile, not_billable, created_at
          FROM consultations
          ORDER BY id ASC`
       ).all(),
@@ -543,7 +694,7 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex 
          ORDER BY display_order ASC, id ASC`
       ).all(),
       paymentMethods: db.prepare(
-        `SELECT id, office_id, label, is_active, display_order, created_at
+        `SELECT id, office_id, system_key, label, is_active, display_order, created_at
          FROM payment_methods
          ORDER BY display_order ASC, id ASC`
       ).all(),
@@ -584,7 +735,11 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex 
         `SELECT id, user_id, action, entity, entity_id, metadata, created_at, integrity_hash
          FROM audit_logs
          ORDER BY id ASC`
-      ).all()
+      ).all(),
+      ...Object.fromEntries(BACKUP_WHOLE_TABLES.map(({ key, table }) => [
+        key,
+        tableColumns(table).length > 0 ? db.prepare(`SELECT * FROM ${table} ORDER BY rowid ASC`).all() : []
+      ]))
     };
 
     const selectedOfficeIds = Array.isArray(options.officeIds) ? options.officeIds : [];
@@ -654,6 +809,15 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex 
       db.prepare('DELETE FROM user_recovery_codes').run();
       db.prepare('DELETE FROM user_mfa_lockout').run();
 
+      for (const { key, table } of BACKUP_WHOLE_TABLES) {
+        if (Array.isArray(backup[key]) && tableColumns(table).length > 0) {
+          replaceWholeTable(table, backup[key]);
+        }
+      }
+      if (!Array.isArray(backup.offices)) {
+        createMissingOffices(backup);
+      }
+
       const insertAccessProfile = db.prepare(
         `INSERT INTO access_profiles (id, label, description, rights_json, immutable, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?)`
@@ -666,16 +830,16 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex 
            letter_header, letter_footer, signature_text, color_hex,
            bank_name_cipher, iban_cipher, retrocession_percent, retrocession_recipient,
            default_agenda_view, visible_calendars, default_service, invoice_mentions,
-           created_at, must_change_password
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+           created_at, must_change_password, include_free_consultations, show_consultation_hour
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       );
       const insertPatient = db.prepare(
         `INSERT INTO patients (
            id, cipher_full_name, cipher_phone, cipher_medical_notes, sex,
            birth_date, marital_status, children_count, office_id,
            last_visit, consent_signed, consent_signed_at, consent_form_version, consent_withdrawn_at,
-           retention_until, is_deleted, created_at, updated_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+           retention_until, is_deleted, created_at, updated_at, processing_restricted
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       );
       const insertUserOffice = db.prepare(
         `INSERT INTO user_offices (user_id, office_id, created_at)
@@ -735,8 +899,8 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex 
       const insertConsultation = db.prepare(
         `INSERT INTO consultations (
            id, patient_id, started_at, office_id, practitioner, user_id, title, important,
-           height_cm, weight_kg, eva_before, eva_after, profile, created_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+           height_cm, weight_kg, eva_before, eva_after, profile, created_at, not_billable
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       );
        const insertConsultationReasonItem = db.prepare(
         `INSERT INTO consultation_reason_items (id, consultation_id, label, value, important, display_order, created_at)
@@ -862,7 +1026,10 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex 
           row.default_service ?? 'Aucune prestation',
           row.invoice_mentions ?? '',
           row.created_at ?? new Date().toISOString(),
-          1
+          1,
+          // Absents des sauvegardes antérieures : valeurs par défaut de la table.
+          row.include_free_consultations == null ? 1 : (Number(row.include_free_consultations) ? 1 : 0),
+          row.show_consultation_hour == null ? 1 : (Number(row.show_consultation_hour) ? 1 : 0)
         );
       }
 
@@ -976,7 +1143,8 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex 
           row.retention_until ?? null,
           Number(row.is_deleted) ? 1 : 0,
           row.created_at ?? new Date().toISOString(),
-          row.updated_at ?? new Date().toISOString()
+          row.updated_at ?? new Date().toISOString(),
+          Number(row.processing_restricted) ? 1 : 0
         );
       }
 
@@ -1140,7 +1308,8 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex 
           Number(row.eva_before) || 0,
           Number(row.eva_after) || 0,
           row.profile ?? 'Adulte',
-          row.created_at ?? new Date().toISOString()
+          row.created_at ?? new Date().toISOString(),
+          Number(row.not_billable) ? 1 : 0
         );
       }
 

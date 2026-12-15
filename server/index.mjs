@@ -41,7 +41,8 @@ import {
   loadServerConfig,
   assertConfigUsable
 } from './lib/config.mjs';
-import { BACKUP_MANIFEST_FORMAT, createBackupService, encryptBackupArchive, decryptBackupArchive } from './lib/backup.mjs';
+import { BACKUP_MANIFEST_FORMAT, BACKUP_WHOLE_TABLES, createBackupService, encryptBackupArchive, decryptBackupArchive, isEncryptedBackupArchive } from './lib/backup.mjs';
+import { rekeyBackupData, isBackupFromAnotherKey } from './lib/backup-rekey.mjs';
 import { createWebOsteoImport } from './lib/webosteo-import.mjs';
 import { createWebosteoReconciliation } from './lib/webosteo-reconciliation.mjs';
 import { createPrimaryDoctorDirectory } from './lib/primary-doctor-directory.mjs';
@@ -3371,6 +3372,7 @@ function ensureDefaultLocalCalendars() {
 // normalizeColorHex sont injectés (définis plus haut, utilisés aussi ailleurs).
 const {
   buildDataBackupSnapshot,
+  normalizeBackupEnvelope,
   restoreDataBackupSnapshot
 } = createBackupService(db, { restoreCipherField, normalizeColorHex });
 
@@ -5101,7 +5103,10 @@ const backupDataSchema = z.object({
   userMfaTotp: z.array(z.record(z.string(), z.unknown())).optional().default([]),
   userPasskeys: z.array(z.record(z.string(), z.unknown())).optional().default([]),
   userRecoveryCodes: z.array(z.record(z.string(), z.unknown())).optional().default([]),
-  auditLogs: z.array(z.record(z.string(), z.unknown())).optional().default([])
+  auditLogs: z.array(z.record(z.string(), z.unknown())).optional().default([]),
+  // Tables sauvegardées en entier (phase 3) : pas de valeur par défaut, leur absence veut dire
+  // « sauvegarde ancienne, ne pas toucher à ces tables ».
+  ...Object.fromEntries(BACKUP_WHOLE_TABLES.map(({ key }) => [key, z.array(z.record(z.string(), z.unknown())).optional()]))
 });
 
 const dataRestoreSchema = z.object({
@@ -5227,6 +5232,7 @@ const LARGE_BODY_ROUTE_PATTERNS = [
   /^\/api\/patients\/\d{1,10}\/consultation-drafts\/new-consultation$/,
   /^\/api\/offices(\/\d{1,10})?$/,
   /^\/api\/setup\/office$/,
+  /^\/api\/setup\/restore$/,
 ];
 
 function resolveBodyLimit(path) {
@@ -7739,7 +7745,7 @@ app.get('/api/data-management/backup', heavyOperationLimiter, authMiddleware, re
 
   const zip = new JSZip();
   zip.file('manifest.json', JSON.stringify(snapshot.manifest, null, 2));
-  zip.file('data.json', JSON.stringify(snapshot.data, null, 2));
+  zip.file('data.json', JSON.stringify(snapshot.data));
   zip.file('meta.json', JSON.stringify(snapshot.meta, null, 2));
 
   const archive = await zip.generateAsync({
@@ -7758,9 +7764,39 @@ app.get('/api/data-management/backup', heavyOperationLimiter, authMiddleware, re
   return res.status(200).send(archive);
 });
 
-// Sauvegarde chiffrée (autoportante) : archive ZIP chiffrée par phrase de passe
-// (scrypt + AES-256-GCM), incluant la clé de chiffrement des données (key.json)
-// pour permettre une reprise après sinistre avec la seule phrase de passe.
+/**
+ * Sauvegarde chiffrée (autoportante) : archive ZIP chiffrée par phrase de passe
+ * (scrypt + AES-256-GCM), incluant la clé de chiffrement des données (key.json)
+ * pour permettre une reprise après sinistre, ou un changement d'installation, avec la
+ * seule phrase de passe.
+ * @param {{ manifest: any, data: any, meta: any }} snapshot
+ * @param {string} passphrase
+ */
+async function buildEncryptedBackupArchive(snapshot, passphrase) {
+  const zip = new JSZip();
+  zip.file('manifest.json', JSON.stringify(snapshot.manifest, null, 2));
+  zip.file('data.json', JSON.stringify(snapshot.data));
+  zip.file('meta.json', JSON.stringify(snapshot.meta, null, 2));
+  zip.file('key.json', JSON.stringify({ dataKey: dataKey.toString('base64') }));
+  const archive = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE', compressionOptions: { level: 9 } });
+  return encryptBackupArchive(archive, passphrase);
+}
+
+function markBackupDone() {
+  db.prepare(
+    `INSERT INTO config (key, value) VALUES (?, ?)
+     ON CONFLICT(key) DO UPDATE SET value = excluded.value`
+  ).run('settings_last_backup_at', new Date().toISOString());
+}
+
+/** @param {import('express').Response} res @param {Buffer} encrypted @param {string} prefix */
+function sendEncryptedBackup(res, encrypted, prefix) {
+  const now = new Date().toISOString().replace(/[:.]/g, '-');
+  res.setHeader('Content-Type', 'application/octet-stream');
+  res.setHeader('Content-Disposition', `attachment; filename="${prefix}-${now}.osteobackup"`);
+  return res.status(200).send(encrypted);
+}
+
 app.post('/api/data-management/backup/encrypted', heavyOperationLimiter, authMiddleware, requirePermission('manage-data-backup-restore'), async (req, res) => {
   const passphrase = String(req.body?.passphrase ?? '');
   if (passphrase.length < 12) {
@@ -7772,112 +7808,222 @@ app.post('/api/data-management/backup/encrypted', heavyOperationLimiter, authMid
     isApplicationSuperAdmin(req.userAccess) ? {} : { officeIds: scopedOfficeIds }
   );
 
-  const zip = new JSZip();
-  zip.file('manifest.json', JSON.stringify(snapshot.manifest, null, 2));
-  zip.file('data.json', JSON.stringify(snapshot.data, null, 2));
-  zip.file('meta.json', JSON.stringify(snapshot.meta, null, 2));
-  // Clé de chiffrement des données embarquée : l'archive est autoportante, la
-  // phrase de passe protège l'ensemble. Indispensable à la reprise après sinistre.
-  zip.file('key.json', JSON.stringify({ dataKey: dataKey.toString('base64') }));
-
-  const archive = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE', compressionOptions: { level: 9 } });
-  const encrypted = encryptBackupArchive(archive, passphrase);
-
-  db.prepare(
-    `INSERT INTO config (key, value) VALUES (?, ?)
-     ON CONFLICT(key) DO UPDATE SET value = excluded.value`
-  ).run('settings_last_backup_at', new Date().toISOString());
-
+  const encrypted = await buildEncryptedBackupArchive(snapshot, passphrase);
+  markBackupDone();
   writeAuditLog(req.user.sub, 'BACKUP', 'data-management', null, { encrypted: true });
-
-  const now = new Date().toISOString().replace(/[:.]/g, '-');
-  res.setHeader('Content-Type', 'application/octet-stream');
-  res.setHeader('Content-Disposition', `attachment; filename="osteosoft-backup-${now}.osteobackup"`);
-  return res.status(200).send(encrypted);
+  return sendEncryptedBackup(res, encrypted, 'osteosoft-backup');
 });
 
-// Restauration d'une sauvegarde chiffrée : déchiffre l'archive avec la phrase de
-// passe, vérifie que la clé de données embarquée correspond à celle de l'instance
-// (sinon les PII seraient illisibles : on refuse et on indique la marche à
-// suivre), puis restaure.
+// Offre hébergée : « Télécharger mon cabinet ». Le cabinet repart avec toutes ses données, dans la
+// sauvegarde chiffrée habituelle (.osteobackup), pour la restaurer chez lui (INSTALLATION.md).
+// Réservé à l'administrateur, confirmé par son mot de passe (une session dérobée ne doit pas
+// suffire à emporter tous les dossiers patients), et tracé dans le journal d'audit.
+app.post('/api/data-management/office-download', heavyOperationLimiter, authMiddleware, requirePermission('manage-data-backup-restore'), async (req, res) => {
+  if (deployment !== 'hosted') {
+    return res.status(409).json({ message: 'Réservé à l\'offre hébergée : chez vous, utilisez la sauvegarde chiffrée.' });
+  }
+  if (!isApplicationSuperAdmin(req.userAccess)) {
+    writeAuthSecurityLog(req, 'authorization_denied', { userId: req.user.sub, permissionId: 'office-download', reason: 'application_super_admin_required' });
+    return res.status(403).json({ message: 'Réservé à l\'administrateur du cabinet.' });
+  }
+  const passphrase = String(req.body?.passphrase ?? '');
+  if (passphrase.length < 12) {
+    return res.status(400).json({ message: 'Phrase de passe trop courte (au moins 12 caractères).' });
+  }
+  const user = db.prepare('SELECT password_hash FROM users WHERE id = ?').get(req.user.sub);
+  let passwordOk = false;
+  try {
+    passwordOk = Boolean(user?.password_hash) && await argon2.verify(user.password_hash, String(req.body?.password ?? ''));
+  } catch {
+    passwordOk = false;
+  }
+  if (!passwordOk) {
+    writeAuthSecurityLog(req, 'office_download_password_rejected', { userId: req.user.sub });
+    return res.status(403).json({ message: 'Mot de passe incorrect.' });
+  }
+
+  const encrypted = await buildEncryptedBackupArchive(buildDataBackupSnapshot({}), passphrase);
+  markBackupDone();
+  writeAuditLog(req.user.sub, 'BACKUP', 'office-download', null, { encrypted: true });
+  return sendEncryptedBackup(res, encrypted, 'mon-cabinet-osteosoft');
+});
+
+/**
+ * Archive envoyée en base64 dans le corps de la requête, décodée, puis retirée du corps : la
+ * chaîne base64 (un tiers plus grosse que l'archive) peut être libérée pendant la restauration.
+ * @param {import('express').Request} req
+ */
+function takeUploadedArchive(req) {
+  const archive = Buffer.from(String(req.body?.archiveBase64 ?? '').trim(), 'base64');
+  if (req.body) req.body.archiveBase64 = null;
+  return archive;
+}
+
+/** Erreur de restauration, avec le code HTTP à renvoyer. */
+class BackupRestoreError extends Error {
+  /** @param {number} statusCode @param {string} message */
+  constructor(statusCode, message) {
+    super(message);
+    this.statusCode = statusCode;
+  }
+}
+
+/**
+ * Lit une archive de sauvegarde : .zip, ou .osteobackup (chiffrée) avec sa phrase de passe.
+ * Renvoie le contenu et, pour une archive chiffrée, la clé de données qu'elle embarque. Rien
+ * n'est écrit sur le disque ; ni la phrase de passe ni la clé ne sont journalisées.
+ * @param {Buffer} buffer
+ * @param {string} passphrase
+ * @returns {Promise<{ payload: { data: any, manifest: any, meta: any }, embeddedKey: string | null, encrypted: boolean }>}
+ */
+async function readBackupArchive(buffer, passphrase) {
+  const encrypted = isEncryptedBackupArchive(buffer);
+  let zipBuffer = buffer;
+  if (encrypted) {
+    try {
+      zipBuffer = decryptBackupArchive(buffer, passphrase);
+    } catch (error) {
+      throw new BackupRestoreError(400, error instanceof Error ? error.message : 'Impossible de déchiffrer la sauvegarde.');
+    }
+  }
+  let zip;
+  try {
+    zip = await JSZip.loadAsync(zipBuffer);
+  } catch {
+    throw new BackupRestoreError(400, 'Fichier non reconnu : choisissez une sauvegarde OsteoSoft (.zip ou .osteobackup).');
+  }
+  const dataText = await zip.file('data.json')?.async('string');
+  if (!dataText) {
+    throw new BackupRestoreError(400, 'Archive invalide : data.json introuvable.');
+  }
+  const manifestText = await zip.file('manifest.json')?.async('string');
+  const metaText = await zip.file('meta.json')?.async('string');
+  const keyText = encrypted ? await zip.file('key.json')?.async('string') : null;
+  // L'archive n'est plus utile une fois lue : libérable pendant la suite de la restauration.
+  zip = null;
+  zipBuffer = buffer = Buffer.alloc(0);
+  let embeddedKey = null;
+  if (keyText) {
+    try { embeddedKey = String(JSON.parse(keyText)?.dataKey ?? '') || null; } catch { embeddedKey = null; }
+  }
+  try {
+    return {
+      payload: { data: JSON.parse(dataText), manifest: manifestText ? JSON.parse(manifestText) : null, meta: metaText ? JSON.parse(metaText) : null },
+      embeddedKey,
+      encrypted
+    };
+  } catch {
+    throw new BackupRestoreError(400, 'Archive invalide : contenu illisible.');
+  }
+}
+
+/**
+ * Restaure une sauvegarde sur cette instance, en remplaçant toutes ses données. Partagé par
+ * Paramètres → Sauvegardes, la restauration au premier démarrage et server/scripts/import-backup.mjs.
+ *
+ * Si la sauvegarde vient d'une instance qui a une autre clé (clé embarquée dans un .osteobackup),
+ * toutes ses données chiffrées sont rechiffrées avec la clé de CETTE instance, qui ne change
+ * jamais. Le rechiffrement se fait entièrement en mémoire avant d'écrire, et l'écriture est une
+ * seule transaction : au moindre échec, la base reste exactement dans son état d'avant.
+ *
+ * @param {unknown} rawPayload { manifest?, meta?, data }
+ * @param {{ sourceKeyBase64?: string | null, refuseForeignKey?: boolean, beforeWrite?: () => void }} [options]
+ *   sourceKeyBase64 : clé embarquée dans la sauvegarde, s'il y en a une ;
+ *   refuseForeignKey : refuser une sauvegarde sans clé qui ne se déchiffre pas avec la clé de l'instance ;
+ *   beforeWrite : dernier contrôle, juste avant d'écrire (sans attente entre les deux).
+ * @returns {Promise<{ tempPasswords: Array<{ userId: number, username: string, tempPassword: string }>, rekeyed: boolean }>}
+ */
+async function restoreBackupPayload(rawPayload, { sourceKeyBase64 = null, refuseForeignKey = false, beforeWrite } = {}) {
+  const parsed = dataRestoreSchema.safeParse(rawPayload);
+  if (!parsed.success) {
+    throw new BackupRestoreError(400, 'Fichier de sauvegarde invalide');
+  }
+
+  // Intégrité et version contrôlées sur la sauvegarde telle qu'elle a été produite : la validation
+  // ajoute les collections absentes des sauvegardes plus anciennes (listes vides), ce qui
+  // changerait l'empreinte et ferait refuser à tort, par exemple, une sauvegarde d'avant la
+  // double authentification.
+  try {
+    normalizeBackupEnvelope(rawPayload);
+  } catch (error) {
+    throw new BackupRestoreError(400, error instanceof Error ? error.message : 'Sauvegarde invalide');
+  }
+  /** @type {any} */
+  let backup = { data: parsed.data.data };
+  let rekeyed = false;
+  const sourceKey = sourceKeyBase64 ? Buffer.from(String(sourceKeyBase64), 'base64') : null;
+  if (sourceKey && sourceKey.length !== 32) {
+    throw new BackupRestoreError(400, 'Archive invalide : clé de chiffrement embarquée illisible.');
+  }
+  try {
+    if (sourceKey && !sourceKey.equals(dataKey)) {
+      backup = { data: rekeyBackupData(backup.data, sourceKey, dataKey) };
+      rekeyed = true;
+    } else if (refuseForeignKey && !sourceKey && isBackupFromAnotherKey(backup.data, dataKey)) {
+      throw new BackupRestoreError(409,
+        'Cette sauvegarde .zip a été faite sur une autre installation : elle ne contient pas sa clé de chiffrement, '
+        + 'et les données resteraient illisibles ici. Utilisez la sauvegarde chiffrée (.osteobackup) de cette installation, '
+        + 'qui contient sa clé, ou démarrez avec la clé d\'origine (OSTEOSOFT_DATA_KEY).');
+    }
+  } catch (error) {
+    if (error instanceof BackupRestoreError) throw error;
+    throw new BackupRestoreError(400, error instanceof Error ? error.message : 'Sauvegarde invalide');
+  }
+
+  const usersInBackup = Array.isArray(backup.data?.users) ? backup.data.users : [];
+  const prehashedUserPasswords = new Map();
+  const tempPasswords = [];
+  for (const row of usersInBackup) {
+    const userId = Number(row?.id);
+    if (!Number.isInteger(userId) || userId <= 0) continue;
+    const normalizedUsername = String(row?.username ?? '').trim();
+    if (!normalizedUsername) continue;
+    const tempPassword = crypto.randomBytes(8).toString('hex');
+    const hash = await argon2.hash(tempPassword, { type: argon2.argon2id, memoryCost: 2 ** 16, timeCost: 3, parallelism: 1 });
+    prehashedUserPasswords.set(userId, { hash, tempPassword });
+    tempPasswords.push({ userId, username: normalizedUsername, tempPassword });
+  }
+
+  beforeWrite?.();
+  try {
+    restoreDataBackupSnapshot(backup, prehashedUserPasswords);
+  } catch (error) {
+    throw new BackupRestoreError(400, error instanceof Error ? error.message : 'La restauration de la sauvegarde a echoue');
+  }
+  passwordTokens.revoke();
+  mfa.clearPending();
+  return { tempPasswords, rekeyed };
+}
+
+// Restauration d'une sauvegarde chiffrée : déchiffre l'archive avec la phrase de passe puis
+// restaure. Si la sauvegarde vient d'une instance qui a une autre clé, ses données sont
+// rechiffrées avec la clé de cette instance (voir restoreBackupPayload).
 app.post('/api/data-management/restore/encrypted', heavyOperationLimiter, authMiddleware, requirePermission('manage-data-backup-restore'), async (req, res) => {
   if (!isApplicationSuperAdmin(req.userAccess)) {
     return res.status(403).json({ message: 'Restauration globale reservee au super administrateur application.' });
   }
 
   const passphrase = String(req.body?.passphrase ?? '');
-  const archiveBase64 = String(req.body?.archiveBase64 ?? '').trim();
-  if (!archiveBase64) {
+  const archive = takeUploadedArchive(req);
+  if (!archive.length) {
     return res.status(400).json({ message: 'Archive chiffrée manquante.' });
   }
 
-  let payload;
   try {
-    const encrypted = Buffer.from(archiveBase64, 'base64');
-    const zipBuffer = decryptBackupArchive(encrypted, passphrase);
-    const zip = await JSZip.loadAsync(zipBuffer);
-    const dataText = await zip.file('data.json')?.async('string');
-    const manifestText = await zip.file('manifest.json')?.async('string');
-    const metaText = await zip.file('meta.json')?.async('string');
-    const keyText = await zip.file('key.json')?.async('string');
-    if (!dataText) {
-      return res.status(400).json({ message: 'Archive invalide : data.json introuvable.' });
+    if (!isEncryptedBackupArchive(archive)) {
+      return res.status(400).json({ message: 'Archive chiffrée invalide (format non reconnu)' });
     }
-
-    // Vérifie la cohérence de la clé de données embarquée avec l'instance.
-    if (keyText) {
-      let embeddedKey = '';
-      try { embeddedKey = String(JSON.parse(keyText)?.dataKey ?? ''); } catch { embeddedKey = ''; }
-      if (embeddedKey && embeddedKey !== dataKey.toString('base64')) {
-        return res.status(409).json({
-          message: 'La clé de chiffrement de cette sauvegarde diffère de celle de l\'instance. '
-            + 'Pour restaurer cette archive (reprise après sinistre), démarrez l\'instance avec la variable '
-            + 'OSTEOSOFT_DATA_KEY correspondant à la clé de la sauvegarde, puis relancez la restauration.'
-        });
-      }
-    }
-
-    payload = {
-      data: JSON.parse(dataText),
-      manifest: manifestText ? JSON.parse(manifestText) : null,
-      meta: metaText ? JSON.parse(metaText) : null
-    };
-  } catch (error) {
-    const message = error instanceof Error ? error.message : 'Impossible de déchiffrer la sauvegarde.';
-    return res.status(400).json({ message });
-  }
-
-  const parsed = dataRestoreSchema.safeParse(payload);
-  if (!parsed.success) {
-    return res.status(400).json({ message: 'Fichier de sauvegarde invalide' });
-  }
-
-  try {
-    const usersInBackup = Array.isArray(parsed.data?.data?.users) ? parsed.data.data.users : [];
-    const prehashedUserPasswords = new Map();
-    const tempPasswords = [];
-    for (const row of usersInBackup) {
-      const userId = Number(row?.id);
-      if (!Number.isInteger(userId) || userId <= 0) continue;
-      const normalizedUsername = String(row?.username ?? '').trim();
-      if (!normalizedUsername) continue;
-      const tempPassword = crypto.randomBytes(8).toString('hex');
-      const hash = await argon2.hash(tempPassword, { type: argon2.argon2id, memoryCost: 2 ** 16, timeCost: 3, parallelism: 1 });
-      prehashedUserPasswords.set(userId, { hash, tempPassword });
-      tempPasswords.push({ userId, username: normalizedUsername, tempPassword });
-    }
-
-    restoreDataBackupSnapshot(parsed.data, prehashedUserPasswords);
+    const { payload, embeddedKey } = await readBackupArchive(archive, passphrase);
+    const { tempPasswords, rekeyed } = await restoreBackupPayload(payload, { sourceKeyBase64: embeddedKey });
     // Tous les mots de passe sont remplacés : les sessions sont fermées, sauf celle qui
     // restaure (elle affiche ensuite les mots de passe temporaires).
     sessions.revokeAll(req.user.sid);
-    passwordTokens.revoke();
-    mfa.clearPending();
-    writeAuditLog(req.user.sub, 'RESTORE', 'data-management', null, { encrypted: true });
+    writeAuditLog(req.user.sub, 'RESTORE', 'data-management', null, { encrypted: true, rekeyed });
     return res.status(200).json({ tempPasswords });
   } catch (error) {
+    const statusCode = error instanceof BackupRestoreError ? error.statusCode : 400;
     const message = error instanceof Error ? error.message : 'La restauration de la sauvegarde a echoue';
-    return res.status(400).json({ message });
+    return res.status(statusCode).json({ message });
   }
 });
 
@@ -8084,6 +8230,99 @@ app.post('/api/setup/office', setupLimiter, setupBootstrapGuard, async (req, res
   }
 });
 
+/**
+ * Instance encore vierge : aucun cabinet et aucune donnée patient, consultation, rendez-vous,
+ * facture ni document (le compte admin créé au démarrage ne compte pas).
+ */
+function isInstanceEmpty() {
+  return ['offices', 'patients', 'consultations', 'appointments', 'invoices', 'patient_documents']
+    .every((table) => Number(db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get()?.n ?? 0) === 0);
+}
+
+const INSTANCE_NOT_EMPTY_MESSAGE = 'Cette installation contient déjà des données : la restauration au premier démarrage est impossible. '
+  + 'Pour remplacer les données, utilisez Paramètres → Sauvegardes.';
+
+// Premier démarrage d'une installation chez soi : restaurer une sauvegarde (.zip, ou .osteobackup
+// avec sa phrase de passe) au lieu de créer un cabinet. Même protection que l'assistant
+// (setupBootstrapGuard), et uniquement sur une instance vide. Une sauvegarde faite avec une autre
+// clé est rechiffrée avec la clé de cette installation (restoreBackupPayload).
+app.post('/api/setup/restore', setupLimiter, setupBootstrapGuard, async (req, res) => {
+  // Offre hébergée : l'assistant reste fermé, l'hébergeur restaure avec server/scripts/import-backup.mjs.
+  if (deployment === 'hosted') {
+    writeSetupSecurityLog(req, 'setup_restore_blocked', { reason: 'hosted' });
+    return res.status(403).json({ message: 'Dans l\'offre hébergée, la restauration est faite par l\'hébergeur.' });
+  }
+  if (!isInstanceEmpty()) {
+    writeSetupSecurityLog(req, 'setup_restore_blocked', { reason: 'instance_not_empty' });
+    return res.status(403).json({ message: INSTANCE_NOT_EMPTY_MESSAGE });
+  }
+
+  const archive = takeUploadedArchive(req);
+  if (!archive.length) {
+    return res.status(400).json({ message: 'Choisissez le fichier de sauvegarde à restaurer.' });
+  }
+  try {
+    const { payload, embeddedKey, encrypted } = await readBackupArchive(archive, String(req.body?.passphrase ?? ''));
+    const { tempPasswords, rekeyed } = await restoreBackupPayload(payload, {
+      sourceKeyBase64: embeddedKey,
+      refuseForeignKey: true,
+      // Dernier contrôle juste avant d'écrire : deux restaurations simultanées ne passent pas toutes les deux.
+      beforeWrite: () => {
+        if (!isInstanceEmpty()) throw new BackupRestoreError(403, INSTANCE_NOT_EMPTY_MESSAGE);
+      }
+    });
+    sessions.revokeAll();
+    writeAuditLog(null, 'RESTORE', 'setup', null, { encrypted, rekeyed });
+    return res.status(200).json({ tempPasswords });
+  } catch (error) {
+    const statusCode = error instanceof BackupRestoreError ? error.statusCode : 400;
+    writeSetupSecurityLog(req, 'setup_restore_rejected', { statusCode });
+    return res.status(statusCode).json({ message: error instanceof Error ? error.message : 'La restauration a échoué.' });
+  }
+});
+
+/**
+ * Restaure une sauvegarde sur une instance vide, depuis le serveur lui-même
+ * (server/scripts/import-backup.mjs, offre hébergée surtout). Même mécanisme que la
+ * restauration au premier démarrage : rechiffrement avec la clé de l'instance si la sauvegarde
+ * vient d'une autre installation, tout ou rien. `confirm` reçoit un résumé de la sauvegarde et
+ * décide ; s'il répond non, rien n'est écrit.
+ * @param {Buffer} buffer
+ * @param {string} passphrase
+ * @param {(summary: Record<string, any>) => Promise<boolean>} confirm
+ * @returns {Promise<{ imported: false } | { imported: true, tempPasswords: Array<{ userId: number, username: string, tempPassword: string }>, rekeyed: boolean }>}
+ */
+export async function importBackupArchive(buffer, passphrase, confirm) {
+  if (!isInstanceEmpty()) throw new BackupRestoreError(403, INSTANCE_NOT_EMPTY_MESSAGE.replace('Paramètres → Sauvegardes', 'une instance vide'));
+  const { payload, embeddedKey, encrypted } = await readBackupArchive(buffer, passphrase);
+  const data = payload.data ?? {};
+  const count = (/** @type {string} */ key) => (Array.isArray(data[key]) ? data[key].length : 0);
+  const summary = {
+    createdAt: payload.manifest?.createdAt ?? payload.meta?.createdAt ?? null,
+    appVersion: payload.manifest?.appVersion ?? payload.meta?.appVersion ?? null,
+    encrypted,
+    otherKey: Boolean(embeddedKey) && embeddedKey !== dataKey.toString('base64'),
+    offices: Array.isArray(data.offices) ? data.offices.map((/** @type {any} */ row) => String(row?.name ?? '')) : null,
+    users: Array.isArray(data.users) ? data.users.map((/** @type {any} */ row) => String(row?.username ?? '')) : [],
+    patients: count('patients'),
+    consultations: count('consultations'),
+    appointments: count('appointments'),
+    invoices: count('invoices'),
+    documents: count('patientDocuments')
+  };
+  if (!(await confirm(summary))) return { imported: false };
+  const { tempPasswords, rekeyed } = await restoreBackupPayload(payload, {
+    sourceKeyBase64: embeddedKey,
+    refuseForeignKey: true,
+    beforeWrite: () => {
+      if (!isInstanceEmpty()) throw new BackupRestoreError(403, 'L\'instance n\'est plus vide : rien n\'a été modifié.');
+    }
+  });
+  sessions.revokeAll();
+  writeAuditLog(null, 'RESTORE', 'backup-import', null, { encrypted, rekeyed, source: 'script' });
+  return { imported: true, tempPasswords, rekeyed };
+}
+
 app.post('/api/setup/demo', setupLimiter, setupBootstrapGuard, async (_req, res) => {
   // L'instance de démonstration ouvre un compte admin/admin : jamais dans l'offre hébergée.
   if (deployment === 'hosted') {
@@ -8116,46 +8355,16 @@ app.post('/api/data-management/restore', heavyOperationLimiter, authMiddleware, 
     });
   }
 
-  const parsed = dataRestoreSchema.safeParse(req.body);
-  if (!parsed.success) {
-    return res.status(400).json({ message: 'Fichier de sauvegarde invalide' });
-  }
-
   try {
-    const usersInBackup = Array.isArray(parsed.data?.data?.users) ? parsed.data.data.users : [];
-    const prehashedUserPasswords = new Map();
-    const tempPasswords = [];
-
-    for (const row of usersInBackup) {
-      const userId = Number(row?.id);
-      if (!Number.isInteger(userId) || userId <= 0) {
-        continue;
-      }
-      const normalizedUsername = String(row?.username ?? '').trim();
-      if (!normalizedUsername) {
-        continue;
-      }
-      const tempPassword = crypto.randomBytes(8).toString('hex');
-      const hash = await argon2.hash(tempPassword, {
-        type: argon2.argon2id,
-        memoryCost: 2 ** 16,
-        timeCost: 3,
-        parallelism: 1
-      });
-      prehashedUserPasswords.set(userId, { hash, tempPassword });
-      tempPasswords.push({ userId, username: normalizedUsername, tempPassword });
-    }
-
-    restoreDataBackupSnapshot(parsed.data, prehashedUserPasswords);
+    const { tempPasswords } = await restoreBackupPayload(req.body);
     // Tous les mots de passe sont remplacés : les sessions sont fermées, sauf celle qui
     // restaure (elle affiche ensuite les mots de passe temporaires).
     sessions.revokeAll(req.user.sid);
-    passwordTokens.revoke();
-    mfa.clearPending();
     return res.status(200).json({ tempPasswords });
   } catch (error) {
+    const statusCode = error instanceof BackupRestoreError ? error.statusCode : 400;
     const message = error instanceof Error ? error.message : 'La restauration de la sauvegarde a echoue';
-    return res.status(400).json({ message });
+    return res.status(statusCode).json({ message });
   }
 });
 
