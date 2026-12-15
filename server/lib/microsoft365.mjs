@@ -285,8 +285,9 @@ export function createMicrosoft365Integration(db, deps) {
   /**
    * @param {number} userId
    * @param {{ to: string, subject: string, body: string, html?: string, attachments: { fileName: string, mimeType: string, contentBase64: string }[] }} mail
+   * @param {{ noCopy?: boolean }} [options] noCopy : rien dans « Éléments envoyés » (e-mails de l'application).
    */
-  async function sendMail(userId, mail) {
+  async function sendMail(userId, mail, options = {}) {
     const bytes = mail.attachments.reduce((sum, a) => sum + Math.floor((a.contentBase64.length * 3) / 4), 0);
     if (bytes > MAX_ATTACHMENTS_BYTES) throw new Microsoft365Error('too_large');
     const accessToken = await getAccessToken(userId);
@@ -307,7 +308,7 @@ export function createMicrosoft365Integration(db, deps) {
               contentBytes: a.contentBase64
             }))
           },
-          saveToSentItems: true
+          saveToSentItems: !options.noCopy
         })
       });
     } catch (error) {

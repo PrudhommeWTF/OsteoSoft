@@ -49,6 +49,26 @@ node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
   Le mode actif et les réglages imposés sont écrits dans le journal au démarrage. Toute autre valeur bloque le démarrage.
 - `OSTEOSOFT_DATA_DIR` : dossier des données (base SQLite, état des mises à jour). Défaut : `server/data`. Un chemin relatif part du dossier de lancement. En Docker, montez le volume sur ce dossier. **Ne le changez pas sur une installation LXC Proxmox** : la mise à jour en un clic y attend `server/data`.
 
+### Mot de passe oublié et e-mails de l'application
+
+L'écran de connexion propose « Mot de passe oublié ? » dès que l'application sait envoyer un e-mail. Elle envoie alors un lien valable 15 minutes, qui ne sert qu'une fois. Sinon, l'écran garde le message « demandez à l'administrateur de votre cabinet ».
+
+- **Expéditeur** : la boîte déjà connectée par un administrateur dans Paramètres › Système › Intégrations (Microsoft 365 ou SMTP). Aucune copie de ces e-mails n'est gardée dans sa boîte. Dans l'offre hébergée, le serveur SMTP de la plateforme est prioritaire (voir ci-dessous).
+- `OSTEOSOFT_PUBLIC_URL` (facultatif) : adresse publique mise dans les liens, par exemple `https://osteo.mon-cabinet.fr`. Sans ce réglage, l'application reprend l'adresse utilisée par un administrateur lors de sa dernière connexion. **Recommandé dans l'offre hébergée.**
+
+Variables du serveur SMTP de la plateforme, **lues seulement en mode `hosted`** :
+
+| Variable | Rôle | Défaut |
+|---|---|---|
+| `OSTEOSOFT_PLATFORM_SMTP_HOST` | serveur d'envoi ; absent = pas d'envoi par la plateforme | — |
+| `OSTEOSOFT_PLATFORM_SMTP_PORT` | port | `587` |
+| `OSTEOSOFT_PLATFORM_SMTP_SECURITY` | `starttls` ou `ssl` (jamais en clair) | `starttls` |
+| `OSTEOSOFT_PLATFORM_SMTP_USER` / `OSTEOSOFT_PLATFORM_SMTP_PASSWORD` | identifiants (secret : ne le versionnez pas) | — |
+| `OSTEOSOFT_PLATFORM_SMTP_FROM` | adresse d'expédition (obligatoire si le serveur est donné) | — |
+| `OSTEOSOFT_PLATFORM_SMTP_FROM_NAME` | nom affiché | `OsteoSoft` |
+
+Le journal de démarrage indique seulement « configuré » ou « non configuré », jamais les identifiants.
+
 ### Offre hébergée : création d'un cabinet
 
 > Section réservée à l'exploitant de l'offre hébergée (`OSTEOSOFT_DEPLOYMENT=hosted`). Une installation chez vous utilise l'assistant de premier démarrage.

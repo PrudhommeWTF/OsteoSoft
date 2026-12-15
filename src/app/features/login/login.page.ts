@@ -1,13 +1,14 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { ReactiveFormsModule, Validators, FormBuilder } from '@angular/forms';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 
 import { AuthService } from '../../core/auth.service';
+import { ApiService } from '../../core/api.service';
 import { ConfigService } from '../../core/config.service';
 
 @Component({
   selector: 'app-login-page',
-  imports: [ReactiveFormsModule],
+  imports: [ReactiveFormsModule, RouterLink],
   templateUrl: './login.page.html',
   styleUrl: './login.page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush
@@ -17,9 +18,19 @@ export class LoginPage {
   private readonly authService = inject(AuthService);
   private readonly router = inject(Router);
   readonly configService = inject(ConfigService);
+  private readonly apiService = inject(ApiService);
 
   readonly isSubmitting = signal(false);
   readonly errorMessage = signal('');
+  /** Lien « Mot de passe oublié » : seulement si l'application sait envoyer un e-mail. */
+  readonly passwordResetAvailable = signal(false);
+
+  constructor() {
+    this.apiService.getPasswordResetAvailable().then(
+      (available) => this.passwordResetAvailable.set(available),
+      () => this.passwordResetAvailable.set(false)
+    );
+  }
 
   readonly form = this.formBuilder.nonNullable.group({
     username: ['', [Validators.required]],

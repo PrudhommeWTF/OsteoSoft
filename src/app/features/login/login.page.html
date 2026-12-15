@@ -86,7 +86,11 @@
       </button>
       <span class="visually-hidden" role="status">{{ isSubmitting() ? 'Connexion en cours…' : '' }}</span>
 
-      <p class="lf-forgot">Mot de passe oublié&nbsp;? Demandez à l’administrateur de votre cabinet de vous en créer un nouveau.</p>
+      @if (passwordResetAvailable()) {
+        <p class="lf-forgot"><a routerLink="/mot-de-passe-oublie">Mot de passe oublié&nbsp;?</a></p>
+      } @else {
+        <p class="lf-forgot">Mot de passe oublié&nbsp;? Demandez à l’administrateur de votre cabinet de vous en créer un nouveau.</p>
+      }
     </form>
   </section>
 

@@ -50,6 +50,51 @@ function readDeploymentMode(env) {
  * @param {NodeJS.ProcessEnv} [env]
  * @param {{ cwd?: string }} [options]
  */
+/**
+ * OSTEOSOFT_PUBLIC_URL : adresse publique (https://osteo.exemple.fr) mise dans les liens des
+ * e-mails. Vide : liens construits sur l'adresse utilisée par un administrateur pour se connecter.
+ * @param {NodeJS.ProcessEnv} env
+ */
+function readPublicUrl(env) {
+  const raw = String(env.OSTEOSOFT_PUBLIC_URL ?? '').trim();
+  if (!raw) return '';
+  let url;
+  try {
+    url = new URL(raw);
+  } catch {
+    url = null;
+  }
+  if (!url || !/^https?:$/.test(url.protocol)) {
+    throw new Error(`OSTEOSOFT_PUBLIC_URL="${raw}" doit être une adresse http:// ou https://.`);
+  }
+  return url.origin;
+}
+
+/**
+ * Offre hébergée : serveur SMTP de la plateforme (OSTEOSOFT_PLATFORM_SMTP_*), pour les
+ * e-mails de l'application. Absent : pas d'envoi par la plateforme.
+ * @param {NodeJS.ProcessEnv} env
+ */
+function readPlatformSmtp(env) {
+  const host = String(env.OSTEOSOFT_PLATFORM_SMTP_HOST ?? '').trim();
+  if (!host) return null;
+  const port = Number(String(env.OSTEOSOFT_PLATFORM_SMTP_PORT ?? '').trim() || 587);
+  const security = String(env.OSTEOSOFT_PLATFORM_SMTP_SECURITY ?? '').trim().toLowerCase() || 'starttls';
+  const from = String(env.OSTEOSOFT_PLATFORM_SMTP_FROM ?? '').trim();
+  if (!Number.isInteger(port) || port <= 0 || port > 65535) throw new Error('OSTEOSOFT_PLATFORM_SMTP_PORT invalide.');
+  if (security !== 'starttls' && security !== 'ssl') throw new Error('OSTEOSOFT_PLATFORM_SMTP_SECURITY doit valoir starttls ou ssl.');
+  if (!/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(from)) throw new Error('OSTEOSOFT_PLATFORM_SMTP_FROM doit être une adresse e-mail.');
+  return {
+    host,
+    port,
+    security,
+    username: String(env.OSTEOSOFT_PLATFORM_SMTP_USER ?? '').trim(),
+    password: String(env.OSTEOSOFT_PLATFORM_SMTP_PASSWORD ?? ''),
+    from,
+    fromName: String(env.OSTEOSOFT_PLATFORM_SMTP_FROM_NAME ?? '').replace(/[\r\n"<>]+/g, ' ').trim() || 'OsteoSoft'
+  };
+}
+
 export function loadServerConfig(env = process.env, { cwd = process.cwd() } = {}) {
   const deployment = readDeploymentMode(env);
   // Dossier des données (base SQLite, état des mises à jour). Sans OSTEOSOFT_DATA_DIR :
@@ -65,6 +110,9 @@ export function loadServerConfig(env = process.env, { cwd = process.cwd() } = {}
 
   const config = {
     deployment,
+    publicUrl: readPublicUrl(env),
+    // Offre hébergée seulement (voir plus bas).
+    platformSmtp: /** @type {ReturnType<typeof readPlatformSmtp>} */ (null),
     // Réglages imposés par le mode hosted (noms seulement, journalisés au démarrage).
     forcedSettings: /** @type {string[]} */ ([]),
     port: Number(env.API_PORT ?? 4199),
@@ -133,6 +181,7 @@ export function loadServerConfig(env = process.env, { cwd = process.cwd() } = {}
   };
 
   if (deployment === 'hosted') {
+    config.platformSmtp = readPlatformSmtp(env);
     // Offre hébergée : l'exploitant met à jour et sert en HTTPS derrière son proxy ;
     // ces réglages ne dépendent pas des autres variables.
     config.updateCheckEnabled = false;

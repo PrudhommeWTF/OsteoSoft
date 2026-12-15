@@ -217,3 +217,23 @@
     transform: translateY(0);
   }
 }
+
+/* Mot de passe oublié : confirmation après la demande ou l'enregistrement */
+.lf-success {
+  padding: 10px 13px;
+  background: var(--success-bg, #e8f5ee);
+  color: var(--success-text, #1d5c3a);
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  line-height: 1.45;
+
+  p { margin: 0 0 6px; }
+  p:last-child { margin-bottom: 0; }
+}
+
+a.lf-submit {
+  display: flex;
+  justify-content: center;
+  text-decoration: none;
+  margin-top: 14px;
+}
