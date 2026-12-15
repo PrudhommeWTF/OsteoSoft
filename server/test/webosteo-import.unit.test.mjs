@@ -4,7 +4,19 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseWeoDate, parseWeoDateTime, weoParisTimeToUtc, mapMaritalStatus, mapSex, splitWeoDisplayName, parseWeoAddress } from '../lib/webosteo-import.mjs';
+import { parseWeoDate, parseWeoDateTime, weoHtmlToText, weoParisTimeToUtc, mapMaritalStatus, mapSex, splitWeoDisplayName, parseWeoAddress } from '../lib/webosteo-import.mjs';
+
+describe('Texte saisi en HTML dans WebOsteo', () => {
+  test('weoHtmlToText : retours à la ligne, balises retirées, entités décodées', () => {
+    assert.equal(
+      weoHtmlToText('<p>Suivi fictif&nbsp;</p><p>T: 1m70<br>P/ 60 kg<br/>r&eacute;&shy;ponse &#233;l&#xE8;ve &amp; co</p>'),
+      'Suivi fictif\nT: 1m70\nP/ 60 kg\nré&shy;ponse élève & co'
+    );
+    assert.equal(weoHtmlToText('DUPONT Fictif<br>06 00 00 00 00'), 'DUPONT Fictif\n06 00 00 00 00');
+    assert.equal(weoHtmlToText('texte simple'), 'texte simple');
+    assert.equal(weoHtmlToText(null), '');
+  });
+});
 
 describe('Conversion des dates WebOsteo', () => {
   test('weoParisTimeToUtc : l heure de Paris de WebOsteo devient la vraie heure UTC', () => {
