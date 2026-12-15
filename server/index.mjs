@@ -4212,7 +4212,9 @@ async function ensureSeedData() {
 
   const existingAdmin = db.prepare('SELECT id FROM users WHERE username = ?').get('admin');
 
-  if (!existingAdmin) {
+  // Offre hébergée : jamais de compte admin/admin ; l'administrateur du cabinet est
+  // créé, nommé, par server/scripts/provision-office.mjs.
+  if (!existingAdmin && deployment !== 'hosted') {
     const passwordHash = await argon2.hash('admin', {
       type: argon2.argon2id,
       memoryCost: 2 ** 16,
@@ -7973,6 +7975,10 @@ app.post('/api/setup/office', setupLimiter, setupBootstrapGuard, async (req, res
 });
 
 app.post('/api/setup/demo', setupLimiter, setupBootstrapGuard, async (_req, res) => {
+  // L'instance de démonstration ouvre un compte admin/admin : jamais dans l'offre hébergée.
+  if (deployment === 'hosted') {
+    return res.status(403).json({ message: 'Démonstration indisponible dans l\'offre hébergée.' });
+  }
 
   try {
     const result = await installDemoInstanceData();

@@ -226,3 +226,32 @@ describe('mode hosted : mises à jour et clé refusées par le serveur', () => {
     }
   });
 });
+
+describe('compte admin/admin', () => {
+  const adminCount = (/** @type {string} */ dir) => {
+    const db = new Database(join(dir, 'server', 'data', 'osteo.db'), { readonly: true });
+    try { return db.prepare("SELECT COUNT(*) AS n FROM users WHERE lower(username) = 'admin'").get().n; } finally { db.close(); }
+  };
+
+  test('hosted : jamais créé, ni au démarrage ni par la démonstration', async () => {
+    const server = await startTestServer({ env: { OSTEOSOFT_DEPLOYMENT: 'hosted' } });
+    try {
+      assert.equal(adminCount(server.dir), 0, 'aucun compte admin au démarrage');
+      const demo = await createClient(server.baseUrl).post('/api/setup/demo', {});
+      assert.equal(demo.status, 403, JSON.stringify(demo.body));
+      assert.equal(adminCount(server.dir), 0);
+      assert.equal((await createClient(server.baseUrl).login('admin', 'admin')).status, 401);
+    } finally {
+      await server.stop();
+    }
+  });
+
+  test('selfhosted : toujours créé avant l installation, comme aujourd hui', async () => {
+    const server = await startTestServer();
+    try {
+      assert.equal(adminCount(server.dir), 1);
+    } finally {
+      await server.stop();
+    }
+  });
+});
