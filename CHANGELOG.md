@@ -2,6 +2,16 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [0.4.1-rc.31](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.30...v0.4.1-rc.31) (2026-12-15)
+
+
+### Nouvelles fonctionnalités
+
+* **données:** détection et fusion des fiches patients en double c224d4a
+* **import WebOsteo:** heures converties selon le fuseau réglé dans WebOsteo 8ea388a
+* **patients:** tri des colonnes de la liste, par nom par défaut 595f350
+* **réconciliation:** copie de la date de la dernière séance bd9da08
+
 ### [0.4.1-rc.30](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.29...v0.4.1-rc.30) (2026-12-15)
 
 
