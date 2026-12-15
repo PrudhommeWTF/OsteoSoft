@@ -9,6 +9,7 @@ import JSZip from 'jszip';
 import { startTestServer, setupCleanInstance, downloadBackup, openTestDb, decryptField } from './helpers/harness.mjs';
 import { BACKUP_WHOLE_TABLES, computeBackupDataSha256 } from '../lib/backup.mjs';
 import { SEED_PATIENT, changeTemporaryPassword } from './helpers/backup-seed.mjs';
+import { legacyFixture } from './helpers/backup-tools.mjs';
 
 // Ce qui reste volontairement hors sauvegarde : secrets et états propres à une instance.
 const EXCLUDED_TABLES = new Set(['user_sessions', 'password_tokens', 'user_mfa_lockout', 'schema_migrations']);
@@ -17,12 +18,6 @@ const EXCLUDED_COLUMNS = new Set([
   'user_passkeys.id', 'user_recovery_codes.id'
 ]);
 
-const FIXTURE = new URL('./fixtures/sauvegarde-avant-phase-3/', import.meta.url);
-export const legacyFixture = () => ({
-  info: JSON.parse(readFileSync(new URL('infos.json', FIXTURE), 'utf8')),
-  zip: readFileSync(new URL('sauvegarde.zip', FIXTURE)),
-  encrypted: readFileSync(new URL('sauvegarde.osteobackup', FIXTURE))
-});
 
 describe('Sauvegarde complète', () => {
   test('chaque colonne de chaque table est sauvegardée, sauf les exclusions voulues', async () => {

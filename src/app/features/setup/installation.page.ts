@@ -7,6 +7,7 @@ import { ApiService } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
 import { SetupService } from '../../core/setup.service';
 import {
+  BackupRestoreTempPassword,
   CreateSetupOfficePayload,
   OfficeConsultationProfile,
   OfficeOpeningHours,
@@ -97,6 +98,13 @@ export class InstallationPage {
   private webosteoOfficeId: number | null = null;
   readonly isCreating = signal(false);
   readonly isInstallingDemo = signal(false);
+  /** Restauration au premier démarrage : fichier choisi, phrase de passe, résultat (mots de passe temporaires). */
+  readonly restoreFile = signal<File | null>(null);
+  readonly restorePassphrase = signal('');
+  readonly isRestoring = signal(false);
+  readonly restoreDragOver = signal(false);
+  readonly restoreTempPasswords = signal<BackupRestoreTempPassword[]>([]);
+  readonly restoreDone = signal(false);
   readonly error = signal('');
   readonly encryptionKeyCopied = signal(false);
   /** Vrai apres une tentative de passage a l'etape suivante avec un libelle vide (etape 3). */
@@ -206,6 +214,67 @@ export class InstallationPage {
   startRestore(): void {
     this.error.set('');
     this.flowMode.set('restore');
+  }
+
+  /** Sauvegarde chiffrée : la phrase de passe choisie à sa création est demandée. */
+  restoreNeedsPassphrase(): boolean {
+    return this.restoreFile()?.name.toLowerCase().endsWith('.osteobackup') ?? false;
+  }
+
+  onRestoreFileSelected(event: Event): void {
+    this.setRestoreFile((event.target as HTMLInputElement).files?.item(0) ?? null);
+  }
+
+  onRestoreDragOver(event: DragEvent): void {
+    event.preventDefault();
+    this.restoreDragOver.set(true);
+  }
+
+  onRestoreDrop(event: DragEvent): void {
+    event.preventDefault();
+    this.restoreDragOver.set(false);
+    this.setRestoreFile(event.dataTransfer?.files?.item(0) ?? null);
+  }
+
+  private setRestoreFile(file: File | null): void {
+    this.error.set('');
+    if (file && !/\.(osteobackup|zip)$/i.test(file.name)) {
+      this.restoreFile.set(null);
+      this.error.set('Choisissez une sauvegarde OsteoSoft : un fichier .osteobackup ou .zip.');
+      return;
+    }
+    this.restoreFile.set(file);
+  }
+
+  async restoreFromBackup(): Promise<void> {
+    const file = this.restoreFile();
+    if (!file) {
+      this.error.set('Choisissez d\'abord le fichier de sauvegarde à restaurer.');
+      return;
+    }
+    const passphrase = this.restoreNeedsPassphrase() ? this.restorePassphrase() : '';
+    if (this.restoreNeedsPassphrase() && passphrase.length < 12) {
+      this.error.set('Saisissez la phrase de passe de cette sauvegarde (au moins 12 caractères).');
+      return;
+    }
+    this.isRestoring.set(true);
+    this.error.set('');
+    try {
+      const result = await this.api.restoreSetupBackup(await this.readFileAsBase64(file), passphrase);
+      this.restorePassphrase.set('');
+      this.restoreTempPasswords.set(result.tempPasswords ?? []);
+      this.restoreDone.set(true);
+      this.setupService.markComplete();
+    } catch (err) {
+      this.error.set(this.serverErrorMessage(err, 'La restauration a échoué. Vérifiez le fichier et la phrase de passe.'));
+    } finally {
+      this.isRestoring.set(false);
+    }
+  }
+
+  async goToLogin(): Promise<void> {
+    this.restoreTempPasswords.set([]);
+    await this.router.navigateByUrl('/login');
   }
 
   async installDemoInstance(): Promise<void> {

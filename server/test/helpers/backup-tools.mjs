@@ -1,6 +1,7 @@
 // Outils des tests de migration : contenu complet d'une base, archives de sauvegarde, et
 // empreinte « en clair » d'une sauvegarde (indépendante de la clé de chiffrement).
 
+import { readFileSync } from 'node:fs';
 import JSZip from 'jszip';
 
 import { openTestDb } from './harness.mjs';
@@ -21,8 +22,8 @@ export function dumpDatabase(server) {
 }
 
 /**
- * Vérifie qu'une base n'a pas bougé entre deux relevés, à une exception près : chaque requête est
- * tracée dans le journal d'audit (entrée REQUEST, échec compris).
+ * Vérifie qu'une base n'a pas bougé entre deux relevés, à une exception près : la tentative refusée
+ * est tracée dans le journal d'audit (entrée REQUEST en échec, ou évènement de sécurité).
  * @param {Record<string, any[]>} before @param {Record<string, any[]>} after
  */
 export function assertDatabaseUnchanged(before, after) {
@@ -32,7 +33,7 @@ export function assertDatabaseUnchanged(before, after) {
   if (changed.length) throw new Error(`tables modifiées : ${changed.join(', ')}`);
   const added = after.audit_logs.slice(before.audit_logs.length);
   if (JSON.stringify(after.audit_logs.slice(0, before.audit_logs.length)) !== JSON.stringify(before.audit_logs)
-    || added.some((row) => row.action !== 'REQUEST' || !String(row.metadata).includes('"success":false'))) {
+    || added.some((row) => row.action !== 'SECURITY' && (row.action !== 'REQUEST' || !String(row.metadata).includes('"success":false')))) {
     throw new Error('le journal d\'audit a été modifié au-delà de la trace de la requête refusée');
   }
 }
@@ -96,3 +97,11 @@ export function plainFingerprint(data, keyBase64, { auditUpTo = Infinity } = {})
   plain.config = (plain.config ?? []).filter((row) => row.key !== 'settings_last_backup_at');
   return computeBackupDataSha256(plain);
 }
+
+const LEGACY_FIXTURE = new URL('../fixtures/sauvegarde-avant-phase-3/', import.meta.url);
+/** Sauvegardes de référence produites par main avant la phase 3 (données fictives). */
+export const legacyFixture = () => ({
+  info: JSON.parse(readFileSync(new URL('infos.json', LEGACY_FIXTURE), 'utf8')),
+  zip: readFileSync(new URL('sauvegarde.zip', LEGACY_FIXTURE)),
+  encrypted: readFileSync(new URL('sauvegarde.osteobackup', LEGACY_FIXTURE))
+});

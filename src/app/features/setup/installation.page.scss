@@ -89,6 +89,12 @@
   border: 1px solid var(--danger);
 }
 
+.setup-alert-warning {
+  background: var(--accent-soft);
+  color: var(--text);
+  border: 1px solid var(--accent);
+}
+
 /* ── Welcome: section title & description ── */
 .setup-section-title {
   font-family: var(--font-head);
@@ -194,7 +200,10 @@
   i { font-size: 28px; opacity: 0.5; }
 
   div { font-size: 13px; max-width: 340px; }
+  .wiz-file { max-width: 340px; }
 }
+
+.setup-dropzone--over { border-color: var(--accent); }
 
 /* ── Wizard stepper ── */
 .office-wizard-progress {

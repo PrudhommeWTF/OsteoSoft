@@ -5232,6 +5232,7 @@ const LARGE_BODY_ROUTE_PATTERNS = [
   /^\/api\/patients\/\d{1,10}\/consultation-drafts\/new-consultation$/,
   /^\/api\/offices(\/\d{1,10})?$/,
   /^\/api\/setup\/office$/,
+  /^\/api\/setup\/restore$/,
 ];
 
 function resolveBodyLimit(path) {
@@ -8167,6 +8168,57 @@ app.post('/api/setup/office', setupLimiter, setupBootstrapGuard, async (req, res
   } catch (err) {
     console.error('Error creating setup office:', err);
     return res.status(500).json({ message: 'Erreur lors de la creation du cabinet' });
+  }
+});
+
+/**
+ * Instance encore vierge : aucun cabinet et aucune donnée patient, consultation, rendez-vous,
+ * facture ni document (le compte admin créé au démarrage ne compte pas).
+ */
+function isInstanceEmpty() {
+  return ['offices', 'patients', 'consultations', 'appointments', 'invoices', 'patient_documents']
+    .every((table) => Number(db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get()?.n ?? 0) === 0);
+}
+
+const INSTANCE_NOT_EMPTY_MESSAGE = 'Cette installation contient déjà des données : la restauration au premier démarrage est impossible. '
+  + 'Pour remplacer les données, utilisez Paramètres → Sauvegardes.';
+
+// Premier démarrage d'une installation chez soi : restaurer une sauvegarde (.zip, ou .osteobackup
+// avec sa phrase de passe) au lieu de créer un cabinet. Même protection que l'assistant
+// (setupBootstrapGuard), et uniquement sur une instance vide. Une sauvegarde faite avec une autre
+// clé est rechiffrée avec la clé de cette installation (restoreBackupPayload).
+app.post('/api/setup/restore', setupLimiter, setupBootstrapGuard, async (req, res) => {
+  // Offre hébergée : l'assistant reste fermé, l'hébergeur restaure avec server/scripts/import-backup.mjs.
+  if (deployment === 'hosted') {
+    writeSetupSecurityLog(req, 'setup_restore_blocked', { reason: 'hosted' });
+    return res.status(403).json({ message: 'Dans l\'offre hébergée, la restauration est faite par l\'hébergeur.' });
+  }
+  if (!isInstanceEmpty()) {
+    writeSetupSecurityLog(req, 'setup_restore_blocked', { reason: 'instance_not_empty' });
+    return res.status(403).json({ message: INSTANCE_NOT_EMPTY_MESSAGE });
+  }
+
+  const archiveBase64 = String(req.body?.archiveBase64 ?? '').trim();
+  if (!archiveBase64) {
+    return res.status(400).json({ message: 'Choisissez le fichier de sauvegarde à restaurer.' });
+  }
+  try {
+    const { payload, embeddedKey, encrypted } = await readBackupArchive(Buffer.from(archiveBase64, 'base64'), String(req.body?.passphrase ?? ''));
+    const { tempPasswords, rekeyed } = await restoreBackupPayload(payload, {
+      sourceKeyBase64: embeddedKey,
+      refuseForeignKey: true,
+      // Dernier contrôle juste avant d'écrire : deux restaurations simultanées ne passent pas toutes les deux.
+      beforeWrite: () => {
+        if (!isInstanceEmpty()) throw new BackupRestoreError(403, INSTANCE_NOT_EMPTY_MESSAGE);
+      }
+    });
+    sessions.revokeAll();
+    writeAuditLog(null, 'RESTORE', 'setup', null, { encrypted, rekeyed });
+    return res.status(200).json({ tempPasswords });
+  } catch (error) {
+    const statusCode = error instanceof BackupRestoreError ? error.statusCode : 400;
+    writeSetupSecurityLog(req, 'setup_restore_rejected', { statusCode });
+    return res.status(statusCode).json({ message: error instanceof Error ? error.message : 'La restauration a échoué.' });
   }
 });
 
