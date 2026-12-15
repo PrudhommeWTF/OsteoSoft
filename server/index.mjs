@@ -5098,6 +5098,9 @@ const backupDataSchema = z.object({
   patientDocuments: z.array(z.record(z.string(), z.unknown())).optional().default([]),
   config: z.array(z.record(z.string(), z.unknown())).optional().default([]),
   patientDrafts: z.array(z.record(z.string(), z.unknown())).optional().default([]),
+  userMfaTotp: z.array(z.record(z.string(), z.unknown())).optional().default([]),
+  userPasskeys: z.array(z.record(z.string(), z.unknown())).optional().default([]),
+  userRecoveryCodes: z.array(z.record(z.string(), z.unknown())).optional().default([]),
   auditLogs: z.array(z.record(z.string(), z.unknown())).optional().default([])
 });
 
