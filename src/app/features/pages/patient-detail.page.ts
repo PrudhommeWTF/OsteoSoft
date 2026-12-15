@@ -46,6 +46,7 @@ import { PdfBuilderService, PAYMENT_PENDING_LABEL } from '../../core/pdf-builder
 import { ConsultationCanvasComponent } from '../consultation-canvas/consultation-canvas.component';
 import { DatePickerComponent } from '../../shared/date-picker/date-picker.component';
 import { PatientEmailService } from '../../core/patient-email.service';
+import { patientInitials } from '../../core/patient-name';
 
 declare const bootstrap: any;
 
@@ -556,12 +557,7 @@ export class PatientDetailPage implements OnInit, OnDestroy {
 
   readonly totalConsultationCount = computed(() => this.consultationRecords().length);
 
-  readonly patientInitials = computed(() => {
-    const name = this.patient()?.fullName ?? '';
-    const parts = name.trim().split(/\s+/);
-    if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
-    return name.slice(0, 2).toUpperCase();
-  });
+  readonly patientInitials = computed(() => patientInitials(this.patient()?.fullName ?? ''));
 
   readonly fullAddress = computed(() => {
     const p = this.patient();

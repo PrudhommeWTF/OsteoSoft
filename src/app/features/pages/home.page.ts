@@ -30,6 +30,7 @@ import { ApiService, BillingMonthlyRevenue } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
 import { DashboardEvent, DashboardPayload, StatisticsAgeSexPoint } from '../../core/api.types';
 import { TopbarService } from '../../core/topbar.service';
+import { patientInitials } from '../../core/patient-name';
 
 type PendingPayment = DashboardPayload['pendingPayments'][number];
 type PendingPaymentRow = PendingPayment & { amountLabel: string; dueDateLabel: string };
@@ -270,9 +271,7 @@ export class HomePage implements AfterViewInit, OnDestroy {
   }
 
   getEventInitials(patientName: string): string {
-    const parts = (patientName ?? '').trim().split(/\s+/);
-    if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
-    return patientName.slice(0, 2).toUpperCase();
+    return patientInitials(patientName);
   }
 
   getPractitionerInitials(name: string): string {
