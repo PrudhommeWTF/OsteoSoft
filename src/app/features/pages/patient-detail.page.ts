@@ -8,7 +8,8 @@ import {
   computed,
   inject,
   signal,
-  viewChild
+  viewChild,
+  WritableSignal
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormBuilder, FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
@@ -46,6 +47,7 @@ import { PdfBuilderService, PAYMENT_PENDING_LABEL } from '../../core/pdf-builder
 import { ConsultationCanvasComponent } from '../consultation-canvas/consultation-canvas.component';
 import { DatePickerComponent } from '../../shared/date-picker/date-picker.component';
 import { PatientEmailService } from '../../core/patient-email.service';
+import { RelatedPatient, formatRelatedPeople, relatedEntryName, relatedEntryRelation } from '../../core/related-people';
 
 declare const bootstrap: any;
 
@@ -251,7 +253,9 @@ export class PatientDetailPage implements OnInit, OnDestroy {
   readonly showRelatedPicker = signal(false);
   readonly relatedSearch = signal('');
   readonly relatedSearchResults = signal<Patient[]>([]);
-  readonly selectedRelatedPatients = signal<Patient[]>([]);
+  readonly selectedRelatedPatients = signal<RelatedPatient[]>([]);
+  /** Proches affichés sur la fiche (hors modification). */
+  readonly viewRelatedPatients = signal<RelatedPatient[]>([]);
   readonly isSearchingRelated = signal(false);
   readonly primaryDoctorSearch = signal('');
   readonly primaryDoctorSuggestions = signal<PeoplePickerContact[]>([]);
@@ -320,7 +324,7 @@ export class PatientDetailPage implements OnInit, OnDestroy {
     referredBy: ['', Validators.maxLength(160)],
     manualPreference: ['Non renseigne' as PatientDetail['manualPreference']],
     generalRemarks: ['', Validators.maxLength(5000)],
-    relatedPeople: ['', Validators.maxLength(500)],
+    relatedPeople: ['', Validators.maxLength(1000)],
     medicalHistory: ['', Validators.maxLength(5000)],
     isDeceased: [false]
   });
@@ -1321,11 +1325,16 @@ export class PatientDetailPage implements OnInit, OnDestroy {
         return items;
       }
 
-      return [...items, patient];
+      return [...items, { ...patient, relation: '' }];
     });
 
     this.relatedSearch.set('');
     this.relatedSearchResults.set([]);
+    this.syncRelatedPeopleField();
+  }
+
+  setRelatedRelation(patientId: number, relation: string): void {
+    this.selectedRelatedPatients.update((items) => items.map((item) => (item.id === patientId ? { ...item, relation } : item)));
     this.syncRelatedPeopleField();
   }
 
@@ -2912,6 +2921,7 @@ export class PatientDetailPage implements OnInit, OnDestroy {
       ]);
 
       this.patient.set(patient);
+      this.hydrateRelatedPatients(patient.relatedPeople, this.viewRelatedPatients);
       this.consultations.set(consultations);
       this.patientDocuments.set(documents);
       this.preferences.set(preferences);
@@ -2979,20 +2989,22 @@ export class PatientDetailPage implements OnInit, OnDestroy {
     this.saveError.set('');
     this.primaryDoctorSearch.set(patient.primaryDoctor ?? '');
     this.primaryDoctorIsNew.set(false);
-    this.hydrateSelectedRelatedPatients(patient.relatedPeople);
+    this.hydrateRelatedPatients(patient.relatedPeople, this.selectedRelatedPatients);
     this.updateLocationSuggestions(patient.postalCode, patient.city);
   }
 
-  private hydrateSelectedRelatedPatients(relatedPeople: string): void {
-    const names = String(relatedPeople ?? '')
+  private hydrateRelatedPatients(relatedPeople: string, target: WritableSignal<RelatedPatient[]>): void {
+    const entries = String(relatedPeople ?? '')
       .split(',')
       .map((value) => value.trim())
       .filter(Boolean);
+    const names = entries.map(relatedEntryName);
 
-    this.selectedRelatedPatients.set(
-      names.map((fullName, index) => ({
+    target.set(
+      entries.map((entry, index) => ({
         id: -(index + 1),
-        fullName,
+        fullName: relatedEntryName(entry),
+        relation: relatedEntryRelation(entry),
         phone: '',
         lastVisit: '',
         sex: 'Non renseigne',
@@ -3002,10 +3014,10 @@ export class PatientDetailPage implements OnInit, OnDestroy {
       }))
     );
 
-    void this.enrichRelatedPatientsWithRealData(names);
+    void this.enrichRelatedPatientsWithRealData(names, target);
   }
 
-  private async enrichRelatedPatientsWithRealData(names: string[]): Promise<void> {
+  private async enrichRelatedPatientsWithRealData(names: string[], target: WritableSignal<RelatedPatient[]>): Promise<void> {
     if (names.length === 0) {
       return;
     }
@@ -3018,8 +3030,8 @@ export class PatientDetailPage implements OnInit, OnDestroy {
           const results = await this.api.getPatients(name);
           const match = results.find((p) => normalize(p.fullName) === normalize(name));
           if (match) {
-            this.selectedRelatedPatients.update((items) =>
-              items.map((item) => (normalize(item.fullName) === normalize(name) && item.id < 0 ? match : item))
+            target.update((items) =>
+              items.map((item) => (normalize(item.fullName) === normalize(name) && item.id < 0 ? { ...match, relation: item.relation } : item))
             );
           }
         } catch (error) {
@@ -3159,8 +3171,7 @@ export class PatientDetailPage implements OnInit, OnDestroy {
   }
 
   private syncRelatedPeopleField(): void {
-    const value = this.selectedRelatedPatients().map((patient) => patient.fullName).join(', ');
-    this.editForm.controls.relatedPeople.setValue(value);
+    this.editForm.controls.relatedPeople.setValue(formatRelatedPeople(this.selectedRelatedPatients()));
   }
 
   private parseAntecedents(raw: string): AntecedentTimelineItem[] {

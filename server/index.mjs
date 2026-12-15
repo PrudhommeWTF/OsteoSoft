@@ -4382,6 +4382,26 @@ function resolveUserIdFromPractitionerText(practitionerText) {
   return null;
 }
 
+// Un proche s'écrit « NOM Prénom » ou « NOM Prénom (lien) », par exemple « DUPONT Léo (fils) ».
+// Le nom seul sert de clé : le lien entre parenthèses n'est qu'une précision.
+function relatedEntryName(entry) {
+  return String(entry ?? '').replace(/\s*\([^()]*\)\s*$/, '').trim();
+}
+
+function relatedEntryRelation(entry) {
+  return /\(([^()]*)\)\s*$/.exec(String(entry ?? ''))?.[1].trim() ?? '';
+}
+
+function relatedEntryKey(entry) {
+  return normalizePersonNameKey(relatedEntryName(entry));
+}
+
+/** Lien saisi librement : sans virgule ni parenthèse, qui séparent les proches et délimitent le lien. */
+function formatRelatedEntry(name, relation) {
+  const cleanRelation = String(relation ?? '').replace(/[,()]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+  return cleanRelation ? `${name} (${cleanRelation})` : name;
+}
+
 function parseRelatedPeople(raw) {
   const seen = new Set();
   const names = [];
@@ -4390,7 +4410,7 @@ function parseRelatedPeople(raw) {
     const normalizedLabel = String(part).trim().replace(/\s+/g, ' ');
     if (!normalizedLabel) continue;
 
-    const key = normalizePersonNameKey(normalizedLabel);
+    const key = relatedEntryKey(normalizedLabel);
     if (!key || seen.has(key)) continue;
 
     seen.add(key);
@@ -4427,11 +4447,11 @@ function synchronizeBidirectionalRelatedPeople({
   const targetPreviousKey = normalizePersonNameKey(targetPreviousFullName);
   const previousNames = parseRelatedPeople(previousRelatedPeople);
   const nextNames = parseRelatedPeople(nextRelatedPeople);
-  const previousSet = new Set(previousNames.map((name) => normalizePersonNameKey(name)));
-  const nextSet = new Set(nextNames.map((name) => normalizePersonNameKey(name)));
+  const previousSet = new Set(previousNames.map((name) => relatedEntryKey(name)));
+  const nextSet = new Set(nextNames.map((name) => relatedEntryKey(name)));
 
-  const namesToAdd = nextNames.filter((name) => !previousSet.has(normalizePersonNameKey(name)));
-  const namesToRemove = previousNames.filter((name) => !nextSet.has(normalizePersonNameKey(name)));
+  const namesToAdd = nextNames.filter((name) => !previousSet.has(relatedEntryKey(name)));
+  const namesToRemove = previousNames.filter((name) => !nextSet.has(relatedEntryKey(name)));
 
   const rows = db
     .prepare(
@@ -4477,12 +4497,12 @@ function synchronizeBidirectionalRelatedPeople({
   };
 
   for (const name of namesToAdd) {
-    const rowsForName = byName.get(normalizePersonNameKey(name)) ?? [];
+    const rowsForName = byName.get(relatedEntryKey(name)) ?? [];
     for (const row of rowsForName) {
       const notes = ensureRow(row.id);
       if (!notes) continue;
       const linkedNames = parseRelatedPeople(notes.relatedPeople ?? '');
-      if (!linkedNames.some((entry) => normalizePersonNameKey(entry) === targetKey)) {
+      if (!linkedNames.some((entry) => relatedEntryKey(entry) === targetKey)) {
         linkedNames.push(targetCurrentFullName);
       }
       notes.relatedPeople = formatRelatedPeople(linkedNames);
@@ -4490,12 +4510,12 @@ function synchronizeBidirectionalRelatedPeople({
   }
 
   for (const name of namesToRemove) {
-    const rowsForName = byName.get(normalizePersonNameKey(name)) ?? [];
+    const rowsForName = byName.get(relatedEntryKey(name)) ?? [];
     for (const row of rowsForName) {
       const notes = ensureRow(row.id);
       if (!notes) continue;
       const linkedNames = parseRelatedPeople(notes.relatedPeople ?? '').filter(
-        (entry) => normalizePersonNameKey(entry) !== targetKey
+        (entry) => relatedEntryKey(entry) !== targetKey
       );
       notes.relatedPeople = formatRelatedPeople(linkedNames);
     }
@@ -4511,8 +4531,8 @@ function synchronizeBidirectionalRelatedPeople({
       let changed = false;
 
       for (let idx = 0; idx < linkedNames.length; idx += 1) {
-        if (normalizePersonNameKey(linkedNames[idx]) === targetPreviousKey) {
-          linkedNames[idx] = targetCurrentFullName;
+        if (relatedEntryKey(linkedNames[idx]) === targetPreviousKey) {
+          linkedNames[idx] = formatRelatedEntry(targetCurrentFullName, relatedEntryRelation(linkedNames[idx]));
           changed = true;
         }
       }
@@ -4882,7 +4902,7 @@ const createPatientSchema = z.object({
   referredBy: z.string().max(160).optional().default(''),
   manualPreference: z.enum(['Non renseigne', 'Droitier', 'Gaucher']).optional().default('Non renseigne'),
   generalRemarks: z.string().max(5000).optional().default(''),
-  relatedPeople: z.string().max(500).optional().default(''),
+  relatedPeople: z.string().max(1000).optional().default(''),
   isDeceased: z.boolean().optional().default(false),
   medicalHistory: z.string().max(5000).optional().default(''),
   consultationNote: z.string().max(30000).optional().default(''),
@@ -4983,7 +5003,7 @@ const updatePatientSchema = z.object({
   referredBy: z.string().max(160).optional(),
   manualPreference: z.enum(['Non renseigne', 'Droitier', 'Gaucher']).optional(),
   generalRemarks: z.string().max(5000).optional(),
-  relatedPeople: z.string().max(500).optional(),
+  relatedPeople: z.string().max(1000).optional(),
   medicalHistory: z.string().max(5000).optional()
 });
 
@@ -8377,6 +8397,7 @@ const { importWebOsteoDatabase } = createWebOsteoImport(db, {
   resolveUserIdFromPractitionerText,
   parseImportedNullableNumber,
   formatRelatedPeople,
+  formatRelatedEntry,
   updatePatientRetentionFields,
   computePatientRetentionDateIso: computePatientRetentionDate,
   syncUserOffices,
