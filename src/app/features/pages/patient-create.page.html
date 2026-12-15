@@ -124,8 +124,9 @@
           @if (selectedRelatedPatients().length > 0) {
             <div class="d-flex flex-wrap gap-2 mb-2">
               @for (person of selectedRelatedPatients(); track person.id) {
-                <span class="badge bg-body-tertiary text-body border related-pill">
+                <span class="badge bg-body-tertiary text-body border related-pill d-flex align-items-center gap-1">
                   {{ person.fullName }}
+                  <input type="text" class="form-control form-control-sm related-relation-input" maxlength="60" placeholder="Lien (ex.&nbsp;: mère)" autocomplete="off" [value]="person.relation ?? ''" [attr.aria-label]="'Lien de parenté avec ' + person.fullName" (input)="setRelatedRelation(person.id, $any($event.target).value)" />
                   <button
                     type="button"
                     class="btn-close ms-2"
