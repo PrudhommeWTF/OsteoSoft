@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [0.4.1-rc.25](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.24...v0.4.1-rc.25) (2026-12-15)
+
+
+### Features
+
+* **reprise WebOsteo:** assistant de réconciliation en 4 étapes (noms illisibles avec téléphone des homonymes, séances, factures et documents de patients supprimés) ([4352680](https://github.com/PrudhommeWTF/OsteoSoft/commit/4352680))
+
 ### [0.4.1-rc.24](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.23...v0.4.1-rc.24) (2026-12-14)
 
 
