@@ -10,6 +10,33 @@ export type AuthUser = {
   mustChangePassword?: boolean;
 };
 
+/** Seconds facteurs disponibles pour un compte à l'étape 2 de la connexion. */
+export type MfaMethods = { totp: boolean; passkey: boolean; recoveryCode: boolean };
+
+/** Réponse de connexion : session ouverte (user) ou second facteur demandé / à activer. */
+export type LoginResponse = {
+  user?: AuthUser;
+  mfaRequired?: boolean;
+  mfaEnrollmentRequired?: boolean;
+  pendingToken?: string;
+  methods?: MfaMethods;
+};
+
+export type MfaPolicy = 'disabled' | 'optional' | 'required';
+
+export type MfaPasskey = { id: number; name: string; createdAt: string; lastUsedAt: string | null };
+
+export type MfaStatus = {
+  policy: MfaPolicy;
+  enabled: boolean;
+  totp: boolean;
+  passkeys: MfaPasskey[];
+  recoveryCodesRemaining: number;
+};
+
+/** Facteur ajouté : codes de secours à la première activation ; user si la session vient de s'ouvrir. */
+export type MfaEnrollResult = { recoveryCodes: string[] | null; user?: AuthUser };
+
 export type OfficeOption = {
   id: number;
   name: string;

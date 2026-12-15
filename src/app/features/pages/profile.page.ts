@@ -7,6 +7,9 @@ import { AuthService } from '../../core/auth.service';
 import { UpdateMyUserProfilePayload } from '../../core/api.types';
 import { ThemeMode, ThemeService } from '../../core/theme.service';
 import { BsTooltipDirective } from '../../core/bs-tooltip.directive';
+import { MfaEnrollResult, MfaStatus } from '../../core/api.types';
+import { MfaEnrollComponent, apiMessage } from '../mfa/mfa-enroll.component';
+import { RecoveryCodesComponent } from '../mfa/recovery-codes.component';
 
 type ProfileTab = 'securite' | 'identite' | 'pro' | 'documents' | 'compta' | 'agenda' | 'consultation' | 'interface';
 
@@ -48,7 +51,7 @@ const PREFERENCES_CONTROL_TABS: Readonly<Record<string, ProfileTab>> = {
 
 @Component({
   selector: 'app-profile-page',
-  imports: [ReactiveFormsModule, BsTooltipDirective],
+  imports: [ReactiveFormsModule, BsTooltipDirective, MfaEnrollComponent, RecoveryCodesComponent],
   templateUrl: './profile.page.html',
   styleUrl: './profile.page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush
@@ -79,6 +82,12 @@ export class ProfilePage {
   readonly isLoading = signal(false);
   readonly isSaving = signal(false);
   readonly isRevokingSessions = signal(false);
+  /** Double authentification : état du compte, codes de secours à montrer une fois, message. */
+  readonly mfaStatus = signal<MfaStatus | null>(null);
+  readonly mfaRecoveryCodes = signal<string[] | null>(null);
+  readonly mfaMessage = signal('');
+  readonly mfaBusy = signal(false);
+  readonly mfaPassword = signal('');
   readonly sessionsMessage = signal('');
   readonly error = signal('');
   readonly success = signal('');
@@ -179,6 +188,53 @@ export class ProfilePage {
       this.activeTab.set('securite');
     }
     void this.load();
+    if (!this.authService.mustChangePassword()) {
+      void this.loadMfa();
+    }
+  }
+
+  async loadMfa(): Promise<void> {
+    try {
+      this.mfaStatus.set(await this.api.getMfaStatus());
+    } catch {
+      this.mfaStatus.set(null);
+    }
+  }
+
+  async onMfaEnrolled(result: MfaEnrollResult): Promise<void> {
+    this.mfaRecoveryCodes.set(result.recoveryCodes);
+    this.mfaPassword.set('');
+    this.mfaMessage.set('Méthode activée. Elle sera demandée à chaque connexion.');
+    await this.loadMfa();
+  }
+
+  /** Retrait d'une méthode ou nouveaux codes : le mot de passe actuel est redemandé. */
+  async mfaSensitive(action: 'remove-totp' | 'regenerate' | number, password: string): Promise<void> {
+    if (!password) {
+      this.mfaMessage.set('Saisissez votre mot de passe actuel pour confirmer.');
+      document.getElementById('mfa-confirm-password')?.focus();
+      return;
+    }
+    this.mfaBusy.set(true);
+    this.mfaMessage.set('');
+    try {
+      if (action === 'regenerate') {
+        this.mfaRecoveryCodes.set(await this.api.regenerateRecoveryCodes(password));
+        this.mfaMessage.set('Nouveaux codes créés : les anciens ne fonctionnent plus.');
+      } else if (action === 'remove-totp') {
+        await this.api.removeTotp(password);
+        this.mfaMessage.set('Application d’authentification retirée.');
+      } else {
+        await this.api.removePasskey(action, password);
+        this.mfaMessage.set('Passkey supprimée.');
+      }
+      this.mfaPassword.set('');
+      await this.loadMfa();
+    } catch (error) {
+      this.mfaMessage.set(apiMessage(error, 'L’opération n’a pas abouti. Réessayez.'));
+    } finally {
+      this.mfaBusy.set(false);
+    }
   }
 
   /** « Déconnecter mes autres sessions » : la session en cours reste ouverte. */

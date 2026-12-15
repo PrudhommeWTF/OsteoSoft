@@ -107,6 +107,56 @@
                 <p class="small mt-2 mb-0" role="status">{{ sessionsMessage() }}</p>
               </div>
             </div>
+            @if (mfaStatus(); as mfa) {
+              <div class="card border-0 shadow-sm mb-4">
+                <div class="card-header bg-body-tertiary py-3">
+                  <h3 class="h5 mb-0">
+                    <i class="fa-solid fa-shield-halved me-2 text-primary" aria-hidden="true"></i>Double authentification
+                  </h3>
+                </div>
+                <div class="card-body">
+                  @if (mfaRecoveryCodes(); as codes) {
+                    <app-recovery-codes [codes]="codes" (done)="mfaRecoveryCodes.set(null)" />
+                  }
+                  @if (mfa.policy === 'disabled') {
+                    <p class="text-secondary small mb-0">La double authentification est désactivée pour ce cabinet.</p>
+                  } @else {
+                    <p class="text-secondary small">
+                      En plus du mot de passe, un second moyen est demandé à la connexion : un code de votre téléphone ou une passkey.
+                      @if (mfa.policy === 'required') { Votre cabinet l’exige. }
+                    </p>
+                    <ul class="list-unstyled mb-3">
+                      <li class="mb-2">
+                        <strong>Application d’authentification :</strong> {{ mfa.totp ? 'active' : 'non configurée' }}
+                        @if (mfa.totp) {
+                          <button type="button" class="btn btn-link btn-sm text-danger" [disabled]="mfaBusy()" (click)="mfaSensitive('remove-totp', mfaPassword())">Retirer</button>
+                        }
+                      </li>
+                      @for (passkey of mfa.passkeys; track passkey.id) {
+                        <li class="mb-2">
+                          <strong>Passkey :</strong> {{ passkey.name }}
+                          <span class="text-secondary small">(ajoutée le {{ passkey.createdAt.slice(0, 10) }})</span>
+                          <button type="button" class="btn btn-link btn-sm text-danger" [disabled]="mfaBusy()" [attr.aria-label]="'Supprimer la passkey ' + passkey.name" (click)="mfaSensitive(passkey.id, mfaPassword())">Supprimer</button>
+                        </li>
+                      }
+                      @if (mfa.enabled) {
+                        <li>
+                          <strong>Codes de secours :</strong> {{ mfa.recoveryCodesRemaining }} restant{{ mfa.recoveryCodesRemaining > 1 ? 's' : '' }}
+                          <button type="button" class="btn btn-link btn-sm" [disabled]="mfaBusy()" (click)="mfaSensitive('regenerate', mfaPassword())">Générer de nouveaux codes</button>
+                        </li>
+                      }
+                    </ul>
+                    <div class="mb-4" style="max-width: 22rem">
+                      <label class="form-label small" for="mfa-confirm-password">Mot de passe actuel (demandé pour ajouter ou retirer une méthode)</label>
+                      <input id="mfa-confirm-password" type="password" class="form-control" autocomplete="current-password" [value]="mfaPassword()" (input)="mfaPassword.set($any($event.target).value)" />
+                    </div>
+                    <h4 class="h6">Ajouter une méthode</h4>
+                    <app-mfa-enroll [showTotp]="!mfa.totp" [password]="mfaPassword()" (enrolled)="onMfaEnrolled($event)" />
+                  }
+                  <p class="small mt-3 mb-0" role="status">{{ mfaMessage() }}</p>
+                </div>
+              </div>
+            }
           }
 
           <!-- TAB: IDENTITÉ -->

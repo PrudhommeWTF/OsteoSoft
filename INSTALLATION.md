@@ -69,6 +69,20 @@ Variables du serveur SMTP de la plateforme, **lues seulement en mode `hosted`** 
 
 Le journal de démarrage indique seulement « configuré » ou « non configuré », jamais les identifiants.
 
+### Double authentification
+
+Chaque utilisateur peut ajouter, depuis Mon profil › Sécurité, une application d'authentification (code à 6 chiffres) et/ou des passkeys ou clés de sécurité. Dix codes de secours sont donnés à la première activation. Dans Paramètres › Équipe et accès, l'administrateur choisit : désactivée, facultative (par défaut) ou obligatoire.
+
+- **Passkeys** : les navigateurs ne les acceptent qu'en HTTPS ou sur `localhost`. Une installation utilisée en `http://` avec une adresse IP du réseau local n'en propose pas ; l'application d'authentification fonctionne partout. En HTTPS, réglez `OSTEOSOFT_PUBLIC_URL` sur l'adresse utilisée par les navigateurs : une passkey est liée au nom de domaine où elle a été créée.
+- **Administrateur qui a tout perdu** (mot de passe et second facteur), sans autre administrateur pour l'aider : sur le serveur, dans le dossier de l'application et avec le même environnement :
+
+  ```bash
+  node server/scripts/reset-admin-access.mjs --identifiant admin
+  # conteneur : docker compose exec osteosoft node server/scripts/reset-admin-access.mjs --identifiant admin
+  ```
+
+  Après confirmation (retaper l'identifiant), le script affiche une seule fois un mot de passe temporaire, supprime les seconds facteurs du compte, ferme ses sessions, l'écrit dans le journal d'audit et prévient l'adresse e-mail du cabinet si l'envoi d'e-mails est configuré.
+
 ### Offre hébergée : création d'un cabinet
 
 > Section réservée à l'exploitant de l'offre hébergée (`OSTEOSOFT_DEPLOYMENT=hosted`). Une installation chez vous utilise l'assistant de premier démarrage.

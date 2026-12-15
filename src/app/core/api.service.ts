@@ -1,3 +1,9 @@
+import type {
+  AuthenticationResponseJSON,
+  PublicKeyCredentialCreationOptionsJSON,
+  PublicKeyCredentialRequestOptionsJSON,
+  RegistrationResponseJSON
+} from '@simplewebauthn/browser';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
@@ -17,6 +23,10 @@ import {
   Appointment,
   AppointmentsPayload,
   AuthUser,
+  LoginResponse,
+  MfaEnrollResult,
+  MfaPolicy,
+  MfaStatus,
   ChangelogEntry,
   CreatePatientDocumentPayload,
   ConsultationRecord,
@@ -135,16 +145,75 @@ export class ApiService {
   private readonly http = inject(HttpClient);
   private readonly baseUrl = environment.apiUrl;
 
-  async login(username: string, password: string, remember: boolean): Promise<AuthUser> {
-    const response = await firstValueFrom(
-      this.http.post<{ user: AuthUser }>(`${this.baseUrl}/auth/login`, {
+  /** Connexion : la session est ouverte (user), ou un second facteur est demandé ou à activer. */
+  async login(username: string, password: string, remember: boolean): Promise<LoginResponse> {
+    return firstValueFrom(
+      this.http.post<LoginResponse>(`${this.baseUrl}/auth/login`, {
         username,
         password,
         remember
       })
     );
+  }
 
-    return response.user;
+  // ----- Double authentification -----
+
+  async verifyMfaCode(pendingToken: string, method: 'totp' | 'recovery', code: string): Promise<AuthUser> {
+    return (await firstValueFrom(this.http.post<{ user: AuthUser }>(`${this.baseUrl}/auth/mfa/verify`, { pendingToken, method, code }))).user;
+  }
+
+  async passkeyLoginOptions(pendingToken: string): Promise<PublicKeyCredentialRequestOptionsJSON> {
+    return firstValueFrom(this.http.post<PublicKeyCredentialRequestOptionsJSON>(`${this.baseUrl}/auth/mfa/passkey/options`, { pendingToken }));
+  }
+
+  async passkeyLoginVerify(pendingToken: string, response: AuthenticationResponseJSON): Promise<AuthUser> {
+    return (await firstValueFrom(this.http.post<{ user: AuthUser }>(`${this.baseUrl}/auth/mfa/passkey/verify`, { pendingToken, response }))).user;
+  }
+
+  async getMfaStatus(): Promise<MfaStatus> {
+    return firstValueFrom(this.http.get<MfaStatus>(`${this.baseUrl}/profile/mfa`));
+  }
+
+  /** pendingToken : activation imposée pendant la connexion (pas encore de session). */
+  /** password : mot de passe actuel, exigé pour ajouter une méthode depuis le profil. */
+  async startTotp(pendingToken?: string, password?: string): Promise<{ secret: string; uri: string; qrDataUrl: string }> {
+    return firstValueFrom(this.http.post<{ secret: string; uri: string; qrDataUrl: string }>(`${this.baseUrl}/profile/mfa/totp/start`, pendingToken ? { pendingToken } : { password }));
+  }
+
+  async confirmTotp(code: string, pendingToken?: string): Promise<MfaEnrollResult> {
+    return firstValueFrom(this.http.post<MfaEnrollResult>(`${this.baseUrl}/profile/mfa/totp/confirm`, pendingToken ? { code, pendingToken } : { code }));
+  }
+
+  async passkeyRegisterOptions(pendingToken?: string, password?: string): Promise<PublicKeyCredentialCreationOptionsJSON> {
+    return firstValueFrom(this.http.post<PublicKeyCredentialCreationOptionsJSON>(`${this.baseUrl}/profile/mfa/passkeys/options`, pendingToken ? { pendingToken } : { password }));
+  }
+
+  async registerPasskey(name: string, response: RegistrationResponseJSON, pendingToken?: string): Promise<MfaEnrollResult> {
+    return firstValueFrom(this.http.post<MfaEnrollResult>(`${this.baseUrl}/profile/mfa/passkeys`, pendingToken ? { name, response, pendingToken } : { name, response }));
+  }
+
+  async removeTotp(password: string): Promise<void> {
+    await firstValueFrom(this.http.post(`${this.baseUrl}/profile/mfa/totp/remove`, { password }));
+  }
+
+  async removePasskey(passkeyId: number, password: string): Promise<void> {
+    await firstValueFrom(this.http.post(`${this.baseUrl}/profile/mfa/passkeys/${passkeyId}/remove`, { password }));
+  }
+
+  async regenerateRecoveryCodes(password: string): Promise<string[]> {
+    return (await firstValueFrom(this.http.post<{ recoveryCodes: string[] }>(`${this.baseUrl}/profile/mfa/recovery-codes`, { password }))).recoveryCodes;
+  }
+
+  async getMfaPolicy(): Promise<MfaPolicy> {
+    return (await firstValueFrom(this.http.get<{ policy: MfaPolicy }>(`${this.baseUrl}/settings/mfa-policy`))).policy;
+  }
+
+  async setMfaPolicy(policy: MfaPolicy): Promise<void> {
+    await firstValueFrom(this.http.put(`${this.baseUrl}/settings/mfa-policy`, { policy }));
+  }
+
+  async resetUserMfa(userId: number, password: string): Promise<void> {
+    await firstValueFrom(this.http.post(`${this.baseUrl}/users/${userId}/mfa/reset`, { password }));
   }
 
   async logout(): Promise<void> {
