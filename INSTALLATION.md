@@ -101,6 +101,36 @@ Le script crée le cabinet et son administrateur (profil super-administrateur). 
 
 Le script refuse de tourner hors mode `hosted`, avec une information manquante ou une adresse invalide, ou si un cabinet existe déjà sur l'instance (rien n'est alors modifié).
 
+## Changer d'installation sans perte : sauvegarde et restauration
+
+Un cabinet passe d'une installation chez lui à l'offre hébergée, ou l'inverse, avec **un seul fichier** : la sauvegarde chiffrée `.osteobackup` (Paramètres → Sauvegardes → sauvegarde chiffrée, avec une phrase de passe d'au moins 12 caractères). Elle contient toutes les données du cabinet et sa clé de chiffrement, protégée par la phrase de passe.
+
+À la restauration, si la sauvegarde vient d'une installation qui a une autre clé, toutes les données chiffrées sont **rechiffrées avec la clé de l'installation qui reçoit**. La clé de cette installation ne change jamais. Si un seul élément ne se rechiffre pas, rien n'est modifié.
+
+Après une restauration, chaque compte reçoit un mot de passe temporaire, affiché une seule fois, à changer à la première connexion. La double authentification de chacun reste active (même application, mêmes codes de secours).
+
+Une sauvegarde `.zip` ne contient pas sa clé : elle ne se restaure que sur l'installation qui l'a produite, ou sur une installation qui a la même clé (`OSTEOSOFT_DATA_KEY`).
+
+### Restaurer chez soi, au premier démarrage
+
+Installez OsteoSoft (options A, B ou C ci-dessous), ouvrez-le depuis la machine qui l'héberge, puis choisissez **Restaurer** sur l'écran d'installation. Déposez le fichier `.osteobackup`, saisissez sa phrase de passe, puis notez les mots de passe temporaires affichés.
+
+Cette restauration n'est possible que sur une installation encore vide. Pour remplacer les données d'une installation en service, utilisez Paramètres → Sauvegardes.
+
+### Offre hébergée : reprendre le cabinet d'un client
+
+> Section réservée à l'exploitant de l'offre hébergée. L'assistant d'installation y reste fermé.
+
+Sur une instance démarrée et encore vide (sans `provision-office.mjs`), copiez le fichier dans le conteneur, puis lancez avec le même environnement que le serveur :
+
+```bash
+docker compose cp cabinet.osteobackup osteosoft:/tmp/cabinet.osteobackup
+docker compose exec -it osteosoft node server/scripts/import-backup.mjs --fichier /tmp/cabinet.osteobackup
+docker compose exec osteosoft rm /tmp/cabinet.osteobackup
+```
+
+Le script demande la phrase de passe (elle ne s'affiche pas), montre un résumé de la sauvegarde (cabinets, nombre de patients, de consultations, comptes…), puis demande de taper `RESTAURER`. Il affiche ensuite une seule fois les mots de passe temporaires des comptes : transmettez-les par un canal sûr. Il refuse de tourner si l'instance contient déjà des données ; une confirmation différente, une mauvaise phrase de passe ou un fichier abîmé ne modifient rien.
+
 ## Option A - Installation locale Node.js
 
 1. Installer les dépendances:

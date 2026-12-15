@@ -8222,6 +8222,48 @@ app.post('/api/setup/restore', setupLimiter, setupBootstrapGuard, async (req, re
   }
 });
 
+/**
+ * Restaure une sauvegarde sur une instance vide, depuis le serveur lui-même
+ * (server/scripts/import-backup.mjs, offre hébergée surtout). Même mécanisme que la
+ * restauration au premier démarrage : rechiffrement avec la clé de l'instance si la sauvegarde
+ * vient d'une autre installation, tout ou rien. `confirm` reçoit un résumé de la sauvegarde et
+ * décide ; s'il répond non, rien n'est écrit.
+ * @param {Buffer} buffer
+ * @param {string} passphrase
+ * @param {(summary: Record<string, any>) => Promise<boolean>} confirm
+ * @returns {Promise<{ imported: false } | { imported: true, tempPasswords: Array<{ userId: number, username: string, tempPassword: string }>, rekeyed: boolean }>}
+ */
+export async function importBackupArchive(buffer, passphrase, confirm) {
+  if (!isInstanceEmpty()) throw new BackupRestoreError(403, INSTANCE_NOT_EMPTY_MESSAGE.replace('Paramètres → Sauvegardes', 'une instance vide'));
+  const { payload, embeddedKey, encrypted } = await readBackupArchive(buffer, passphrase);
+  const data = payload.data ?? {};
+  const count = (/** @type {string} */ key) => (Array.isArray(data[key]) ? data[key].length : 0);
+  const summary = {
+    createdAt: payload.manifest?.createdAt ?? payload.meta?.createdAt ?? null,
+    appVersion: payload.manifest?.appVersion ?? payload.meta?.appVersion ?? null,
+    encrypted,
+    otherKey: Boolean(embeddedKey) && embeddedKey !== dataKey.toString('base64'),
+    offices: Array.isArray(data.offices) ? data.offices.map((/** @type {any} */ row) => String(row?.name ?? '')) : null,
+    users: Array.isArray(data.users) ? data.users.map((/** @type {any} */ row) => String(row?.username ?? '')) : [],
+    patients: count('patients'),
+    consultations: count('consultations'),
+    appointments: count('appointments'),
+    invoices: count('invoices'),
+    documents: count('patientDocuments')
+  };
+  if (!(await confirm(summary))) return { imported: false };
+  const { tempPasswords, rekeyed } = await restoreBackupPayload(payload, {
+    sourceKeyBase64: embeddedKey,
+    refuseForeignKey: true,
+    beforeWrite: () => {
+      if (!isInstanceEmpty()) throw new BackupRestoreError(403, 'L\'instance n\'est plus vide : rien n\'a été modifié.');
+    }
+  });
+  sessions.revokeAll();
+  writeAuditLog(null, 'RESTORE', 'backup-import', null, { encrypted, rekeyed, source: 'script' });
+  return { imported: true, tempPasswords, rekeyed };
+}
+
 app.post('/api/setup/demo', setupLimiter, setupBootstrapGuard, async (_req, res) => {
   // L'instance de démonstration ouvre un compte admin/admin : jamais dans l'offre hébergée.
   if (deployment === 'hosted') {
