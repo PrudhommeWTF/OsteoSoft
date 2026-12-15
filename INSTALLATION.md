@@ -111,6 +111,19 @@ Après une restauration, chaque compte reçoit un mot de passe temporaire, affic
 
 Une sauvegarde `.zip` ne contient pas sa clé : elle ne se restaure que sur l'installation qui l'a produite, ou sur une installation qui a la même clé (`OSTEOSOFT_DATA_KEY`).
 
+### Taille des sauvegardes
+
+La création d'une sauvegarde n'a pas de limite de taille. Pour la **restaurer**, une installation accepte par défaut jusqu'à 128 Mo de données (documents compris), dont 100 Mo de documents : c'est ce qui tient dans un conteneur de 2 Go de mémoire. Une sauvegarde plus grosse est refusée sans rien modifier, avec un message qui indique sa taille et le réglage à relever.
+
+| Variable | Défaut | Rôle |
+|---|---|---|
+| `MAX_BACKUP_RESTORE_PAYLOAD_BYTES` | `134217728` (128 Mo) | taille des données de la sauvegarde, documents compris |
+| `MAX_BACKUP_DOCUMENT_PAYLOAD_BYTES` | `104857600` (100 Mo) | taille des documents patients de la sauvegarde |
+| `API_LARGE_BODY_LIMIT` | `200mb` | taille d'un envoi depuis le navigateur (le fichier, plus un tiers) |
+| `MAX_BACKUP_PATIENTS`, `MAX_BACKUP_CONSULTATIONS`, … | voir `server/lib/backup.mjs` | nombre de lignes par type de donnée |
+
+La restauration se fait en mémoire. Comptez environ **10 fois** la taille des données en mémoire vive, et **4 fois** en mémoire JavaScript de Node, qui vaut par défaut le quart de la mémoire de la machine. Pour restaurer 300 Mo de données, par exemple : 4 Go de mémoire, `MAX_BACKUP_RESTORE_PAYLOAD_BYTES=314572800`, `MAX_BACKUP_DOCUMENT_PAYLOAD_BYTES=314572800`, `API_LARGE_BODY_LIMIT=600mb` et `NODE_OPTIONS=--max-old-space-size=1536` ; cette dernière se règle dans l'environnement du service (le fichier `.env` est lu trop tard pour elle), puis redémarrer le service. Le script `import-backup.mjs` utilise les mêmes réglages : il suffit de les lui passer dans son environnement.
+
 ### Quitter l'offre hébergée : « Télécharger mon cabinet »
 
 Dans l'offre hébergée, l'administrateur du cabinet trouve dans Paramètres → Sauvegardes le bouton **Télécharger mon cabinet**. Il confirme avec son mot de passe, choisit une phrase de passe (au moins 12 caractères), et reçoit le fichier `.osteobackup` de tout le cabinet. Le téléchargement est noté dans le journal d'audit. Il se restaure ensuite chez soi comme ci-dessous.

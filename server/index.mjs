@@ -7745,7 +7745,7 @@ app.get('/api/data-management/backup', heavyOperationLimiter, authMiddleware, re
 
   const zip = new JSZip();
   zip.file('manifest.json', JSON.stringify(snapshot.manifest, null, 2));
-  zip.file('data.json', JSON.stringify(snapshot.data, null, 2));
+  zip.file('data.json', JSON.stringify(snapshot.data));
   zip.file('meta.json', JSON.stringify(snapshot.meta, null, 2));
 
   const archive = await zip.generateAsync({
@@ -7775,7 +7775,7 @@ app.get('/api/data-management/backup', heavyOperationLimiter, authMiddleware, re
 async function buildEncryptedBackupArchive(snapshot, passphrase) {
   const zip = new JSZip();
   zip.file('manifest.json', JSON.stringify(snapshot.manifest, null, 2));
-  zip.file('data.json', JSON.stringify(snapshot.data, null, 2));
+  zip.file('data.json', JSON.stringify(snapshot.data));
   zip.file('meta.json', JSON.stringify(snapshot.meta, null, 2));
   zip.file('key.json', JSON.stringify({ dataKey: dataKey.toString('base64') }));
   const archive = await zip.generateAsync({ type: 'nodebuffer', compression: 'DEFLATE', compressionOptions: { level: 9 } });
@@ -7848,6 +7848,17 @@ app.post('/api/data-management/office-download', heavyOperationLimiter, authMidd
   return sendEncryptedBackup(res, encrypted, 'mon-cabinet-osteosoft');
 });
 
+/**
+ * Archive envoyée en base64 dans le corps de la requête, décodée, puis retirée du corps : la
+ * chaîne base64 (un tiers plus grosse que l'archive) peut être libérée pendant la restauration.
+ * @param {import('express').Request} req
+ */
+function takeUploadedArchive(req) {
+  const archive = Buffer.from(String(req.body?.archiveBase64 ?? '').trim(), 'base64');
+  if (req.body) req.body.archiveBase64 = null;
+  return archive;
+}
+
 /** Erreur de restauration, avec le code HTTP à renvoyer. */
 class BackupRestoreError extends Error {
   /** @param {number} statusCode @param {string} message */
@@ -7888,6 +7899,9 @@ async function readBackupArchive(buffer, passphrase) {
   const manifestText = await zip.file('manifest.json')?.async('string');
   const metaText = await zip.file('meta.json')?.async('string');
   const keyText = encrypted ? await zip.file('key.json')?.async('string') : null;
+  // L'archive n'est plus utile une fois lue : libérable pendant la suite de la restauration.
+  zip = null;
+  zipBuffer = buffer = Buffer.alloc(0);
   let embeddedKey = null;
   if (keyText) {
     try { embeddedKey = String(JSON.parse(keyText)?.dataKey ?? '') || null; } catch { embeddedKey = null; }
@@ -7990,13 +8004,12 @@ app.post('/api/data-management/restore/encrypted', heavyOperationLimiter, authMi
   }
 
   const passphrase = String(req.body?.passphrase ?? '');
-  const archiveBase64 = String(req.body?.archiveBase64 ?? '').trim();
-  if (!archiveBase64) {
+  const archive = takeUploadedArchive(req);
+  if (!archive.length) {
     return res.status(400).json({ message: 'Archive chiffrée manquante.' });
   }
 
   try {
-    const archive = Buffer.from(archiveBase64, 'base64');
     if (!isEncryptedBackupArchive(archive)) {
       return res.status(400).json({ message: 'Archive chiffrée invalide (format non reconnu)' });
     }
@@ -8244,12 +8257,12 @@ app.post('/api/setup/restore', setupLimiter, setupBootstrapGuard, async (req, re
     return res.status(403).json({ message: INSTANCE_NOT_EMPTY_MESSAGE });
   }
 
-  const archiveBase64 = String(req.body?.archiveBase64 ?? '').trim();
-  if (!archiveBase64) {
+  const archive = takeUploadedArchive(req);
+  if (!archive.length) {
     return res.status(400).json({ message: 'Choisissez le fichier de sauvegarde à restaurer.' });
   }
   try {
-    const { payload, embeddedKey, encrypted } = await readBackupArchive(Buffer.from(archiveBase64, 'base64'), String(req.body?.passphrase ?? ''));
+    const { payload, embeddedKey, encrypted } = await readBackupArchive(archive, String(req.body?.passphrase ?? ''));
     const { tempPasswords, rekeyed } = await restoreBackupPayload(payload, {
       sourceKeyBase64: embeddedKey,
       refuseForeignKey: true,

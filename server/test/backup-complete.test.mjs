@@ -4,9 +4,10 @@
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import JSZip from 'jszip';
 
-import { startTestServer, setupCleanInstance, downloadBackup, openTestDb, decryptField } from './helpers/harness.mjs';
+import { startTestServer, setupCleanInstance, createClient, downloadBackup, openTestDb, decryptField } from './helpers/harness.mjs';
 import { BACKUP_WHOLE_TABLES, computeBackupDataSha256 } from '../lib/backup.mjs';
 import { SEED_PATIENT, changeTemporaryPassword } from './helpers/backup-seed.mjs';
 import { legacyFixture } from './helpers/backup-tools.mjs';
@@ -153,6 +154,43 @@ describe('Sauvegardes d\'avant la double authentification', () => {
       const restore = await client.post('/api/data-management/restore', { manifest, data });
       assert.equal(restore.status, 400);
       assert.match(restore.body.message, /checksum/);
+    } finally {
+      await server.stop();
+    }
+  });
+});
+
+describe('Taille des sauvegardes', () => {
+  test('l\'empreinte calculée en un passage est identique à l\'empreinte historique', async () => {
+    const historical = (data) => {
+      const sort = (value) => (Array.isArray(value) ? value.map(sort)
+        : value && typeof value === 'object'
+          ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a.localeCompare(b)).map(([key, nested]) => [key, sort(nested)]))
+          : value);
+      return createHash('sha256').update(JSON.stringify(sort(data))).digest('hex');
+    };
+    const cases = [
+      {}, [], null, 'é', { b: 1, a: [1, undefined, () => 1, NaN, Infinity, null, { z: undefined, y: 'x' }] },
+      { 10: 'a', 2: 'b', a: 'c', B: 'd', b: 'e', _: 'f', 'É': 'g', '01': 'h' },
+      { buffer: Buffer.from('abc'), date: new Date(0), text: '\ud800\n"\\' },
+      { rows: Array.from({ length: 3000 }, (_, i) => ({ id: i, text: 'x'.repeat(i % 900), nested: { k: [i, String(i)] } })) }
+    ];
+    for (const value of cases) assert.equal(computeBackupDataSha256(value), historical(value));
+    const { zip } = legacyFixture();
+    const archive = await JSZip.loadAsync(zip);
+    const manifest = JSON.parse(await archive.file('manifest.json').async('string'));
+    const data = JSON.parse(await archive.file('data.json').async('string'));
+    assert.equal(computeBackupDataSha256(data), manifest.dataSha256, 'les sauvegardes existantes gardent leur empreinte');
+  });
+
+  test('sauvegarde au-delà de la limite : refus qui nomme le réglage, rien de modifié', async () => {
+    const { info, zip } = legacyFixture();
+    const server = await startTestServer({ dataKey: info.dataKey, env: { MAX_BACKUP_RESTORE_PAYLOAD_BYTES: '1000' } });
+    try {
+      const response = await createClient(server.baseUrl).post('/api/setup/restore', { archiveBase64: zip.toString('base64') });
+      assert.equal(response.status, 400);
+      assert.match(response.body.message, /trop volumineuse.*MAX_BACKUP_RESTORE_PAYLOAD_BYTES/);
+      assert.equal((await (await fetch(`${server.baseUrl}/api/setup/status`)).json()).requiresSetup, true);
     } finally {
       await server.stop();
     }

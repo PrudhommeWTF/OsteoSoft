@@ -112,8 +112,13 @@ const envLimit = (name, fallback) => Number(process.env[name] ?? fallback);
 
 export const BACKUP_MANIFEST_FORMAT = 'osteosoft-backup';
 export const BACKUP_MANIFEST_VERSION = 1;
-export const MAX_BACKUP_RESTORE_PAYLOAD_BYTES = Number(process.env.MAX_BACKUP_RESTORE_PAYLOAD_BYTES ?? 35 * 1024 * 1024);
-export const MAX_BACKUP_DOCUMENT_PAYLOAD_BYTES = Number(process.env.MAX_BACKUP_DOCUMENT_PAYLOAD_BYTES ?? 20 * 1024 * 1024);
+// Taille maximale d'une sauvegarde à restaurer (données en JSON compact, documents compris) et de
+// ses documents. La restauration se fait en mémoire : il faut compter environ 10 fois cette taille
+// en mémoire vive et 4 fois en mémoire JavaScript (Node). Les valeurs par défaut tiennent dans un
+// conteneur de 2 Go (mémoire JavaScript d'environ 512 Mo) ; voir INSTALLATION.md pour les relever.
+export const MAX_BACKUP_RESTORE_PAYLOAD_BYTES = Number(process.env.MAX_BACKUP_RESTORE_PAYLOAD_BYTES ?? 128 * 1024 * 1024);
+export const MAX_BACKUP_DOCUMENT_PAYLOAD_BYTES = Number(process.env.MAX_BACKUP_DOCUMENT_PAYLOAD_BYTES ?? 100 * 1024 * 1024);
+const toMiB = (/** @type {number} */ bytes) => Math.ceil(bytes / (1024 * 1024));
 export const BACKUP_COLLECTION_LIMITS = {
   accessProfiles: Number(process.env.MAX_BACKUP_ACCESS_PROFILES ?? 200),
   users: Number(process.env.MAX_BACKUP_USERS ?? 500),
@@ -179,30 +184,68 @@ export function parseMajorVersion(version) {
  * @returns {string}
  */
 export function computeBackupDataSha256(data) {
-  /**
-   * @param {any} value
-   * @returns {any}
-   */
-  const normalizeForStableHash = (value) => {
-    if (Array.isArray(value)) {
-      return value.map((/** @type {any} */ item) => normalizeForStableHash(item));
-    }
+  return digestBackupData(data).sha256;
+}
 
-    if (value && typeof value === 'object') {
-      const sortedEntries = Object.entries(value)
-        .sort(([left], [right]) => left.localeCompare(right))
-        .map(([key, nestedValue]) => [key, normalizeForStableHash(nestedValue)]);
-      return Object.fromEntries(sortedEntries);
+/**
+ * Empreinte stable et taille en JSON compact des données d'une sauvegarde, en un seul passage.
+ * Produit exactement l'empreinte historique (clés triées par localeCompare, puis JSON.stringify),
+ * mais sans copier les données ni construire une chaîne de toute la sauvegarde : la mémoire
+ * reste proportionnelle à la plus grande valeur, pas à la sauvegarde entière.
+ * @param {any} data
+ * @returns {{ sha256: string, bytes: number }}
+ */
+export function digestBackupData(data) {
+  const hash = crypto.createHash('sha256');
+  let bytes = 0;
+  let pending = '';
+  /** @param {string} text */
+  const write = (text) => {
+    pending += text;
+    if (pending.length >= 1 << 20) {
+      hash.update(pending);
+      bytes += Buffer.byteLength(pending, 'utf8');
+      pending = '';
     }
-
-    return value;
   };
-
-  const stableData = normalizeForStableHash(data);
-  return crypto
-    .createHash('sha256')
-    .update(JSON.stringify(stableData))
-    .digest('hex');
+  /** Valeurs que JSON.stringify omet dans un objet (et écrit null dans un tableau). @param {any} value */
+  const isOmitted = (value) => value === undefined || typeof value === 'function' || typeof value === 'symbol';
+  /** @param {any} value */
+  const emit = (value) => {
+    if (Array.isArray(value)) {
+      write('[');
+      value.forEach((item, index) => {
+        if (index > 0) write(',');
+        if (isOmitted(item)) write('null'); else emit(item);
+      });
+      write(']');
+      return;
+    }
+    if (value && typeof value === 'object') {
+      // Même ordre que l'ancien Object.fromEntries(entrées triées) : les clés numériques
+      // passent devant, dans l'ordre croissant, comme le fait JavaScript.
+      const sortedKeys = Object.keys(value).sort((left, right) => left.localeCompare(right));
+      const orderedKeys = Object.keys(Object.fromEntries(sortedKeys.map((key) => [key, 0])));
+      write('{');
+      let first = true;
+      for (const key of orderedKeys) {
+        const nested = value[key];
+        if (isOmitted(nested)) continue;
+        if (!first) write(',');
+        first = false;
+        write(JSON.stringify(key));
+        write(':');
+        emit(nested);
+      }
+      write('}');
+      return;
+    }
+    write(JSON.stringify(value));
+  };
+  emit(data);
+  hash.update(pending);
+  bytes += Buffer.byteLength(pending, 'utf8');
+  return { sha256: hash.digest('hex'), bytes };
 }
 
 /**
@@ -446,9 +489,11 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex 
       throw new Error('Format de sauvegarde invalide');
     }
 
-    const payloadSizeBytes = Buffer.byteLength(JSON.stringify(data), 'utf8');
+    const digest = digestBackupData(data);
+    const payloadSizeBytes = digest.bytes;
     if (payloadSizeBytes > MAX_BACKUP_RESTORE_PAYLOAD_BYTES) {
-      throw new Error('Sauvegarde trop volumineuse pour restauration');
+      throw new Error(`Sauvegarde trop volumineuse pour cette installation (${toMiB(payloadSizeBytes)} Mo, limite ${toMiB(MAX_BACKUP_RESTORE_PAYLOAD_BYTES)} Mo). `
+        + 'Rien n\'a été modifié. Relevez MAX_BACKUP_RESTORE_PAYLOAD_BYTES (voir INSTALLATION.md, « Taille des sauvegardes »).');
     }
 
     for (const [collectionKey, maxItems] of Object.entries(BACKUP_COLLECTION_LIMITS)) {
@@ -458,7 +503,8 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex 
       }
 
       if (rows.length > maxItems) {
-        throw new Error(`Sauvegarde invalide: volume excessif pour ${collectionKey}`);
+        throw new Error(`Sauvegarde invalide: volume excessif pour ${collectionKey} (${rows.length}, limite ${maxItems}). `
+          + 'Voir les limites MAX_BACKUP_* dans INSTALLATION.md, « Taille des sauvegardes ».');
       }
     }
 
@@ -468,7 +514,8 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex 
         0
       );
       if (documentsPayloadBytes > MAX_BACKUP_DOCUMENT_PAYLOAD_BYTES) {
-        throw new Error('Sauvegarde invalide: volume de documents excessif');
+        throw new Error(`Sauvegarde invalide: volume de documents excessif (${toMiB(documentsPayloadBytes)} Mo, limite ${toMiB(MAX_BACKUP_DOCUMENT_PAYLOAD_BYTES)} Mo). `
+          + 'Rien n\'a été modifié. Relevez MAX_BACKUP_DOCUMENT_PAYLOAD_BYTES (voir INSTALLATION.md, « Taille des sauvegardes »).');
       }
     }
 
@@ -486,10 +533,9 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex 
       }
 
       const expectedChecksum = String(manifest.dataSha256 ?? '').toLowerCase();
-      const actualChecksum = computeBackupDataSha256(data);
-      const legacyChecksum = computeBackupDataSha256Legacy(data);
+      // L'empreinte historique (sans tri) n'est calculée que si l'empreinte stable ne correspond pas.
       const isChecksumValid = expectedChecksum
-        && (expectedChecksum === actualChecksum || expectedChecksum === legacyChecksum);
+        && (expectedChecksum === digest.sha256 || expectedChecksum === computeBackupDataSha256Legacy(data));
 
       if (!isChecksumValid) {
         throw new Error('Integrite de la sauvegarde invalide (checksum)');
