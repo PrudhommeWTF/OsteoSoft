@@ -113,7 +113,8 @@ import {
   CancelAppointmentPayload,
   SystemUpdateInfo,
   SystemUpdateStatus,
-  UpdateChannel
+  UpdateChannel,
+  PatientDuplicateGroup
 } from './api.types';
 
 export interface Microsoft365Settings { clientId: string; tenantId: string; }
@@ -271,6 +272,15 @@ export class ApiService {
     return firstValueFrom(
       this.http.post<DataCleanupApplyResult>(`${this.baseUrl}/data-management/cleanup/apply`, payload)
     );
+  }
+
+  async getPatientDuplicates(): Promise<PatientDuplicateGroup[]> {
+    const response = await firstValueFrom(this.http.get<{ groups: PatientDuplicateGroup[] }>(`${this.baseUrl}/data-management/duplicates`));
+    return response.groups;
+  }
+
+  async mergePatientDuplicates(keepId: number, mergeIds: number[]): Promise<void> {
+    await firstValueFrom(this.http.post<void>(`${this.baseUrl}/data-management/duplicates/merge`, { keepId, mergeIds }));
   }
 
   async me(): Promise<AuthUser> {

@@ -48,6 +48,7 @@ import { createWebosteoReconciliation } from './lib/webosteo-reconciliation.mjs'
 import { createPrimaryDoctorDirectory } from './lib/primary-doctor-directory.mjs';
 import { createPatientSearch, parsePatientSearchFilters } from './lib/patient-search.mjs';
 import { createPatientRelations, parseRelatedPeople } from './lib/patient-relations.mjs';
+import { findDuplicateGroups } from './lib/patient-duplicates.mjs';
 import {
   PATIENT_IMPORT_COLUMNS,
   detectCsvDelimiter,
@@ -7103,6 +7104,87 @@ app.post('/api/data-management/cleanup/apply', authMiddleware, requirePermission
   const allowedOfficeIds = getDataManagementScopedOfficeIds(req.userAccess);
   const updatedCount = applyDataCleanupChanges(kind, changes, allowedOfficeIds, req.user.sub);
   return res.json({ kind, updatedCount });
+});
+
+// Doublons de fiches patients : même prénom et même date de naissance, nom et ville proches.
+app.get('/api/data-management/duplicates', authMiddleware, requirePermission('manage-data-cleanup'), (req, res) => {
+  const officeIds = getDataManagementScopedOfficeIds(req.userAccess);
+  if (officeIds.length === 0) return res.json({ groups: [] });
+  const rows = db.prepare(
+    `SELECT p.id, p.office_id, p.cipher_full_name, p.cipher_phone, p.cipher_medical_notes, p.sex, p.birth_date,
+            p.last_visit, p.created_at, (SELECT COUNT(*) FROM consultations c WHERE c.patient_id = p.id) AS consultation_count
+     FROM patients p
+     WHERE p.is_deleted = 0 AND p.office_id IN (${officeIds.map(() => '?').join(', ')})`
+  ).all(...officeIds);
+  const people = new Map(rows.map((row) => {
+    const fullName = decryptSensitiveField(row.cipher_full_name);
+    const notes = parsePatientNotesFromCipher(row.cipher_medical_notes);
+    const { lastName, firstName } = splitPatientName(fullName, notes);
+    const phone = decryptSensitiveField(row.cipher_phone);
+    return [row.id, {
+      id: row.id, officeId: row.office_id, fullName, lastName, firstName,
+      birthDate: row.birth_date ?? '',
+      sex: row.sex === 'F' ? 'Femme' : row.sex === 'M' ? 'Homme' : 'Non renseigne',
+      city: String(notes.city ?? '').trim(), postalCode: String(notes.postalCode ?? '').trim(),
+      mobilePhone: notes.mobilePhone ?? (phone !== 'Non renseigne' ? phone : ''), email: notes.email ?? '',
+      consultationCount: Number(row.consultation_count ?? 0),
+      lastVisit: row.last_visit ? formatDateFr(row.last_visit) : '',
+      createdAt: row.created_at ? formatDateFr(row.created_at) : ''
+    }];
+  }));
+  const groups = findDuplicateGroups([...people.values()])
+    .map(({ ids, missingCity }) => ({ missingCity, patients: ids.map((id) => { const { officeId, ...person } = people.get(id); return person; }) }))
+    .sort((a, b) => a.patients[0].fullName.localeCompare(b.patients[0].fullName, 'fr', { sensitivity: 'base' }));
+  return res.json({ groups });
+});
+
+// Fusion : séances, rendez-vous, factures, documents, avoirs et liens de parenté des autres fiches
+// passent sur la fiche gardée ; les autres fiches sont retirées (conservées en base, tracées).
+// Les champs de la fiche gardée ont été choisis et enregistrés juste avant (PUT /api/patients/:id).
+app.post('/api/data-management/duplicates/merge', authMiddleware, requirePermission('manage-data-cleanup'), (req, res) => {
+  const keepId = Number(req.body?.keepId);
+  const mergeIds = [...new Set((Array.isArray(req.body?.mergeIds) ? req.body.mergeIds : []).map(Number))];
+  if (!Number.isInteger(keepId) || keepId <= 0 || mergeIds.length === 0 || mergeIds.length > 20
+    || mergeIds.some((id) => !Number.isInteger(id) || id <= 0 || id === keepId)) {
+    return res.status(400).json({ message: 'Fiches à fusionner invalides' });
+  }
+  const officeIds = new Set(getDataManagementScopedOfficeIds(req.userAccess));
+  const ids = [keepId, ...mergeIds];
+  const rows = db.prepare(`SELECT id, office_id, last_visit FROM patients WHERE is_deleted = 0 AND id IN (${ids.map(() => '?').join(', ')})`).all(...ids);
+  if (rows.length !== ids.length || rows.some((row) => !officeIds.has(row.office_id))) {
+    return res.status(404).json({ message: 'Fiche introuvable ou hors de vos cabinets' });
+  }
+  if (new Set(rows.map((row) => row.office_id)).size > 1) {
+    return res.status(400).json({ message: 'Les fiches à fusionner doivent appartenir au même cabinet' });
+  }
+  if (ids.some((id) => isPatientProcessingRestricted(id))) {
+    return res.status(409).json({ message: PROCESSING_RESTRICTED_MESSAGE });
+  }
+
+  const placeholders = mergeIds.map(() => '?').join(', ');
+  const lastVisit = rows.map((row) => row.last_visit).filter(Boolean).sort().pop();
+  db.transaction(() => {
+    for (const table of ['consultations', 'appointments', 'invoices', 'patient_documents', 'patient_payment_credits']) {
+      db.prepare(`UPDATE ${table} SET patient_id = ? WHERE patient_id IN (${placeholders})`).run(keepId, ...mergeIds);
+    }
+    // Liens de parenté : repris sur la fiche gardée, sauf ceux entre les fiches fusionnées et ceux qu'elle a déjà.
+    db.prepare(
+      `INSERT OR IGNORE INTO patient_relations (patient_id, related_patient_id, relation_cipher)
+       SELECT ?, related_patient_id, relation_cipher FROM patient_relations
+       WHERE patient_id IN (${placeholders}) AND related_patient_id <> ? AND related_patient_id NOT IN (${placeholders})`
+    ).run(keepId, ...mergeIds, keepId, ...mergeIds);
+    db.prepare(
+      `INSERT OR IGNORE INTO patient_relations (patient_id, related_patient_id, relation_cipher)
+       SELECT patient_id, ?, relation_cipher FROM patient_relations
+       WHERE related_patient_id IN (${placeholders}) AND patient_id <> ? AND patient_id NOT IN (${placeholders})`
+    ).run(keepId, ...mergeIds, keepId, ...mergeIds);
+    db.prepare(`DELETE FROM patient_relations WHERE patient_id IN (${placeholders}) OR related_patient_id IN (${placeholders})`).run(...mergeIds, ...mergeIds);
+    db.prepare(`UPDATE patients SET is_deleted = 1, updated_at = CURRENT_TIMESTAMP WHERE id IN (${placeholders})`).run(...mergeIds);
+    if (lastVisit) updatePatientRetentionFields(keepId, lastVisit);
+  })();
+
+  writeAuditLog(req.user.sub, 'UPDATE', 'patient', keepId, { action: 'merge-duplicates', mergedPatientIds: mergeIds });
+  return res.json({ keepId, mergedIds: mergeIds });
 });
 
 app.get('/api/data-management/retention-status', authMiddleware, requirePermission('manage-data-rgpd'), (req, res) => {

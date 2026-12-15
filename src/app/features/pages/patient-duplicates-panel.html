@@ -1,0 +1,153 @@
+<p class="settings-card-copy mb-3">
+  Fiches qui semblent décrire la même personne&nbsp;: même cabinet, même prénom et même date de naissance,
+  avec un nom de famille et une ville presque identiques (espaces, tirets, accents, lettre doublée, faute de frappe).
+  Comparez-les, ouvrez-les au besoin, puis fusionnez-les ou laissez-les telles quelles.
+</p>
+
+<div class="d-flex flex-wrap gap-2 mb-3">
+  <button type="button" class="btn btn-outline-secondary" [disabled]="isLoading()" (click)="load()">
+    <i class="fa-solid fa-rotate me-1" aria-hidden="true"></i>Relancer la recherche
+  </button>
+</div>
+
+@if (error()) {
+  <div class="alert alert-danger py-2" role="alert">{{ error() }}</div>
+}
+@if (success()) {
+  <div class="alert alert-success py-2" role="status">{{ success() }}</div>
+}
+
+@if (isLoading()) {
+  <p class="small text-secondary mb-0" role="status"><i class="fa-solid fa-circle-notch fa-spin me-1" aria-hidden="true"></i>Recherche des doublons…</p>
+} @else if (groups().length === 0) {
+  <p class="small text-secondary mb-0">Aucun doublon trouvé parmi les fiches patients.</p>
+} @else {
+  <p class="small text-secondary mb-3 tabular-nums">{{ groups().length }} groupe{{ groups().length > 1 ? 's' : '' }} de fiches à vérifier</p>
+
+  @for (group of groups(); track groupKey(group)) {
+    @let merge = merges()[groupKey(group)];
+    <section class="border rounded-3 p-3 mb-3" [attr.aria-label]="'Doublon : ' + group.patients[0].fullName">
+      <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+        <h4 class="h6 mb-0">
+          {{ group.patients[0].firstName }}, né{{ group.patients[0].sex === 'Femme' ? 'e' : '' }} le {{ group.patients[0].birthDate | date: 'dd/MM/yyyy' }}
+          · {{ group.patients.length }} fiches
+        </h4>
+        @if (group.missingCity) {
+          <span class="badge text-bg-warning fw-normal">Ville manquante&nbsp;: à vérifier</span>
+        }
+      </div>
+
+      <div class="table-responsive">
+        <table class="table table-sm align-middle mb-2 dup-table">
+          <thead>
+            <tr>
+              <th scope="col"><span class="visually-hidden">Champ</span></th>
+              @for (p of group.patients; track p.id) {
+                <th scope="col">
+                  <a [routerLink]="['/patients', p.id]" target="_blank" rel="noopener">
+                    {{ p.fullName }}<i class="fa-solid fa-arrow-up-right-from-square ms-1 small" aria-hidden="true"></i><span class="visually-hidden"> (ouvre la fiche dans un nouvel onglet)</span>
+                  </a>
+                </th>
+              }
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of rows; track row.label) {
+              <tr [class.dup-differs]="differs(group, row.value)">
+                <th scope="row">{{ row.label }}</th>
+                @for (p of group.patients; track p.id) {
+                  <td class="tabular-nums">{{ row.value(p) || '—' }}</td>
+                }
+              </tr>
+            }
+            @if (merge && merge.details.length) {
+              <tr>
+                <th scope="row">Fiche à garder</th>
+                @for (p of group.patients; track p.id) {
+                  <td>
+                    <div class="form-check">
+                      <input class="form-check-input" type="radio" [name]="'keep-' + groupKey(group)" [id]="'keep-' + p.id"
+                        [checked]="merge.keepId === p.id" (change)="setKeep(group, p.id)">
+                      <label class="form-check-label" [for]="'keep-' + p.id">Garder</label>
+                    </div>
+                  </td>
+                }
+              </tr>
+              <tr>
+                <th scope="row">Fusionner</th>
+                @for (p of group.patients; track p.id) {
+                  <td>
+                    <div class="form-check">
+                      <input class="form-check-input" type="checkbox" [id]="'include-' + p.id"
+                        [checked]="merge.included.includes(p.id)" [disabled]="merge.keepId === p.id"
+                        (change)="toggleIncluded(group, p.id, $any($event.target).checked)">
+                      <label class="form-check-label" [for]="'include-' + p.id">Inclure</label>
+                    </div>
+                  </td>
+                }
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+
+      @if (!merge) {
+        <div class="d-flex flex-wrap gap-2">
+          <button type="button" class="btn btn-primary btn-sm" (click)="startMerge(group)">Fusionner…</button>
+          <button type="button" class="btn btn-outline-secondary btn-sm" (click)="leave(group)">Laisser tel quel</button>
+        </div>
+      } @else if (!merge.details.length) {
+        @if (merge.error) {
+          <div class="alert alert-danger py-2" role="alert">{{ merge.error }}</div>
+          <button type="button" class="btn btn-outline-secondary btn-sm" (click)="cancelMerge(group)">Annuler</button>
+        } @else {
+          <p class="small text-secondary mb-0" role="status"><i class="fa-solid fa-circle-notch fa-spin me-1" aria-hidden="true"></i>Ouverture des fiches…</p>
+        }
+      } @else {
+        @let conflicts = this.conflicts(merge);
+        @let texts = joinedTexts(merge);
+        @if (conflicts.length) {
+          <p class="small mb-2">Ces informations diffèrent d’une fiche à l’autre&nbsp;: choisissez celle à garder. Les champs vides de la fiche gardée sont complétés avec ceux des autres.</p>
+          @for (conflict of conflicts; track conflict.key) {
+            <fieldset class="mb-2">
+              <legend class="small fw-semibold mb-1">{{ conflict.label }}</legend>
+              @for (option of conflict.options; track option.patientId) {
+                <div class="form-check form-check-inline">
+                  <input class="form-check-input" type="radio" [name]="groupKey(group) + '-' + conflict.key" [id]="groupKey(group) + '-' + conflict.key + '-' + option.patientId"
+                    [checked]="merge.choices[conflict.key] === option.patientId" (change)="choose(group, conflict.key, option.patientId)">
+                  <label class="form-check-label" [for]="groupKey(group) + '-' + conflict.key + '-' + option.patientId">
+                    {{ conflict.key === 'birthDate' ? (option.value | date: 'dd/MM/yyyy') : option.value }}
+                    <span class="text-secondary small">({{ patientName(merge, option.patientId) }})</span>
+                  </label>
+                </div>
+              }
+            </fieldset>
+          }
+        } @else {
+          <p class="small mb-2">Aucune information ne se contredit&nbsp;: les champs vides de la fiche gardée sont complétés avec ceux des autres.</p>
+        }
+        @for (text of texts; track text.label) {
+          <p class="small mb-1" [class.text-danger]="text.tooLong">
+            <strong>{{ text.label }}</strong>&nbsp;: les textes des fiches seront mis bout à bout.
+            @if (text.tooLong) { Le résultat est trop long&nbsp;: raccourcissez-le d’abord dans l’une des fiches. }
+          </p>
+        }
+        <p class="small text-secondary my-2">
+          Les séances, rendez-vous, factures, documents et liens de parenté des autres fiches seront rattachés à la fiche gardée.
+          Les autres fiches disparaîtront de la liste des patients (la fusion reste tracée dans le journal).
+        </p>
+        @if (merge.error) {
+          <div class="alert alert-danger py-2" role="alert">{{ merge.error }}</div>
+        }
+        <div class="d-flex flex-wrap gap-2">
+          <button type="button" class="btn btn-primary btn-sm" [disabled]="merge.isSaving || merge.included.length < 2 || texts.some((t) => t.tooLong)"
+            [attr.aria-busy]="merge.isSaving ? 'true' : null" (click)="applyMerge(group)">
+            @if (merge.isSaving) { <i class="fa-solid fa-circle-notch fa-spin me-1" aria-hidden="true"></i> }
+            Fusionner {{ merge.included.length }} fiches
+          </button>
+          <button type="button" class="btn btn-outline-secondary btn-sm" [disabled]="merge.isSaving" (click)="cancelMerge(group)">Annuler</button>
+        </div>
+      }
+    </section>
+  }
+}
