@@ -10071,6 +10071,98 @@ app.put('/api/settings/mfa-policy', authMiddleware, adminOnlyMiddleware, (req, r
   return res.json({ policy });
 });
 
+/**
+ * Remise à zéro des seconds facteurs d'un compte : tout est supprimé, sessions fermées.
+ * @param {number} userId @param {number | null} actorId @param {string} reason
+ */
+function resetUserMfa(userId, actorId, reason) {
+  mfa.clearAll(userId);
+  const sessionsClosed = sessions.revokeAllForUser(userId);
+  auditMfa(userId, 'second_factor_reset', { reason, sessionsClosed }, actorId);
+  return sessionsClosed;
+}
+
+// Un administrateur réinitialise le second facteur d'un autre compte, après son propre mot de passe.
+app.post('/api/users/:id/mfa/reset', mfaLimiter, authMiddleware, adminOnlyMiddleware, async (req, res) => {
+  const userId = Number(req.params.id);
+  if (!Number.isInteger(userId) || userId <= 0) return res.status(400).json({ message: 'ID utilisateur invalide' });
+  if (userId === Number(req.user.sub)) {
+    return res.status(403).json({ message: 'Vous ne pouvez pas réinitialiser votre propre double authentification.' });
+  }
+  if (!(await verifyOwnPassword(Number(req.user.sub), req.body?.password))) {
+    auditMfa(userId, 'second_factor_reset_refused', { reason: 'wrong_admin_password' }, Number(req.user.sub));
+    return res.status(403).json({ message: 'Mot de passe incorrect.' });
+  }
+  /** @type {any} */
+  const target = db.prepare('SELECT id, username, email FROM users WHERE id = ?').get(userId);
+  if (!target) return res.status(404).json({ message: 'Utilisateur introuvable' });
+  const sessionsClosed = resetUserMfa(userId, Number(req.user.sub), 'admin');
+  const email = String(target.email ?? '').trim();
+  if (email && systemMailer.available()) {
+    void sendSystemMail({
+      to: email,
+      subject: 'Votre double authentification OsteoSoft a été réinitialisée',
+      text: [
+        'Bonjour,',
+        '',
+        `Un administrateur de votre cabinet vient de réinitialiser la double authentification de votre compte OsteoSoft (identifiant : ${target.username}).`,
+        'Vos sessions ouvertes ont été fermées. Vous pourrez réactiver la double authentification depuis votre profil.',
+        '',
+        'Si vous n\'étiez pas au courant, prévenez sans attendre l\'administrateur de votre cabinet.'
+      ].join('\n')
+    }).catch(() => {});
+  }
+  return res.json({ sessionsClosed });
+});
+
+/**
+ * Dernier recours (script reset-admin-access.mjs, sur le serveur) : un administrateur qui a tout
+ * perdu. Mot de passe temporaire, seconds facteurs supprimés, sessions fermées, trace d'audit,
+ * alerte à l'adresse e-mail du cabinet si l'envoi est configuré.
+ * @param {string} username
+ */
+export async function resetAdminAccess(username) {
+  /** @type {any} */
+  const user = db.prepare('SELECT id, username, role, profile_id, is_active FROM users WHERE lower(username) = lower(?)').get(String(username ?? '').trim());
+  if (!user) throw new Error('Aucun compte ne porte cet identifiant.');
+  if (!user.is_active) throw new Error('Ce compte est désactivé : rien n\'a été modifié.');
+  if (user.role !== 'admin' && user.profile_id !== SUPER_ADMIN_PROFILE_ID) {
+    throw new Error('Ce compte n\'est pas administrateur : un administrateur du cabinet peut le réinitialiser depuis Paramètres › Équipe et accès.');
+  }
+  const temporaryPassword = generateTemporaryPassword();
+  const passwordHash = await argon2.hash(temporaryPassword, { type: argon2.argon2id, memoryCost: 2 ** 16, timeCost: 3, parallelism: 1 });
+  db.prepare('UPDATE users SET password_hash = ?, must_change_password = 1, failed_login_attempts = 0, locked_until = NULL WHERE id = ?')
+    .run(passwordHash, user.id);
+  passwordTokens.revoke(Number(user.id));
+  const sessionsClosed = resetUserMfa(Number(user.id), null, 'server_script');
+  writeAuditLog(null, 'SECURITY', 'users', String(user.id), { event: 'admin_access_reset_by_server_script', sessionsClosed });
+
+  let alertSent = false;
+  /** @type {any} */
+  const office = db.prepare("SELECT email FROM offices WHERE trim(coalesce(email, '')) <> '' ORDER BY id LIMIT 1").get();
+  const officeEmail = String(office?.email ?? '').trim();
+  if (officeEmail && systemMailer.available()) {
+    try {
+      await sendSystemMail({
+        to: officeEmail,
+        subject: 'Alerte OsteoSoft : accès administrateur réinitialisé',
+        text: [
+          'Bonjour,',
+          '',
+          `L'accès du compte administrateur « ${user.username} » vient d'être réinitialisé directement sur le serveur OsteoSoft :`,
+          'mot de passe temporaire, double authentification supprimée, sessions fermées.',
+          '',
+          'Si personne de votre cabinet n\'a demandé cette opération, contactez sans attendre la personne qui gère votre serveur.'
+        ].join('\n')
+      });
+      alertSent = true;
+    } catch {
+      alertSent = false;
+    }
+  }
+  return { username: String(user.username), temporaryPassword, alertSent };
+}
+
 // ---------------------------------------------------------------------------
 // Mot de passe oublié et invitations (liens à usage unique envoyés par e-mail)
 // ---------------------------------------------------------------------------
