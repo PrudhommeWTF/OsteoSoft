@@ -104,7 +104,8 @@ export const BACKUP_WHOLE_TABLES = [
   { key: 'microsoft365Settings', table: 'microsoft365_settings' },
   { key: 'microsoft365Accounts', table: 'microsoft365_accounts' },
   { key: 'googleBusinessConnections', table: 'google_business_connections' },
-  { key: 'doctolibIntegrationTokens', table: 'doctolib_integration_tokens' }
+  { key: 'doctolibIntegrationTokens', table: 'doctolib_integration_tokens' },
+  { key: 'patientRelations', table: 'patient_relations' }
 ];
 
 /** Limite de lignes réglable par variable d'environnement. @param {string} name @param {number} fallback */
@@ -158,7 +159,8 @@ export const BACKUP_COLLECTION_LIMITS = {
   microsoft365Settings: envLimit('MAX_BACKUP_OFFICES', 500),
   microsoft365Accounts: envLimit('MAX_BACKUP_USERS', 500),
   googleBusinessConnections: envLimit('MAX_BACKUP_OFFICES', 500),
-  doctolibIntegrationTokens: envLimit('MAX_BACKUP_DOCTOLIB_TOKENS', 20000)
+  doctolibIntegrationTokens: envLimit('MAX_BACKUP_DOCTOLIB_TOKENS', 20000),
+  patientRelations: envLimit('MAX_BACKUP_PATIENT_RELATIONS', 300000)
 };
 
 /**
@@ -424,7 +426,8 @@ function filterWholeTablesByOffices(data, officeIds, userIds, patientIds) {
     ...pick('microsoft365Settings', inOffice),
     ...pick('microsoft365Accounts', ofUser),
     ...pick('googleBusinessConnections', inOffice),
-    ...pick('doctolibIntegrationTokens', (row) => inOffice(row) || ofUser(row))
+    ...pick('doctolibIntegrationTokens', (row) => inOffice(row) || ofUser(row)),
+    ...pick('patientRelations', (row) => patientIds.has(Number(row.patient_id)) && patientIds.has(Number(row.related_patient_id)))
   };
 }
 
@@ -793,6 +796,9 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex 
       db.prepare('DELETE FROM invoice_line_items').run();
       db.prepare('DELETE FROM invoices').run();
       db.prepare('DELETE FROM patients').run();
+      // Clés étrangères désactivées ici : les liens ne suivent pas les fiches d'eux-mêmes. Une
+      // sauvegarde d'avant les liens par fiche n'en a pas : ils sont repris de leur texte ensuite.
+      if (tableColumns('patient_relations').length > 0) db.prepare('DELETE FROM patient_relations').run();
       db.prepare('DELETE FROM office_user_delegations').run();
       db.prepare('DELETE FROM user_offices').run();
       db.prepare('DELETE FROM users').run();
