@@ -2,6 +2,21 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [0.4.1-rc.32](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.31...v0.4.1-rc.32) (2026-12-15)
+
+
+### Nouvelles fonctionnalités
+
+* **doublons:** le journal note le nombre d'éléments déplacés par une fusion 640bce9
+
+
+### Corrections de bugs
+
+* **doublons:** la fusion reprend les antécédents des fiches fusionnées 94749c6
+* **doublons:** liste vérifiée des tables reprises par la fusion, données cachées de la fiche c6a4abf
+* **doublons:** une fiche au nom illisible n'est jamais proposée ni fusionnée 99db4b3
+* **patients:** enregistrer une fiche n'efface plus ses antécédents repris de WebOsteo 91a2f13
+
 ### [0.4.1-rc.31](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.30...v0.4.1-rc.31) (2026-12-15)
 
 
