@@ -3,7 +3,9 @@
 
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { startTestServer, setupCleanInstance } from './helpers/harness.mjs';
+import Database from 'better-sqlite3';
+import { createCipheriv, randomBytes } from 'node:crypto';
+import { startTestServer, setupCleanInstance, decryptField } from './helpers/harness.mjs';
 
 let server;
 let admin;
@@ -19,6 +21,14 @@ const consult = async (patientId, startedAt) => {
     profile: 'Adulte', important: false, motifMainHtml: '', testsHtml: '', schemaHtml: '', treatmentsHtml: '', remarksHtml: ''
   });
   assert.ok(r.status < 300, r.raw?.slice(0, 200));
+};
+
+// Chiffre comme encryptSensitiveField (iv 12 + tag 16 + texte, en base64), pour écrire des lignes comme l'import WebOsteo.
+const encrypt = (value) => {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', Buffer.from(server.dataKey, 'base64'), iv);
+  const data = Buffer.concat([cipher.update(String(value), 'utf8'), cipher.final()]);
+  return Buffer.concat([iv, cipher.getAuthTag(), data]).toString('base64');
 };
 
 before(async () => {
@@ -61,4 +71,47 @@ test('liste les doublons et fusionne un triplon sans perdre de séance', async (
   assert.equal((await admin.get('/api/data-management/duplicates')).body.groups.length, 0);
   // Une fiche déjà fusionnée ne peut plus l'être une seconde fois.
   assert.equal((await admin.post('/api/data-management/duplicates/merge', { keepId: keep, mergeIds: [typo] })).status, 404);
+});
+
+test('fusion : les antécédents des deux fiches sont réunis, sans doublon exact ni perte', async () => {
+  const create2 = (lastName, extra = {}) => create(lastName, { firstName: 'Soizic', birthDate: '1990-02-20', city: 'Lorient', ...extra });
+  // Fiche gardée : antécédents saisis dans OsteoSoft (liste écrite dans la fiche, rangée en lignes).
+  const keep = await create2('Tanguy', {
+    medicalHistory: JSON.stringify([
+      { datePrecision: 'year', date: '2015', category: 'Chirurgie', description: 'Appendicectomie' },
+      { datePrecision: 'year', date: '2020', category: 'Traumatologie', description: 'Entorse cheville' }
+    ])
+  });
+  await consult(keep, '2025-05-05T09:00:00.000Z');
+  // Fiche en double : antécédents repris de WebOsteo (lignes seulement, texte de la fiche vide).
+  const twin = await create2('TANGUY');
+  const db = new Database(server.dbPath);
+  try {
+    const insert = db.prepare(`INSERT INTO patient_antecedents (patient_id, date_precision, date_display, category, description, important, sort_key)
+      VALUES (?, 'date', ?, ?, ?, ?, 99)`);
+    insert.run(twin, encrypt('2015'), encrypt('Chirurgie'), encrypt('Appendicectomie'), 0); // doublon exact
+    insert.run(twin, encrypt(''), encrypt('Allergie'), encrypt('Pénicilline'), 1); // sans date
+    insert.run(twin, encrypt('2020'), encrypt('Traumatologie'), encrypt('Entorse poignet'), 0); // même date, autre description
+    const totalBefore = db.prepare('SELECT COUNT(*) AS n FROM patient_antecedents').get().n;
+
+    // Comme l'écran : la fiche gardée est enregistrée avec les champs choisis, puis la fusion.
+    assert.equal((await admin.put(`/api/patients/${keep}`, { lastName: 'Tanguy', city: 'Lorient', relatedPeople: '' })).status, 204);
+    const merged = await admin.post('/api/data-management/duplicates/merge', { keepId: keep, mergeIds: [twin] });
+    assert.equal(merged.status, 200, merged.raw?.slice(0, 200));
+
+    const antecedents = (await admin.get(`/api/patients/${keep}/antecedents`)).body.antecedents
+      .map((a) => `${a.date}|${a.category}|${a.description}`).sort();
+    assert.deepEqual(antecedents, [
+      '2015|Chirurgie|Appendicectomie',
+      '2020|Traumatologie|Entorse cheville',
+      '2020|Traumatologie|Entorse poignet',
+      '|Allergie|Pénicilline'
+    ].sort());
+    // Rien n'est effacé : le doublon reste rattaché à la fiche retirée.
+    assert.equal(db.prepare('SELECT COUNT(*) AS n FROM patient_antecedents').get().n, totalBefore);
+    const left = db.prepare('SELECT description FROM patient_antecedents WHERE patient_id = ?').all(twin).map((r) => decryptField(server.dataKey, r.description));
+    assert.deepEqual(left, ['Appendicectomie']);
+  } finally {
+    db.close();
+  }
 });

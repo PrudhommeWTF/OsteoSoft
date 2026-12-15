@@ -7138,8 +7138,8 @@ app.get('/api/data-management/duplicates', authMiddleware, requirePermission('ma
   return res.json({ groups });
 });
 
-// Fusion : séances, rendez-vous, factures, documents, avoirs et liens de parenté des autres fiches
-// passent sur la fiche gardée ; les autres fiches sont retirées (conservées en base, tracées).
+// Fusion : séances, rendez-vous, factures, documents, avoirs, antécédents et liens de parenté des
+// autres fiches passent sur la fiche gardée ; les autres fiches sont retirées (conservées en base, tracées).
 // Les champs de la fiche gardée ont été choisis et enregistrés juste avant (PUT /api/patients/:id).
 app.post('/api/data-management/duplicates/merge', authMiddleware, requirePermission('manage-data-cleanup'), (req, res) => {
   const keepId = Number(req.body?.keepId);
@@ -7150,7 +7150,7 @@ app.post('/api/data-management/duplicates/merge', authMiddleware, requirePermiss
   }
   const officeIds = new Set(getDataManagementScopedOfficeIds(req.userAccess));
   const ids = [keepId, ...mergeIds];
-  const rows = db.prepare(`SELECT id, office_id, last_visit FROM patients WHERE is_deleted = 0 AND id IN (${ids.map(() => '?').join(', ')})`).all(...ids);
+  const rows = db.prepare(`SELECT id, office_id, last_visit, cipher_medical_notes FROM patients WHERE is_deleted = 0 AND id IN (${ids.map(() => '?').join(', ')})`).all(...ids);
   if (rows.length !== ids.length || rows.some((row) => !officeIds.has(row.office_id))) {
     return res.status(404).json({ message: 'Fiche introuvable ou hors de vos cabinets' });
   }
@@ -7179,6 +7179,21 @@ app.post('/api/data-management/duplicates/merge', authMiddleware, requirePermiss
        WHERE related_patient_id IN (${placeholders}) AND patient_id <> ? AND patient_id NOT IN (${placeholders})`
     ).run(keepId, ...mergeIds, keepId, ...mergeIds);
     db.prepare(`DELETE FROM patient_relations WHERE patient_id IN (${placeholders}) OR related_patient_id IN (${placeholders})`).run(...mergeIds, ...mergeIds);
+    // Antécédents : une liste encore seulement écrite dans la fiche est d'abord rangée en lignes,
+    // puis ceux des autres fiches passent sur la fiche gardée, sans doublon exact (date, catégorie, description).
+    const countAntecedents = db.prepare('SELECT COUNT(*) AS n FROM patient_antecedents WHERE patient_id = ?');
+    for (const row of rows) {
+      if (countAntecedents.get(row.id).n === 0) replacePatientAntecedents(row.id, String(parsePatientNotesFromCipher(row.cipher_medical_notes).medicalHistory ?? ''));
+    }
+    const antecedentKey = (/** @type {any} */ a) => [a.date_display, a.category, a.description].map((v) => safeDecryptField(v ?? '').trim()).join('\u0000');
+    const keptAntecedents = new Set(db.prepare('SELECT date_display, category, description FROM patient_antecedents WHERE patient_id = ?').all(keepId).map(antecedentKey));
+    const moveAntecedent = db.prepare('UPDATE patient_antecedents SET patient_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?');
+    for (const antecedent of db.prepare(`SELECT id, date_display, category, description FROM patient_antecedents WHERE patient_id IN (${placeholders}) ORDER BY id`).all(...mergeIds)) {
+      const key = antecedentKey(antecedent);
+      if (keptAntecedents.has(key)) continue; // doublon : reste sur la fiche retirée, rien n'est effacé
+      keptAntecedents.add(key);
+      moveAntecedent.run(keepId, antecedent.id);
+    }
     db.prepare(`UPDATE patients SET is_deleted = 1, updated_at = CURRENT_TIMESTAMP WHERE id IN (${placeholders})`).run(...mergeIds);
     if (lastVisit) updatePatientRetentionFields(keepId, lastVisit);
   })();
