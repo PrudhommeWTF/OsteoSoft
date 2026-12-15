@@ -22,6 +22,7 @@ import { ThemeService } from '../core/theme.service';
 import { TopbarService } from '../core/topbar.service';
 import { BsTooltipDirective } from '../core/bs-tooltip.directive';
 import { SendEmailDialogComponent } from '../shared/send-email-dialog/send-email-dialog.component';
+import { RUNTIME_CREDITS, TOOLING_CREDITS } from './credits.generated';
 
 type NavItem = {
   label: string;
@@ -59,6 +60,11 @@ export class ShellPage implements OnInit, OnDestroy {
   readonly isMenuOpen = signal(false);
   readonly isOfficeDropdownOpen = signal(false);
   readonly isCreditsModalOpen = signal(false);
+  /** Dépendances listées dans « Crédits » (générées depuis package.json : npm run credits). */
+  readonly creditGroups = [
+    { title: 'Utilisées par le logiciel', entries: RUNTIME_CREDITS },
+    { title: 'Outils de développement et de test', entries: TOOLING_CREDITS }
+  ];
   readonly isChangelogModalOpen = signal(false);
   readonly changelogEntries = signal<ChangelogEntry[]>([]);
 

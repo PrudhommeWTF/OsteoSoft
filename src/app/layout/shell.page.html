@@ -352,7 +352,19 @@
           <button type="button" class="btn-close" aria-label="Fermer" (click)="closeCreditsModal()"></button>
         </div>
         <div class="modal-body">
-          <p class="text-secondary mb-2">{{ configService.getAppName() }} v{{ configService.getVersion() }}</p>
+          <p class="text-secondary mb-3">{{ configService.getAppName() }} v{{ configService.getVersion() }}</p>
+          <p class="small mb-3">{{ configService.getAppName() }} repose sur ces logiciels libres. Merci à leurs auteurs.</p>
+          @for (group of creditGroups; track group.title) {
+            <h4 class="h6 mt-3">{{ group.title }} ({{ group.entries.length }})</h4>
+            <ul class="list-unstyled small row row-cols-1 row-cols-md-2 g-1 mb-0">
+              @for (entry of group.entries; track entry.name) {
+                <li class="col">
+                  <a [href]="entry.url" target="_blank" rel="noopener noreferrer">{{ entry.name }}</a>
+                  <span class="text-secondary"> · {{ entry.license }}</span>
+                </li>
+              }
+            </ul>
+          }
         </div>
         <div class="modal-footer">
           <button type="button" class="btn btn-secondary" (click)="closeCreditsModal()">Fermer</button>
