@@ -1,6 +1,16 @@
 // Détection des fiches patients en double (ou triple…) : même cabinet, même prénom et même date
 // de naissance (le pivot), puis nom de famille et ville proches malgré les variantes de frappe.
 
+import { UNDECIPHERED_NAME } from './patients.mjs';
+
+/**
+ * Tables dont les lignes suivent simplement la fiche lors d'une fusion (patient_id → fiche gardée).
+ * Le test patient-duplicates-tables vérifie que toute table liée à une fiche est ici ou ci-dessous.
+ */
+export const MERGE_MOVED_TABLES = ['consultations', 'appointments', 'invoices', 'patient_documents', 'patient_payment_credits'];
+/** Tables reprises à part par la fusion : antécédents sans doublon, liens de parenté dans les deux sens. */
+export const MERGE_SPECIAL_TABLES = ['patient_antecedents', 'patient_relations'];
+
 /**
  * Squelette d'un nom pour comparer des variantes de frappe : sans accents ni casse, sans espaces,
  * tirets ni apostrophes, lettres doublées réduites (« Le Gall » = « LEGAL »), « St » = « Saint ».
@@ -34,7 +44,9 @@ function similar(/** @type {string} */ a, /** @type {string} */ b) {
 
 /**
  * Groupes de fiches qui semblent décrire la même personne. Une fiche sans date de naissance ou sans
- * prénom n'est jamais proposée : le nom seul ferait réunir des homonymes. Une ville vide ne bloque
+ * prénom n'est jamais proposée : le nom seul ferait réunir des homonymes. Une fiche au nom illisible
+ * (reprise WebOsteo) non plus : des personnes différentes partagent ce nom de remplacement, et
+ * l'assistant de réconciliation s'en occupe. Une ville vide ne bloque
  * pas le rapprochement, mais le groupe est signalé « ville manquante ».
  * @param {Array<{ id: number, officeId: number | null, firstName: string, lastName: string, birthDate: string, city: string }>} people
  * @returns {Array<{ ids: number[], missingCity: boolean }>}
@@ -45,7 +57,7 @@ export function findDuplicateGroups(people) {
   for (const person of people) {
     const firstName = nameSkeleton(person.firstName);
     const birthDate = String(person.birthDate ?? '').trim();
-    if (!firstName || !birthDate) continue;
+    if (!firstName || !birthDate || String(person.lastName ?? '').trim() === UNDECIPHERED_NAME) continue;
     const key = `${person.officeId ?? ''}|${firstName}|${birthDate}`;
     const bucket = pivots.get(key) ?? [];
     bucket.push({ id: person.id, name: nameSkeleton(person.lastName), city: nameSkeleton(person.city) });

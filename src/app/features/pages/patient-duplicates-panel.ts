@@ -8,8 +8,11 @@ import type { PatientDetail, PatientDuplicate, PatientDuplicateGroup, UpdatePati
 
 type MergeField = keyof UpdatePatientPayload & keyof PatientDetail;
 
-/** Champs repris lors d'une fusion. Les textes longs sont mis bout à bout plutôt que choisis. */
-const MERGE_FIELDS: Array<{ key: MergeField; label: string; long?: number }> = [
+/**
+ * Champs repris lors d'une fusion. Les textes longs sont mis bout à bout (séparés par `join`) plutôt
+ * que choisis. Les antécédents n'y sont pas : le serveur les déplace en lignes, sans doublon.
+ */
+const MERGE_FIELDS: Array<{ key: MergeField; label: string; long?: number; join?: string }> = [
   { key: 'lastName', label: 'Nom' },
   { key: 'firstName', label: 'Prénom' },
   { key: 'sex', label: 'Sexe' },
@@ -32,8 +35,7 @@ const MERGE_FIELDS: Array<{ key: MergeField; label: string; long?: number }> = [
   { key: 'referredBy', label: 'Envoyé par' },
   { key: 'manualPreference', label: 'Latéralité' },
   { key: 'generalRemarks', label: 'Remarques générales', long: 5000 },
-  { key: 'medicalHistory', label: 'Antécédents', long: 5000 },
-  { key: 'relatedPeople', label: 'Proches sans fiche', long: 1000 }
+  { key: 'relatedPeople', label: 'Proches sans fiche', long: 1000, join: ', ' }
 ];
 
 const isEmpty = (value: unknown): boolean => value == null || value === 0 || value === 'Non renseigne' || String(value).trim() === '';
@@ -179,9 +181,14 @@ export class PatientDuplicatesPanel implements OnInit {
   joinedTexts(state: MergeState): Array<{ label: string; text: string; tooLong: boolean }> {
     const kept = this.kept(state);
     return MERGE_FIELDS.filter((f) => f.long).flatMap((field) => {
-      const parts = [...new Set(kept.map((d) => String(d[field.key] ?? '').trim()).filter(Boolean))];
-      return parts.length > 1 ? [{ label: field.label, text: parts.join('\n\n'), tooLong: parts.join('\n\n').length > (field.long ?? 0) }] : [];
+      const text = this.joinText(kept, field);
+      const parts = new Set(kept.map((d) => String(d[field.key] ?? '').trim()).filter(Boolean)).size;
+      return parts > 1 ? [{ label: field.label, text, tooLong: text.length > (field.long ?? 0) }] : [];
     });
+  }
+
+  private joinText(kept: PatientDetail[], field: (typeof MERGE_FIELDS)[number]): string {
+    return [...new Set(kept.map((d) => String(d[field.key] ?? '').trim()).filter(Boolean))].join(field.join ?? '\n\n');
   }
 
   patientName(state: MergeState, patientId: number): string {
@@ -205,7 +212,7 @@ export class PatientDuplicatesPanel implements OnInit {
     const payload: Record<string, unknown> = {};
     for (const field of MERGE_FIELDS) {
       if (field.long) {
-        payload[field.key] = [...new Set(kept.map((d) => String(d[field.key] ?? '').trim()).filter(Boolean))].join('\n\n');
+        payload[field.key] = this.joinText(kept, field);
         continue;
       }
       const chosen = state.choices[field.key];

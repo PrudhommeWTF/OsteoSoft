@@ -48,7 +48,7 @@ import { createWebosteoReconciliation } from './lib/webosteo-reconciliation.mjs'
 import { createPrimaryDoctorDirectory } from './lib/primary-doctor-directory.mjs';
 import { createPatientSearch, parsePatientSearchFilters } from './lib/patient-search.mjs';
 import { createPatientRelations, parseRelatedPeople } from './lib/patient-relations.mjs';
-import { findDuplicateGroups } from './lib/patient-duplicates.mjs';
+import { findDuplicateGroups, MERGE_MOVED_TABLES } from './lib/patient-duplicates.mjs';
 import {
   PATIENT_IMPORT_COLUMNS,
   detectCsvDelimiter,
@@ -118,6 +118,7 @@ import {
   buildDataImportPatientKey,
   splitPatientName,
   normalizePersonNameKey,
+  UNDECIPHERED_NAME,
   CONSULTATION_SECTION_KEYS
 } from './lib/patients.mjs';
 import { createPatientRecords } from './lib/patient-records.mjs';
@@ -7138,8 +7139,8 @@ app.get('/api/data-management/duplicates', authMiddleware, requirePermission('ma
   return res.json({ groups });
 });
 
-// Fusion : séances, rendez-vous, factures, documents, avoirs et liens de parenté des autres fiches
-// passent sur la fiche gardée ; les autres fiches sont retirées (conservées en base, tracées).
+// Fusion : séances, rendez-vous, factures, documents, avoirs, antécédents et liens de parenté des
+// autres fiches passent sur la fiche gardée ; les autres fiches sont retirées (conservées en base, tracées).
 // Les champs de la fiche gardée ont été choisis et enregistrés juste avant (PUT /api/patients/:id).
 app.post('/api/data-management/duplicates/merge', authMiddleware, requirePermission('manage-data-cleanup'), (req, res) => {
   const keepId = Number(req.body?.keepId);
@@ -7150,7 +7151,7 @@ app.post('/api/data-management/duplicates/merge', authMiddleware, requirePermiss
   }
   const officeIds = new Set(getDataManagementScopedOfficeIds(req.userAccess));
   const ids = [keepId, ...mergeIds];
-  const rows = db.prepare(`SELECT id, office_id, last_visit FROM patients WHERE is_deleted = 0 AND id IN (${ids.map(() => '?').join(', ')})`).all(...ids);
+  const rows = db.prepare(`SELECT id, office_id, last_visit, cipher_full_name, cipher_medical_notes FROM patients WHERE is_deleted = 0 AND id IN (${ids.map(() => '?').join(', ')})`).all(...ids);
   if (rows.length !== ids.length || rows.some((row) => !officeIds.has(row.office_id))) {
     return res.status(404).json({ message: 'Fiche introuvable ou hors de vos cabinets' });
   }
@@ -7160,31 +7161,73 @@ app.post('/api/data-management/duplicates/merge', authMiddleware, requirePermiss
   if (ids.some((id) => isPatientProcessingRestricted(id))) {
     return res.status(409).json({ message: PROCESSING_RESTRICTED_MESSAGE });
   }
+  const notesById = new Map(rows.map((row) => [row.id, parsePatientNotesFromCipher(row.cipher_medical_notes)]));
+  // Fiches techniques (rendez-vous privés, éléments orphelins d'une reprise WebOsteo) : jamais fusionnées.
+  if ([...notesById.values()].some((notes) => notes.systemPlaceholder || notes.webosteoOrphans)) {
+    return res.status(400).json({ message: 'Cette fiche technique ne peut pas être fusionnée' });
+  }
+  // Nom illisible (reprise WebOsteo) : à nommer d'abord avec l'assistant de réconciliation.
+  if (rows.some((row) => safeDecryptField(row.cipher_full_name).startsWith(UNDECIPHERED_NAME))) {
+    return res.status(400).json({ message: 'Une fiche au nom illisible se nomme d\'abord avec l\'assistant de réconciliation WebOsteo' });
+  }
 
   const placeholders = mergeIds.map(() => '?').join(', ');
   const lastVisit = rows.map((row) => row.last_visit).filter(Boolean).sort().pop();
+  /** Nombre d'éléments déplacés par table, pour le journal (aucune donnée médicale). @type {Record<string, number>} */
+  const moved = {};
+  let duplicateAntecedents = 0;
   db.transaction(() => {
-    for (const table of ['consultations', 'appointments', 'invoices', 'patient_documents', 'patient_payment_credits']) {
-      db.prepare(`UPDATE ${table} SET patient_id = ? WHERE patient_id IN (${placeholders})`).run(keepId, ...mergeIds);
+    for (const table of MERGE_MOVED_TABLES) {
+      moved[table] = db.prepare(`UPDATE ${table} SET patient_id = ? WHERE patient_id IN (${placeholders})`).run(keepId, ...mergeIds).changes;
     }
     // Liens de parenté : repris sur la fiche gardée, sauf ceux entre les fiches fusionnées et ceux qu'elle a déjà.
-    db.prepare(
+    moved.patient_relations = db.prepare(
       `INSERT OR IGNORE INTO patient_relations (patient_id, related_patient_id, relation_cipher)
        SELECT ?, related_patient_id, relation_cipher FROM patient_relations
        WHERE patient_id IN (${placeholders}) AND related_patient_id <> ? AND related_patient_id NOT IN (${placeholders})`
-    ).run(keepId, ...mergeIds, keepId, ...mergeIds);
+    ).run(keepId, ...mergeIds, keepId, ...mergeIds).changes;
     db.prepare(
       `INSERT OR IGNORE INTO patient_relations (patient_id, related_patient_id, relation_cipher)
        SELECT patient_id, ?, relation_cipher FROM patient_relations
        WHERE related_patient_id IN (${placeholders}) AND patient_id <> ? AND patient_id NOT IN (${placeholders})`
     ).run(keepId, ...mergeIds, keepId, ...mergeIds);
     db.prepare(`DELETE FROM patient_relations WHERE patient_id IN (${placeholders}) OR related_patient_id IN (${placeholders})`).run(...mergeIds, ...mergeIds);
+    // Antécédents : une liste encore seulement écrite dans la fiche est d'abord rangée en lignes,
+    // puis ceux des autres fiches passent sur la fiche gardée, sans doublon exact (date, catégorie, description).
+    const countAntecedents = db.prepare('SELECT COUNT(*) AS n FROM patient_antecedents WHERE patient_id = ?');
+    for (const row of rows) {
+      if (countAntecedents.get(row.id).n === 0) replacePatientAntecedents(row.id, String(notesById.get(row.id).medicalHistory ?? ''));
+    }
+    const antecedentKey = (/** @type {any} */ a) => [a.date_display, a.category, a.description].map((v) => safeDecryptField(v ?? '').trim()).join('\u0000');
+    const keptAntecedents = new Set(db.prepare('SELECT date_display, category, description FROM patient_antecedents WHERE patient_id = ?').all(keepId).map(antecedentKey));
+    const moveAntecedent = db.prepare('UPDATE patient_antecedents SET patient_id = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?');
+    moved.patient_antecedents = 0;
+    for (const antecedent of db.prepare(`SELECT id, date_display, category, description FROM patient_antecedents WHERE patient_id IN (${placeholders}) ORDER BY id`).all(...mergeIds)) {
+      const key = antecedentKey(antecedent);
+      if (keptAntecedents.has(key)) { duplicateAntecedents += 1; continue; } // doublon : reste sur la fiche retirée, rien n'est effacé
+      keptAntecedents.add(key);
+      moved.patient_antecedents += moveAntecedent.run(keepId, antecedent.id).changes;
+    }
+    // Données cachées de la fiche : le lien vers WebOsteo des fiches retirées devient un alias de la fiche
+    // gardée (un nouvel import « compléter » ne les recrée pas), et « décédé » n'est jamais perdu.
+    const aliases = mergeIds.flatMap((id) => {
+      const notes = notesById.get(id);
+      return [notes.webosteoId, ...(Array.isArray(notes.webosteoAliases) ? notes.webosteoAliases : [])];
+    }).map((value) => String(value ?? '').trim()).filter((value) => value && value !== String(notesById.get(keepId).webosteoId ?? ''));
+    const deceased = mergeIds.some((id) => notesById.get(id).isDeceased);
+    if (aliases.length || deceased) {
+      // Lue à nouveau (la fiche vient d'être enregistrée) ; illisible, la fusion est annulée plutôt que la fiche vidée.
+      const keptNotes = JSON.parse(decryptSensitiveField(db.prepare('SELECT cipher_medical_notes FROM patients WHERE id = ?').get(keepId).cipher_medical_notes));
+      keptNotes.webosteoAliases = [...new Set([...(Array.isArray(keptNotes.webosteoAliases) ? keptNotes.webosteoAliases : []), ...aliases])];
+      if (deceased) keptNotes.isDeceased = true;
+      db.prepare('UPDATE patients SET cipher_medical_notes = ? WHERE id = ?').run(encryptSensitiveField(JSON.stringify(keptNotes)), keepId);
+    }
     db.prepare(`UPDATE patients SET is_deleted = 1, updated_at = CURRENT_TIMESTAMP WHERE id IN (${placeholders})`).run(...mergeIds);
     if (lastVisit) updatePatientRetentionFields(keepId, lastVisit);
   })();
 
-  writeAuditLog(req.user.sub, 'UPDATE', 'patient', keepId, { action: 'merge-duplicates', mergedPatientIds: mergeIds });
-  return res.json({ keepId, mergedIds: mergeIds });
+  writeAuditLog(req.user.sub, 'UPDATE', 'patient', String(keepId), { action: 'merge-duplicates', mergedPatientIds: mergeIds, moved, duplicateAntecedents });
+  return res.json({ keepId, mergedIds: mergeIds, moved, duplicateAntecedents });
 });
 
 app.get('/api/data-management/retention-status', authMiddleware, requirePermission('manage-data-rgpd'), (req, res) => {
@@ -12521,7 +12564,11 @@ app.put('/api/patients/:id', authMiddleware, requirePermission('create-patient-r
   if (data.medicalHistory !== undefined) {
     storeAntecedentTypes(extractAntecedentCategories(data.medicalHistory));
   }
-  replacePatientAntecedents(id, String(updatedNotes.medicalHistory ?? ''));
+  // Reconstruits seulement si la liste a changé : une fiche dont les antécédents n'existent qu'en
+  // lignes (reprise WebOsteo) et dont le texte est vide les perdrait à chaque enregistrement.
+  if (String(updatedNotes.medicalHistory ?? '') !== String(existingNotes.medicalHistory ?? '')) {
+    replacePatientAntecedents(id, String(updatedNotes.medicalHistory ?? ''));
+  }
   if (updatedNotes.primaryDoctor !== existingNotes.primaryDoctor) {
     addPrimaryDoctorToDirectory(updatedNotes.primaryDoctor, existing.office_id, req.user.sub);
   }
