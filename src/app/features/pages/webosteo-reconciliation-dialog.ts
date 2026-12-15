@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, Injector, afterNextRender, computed, inject, input, output, signal } from '@angular/core';
 import { DatePipe, NgTemplateOutlet } from '@angular/common';
 
 import { ApiService } from '../../core/api.service';
@@ -45,12 +45,17 @@ const normalize = (value: string): string =>
     .reco-candidate-name { min-width: 10rem; }
     .reco-candidate-phone { min-width: 9rem; }
     .reco-name-input { width: 16rem; max-width: 100%; }
+    .reco-item { scroll-margin-top: 1rem; }
+    .reco-copy { min-width: 28px; min-height: 28px; padding: 0 .25rem; line-height: 1; color: var(--bs-secondary-color); vertical-align: baseline; }
+    .reco-copy:hover, .reco-copy:focus-visible { color: var(--bs-primary); }
     @media (max-width: 767.98px) { .reco-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   `],
   changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class WebosteoReconciliationDialog {
   private readonly api = inject(ApiService);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
 
   readonly officeId = input.required<number>();
   readonly data = input.required<WebosteoReconciliation>();
@@ -63,6 +68,9 @@ export class WebosteoReconciliationDialog {
   readonly searchResults = signal<Partial<Record<string, Patient[]>>>({});
   readonly isApplying = signal(false);
   readonly error = signal('');
+  /** Dernière valeur copiée (prénom ou date), pour l'afficher brièvement. */
+  readonly copied = signal('');
+  private copiedTimer: ReturnType<typeof setTimeout> | undefined;
 
   /** Séances et rendez-vous à l'étape 2 ; factures et documents seuls à l'étape 3. */
   readonly sessionGroups = computed(() => this.data().groups.filter((g) => g.consultations.length || g.appointmentCount));
@@ -111,6 +119,18 @@ export class WebosteoReconciliationDialog {
     return result;
   });
 
+  /** Copie un prénom ou une date dans le presse-papiers, pour le chercher ailleurs (WebOsteo, export). */
+  async copy(id: string, value: string): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(value);
+    } catch {
+      return; // presse-papiers refusé par le navigateur : rien à afficher
+    }
+    this.copied.set(id);
+    clearTimeout(this.copiedTimer);
+    this.copiedTimer = setTimeout(() => this.copied.set(''), 1500);
+  }
+
   /** La reprise WebOsteo enregistre « F » ou « M » ; la fiche, « Femme » ou « Homme ». */
   sexLabel(sex: string): string {
     if (sex === 'F' || sex === 'Femme') return 'Femme';
@@ -133,6 +153,12 @@ export class WebosteoReconciliationDialog {
 
   pickCandidate(patientId: number, index: number, lastName: string): void {
     this.names.update((names) => ({ ...names, [patientId]: { candidateIndex: index, lastName } }));
+    this.showNext(`patient-${patientId}`);
+  }
+
+  /** Nom saisi validé (Entrée ou sortie du champ) : on passe au patient suivant. */
+  confirmTypedName(patientId: number, focusNext = false): void {
+    if (this.typedName(patientId)) this.showNext(`patient-${patientId}`, focusNext);
   }
 
   typeName(patientId: number, value: string): void {
@@ -141,10 +167,28 @@ export class WebosteoReconciliationDialog {
 
   attach(group: WebosteoOrphanGroup, patientId: number, name: string): void {
     this.decisions.update((d) => ({ ...d, [group.key]: { kind: 'attach', patientId, name } }));
+    this.showNext(`group-${group.key}`);
   }
 
   skip(group: WebosteoOrphanGroup): void {
     this.decisions.update((d) => ({ ...d, [group.key]: { kind: 'skip' } }));
+    this.showNext(`group-${group.key}`);
+  }
+
+  /**
+   * Amène en haut de la zone visible la carte suivante encore à traiter (après celle qu'on vient
+   * de régler), pour ne pas avoir à faire défiler la liste à la main.
+   */
+  private showNext(currentId: string, focus = false): void {
+    afterNextRender(() => {
+      const cards = Array.from(this.host.nativeElement.querySelectorAll<HTMLElement>('.reco-item'));
+      const next = cards.slice(cards.findIndex((card) => card.dataset['recoId'] === currentId) + 1)
+        .find((card) => card.dataset['recoDone'] !== 'true');
+      if (!next) return;
+      const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      next.scrollIntoView({ block: 'start', behavior: reduceMotion ? 'auto' : 'smooth' });
+      if (focus) next.querySelector<HTMLElement>('input')?.focus({ preventScroll: true });
+    }, { injector: this.injector });
   }
 
   /** Recherche d'une fiche pour un groupe sans proposition (2 lettres au moins). */
