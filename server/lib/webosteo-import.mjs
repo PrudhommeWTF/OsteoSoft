@@ -40,21 +40,39 @@ export function parseWeoDate(raw) {
   return null;
 }
 
-const PARIS_CLOCK = new Intl.DateTimeFormat('en-US', {
-  timeZone: 'Europe/Paris', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit'
-});
+export const WEO_DEFAULT_TIME_ZONE = 'Europe/Paris';
 
 /**
- * WebOsteo enregistre l'heure de Paris : « 10:00 » noté en Z par parseWeoDateTime devient la
- * vraie heure UTC (08:00Z en été, 09:00Z en hiver), comme le reste d'OsteoSoft l'enregistre.
- * @param {string} localIso heure de Paris notée en Z
+ * Fuseau horaire réglé dans WebOsteo (config « agenda_timezone », ex. « Europe/Paris »).
+ * Absent ou inconnu : Paris, le réglage par défaut de WebOsteo.
+ * @param {any} weoDb
  * @returns {string}
  */
-export function weoParisTimeToUtc(localIso) {
+export function readWeoTimeZone(weoDb) {
+  try {
+    const zone = str(/** @type {any} */ (weoDb.prepare("SELECT valeur FROM config WHERE nom = 'agenda_timezone'").get())?.valeur);
+    new Intl.DateTimeFormat('en-US', { timeZone: zone });
+    return zone || WEO_DEFAULT_TIME_ZONE;
+  } catch {
+    return WEO_DEFAULT_TIME_ZONE;
+  }
+}
+
+/**
+ * WebOsteo enregistre l'heure locale du cabinet : « 10:00 » noté en Z par parseWeoDateTime devient
+ * la vraie heure UTC (à Paris 08:00Z en été, 09:00Z en hiver), comme le reste d'OsteoSoft l'enregistre.
+ * @param {string} localIso heure locale notée en Z
+ * @param {string} [timeZone] fuseau réglé dans WebOsteo (readWeoTimeZone)
+ * @returns {string}
+ */
+export function weoLocalTimeToUtc(localIso, timeZone = WEO_DEFAULT_TIME_ZONE) {
   const local = Date.parse(localIso);
-  /** Écart Paris − UTC, en ms, à l'instant `ms`. @param {number} ms */
+  const clock = new Intl.DateTimeFormat('en-US', {
+    timeZone, hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit'
+  });
+  /** Écart fuseau − UTC, en ms, à l'instant `ms`. @param {number} ms */
   const offsetAt = (ms) => {
-    const p = Object.fromEntries(PARIS_CLOCK.formatToParts(ms).map(({ type, value }) => [type, Number(value)]));
+    const p = Object.fromEntries(clock.formatToParts(ms).map(({ type, value }) => [type, Number(value)]));
     return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) - Math.floor(ms / 60000) * 60000;
   };
   // Deux passes : l'écart se lit à l'instant UTC visé, qui peut tomber de l'autre côté d'un changement d'heure.
@@ -62,8 +80,8 @@ export function weoParisTimeToUtc(localIso) {
 }
 
 /**
- * Convertit un horodatage WebOsteo YYYYMMDDHHmm (ou YYYYMMDD) en ISO 8601, heure de Paris notée en Z
- * (passer par weoParisTimeToUtc avant d'enregistrer). Renvoie null si invalide.
+ * Convertit un horodatage WebOsteo YYYYMMDDHHmm (ou YYYYMMDD) en ISO 8601, heure locale du cabinet notée en Z
+ * (passer par weoLocalTimeToUtc avant d'enregistrer). Renvoie null si invalide.
  * @param {any} raw
  * @returns {string|null}
  */
@@ -258,6 +276,8 @@ export function createWebOsteoImport(db, {
    */
   async function importWebOsteoDatabase({ weoDb, officeId, userId, weoDocumentFiles, patientListing = null, mode = 'replace' }) {
     const completing = mode === 'complete';
+    // Les heures WebOsteo sont celles du cabinet, dans le fuseau réglé dans WebOsteo.
+    const weoTimeZone = readWeoTimeZone(weoDb);
     // Longueur du texte clair d'origine d'un champ chiffre WebOsteo : le
     // chiffrement produit 2 octets par octet UTF-8 du clair.
     /** @param {any} v */
@@ -945,7 +965,7 @@ export function createWebOsteoImport(db, {
     }
 
     const findExistingConsultation = db.prepare(
-      // Deuxième heure : celle des imports d'avant la correction du fuseau (heure de Paris notée en Z).
+      // Deuxième heure : celle des imports d'avant la correction du fuseau (heure locale notée en Z).
       'SELECT id FROM consultations WHERE patient_id = ? AND office_id = ? AND started_at IN (?, ?)'
     );
     for (const wc of weoConsultations) {
@@ -955,7 +975,7 @@ export function createWebOsteoImport(db, {
 
         const localStart = parseWeoDateTime(wc.date_consult);
         if (!localStart) continue;
-        const startedAt = weoParisTimeToUtc(localStart);
+        const startedAt = weoLocalTimeToUtc(localStart, weoTimeZone);
         const orphan = trackOrphan(str(wc.patient), patientId);
         if (orphan) addClue(orphan, wc.paiement_nom);
 
@@ -1057,9 +1077,9 @@ export function createWebOsteoImport(db, {
 
         // Un rendez-vous récurrent devient un rendez-vous par occurrence ; une série supprimée
         // n'est gardée qu'une fois, comme trace.
-        // Récurrence déroulée en heure de Paris, puis chaque occurrence convertie : 10:00 reste 10:00 après le changement d'heure.
+        // Récurrence déroulée en heure locale du cabinet, puis chaque occurrence convertie : 10:00 reste 10:00 après le changement d'heure.
         for (const localStart of str(wa.rrule) && status !== 'Annule' ? expandWeoRecurrence(firstStart, wa.rrule) : [firstStart]) {
-          const startsAt = weoParisTimeToUtc(localStart);
+          const startsAt = weoLocalTimeToUtc(localStart, weoTimeZone);
           // Idempotency: skip if this appointment was already imported
           const existingAppointment = /** @type {any} */ (findExistingAppointment.get(patientId, officeId, startsAt, localStart));
           if (existingAppointment) {
