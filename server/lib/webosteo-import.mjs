@@ -127,6 +127,33 @@ export function mapMaritalStatus(raw) {
   return 'Non renseigne';
 }
 
+const HTML_ENTITIES = {
+  nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", eacute: 'é', egrave: 'è', ecirc: 'ê', euml: 'ë',
+  agrave: 'à', acirc: 'â', ccedil: 'ç', icirc: 'î', iuml: 'ï', ocirc: 'ô', ugrave: 'ù', ucirc: 'û', uuml: 'ü',
+  Eacute: 'É', Egrave: 'È', Agrave: 'À', Ccedil: 'Ç', oelig: 'œ', rsquo: '’', lsquo: '‘', laquo: '«', raquo: '»',
+  hellip: '…', deg: '°', euro: '€', ndash: '–', mdash: '—'
+};
+
+/**
+ * Texte d'un champ WebOsteo saisi dans un éditeur HTML, pour un champ OsteoSoft en texte simple :
+ * <br>, fins de paragraphe et de bloc deviennent des retours à la ligne, les balises disparaissent,
+ * les entités (&nbsp;, &eacute;, &#39;…) sont décodées.
+ * @param {any} raw
+ * @returns {string}
+ */
+export function weoHtmlToText(raw) {
+  return str(raw)
+    .replace(/<br\s*\/?>|<\/(?:p|div|li)>/gi, '\n')
+    .replace(/<[^>]*>/g, '')
+    .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (entity, name) => {
+      if (name[0] === '#') return String.fromCodePoint(name[1].toLowerCase() === 'x' ? parseInt(name.slice(2), 16) : Number(name.slice(1)));
+      return HTML_ENTITIES[/** @type {keyof typeof HTML_ENTITIES} */ (name)] ?? entity;
+    })
+    .split('\n').map((line) => line.replace(/[ \t ]+/g, ' ').trim()).join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 /**
  * Traduit le sexe WebOsteo vers le vocabulaire OsteoSoft.
  * @param {any} raw
@@ -247,7 +274,8 @@ export function createWebOsteoImport(db, {
           const pid = str(row.patient);
           if (!pid || map.has(pid)) continue;
           // Pattern: "NOM [NOM2...] Prenom [- comment]" where NOM is all-uppercase
-          const parsed = splitWeoDisplayName(str(row.libelle).split('PATIENT SUPPRIME')[0]);
+          // Première ligne seulement : « NOM Prénom<br>06… », le téléphone n'est pas un prénom.
+          const parsed = splitWeoDisplayName(weoHtmlToText(row.libelle).split('\n')[0].split('PATIENT SUPPRIME')[0]);
           if (parsed) map.set(pid, parsed);
         }
       } catch { /* ignore */ }
@@ -658,8 +686,8 @@ export function createWebOsteoImport(db, {
           // Les commentaires de WebOsteo sur la situation familiale et les enfants n'ont pas de
           // champ propre : ils rejoignent les remarques, précédés de leur intitulé.
           generalRemarks: [
-            str(wp.remarques_antecedents),
-            str(wp.remarques),
+            weoHtmlToText(wp.remarques_antecedents),
+            weoHtmlToText(wp.remarques),
             str(wp.statut_marital).toLowerCase() === 'couple' && 'Situation familiale : en couple',
             str(wp.statut_marital_comment) && `Situation familiale : ${str(wp.statut_marital_comment)}`,
             str(wp.nombre_enfant_comment) && `Enfants : ${str(wp.nombre_enfant_comment)}`,
@@ -956,10 +984,7 @@ export function createWebOsteoImport(db, {
         const profile = weoProfileNameById.get(str(wc.type_motifs)) || 'Adulte';
         // Use titre if present, otherwise derive a plain-text title from remarques_motifs (WebOsteo ≥ v7)
         // or motif (older schema fallback)
-        const rawTitle = str(wc.titre) || str(wc.remarques_motifs ?? wc.motif)
-          .replace(/<[^>]*>/g, ' ')
-          .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&nbsp;/g, ' ')
-          .replace(/\s+/g, ' ').trim();
+        const rawTitle = weoHtmlToText(str(wc.titre) || str(wc.remarques_motifs ?? wc.motif)).replace(/\s+/g, ' ');
         const title = rawTitle.slice(0, 200);
 
         const inserted = db.prepare(
@@ -1023,14 +1048,14 @@ export function createWebOsteoImport(db, {
         const patientId = isPrivate ? findOrCreatePrivatePlaceholderPatient?.(officeId) : patientForWeo(str(wa.patient));
         if (!patientId) continue;
         const orphan = isPrivate ? null : trackOrphan(str(wa.patient), patientId);
-        if (orphan) addClue(orphan, wa.libelle);
+        if (orphan) addClue(orphan, weoHtmlToText(wa.libelle));
 
         // Journée entière : OsteoSoft n'a pas ce type de créneau, il est posé en début de journée et signalé.
         const isAllDay = ['1', 'true', 'oui'].includes(str(wa.allday).toLowerCase());
         const firstStart = parseWeoDateTime(isAllDay ? str(wa.start_rdv).slice(0, 8) : wa.start_rdv);
         if (!firstStart) continue;
 
-        const libelle = [str(wa.libelle), isAllDay && '(journée entière)'].filter(Boolean).join(' ');
+        const libelle = [weoHtmlToText(wa.libelle), isAllDay && '(journée entière)'].filter(Boolean).join(' ');
         const statut = str(wa.statut).toLowerCase();
         let status = 'Confirme';
         if (statut === 'deleted') status = 'Annule'; // rendez-vous supprimé dans WebOsteo
