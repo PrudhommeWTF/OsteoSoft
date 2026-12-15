@@ -109,6 +109,8 @@ Un cabinet passe d'une installation chez lui à l'offre hébergée, ou l'inverse
 
 Après une restauration, chaque compte reçoit un mot de passe temporaire, affiché une seule fois, à changer à la première connexion. La double authentification de chacun reste active (même application, mêmes codes de secours).
 
+Les **passkeys**, elles, sont liées à l'adresse du site : après un changement d'adresse (offre hébergée → chez soi, par exemple), elles ne fonctionnent plus. Connectez-vous avec l'application d'authentification ou un code de secours, puis recréez la passkey dans Mon profil. Un compte qui n'avait qu'une passkey et plus aucun code de secours se débloque avec `reset-admin-access.mjs` (voir « Double authentification »).
+
 Une sauvegarde `.zip` ne contient pas sa clé : elle ne se restaure que sur l'installation qui l'a produite, ou sur une installation qui a la même clé (`OSTEOSOFT_DATA_KEY`).
 
 ### Taille des sauvegardes
