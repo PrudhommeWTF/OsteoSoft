@@ -139,7 +139,7 @@ export class ShellPage implements OnInit, OnDestroy {
   /** Libelle de la cloche quand une nouvelle version est publiee (administrateurs). */
   readonly updateNotice = computed(() => {
     const info = this.updates.info();
-    return this.isAdmin() && info?.updateAvailable ? `Version ${info.latest} disponible` : '';
+    return this.isAdmin() && !this.configService.isHosted() && info?.updateAvailable ? `Version ${info.latest} disponible` : '';
   });
 
   readonly visibleNavItems = computed(() => {
@@ -185,7 +185,7 @@ export class ShellPage implements OnInit, OnDestroy {
     void this.refreshPatientsBadge();
     void this.refreshBillingBadge();
     // Verification gardee en cache cote serveur : pas d'appel GitHub a chaque ouverture.
-    if (this.isAdmin()) {
+    if (this.isAdmin() && !this.configService.isHosted()) {
       void this.updates.check();
     }
   }

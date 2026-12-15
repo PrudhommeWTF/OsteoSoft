@@ -4212,7 +4212,9 @@ async function ensureSeedData() {
 
   const existingAdmin = db.prepare('SELECT id FROM users WHERE username = ?').get('admin');
 
-  if (!existingAdmin) {
+  // Offre hébergée : jamais de compte admin/admin ; l'administrateur du cabinet est
+  // créé, nommé, par server/scripts/provision-office.mjs.
+  if (!existingAdmin && deployment !== 'hosted') {
     const passwordHash = await argon2.hash('admin', {
       type: argon2.argon2id,
       memoryCost: 2 ** 16,
@@ -5303,6 +5305,8 @@ app.get('/api/config', publicEndpointLimiter, (_req, res) => {
   res.json({
     app_name: appName?.value ?? 'OsteoSoft',
     version: APP_VERSION,
+    // « selfhosted » ou « hosted » : l'interface masque ce que l'hébergeur gère lui-même.
+    deployment,
     // Durées de conservation appliquées aux dossiers, reprises par la fiche RGPD du cabinet.
     patient_retention_years: PATIENT_RETENTION_YEARS,
     patient_retention_minor_until_age: PATIENT_RETENTION_MINOR_UNTIL_AGE
@@ -5421,6 +5425,16 @@ const triggerUpdateSchema = z.object({
   tag: z.string().max(64).optional()
 });
 
+// Offre hébergée : l'hébergeur installe les mises à jour ; le serveur refuse d'en lancer
+// ou d'en régler. La lecture (GET /api/system/update) reste permise : elle ne contacte
+// rien (vérification coupée) et n'indique que la version en service.
+function refuseUpdatesWhenHosted(_req, res, next) {
+  if (deployment === 'hosted') {
+    return res.status(409).json({ message: 'Mise à jour désactivée sur ce serveur : l\'hébergeur s\'en charge.' });
+  }
+  return next();
+}
+
 app.get('/api/system/update', authMiddleware, adminOnlyMiddleware, async (req, res) => {
   const channel = readUpdateChannel();
   const capability = currentSelfUpdateCapability();
@@ -5460,7 +5474,7 @@ app.get('/api/system/update', authMiddleware, adminOnlyMiddleware, async (req, r
   }
 });
 
-app.put('/api/system/update/channel', authMiddleware, adminOnlyMiddleware, (req, res) => {
+app.put('/api/system/update/channel', authMiddleware, adminOnlyMiddleware, refuseUpdatesWhenHosted, (req, res) => {
   const parsed = updateChannelSchema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({ message: 'Canal de mise à jour invalide.' });
@@ -5475,11 +5489,11 @@ app.put('/api/system/update/channel', authMiddleware, adminOnlyMiddleware, (req,
   return res.json({ channel: readUpdateChannel() });
 });
 
-app.get('/api/system/update/status', authMiddleware, adminOnlyMiddleware, (_req, res) => {
+app.get('/api/system/update/status', authMiddleware, adminOnlyMiddleware, refuseUpdatesWhenHosted, (_req, res) => {
   return res.json({ ...readUpdateStatus(dataDir), current: APP_VERSION });
 });
 
-app.post('/api/system/update', heavyOperationLimiter, authMiddleware, adminOnlyMiddleware, async (req, res) => {
+app.post('/api/system/update', heavyOperationLimiter, authMiddleware, adminOnlyMiddleware, refuseUpdatesWhenHosted, async (req, res) => {
   // Ce bouton fait exécuter du code en root sur le conteneur : réservé au
   // super-administrateur application, et confirmé par le mot de passe (un jeton
   // de session dérobé ne doit pas suffire).
@@ -6513,6 +6527,11 @@ app.get('/api/offices/:id/delegations/export', authMiddleware, requirePermission
 });
 
 app.get('/api/setup/status', (_req, res) => {
+  // Offre hébergée : le cabinet est créé par l'hébergeur (server/scripts/provision-office.mjs),
+  // l'interface ne propose jamais l'assistant de premier démarrage ni la saisie de la clé.
+  if (deployment === 'hosted') {
+    return res.json({ requiresSetup: false, hasEncryptionKey: true });
+  }
   const { requiresSetup } = getSetupStatusSnapshot();
   return res.json({ requiresSetup, hasEncryptionKey: !!rawDataKey });
 });
@@ -7818,8 +7837,14 @@ app.post('/api/data-management/restore/encrypted', heavyOperationLimiter, authMi
   }
 });
 
-app.post('/api/setup/office', setupLimiter, setupBootstrapGuard, async (req, res) => {
-
+/**
+ * Crée le premier cabinet et son administrateur (super-administrateur). Partagé par
+ * l'assistant d'installation (POST /api/setup/office, compte « admin ») et par
+ * server/scripts/provision-office.mjs (offre hébergée, administrateur nommé).
+ * @param {Record<string, any>} input champs du cabinet, comme le corps de /api/setup/office
+ * @param {{ username: string, password: string, named?: boolean, firstName?: string, lastName?: string, email?: string }} admin
+ */
+async function createInitialOffice(input, admin) {
   const {
     name,
     defaultSessionDurationMinutes,
@@ -7841,13 +7866,136 @@ app.post('/api/setup/office', setupLimiter, setupBootstrapGuard, async (req, res
     openingHours,
     consultationProfiles,
     serviceTypes,
-    paymentMethods,
-    adminPassword,
-    encryptionKey
-  } = req.body;
+    paymentMethods
+  } = input;
+
+  const normalizedOpeningHours = normalizeOfficeOpeningHours(openingHours);
+  const normalizedDefaultSessionDurationMinutes = normalizeOfficeDefaultSessionDurationMinutes(defaultSessionDurationMinutes);
+  const normalizedCountry = String(country ?? '').trim() || 'France';
+  const normalizedDevise = normalizeOfficeDevise(devise);
+  const normalizedInvoiceNumberFormat = normalizeOfficeInvoiceNumberFormat(invoiceNumberFormat);
+  const normalizedInvoiceNumberingConfiguration = normalizeOfficeInvoiceNumberingConfiguration(numberingConfiguration);
+  const normalizedInvoiceShowInsuranceFields = alwaysShowSocialSecurityAndMutuelle ? 1 : 0;
+  const normalizedConsultationProfiles = normalizeOfficeConsultationProfiles(consultationProfiles);
+
+  clearBusinessDataForInitialSetup();
+
+  const insert = db.prepare(`
+    INSERT INTO offices (name, default_session_duration_minutes, country, devise, invoice_number_format, invoice_numbering_configuration,
+                         invoice_show_insurance_fields, invoice_hide_vat_mention, address_line1, address_line2, postal_code, city, phone_mobile,
+                         phone_landline, phone_fax, email, website, vat_number, logo_data, opening_hours_json,
+                         consultation_profiles_json, display_order)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `);
+
+  const result = insert.run(
+    name.trim(), normalizedDefaultSessionDurationMinutes, normalizedCountry, normalizedDevise,
+    normalizedInvoiceNumberFormat, normalizedInvoiceNumberingConfiguration, normalizedInvoiceShowInsuranceFields, 0,
+    addressLine1 || null, addressLine2 || null, postalCode || null, city || null,
+    phoneMobile || null, phoneLandline || null, phoneFax || null, email || null,
+    website || null, null, logoData || null, JSON.stringify(normalizedOpeningHours),
+    JSON.stringify(normalizedConsultationProfiles), 1
+  );
+
+  const createdOfficeId = Number(result.lastInsertRowid);
+  replaceOfficeBusinessSettings(createdOfficeId, serviceTypes, paymentMethods);
+  createLocalCalendarFromOffice(createdOfficeId, name.trim());
+
+  const adminPasswordHash = await argon2.hash(String(admin.password).trim(), {
+    type: argon2.argon2id,
+    memoryCost: 2 ** 16,
+    timeCost: 3,
+    parallelism: 1
+  });
+
+  const existingAdminUser = db.prepare('SELECT id FROM users WHERE lower(username) = lower(?) LIMIT 1').get(admin.username);
+  let adminUserId = Number(existingAdminUser?.id ?? 0);
+
+  if (!Number.isInteger(adminUserId) || adminUserId <= 0) {
+    const insertAdmin = db
+      .prepare('INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)')
+      .run(admin.username, adminPasswordHash, 'admin');
+    adminUserId = Number(insertAdmin.lastInsertRowid);
+  }
+
+  db.prepare(
+    `UPDATE users
+     SET password_hash = ?,
+         profile_id = ?,
+         role = 'admin',
+         is_active = 1,
+         office_id = ?
+     WHERE id = ?`
+  ).run(adminPasswordHash, SUPER_ADMIN_PROFILE_ID, createdOfficeId, adminUserId);
+
+  // Administrateur nommé (offre hébergée) : identité, et mot de passe à changer à la première connexion.
+  if (admin.named) {
+    db.prepare('UPDATE users SET first_name = ?, last_name = ?, email = ?, must_change_password = 1 WHERE id = ?')
+      .run(admin.firstName ?? '', admin.lastName ?? '', admin.email ?? '', adminUserId);
+  }
+
+  // Assign admin user to the new office
+  db.prepare('INSERT OR IGNORE INTO user_offices (user_id, office_id) VALUES (?, ?)').run(adminUserId, createdOfficeId);
+
+  return createdOfficeId;
+}
+
+const provisionOfficeSchema = z.object({
+  officeName: z.string().trim().min(1).max(200),
+  firstName: z.string().trim().min(1).max(100),
+  lastName: z.string().trim().min(1).max(100),
+  email: z.string().trim().toLowerCase().email().max(254)
+});
+
+/** Mot de passe temporaire aléatoire, conforme à isStrongPassword. */
+function generateTemporaryPassword() {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!#%+-=?@_';
+  let password = '';
+  while (!isStrongPassword(password)) {
+    password = Array.from({ length: 20 }, () => alphabet[crypto.randomInt(alphabet.length)]).join('');
+  }
+  return password;
+}
+
+/**
+ * Offre hébergée : crée le cabinet et son administrateur nommé (identifiant = e-mail),
+ * avec un mot de passe temporaire à changer à la première connexion. Appelée par
+ * server/scripts/provision-office.mjs ; refuse si un cabinet existe déjà. Le mot de
+ * passe n'est renvoyé qu'à l'appelant, jamais journalisé.
+ * @param {{ officeName: string, firstName: string, lastName: string, email: string }} input
+ */
+export async function provisionHostedOffice(input) {
+  if (deployment !== 'hosted') {
+    throw new Error('Réservé au mode hosted (OSTEOSOFT_DEPLOYMENT=hosted).');
+  }
+  const parsed = provisionOfficeSchema.safeParse(input);
+  if (!parsed.success) {
+    throw new Error('Entrées invalides : nom du cabinet, prénom, nom et e-mail valide sont obligatoires.');
+  }
+  if (!getSetupStatusSnapshot().requiresSetup) {
+    throw new Error('Un cabinet existe déjà sur cette instance : rien n\'a été modifié.');
+  }
+  const { officeName, firstName, lastName, email } = parsed.data;
+  const temporaryPassword = generateTemporaryPassword();
+  const officeId = await createInitialOffice(
+    { name: officeName, email },
+    { username: email, password: temporaryPassword, named: true, firstName, lastName, email }
+  );
+  writeAuditLog(null, 'CREATE', 'office', officeId, { provisioned: true });
+  return { officeId, username: email, temporaryPassword };
+}
+
+app.post('/api/setup/office', setupLimiter, setupBootstrapGuard, async (req, res) => {
+
+  const { name, adminPassword, encryptionKey } = req.body;
 
   if (!name || typeof name !== 'string' || !name.trim()) {
     return res.status(400).json({ message: 'Le nom du cabinet est obligatoire' });
+  }
+
+  // Offre hébergée : la clé de chiffrement vient de l'hébergeur, jamais d'une requête.
+  if (deployment === 'hosted' && encryptionKey !== undefined) {
+    return res.status(403).json({ message: 'La clé de chiffrement est gérée par l\'hébergeur.' });
   }
 
   if (!isStrongPassword(adminPassword)) {
@@ -7877,72 +8025,8 @@ app.post('/api/setup/office', setupLimiter, setupBootstrapGuard, async (req, res
     }
   }
 
-  const normalizedOpeningHours = normalizeOfficeOpeningHours(openingHours);
-  const normalizedDefaultSessionDurationMinutes = normalizeOfficeDefaultSessionDurationMinutes(defaultSessionDurationMinutes);
-  const normalizedCountry = String(country ?? '').trim() || 'France';
-  const normalizedDevise = normalizeOfficeDevise(devise);
-  const normalizedInvoiceNumberFormat = normalizeOfficeInvoiceNumberFormat(invoiceNumberFormat);
-  const normalizedInvoiceNumberingConfiguration = normalizeOfficeInvoiceNumberingConfiguration(numberingConfiguration);
-  const normalizedInvoiceShowInsuranceFields = alwaysShowSocialSecurityAndMutuelle ? 1 : 0;
-  const normalizedConsultationProfiles = normalizeOfficeConsultationProfiles(consultationProfiles);
-
   try {
-    clearBusinessDataForInitialSetup();
-
-    const insert = db.prepare(`
-      INSERT INTO offices (name, default_session_duration_minutes, country, devise, invoice_number_format, invoice_numbering_configuration,
-                           invoice_show_insurance_fields, invoice_hide_vat_mention, address_line1, address_line2, postal_code, city, phone_mobile,
-                           phone_landline, phone_fax, email, website, vat_number, logo_data, opening_hours_json,
-                           consultation_profiles_json, display_order)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `);
-
-    const result = insert.run(
-      name.trim(), normalizedDefaultSessionDurationMinutes, normalizedCountry, normalizedDevise,
-      normalizedInvoiceNumberFormat, normalizedInvoiceNumberingConfiguration, normalizedInvoiceShowInsuranceFields, 0,
-      addressLine1 || null, addressLine2 || null, postalCode || null, city || null,
-      phoneMobile || null, phoneLandline || null, phoneFax || null, email || null,
-      website || null, null, logoData || null, JSON.stringify(normalizedOpeningHours),
-      JSON.stringify(normalizedConsultationProfiles), 1
-    );
-
-    const createdOfficeId = Number(result.lastInsertRowid);
-    replaceOfficeBusinessSettings(createdOfficeId, serviceTypes, paymentMethods);
-    createLocalCalendarFromOffice(createdOfficeId, name.trim());
-
-    const adminPasswordHash = await argon2.hash(String(adminPassword).trim(), {
-      type: argon2.argon2id,
-      memoryCost: 2 ** 16,
-      timeCost: 3,
-      parallelism: 1
-    });
-
-    const existingAdminUser = db.prepare("SELECT id FROM users WHERE lower(username) = 'admin' LIMIT 1").get();
-    let adminUserId = Number(existingAdminUser?.id ?? 0);
-
-    if (!Number.isInteger(adminUserId) || adminUserId <= 0) {
-      const insertAdmin = db
-        .prepare('INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)')
-        .run('admin', adminPasswordHash, 'admin');
-      adminUserId = Number(insertAdmin.lastInsertRowid);
-    }
-
-    db.prepare(
-      `UPDATE users
-       SET password_hash = ?,
-           profile_id = ?,
-           role = 'admin',
-           is_active = 1,
-           office_id = ?
-       WHERE id = ?`
-    ).run(adminPasswordHash, SUPER_ADMIN_PROFILE_ID, createdOfficeId, adminUserId);
-
-    // Assign admin user to the new office
-    const adminUser = db.prepare("SELECT id FROM users WHERE lower(username) = 'admin' LIMIT 1").get();
-    if (adminUser) {
-      db.prepare('INSERT OR IGNORE INTO user_offices (user_id, office_id) VALUES (?, ?)').run(adminUser.id, createdOfficeId);
-    }
-
+    const createdOfficeId = await createInitialOffice(req.body, { username: 'admin', password: adminPassword });
     return res.status(201).json({ officeId: createdOfficeId });
   } catch (err) {
     console.error('Error creating setup office:', err);
@@ -7951,6 +8035,10 @@ app.post('/api/setup/office', setupLimiter, setupBootstrapGuard, async (req, res
 });
 
 app.post('/api/setup/demo', setupLimiter, setupBootstrapGuard, async (_req, res) => {
+  // L'instance de démonstration ouvre un compte admin/admin : jamais dans l'offre hébergée.
+  if (deployment === 'hosted') {
+    return res.status(403).json({ message: 'Démonstration indisponible dans l\'offre hébergée.' });
+  }
 
   try {
     const result = await installDemoInstanceData();
@@ -15450,19 +15538,23 @@ app.use((err, req, res, _next) => {
   return res.status(500).json({ message: 'Erreur interne du serveur.' });
 });
 
-app.listen(port, () => {
-  // eslint-disable-next-line no-console
-  console.log(`Secure SQLite API ready on http://localhost:${port}`);
-});
+// Chargé par un script d'exploitation (server/scripts/provision-office.mjs) : base et
+// fonctions prêtes, mais ni écoute du port ni tâches planifiées.
+if (process.env.OSTEOSOFT_SCRIPT_MODE !== '1') {
+  app.listen(port, () => {
+    // eslint-disable-next-line no-console
+    console.log(`Secure SQLite API ready on http://localhost:${port}`);
+  });
 
-// Les dossiers patients ne sont PLUS anonymises automatiquement : l'anonymisation
-// (irreversible) n'a lieu qu'apres confirmation humaine explicite, via l'apercu
-// et l'action confirmee de la section RGPD (voir /api/data-management/retention-*).
-// Les purges non destructives de PII (brouillons orphelins, journal d'audit
-// au-dela de la retention) restent automatiques.
-processExpiredDrafts();
-processExpiredAuditLogs();
+  // Les dossiers patients ne sont PLUS anonymises automatiquement : l'anonymisation
+  // (irreversible) n'a lieu qu'apres confirmation humaine explicite, via l'apercu
+  // et l'action confirmee de la section RGPD (voir /api/data-management/retention-*).
+  // Les purges non destructives de PII (brouillons orphelins, journal d'audit
+  // au-dela de la retention) restent automatiques.
+  processExpiredDrafts();
+  processExpiredAuditLogs();
 
-const retentionCheckIntervalMs = 24 * 60 * 60 * 1000;
-const draftPurgeInterval = setInterval(processExpiredDrafts, retentionCheckIntervalMs);
-const auditLogPurgeInterval = setInterval(processExpiredAuditLogs, retentionCheckIntervalMs);
+  const retentionCheckIntervalMs = 24 * 60 * 60 * 1000;
+  const draftPurgeInterval = setInterval(processExpiredDrafts, retentionCheckIntervalMs);
+  const auditLogPurgeInterval = setInterval(processExpiredAuditLogs, retentionCheckIntervalMs);
+}
