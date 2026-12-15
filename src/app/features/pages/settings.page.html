@@ -936,6 +936,9 @@
                   }
                 </ul>
 
+                @if (activeCleanupTabId() === 'duplicates') {
+                  <app-patient-duplicates-panel />
+                } @else {
                 <div class="d-flex flex-wrap gap-2 mb-3">
                   <button type="button" class="btn btn-primary" [disabled]="isCleanupLoading() || isCleanupApplying()" [attr.aria-busy]="isCleanupApplying() ? 'true' : null" (click)="saveCleanupChanges()" title="Enregistrer les corrections" bsTooltip>
                     @if (isCleanupApplying()) {
@@ -1063,6 +1066,7 @@
                       }
                     </datalist>
                   }
+                }
                 }
               </article>
             </div>

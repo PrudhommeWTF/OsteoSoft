@@ -3,6 +3,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { WebosteoReconciliationDialog } from './webosteo-reconciliation-dialog';
+import { PatientDuplicatesPanel } from './patient-duplicates-panel';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
 import { ApiService, SmtpAccount, SmtpSecurity } from '../../core/api.service';
@@ -19,6 +20,7 @@ import {
   BackupRestoreTempPassword,
   CreateOfficePayload,
   DataCleanupKind,
+  DataCleanupTabId,
   DataImportDataset,
   DataImportFormat,
   DataImportResult,
@@ -198,7 +200,7 @@ Je vous remercie par avance, et vous prie d'agréer mes sincères salutations.`;
 
 @Component({
   selector: 'app-settings-page',
-  imports: [ReactiveFormsModule, BsTooltipDirective, UpdatePanelComponent, ProfilePage, WebosteoReconciliationDialog],
+  imports: [ReactiveFormsModule, BsTooltipDirective, UpdatePanelComponent, ProfilePage, WebosteoReconciliationDialog, PatientDuplicatesPanel],
   templateUrl: './settings.page.html',
   styleUrl: './settings.page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -618,7 +620,7 @@ export class SettingsPage implements OnDestroy {
   readonly doctolibBrowser = signal<'chrome' | 'firefox' | 'safari'>('chrome');
   // Adresse à saisir dans l'extension : celle de l'interface, qui sert aussi l'API sous /api.
   readonly doctolibServerUrl = window.location.origin;
-  readonly activeCleanupTabId = signal<DataCleanupKind>('cities');
+  readonly activeCleanupTabId = signal<DataCleanupTabId>('cities');
   readonly cleanupRows = signal<DataCleanupRow[]>([]);
   readonly cleanupDoctorSuggestions = signal<string[]>([]);
   readonly restoreProgressStep = signal<RestoreProgressStep>('idle');
@@ -1283,11 +1285,12 @@ export class SettingsPage implements OnDestroy {
       return false;
     })
   );
-  readonly cleanupTabs: Array<{ id: DataCleanupKind; label: string }> = [
+  readonly cleanupTabs: Array<{ id: DataCleanupTabId; label: string }> = [
     { id: 'cities', label: 'Villes' },
     { id: 'banks', label: 'Banques' },
     { id: 'referred-by', label: 'Envoyés par' },
-    { id: 'primary-doctors', label: 'Médecins traitants' }
+    { id: 'primary-doctors', label: 'Médecins traitants' },
+    { id: 'duplicates', label: 'Doublons de patients' }
   ];
 
   // ── Menu des réglages ──
@@ -2216,7 +2219,7 @@ export class SettingsPage implements OnDestroy {
     this.syncStateToUrl();
   }
 
-  selectCleanupTab(tabId: DataCleanupKind): void {
+  selectCleanupTab(tabId: DataCleanupTabId): void {
     this.activeCleanupTabId.set(tabId);
     this.cleanupDoctorSuggestions.set([]);
     this.dataManagementError.set('');
@@ -2298,6 +2301,9 @@ export class SettingsPage implements OnDestroy {
     }
 
     const kind = this.activeCleanupTabId();
+    if (kind === 'duplicates') {
+      return;
+    }
     const rows = this.cleanupRows();
     const changes = kind === 'cities'
       ? rows
@@ -3603,7 +3609,8 @@ export class SettingsPage implements OnDestroy {
   }
 
   private async loadCleanupRows(): Promise<void> {
-    if (this.isCleanupLoading()) {
+    // Les doublons de patients se chargent dans leur propre composant.
+    if (this.isCleanupLoading() || this.activeCleanupTabId() === 'duplicates') {
       return;
     }
 
@@ -3611,7 +3618,7 @@ export class SettingsPage implements OnDestroy {
     this.dataManagementError.set('');
 
     try {
-      const kind = this.activeCleanupTabId();
+      const kind = this.activeCleanupTabId() as DataCleanupKind; // « duplicates » écarté plus haut
       const payload = await this.api.getDataCleanupItems(kind);
       const rows: DataCleanupRow[] = payload.items.map((item) => ({
         key: item.key,

@@ -1300,6 +1300,26 @@ export type DataImportResult = {
 
 export type DataCleanupKind = 'cities' | 'banks' | 'referred-by' | 'primary-doctors';
 
+export type DataCleanupTabId = DataCleanupKind | 'duplicates';
+
+export type PatientDuplicate = {
+  id: number;
+  fullName: string;
+  lastName: string;
+  firstName: string;
+  birthDate: string;
+  sex: string;
+  city: string;
+  postalCode: string;
+  mobilePhone: string;
+  email: string;
+  consultationCount: number;
+  lastVisit: string;
+  createdAt: string;
+};
+
+export type PatientDuplicateGroup = { missingCity: boolean; patients: PatientDuplicate[] };
+
 export type DataCleanupItem = {
   key: string;
   count: number;
