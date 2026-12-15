@@ -52,6 +52,11 @@ test.describe.serial('Creation patient et consultation', () => {
     await page.getByRole('button', { name: 'Enregistrer la fiche', exact: true }).click();
     await page.waitForURL(/\/patients\/\d+\?nouveau=1$/);
 
+    // Depuis cette fiche, la recherche du bandeau ouvre la fiche d'un autre patient (la page se recrée).
+    await page.locator('input.topbar-search-input').fill(LAST_NAME);
+    await page.locator('.search-result-item').first().click();
+    await expect(page.locator('.pd-patient-name')).toContainText(LAST_NAME, { ignoreCase: true });
+
     // Recherche avancée : décocher « Femme » et « Indéterminé » garde Louis et écarte Camille.
     await page.goto('/patients');
     await page.locator('input.pat-search-input').fill(SUFFIX);
