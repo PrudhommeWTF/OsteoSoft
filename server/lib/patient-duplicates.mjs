@@ -2,6 +2,14 @@
 // de naissance (le pivot), puis nom de famille et ville proches malgré les variantes de frappe.
 
 /**
+ * Tables dont les lignes suivent simplement la fiche lors d'une fusion (patient_id → fiche gardée).
+ * Le test patient-duplicates-tables vérifie que toute table liée à une fiche est ici ou ci-dessous.
+ */
+export const MERGE_MOVED_TABLES = ['consultations', 'appointments', 'invoices', 'patient_documents', 'patient_payment_credits'];
+/** Tables reprises à part par la fusion : antécédents sans doublon, liens de parenté dans les deux sens. */
+export const MERGE_SPECIAL_TABLES = ['patient_antecedents', 'patient_relations'];
+
+/**
  * Squelette d'un nom pour comparer des variantes de frappe : sans accents ni casse, sans espaces,
  * tirets ni apostrophes, lettres doublées réduites (« Le Gall » = « LEGAL »), « St » = « Saint ».
  * @param {unknown} value

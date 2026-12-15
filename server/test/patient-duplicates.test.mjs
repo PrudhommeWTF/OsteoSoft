@@ -93,6 +93,9 @@ test('fusion : les antécédents des deux fiches sont réunis, sans doublon exac
     insert.run(twin, encrypt(''), encrypt('Allergie'), encrypt('Pénicilline'), 1); // sans date
     insert.run(twin, encrypt('2020'), encrypt('Traumatologie'), encrypt('Entorse poignet'), 0); // même date, autre description
     const totalBefore = db.prepare('SELECT COUNT(*) AS n FROM patient_antecedents').get().n;
+    // Fiche en double venue de WebOsteo (numéro W-77), notée décédée.
+    const notesOf = (id) => JSON.parse(decryptField(server.dataKey, db.prepare('SELECT cipher_medical_notes FROM patients WHERE id = ?').get(id).cipher_medical_notes));
+    db.prepare('UPDATE patients SET cipher_medical_notes = ? WHERE id = ?').run(encrypt(JSON.stringify({ ...notesOf(twin), webosteoId: 'W-77', webosteoAliases: ['W-12'], isDeceased: true })), twin);
 
     // Comme l'écran : la fiche gardée est enregistrée avec les champs choisis, puis la fusion.
     assert.equal((await admin.put(`/api/patients/${keep}`, { lastName: 'Tanguy', city: 'Lorient', relatedPeople: '' })).status, 204);
@@ -107,6 +110,10 @@ test('fusion : les antécédents des deux fiches sont réunis, sans doublon exac
       '2020|Traumatologie|Entorse poignet',
       '|Allergie|Pénicilline'
     ].sort());
+    const keptNotes = notesOf(keep);
+    assert.deepEqual(keptNotes.webosteoAliases, ['W-77', 'W-12'], 'un nouvel import WebOsteo retrouve la fiche gardée');
+    assert.equal(keptNotes.isDeceased, true);
+    assert.equal(keptNotes.city, 'Lorient', 'le reste de la fiche est intact');
     // Rien n'est effacé : le doublon reste rattaché à la fiche retirée.
     assert.equal(db.prepare('SELECT COUNT(*) AS n FROM patient_antecedents').get().n, totalBefore);
     const left = db.prepare('SELECT description FROM patient_antecedents WHERE patient_id = ?').all(twin).map((r) => decryptField(server.dataKey, r.description));
@@ -114,4 +121,16 @@ test('fusion : les antécédents des deux fiches sont réunis, sans doublon exac
   } finally {
     db.close();
   }
+});
+
+test('fusion refusée pour une fiche technique', async () => {
+  const keep = await create('Technique', { firstName: 'Paul' });
+  const other = await create('Technique', { firstName: 'Paul' });
+  const db = new Database(server.dbPath);
+  try {
+    db.prepare('UPDATE patients SET cipher_medical_notes = ? WHERE id = ?').run(encrypt(JSON.stringify({ systemPlaceholder: 'private-appointment' })), other);
+  } finally {
+    db.close();
+  }
+  assert.equal((await admin.post('/api/data-management/duplicates/merge', { keepId: keep, mergeIds: [other] })).status, 400);
 });

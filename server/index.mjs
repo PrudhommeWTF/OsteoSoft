@@ -48,7 +48,7 @@ import { createWebosteoReconciliation } from './lib/webosteo-reconciliation.mjs'
 import { createPrimaryDoctorDirectory } from './lib/primary-doctor-directory.mjs';
 import { createPatientSearch, parsePatientSearchFilters } from './lib/patient-search.mjs';
 import { createPatientRelations, parseRelatedPeople } from './lib/patient-relations.mjs';
-import { findDuplicateGroups } from './lib/patient-duplicates.mjs';
+import { findDuplicateGroups, MERGE_MOVED_TABLES } from './lib/patient-duplicates.mjs';
 import {
   PATIENT_IMPORT_COLUMNS,
   detectCsvDelimiter,
@@ -7160,11 +7160,16 @@ app.post('/api/data-management/duplicates/merge', authMiddleware, requirePermiss
   if (ids.some((id) => isPatientProcessingRestricted(id))) {
     return res.status(409).json({ message: PROCESSING_RESTRICTED_MESSAGE });
   }
+  const notesById = new Map(rows.map((row) => [row.id, parsePatientNotesFromCipher(row.cipher_medical_notes)]));
+  // Fiches techniques (rendez-vous privés, éléments orphelins d'une reprise WebOsteo) : jamais fusionnées.
+  if ([...notesById.values()].some((notes) => notes.systemPlaceholder || notes.webosteoOrphans)) {
+    return res.status(400).json({ message: 'Cette fiche technique ne peut pas être fusionnée' });
+  }
 
   const placeholders = mergeIds.map(() => '?').join(', ');
   const lastVisit = rows.map((row) => row.last_visit).filter(Boolean).sort().pop();
   db.transaction(() => {
-    for (const table of ['consultations', 'appointments', 'invoices', 'patient_documents', 'patient_payment_credits']) {
+    for (const table of MERGE_MOVED_TABLES) {
       db.prepare(`UPDATE ${table} SET patient_id = ? WHERE patient_id IN (${placeholders})`).run(keepId, ...mergeIds);
     }
     // Liens de parenté : repris sur la fiche gardée, sauf ceux entre les fiches fusionnées et ceux qu'elle a déjà.
@@ -7183,7 +7188,7 @@ app.post('/api/data-management/duplicates/merge', authMiddleware, requirePermiss
     // puis ceux des autres fiches passent sur la fiche gardée, sans doublon exact (date, catégorie, description).
     const countAntecedents = db.prepare('SELECT COUNT(*) AS n FROM patient_antecedents WHERE patient_id = ?');
     for (const row of rows) {
-      if (countAntecedents.get(row.id).n === 0) replacePatientAntecedents(row.id, String(parsePatientNotesFromCipher(row.cipher_medical_notes).medicalHistory ?? ''));
+      if (countAntecedents.get(row.id).n === 0) replacePatientAntecedents(row.id, String(notesById.get(row.id).medicalHistory ?? ''));
     }
     const antecedentKey = (/** @type {any} */ a) => [a.date_display, a.category, a.description].map((v) => safeDecryptField(v ?? '').trim()).join('\u0000');
     const keptAntecedents = new Set(db.prepare('SELECT date_display, category, description FROM patient_antecedents WHERE patient_id = ?').all(keepId).map(antecedentKey));
@@ -7193,6 +7198,20 @@ app.post('/api/data-management/duplicates/merge', authMiddleware, requirePermiss
       if (keptAntecedents.has(key)) continue; // doublon : reste sur la fiche retirée, rien n'est effacé
       keptAntecedents.add(key);
       moveAntecedent.run(keepId, antecedent.id);
+    }
+    // Données cachées de la fiche : le lien vers WebOsteo des fiches retirées devient un alias de la fiche
+    // gardée (un nouvel import « compléter » ne les recrée pas), et « décédé » n'est jamais perdu.
+    const aliases = mergeIds.flatMap((id) => {
+      const notes = notesById.get(id);
+      return [notes.webosteoId, ...(Array.isArray(notes.webosteoAliases) ? notes.webosteoAliases : [])];
+    }).map((value) => String(value ?? '').trim()).filter((value) => value && value !== String(notesById.get(keepId).webosteoId ?? ''));
+    const deceased = mergeIds.some((id) => notesById.get(id).isDeceased);
+    if (aliases.length || deceased) {
+      // Lue à nouveau (la fiche vient d'être enregistrée) ; illisible, la fusion est annulée plutôt que la fiche vidée.
+      const keptNotes = JSON.parse(decryptSensitiveField(db.prepare('SELECT cipher_medical_notes FROM patients WHERE id = ?').get(keepId).cipher_medical_notes));
+      keptNotes.webosteoAliases = [...new Set([...(Array.isArray(keptNotes.webosteoAliases) ? keptNotes.webosteoAliases : []), ...aliases])];
+      if (deceased) keptNotes.isDeceased = true;
+      db.prepare('UPDATE patients SET cipher_medical_notes = ? WHERE id = ?').run(encryptSensitiveField(JSON.stringify(keptNotes)), keepId);
     }
     db.prepare(`UPDATE patients SET is_deleted = 1, updated_at = CURRENT_TIMESTAMP WHERE id IN (${placeholders})`).run(...mergeIds);
     if (lastVisit) updatePatientRetentionFields(keepId, lastVisit);
