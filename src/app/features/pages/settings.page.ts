@@ -342,6 +342,28 @@ export class SettingsPage implements OnDestroy {
     profileId: ['super-admin', [Validators.required]]
   });
 
+  /**
+   * Un seul administrateur actif : si son mot de passe est perdu sans envoi d'e-mail possible,
+   * ou s'il est absent, personne ne peut gérer les comptes. Conseil masquable, mémorisé par compte.
+   */
+  private readonly secondAdminHintKey = computed(() => `osteosoft.second-admin-hint-dismissed.${this.auth.username() ?? ''}`);
+  readonly secondAdminHintDismissed = signal(false);
+  readonly showSecondAdminHint = computed(() => {
+    const isGlobalAdmin = this.auth.role() === 'admin' || this.auth.profileId() === this.superAdminId;
+    const users = this.users();
+    const activeAdmins = users.filter((user) => user.isActive && (user.role === 'admin' || user.profileId === this.superAdminId)).length;
+    return isGlobalAdmin && users.length > 0 && activeAdmins <= 1 && !this.secondAdminHintDismissed();
+  });
+
+  dismissSecondAdminHint(): void {
+    this.secondAdminHintDismissed.set(true);
+    try {
+      localStorage.setItem(this.secondAdminHintKey(), '1');
+    } catch {
+      // Stockage indisponible : la bannière reste masquée jusqu'au prochain chargement.
+    }
+  }
+
   /** Création d'un compte : invitation par e-mail proposée si l'application sait envoyer des e-mails. */
   readonly passwordLinksAvailable = signal(false);
   readonly sendUserInvitation = signal(false);
@@ -1048,6 +1070,11 @@ export class SettingsPage implements OnDestroy {
       this.restoreStateFromUrl(params.get('section') ?? '', params.get('onglet') ?? '', params.get('correction') ?? '');
     });
 
+    try {
+      this.secondAdminHintDismissed.set(localStorage.getItem(this.secondAdminHintKey()) === '1');
+    } catch {
+      // Stockage indisponible : la bannière s'affiche.
+    }
     void this.loadAccessProfiles();
     void this.loadCurrentUser();
     void this.loadUsers();

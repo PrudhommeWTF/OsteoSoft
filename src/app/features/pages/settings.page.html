@@ -2,6 +2,17 @@
   <p class="set-page-subtitle">{{ pageDescription() }}</p>
 </div>
 
+@if (showSecondAdminHint()) {
+  <div class="alert alert-info d-flex align-items-start gap-2 py-2 small" role="note">
+    <i class="fa-solid fa-user-shield mt-1" aria-hidden="true"></i>
+    <p class="mb-0 flex-grow-1">
+      Votre cabinet n’a qu’un seul administrateur. Ajoutez-en un second : il pourra vous dépanner si vous perdez votre accès ou si vous êtes absent.
+      <button type="button" class="btn btn-link btn-sm p-0 align-baseline" (click)="openNavById('team')">Ajouter un administrateur</button>
+    </p>
+    <button type="button" class="btn-close" aria-label="Masquer ce conseil" (click)="dismissSecondAdminHint()"></button>
+  </div>
+}
+
 <div class="set-layout" aria-label="Configuration de l'application">
 
   <!-- Menu rangé par sujet -->
