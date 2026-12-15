@@ -40,9 +40,30 @@ export function parseWeoDate(raw) {
   return null;
 }
 
+const PARIS_CLOCK = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'Europe/Paris', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit'
+});
+
 /**
- * Convertit un horodatage WebOsteo YYYYMMDDHHmm (ou YYYYMMDD) en ISO 8601 UTC.
- * Renvoie null si invalide.
+ * WebOsteo enregistre l'heure de Paris : « 10:00 » noté en Z par parseWeoDateTime devient la
+ * vraie heure UTC (08:00Z en été, 09:00Z en hiver), comme le reste d'OsteoSoft l'enregistre.
+ * @param {string} localIso heure de Paris notée en Z
+ * @returns {string}
+ */
+export function weoParisTimeToUtc(localIso) {
+  const local = Date.parse(localIso);
+  /** Écart Paris − UTC, en ms, à l'instant `ms`. @param {number} ms */
+  const offsetAt = (ms) => {
+    const p = Object.fromEntries(PARIS_CLOCK.formatToParts(ms).map(({ type, value }) => [type, Number(value)]));
+    return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) - Math.floor(ms / 60000) * 60000;
+  };
+  // Deux passes : l'écart se lit à l'instant UTC visé, qui peut tomber de l'autre côté d'un changement d'heure.
+  return new Date(local - offsetAt(local - offsetAt(local))).toISOString();
+}
+
+/**
+ * Convertit un horodatage WebOsteo YYYYMMDDHHmm (ou YYYYMMDD) en ISO 8601, heure de Paris notée en Z
+ * (passer par weoParisTimeToUtc avant d'enregistrer). Renvoie null si invalide.
  * @param {any} raw
  * @returns {string|null}
  */
@@ -497,9 +518,15 @@ export function createWebOsteoImport(db, {
     // après correction du nom ou de la date de naissance dans OsteoSoft.
     /** @type {Map<string, number>} */
     const patientIdByWebosteoId = new Map();
+    // Fiche OsteoSoft -> patient WebOsteo dont elle vient. Une fiche liée à un patient WebOsteo
+    // n'en reçoit jamais un autre : deux patients distincts peuvent avoir même prénom, nom
+    // illisible et même date de naissance (l'import Excel de WebOsteo a mis 16/07/1999 à des centaines).
+    /** @type {Map<number, string>} */
+    const webosteoIdByPatientId = new Map();
     if (completing) {
       for (const row of /** @type {any[]} */ (db.prepare('SELECT id, cipher_medical_notes FROM patients WHERE office_id = ? AND is_deleted = 0').all(officeId))) {
         const notes = readNotes(row.cipher_medical_notes);
+        if (str(notes.webosteoId)) webosteoIdByPatientId.set(Number(row.id), str(notes.webosteoId));
         // webosteoAliases : patients supprimés dans WebOsteo, rattachés à cette fiche par l'assistant.
         for (const weoId of [str(notes.webosteoId), ...(Array.isArray(notes.webosteoAliases) ? notes.webosteoAliases.map(str) : [])]) {
           if (weoId && !patientIdByWebosteoId.has(weoId)) patientIdByWebosteoId.set(weoId, Number(row.id));
@@ -551,7 +578,7 @@ export function createWebOsteoImport(db, {
         const existingRows = /** @type {any[]} */ (db.prepare(
           // IS : un patient sans date de naissance se retrouve aussi.
           'SELECT id, cipher_full_name, cipher_medical_notes FROM patients WHERE birth_date IS ? AND office_id = ? AND is_deleted = 0'
-        ).all(birthDate, officeId));
+        ).all(birthDate, officeId)).filter((er) => !webosteoIdByPatientId.has(Number(er.id)));
         let existingId = patientIdByWebosteoId.get(pid) ?? 0;
         if (existingId) {
           const row = /** @type {any} */ (db.prepare('SELECT cipher_full_name FROM patients WHERE id = ?').get(existingId));
@@ -726,6 +753,7 @@ export function createWebOsteoImport(db, {
         const newOsteoId = Number(inserted.lastInsertRowid);
         addPrimaryDoctorToDirectory(medicalRecord.primaryDoctor, officeId, userId);
         weoPatientIdToOsteoId.set(pid, newOsteoId);
+        webosteoIdByPatientId.set(newOsteoId, pid);
         weoPatientIdToFullName.set(pid, fullName);
         importedPatients += 1;
         if (lastName === UNDECIPHERED_NAME) undecipheredPatients += 1;
@@ -897,20 +925,22 @@ export function createWebOsteoImport(db, {
     }
 
     const findExistingConsultation = db.prepare(
-      'SELECT id FROM consultations WHERE patient_id = ? AND started_at = ? AND office_id = ?'
+      // Deuxième heure : celle des imports d'avant la correction du fuseau (heure de Paris notée en Z).
+      'SELECT id FROM consultations WHERE patient_id = ? AND office_id = ? AND started_at IN (?, ?)'
     );
     for (const wc of weoConsultations) {
       try {
         const patientId = patientForWeo(str(wc.patient));
         if (!patientId) continue;
 
-        const startedAt = parseWeoDateTime(wc.date_consult);
-        if (!startedAt) continue;
+        const localStart = parseWeoDateTime(wc.date_consult);
+        if (!localStart) continue;
+        const startedAt = weoParisTimeToUtc(localStart);
         const orphan = trackOrphan(str(wc.patient), patientId);
         if (orphan) addClue(orphan, wc.paiement_nom);
 
         // Idempotency: skip if this consultation was already imported
-        const existingConsult = findExistingConsultation.get(patientId, startedAt, officeId);
+        const existingConsult = findExistingConsultation.get(patientId, officeId, startedAt, localStart);
         if (existingConsult) {
           weoConsultationIdToOsteoId.set(str(wc.id), Number(existingConsult.id));
           orphan?.consultations.push(Number(existingConsult.id));
@@ -984,7 +1014,7 @@ export function createWebOsteoImport(db, {
     try { weoAgenda = weoDb.prepare('SELECT * FROM agenda').all(); } catch { /* ignore */ }
 
     const findExistingAppointment = db.prepare(
-      'SELECT id, status FROM appointments WHERE patient_id = ? AND starts_at = ? AND office_id = ?'
+      'SELECT id, status FROM appointments WHERE patient_id = ? AND office_id = ? AND starts_at IN (?, ?)'
     );
     for (const wa of weoAgenda) {
       try {
@@ -1010,9 +1040,11 @@ export function createWebOsteoImport(db, {
 
         // Un rendez-vous récurrent devient un rendez-vous par occurrence ; une série supprimée
         // n'est gardée qu'une fois, comme trace.
-        for (const startsAt of str(wa.rrule) && status !== 'Annule' ? expandWeoRecurrence(firstStart, wa.rrule) : [firstStart]) {
+        // Récurrence déroulée en heure de Paris, puis chaque occurrence convertie : 10:00 reste 10:00 après le changement d'heure.
+        for (const localStart of str(wa.rrule) && status !== 'Annule' ? expandWeoRecurrence(firstStart, wa.rrule) : [firstStart]) {
+          const startsAt = weoParisTimeToUtc(localStart);
           // Idempotency: skip if this appointment was already imported
-          const existingAppointment = /** @type {any} */ (findExistingAppointment.get(patientId, startsAt, officeId));
+          const existingAppointment = /** @type {any} */ (findExistingAppointment.get(patientId, officeId, startsAt, localStart));
           if (existingAppointment) {
             // Annulé ou absent dans WebOsteo depuis le premier import : le statut suit.
             if (completing && status !== 'Confirme' && existingAppointment.status === 'Confirme') {
