@@ -151,6 +151,11 @@ export class ApiService {
     await firstValueFrom(this.http.post<void>(`${this.baseUrl}/auth/logout`, {}));
   }
 
+  /** Ferme toutes les autres sessions du compte (autres navigateurs ou appareils). */
+  async revokeOtherSessions(): Promise<{ revoked: number }> {
+    return firstValueFrom(this.http.post<{ revoked: number }>(`${this.baseUrl}/auth/sessions/revoke-others`, {}));
+  }
+
   async getSetupStatus(): Promise<SetupStatus> {
     return firstValueFrom(this.http.get<SetupStatus>(`${this.baseUrl}/setup/status`));
   }

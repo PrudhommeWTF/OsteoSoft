@@ -71,6 +71,7 @@ import {
 import { createMicrosoft365Integration, Microsoft365Error } from './lib/microsoft365.mjs';
 import { renderPatientEmailHtml } from './lib/patient-email-template.mjs';
 import { createSmtpMail, SmtpMailError } from './lib/smtp-mail.mjs';
+import { createSessionStore } from './lib/sessions.mjs';
 import { createGoogleBusinessIntegration, GoogleBusinessError } from './lib/google-business.mjs';
 import {
   normalizeStatisticsScopeMode,
@@ -994,7 +995,8 @@ const { encryptSensitiveField, decryptSensitiveField, safeDecryptField, restoreC
 
 function signTokenForSession(user, remember) {
   const tokenTtl = remember ? SESSION_REMEMBER_TTL : SESSION_DEFAULT_TTL;
-  const payload = { sub: user.id, role: user.role, username: user.username };
+  const sid = sessions.create(Number(user.id), remember ? SESSION_REMEMBER_MAX_AGE_MS : SESSION_DEFAULT_MAX_AGE_MS);
+  const payload = { sub: user.id, role: user.role, username: user.username, sid };
   if (user.must_change_password === 1) {
     payload.mcp = true;
   }
@@ -1104,6 +1106,8 @@ const microsoft365 = createMicrosoft365Integration(db, {
   graphBase: microsoftGraphBase
 });
 const smtpMail = createSmtpMail(db, { encrypt: encryptSensitiveField, decrypt: decryptSensitiveField, allowInsecure: smtpAllowInsecure });
+// Sessions révocables : chaque jeton porte un identifiant de session vérifié à chaque requête.
+const sessions = createSessionStore(db);
 const googleBusiness = createGoogleBusinessIntegration(db, {
   encrypt: encryptSensitiveField,
   decrypt: decryptSensitiveField,
@@ -4691,6 +4695,15 @@ function authMiddleware(req, res, next) {
 
   try {
     const payload = jwt.verify(token, jwtSecret, { algorithms: ['HS256'] });
+    // Session révoquée (déconnexion, mot de passe changé, compte désactivé ou supprimé),
+    // expirée, ou jeton d'avant les sessions révocables (sans sid) : reconnexion demandée.
+    if (!sessions.isValid(payload.sid, payload.sub)) {
+      writeAuthSecurityLog(req, 'unauthenticated_request_blocked', {
+        reason: 'revoked_or_unknown_session',
+        statusCode: 401
+      });
+      return res.status(401).json({ message: 'Session expirée' });
+    }
     req.user = payload;
 
     // Enforce must_change_password: fast-path from JWT flag (mcp=true) or fallback DB
@@ -5835,6 +5848,8 @@ app.put('/api/profile/me', authMiddleware, async (req, res) => {
     });
 
     db.prepare('UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ?').run(passwordHash, req.user.sub);
+    // Mot de passe changé : toutes les sessions du compte sont fermées, celle-ci est remplacée.
+    sessions.revokeAllForUser(req.user.sub);
 
     // Re-issue session cookie so the new JWT no longer carries mcp=true
     const updatedUser = db.prepare('SELECT id, role, username, must_change_password FROM users WHERE id = ?').get(req.user.sub);
@@ -7829,6 +7844,9 @@ app.post('/api/data-management/restore/encrypted', heavyOperationLimiter, authMi
     }
 
     restoreDataBackupSnapshot(parsed.data, prehashedUserPasswords);
+    // Tous les mots de passe sont remplacés : les sessions sont fermées, sauf celle qui
+    // restaure (elle affiche ensuite les mots de passe temporaires).
+    sessions.revokeAll(req.user.sid);
     writeAuditLog(req.user.sub, 'RESTORE', 'data-management', null, { encrypted: true });
     return res.status(200).json({ tempPasswords });
   } catch (error) {
@@ -8097,6 +8115,9 @@ app.post('/api/data-management/restore', heavyOperationLimiter, authMiddleware, 
     }
 
     restoreDataBackupSnapshot(parsed.data, prehashedUserPasswords);
+    // Tous les mots de passe sont remplacés : les sessions sont fermées, sauf celle qui
+    // restaure (elle affiche ensuite les mots de passe temporaires).
+    sessions.revokeAll(req.user.sid);
     return res.status(200).json({ tempPasswords });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'La restauration de la sauvegarde a echoue';
@@ -9231,6 +9252,11 @@ app.put('/api/users/:id', authMiddleware, adminOnlyMiddleware, async (req, res) 
     db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(passwordHash, userId);
   }
 
+  // Mot de passe changé ou compte désactivé : ses sessions sont fermées.
+  if (nextPassword || !payload.isActive) {
+    sessions.revokeAllForUser(userId, userId === req.user.sub ? req.user.sid : undefined);
+  }
+
   writeAuditLog(req.user.sub, 'UPDATE', 'users', String(userId), {
     username,
     profileId,
@@ -9267,6 +9293,7 @@ app.delete('/api/users/:id', authMiddleware, adminOnlyMiddleware, (req, res) => 
   });
 
   removeUser();
+  sessions.revokeAllForUser(userId);
 
   writeAuditLog(req.user.sub, 'DELETE', 'users', String(userId), {
     targetUsername: targetUser.username
@@ -9303,6 +9330,7 @@ app.post('/api/users/:id/reset-password', authMiddleware, adminOnlyMiddleware, a
   });
 
   db.prepare('UPDATE users SET password_hash = ?, must_change_password = 1 WHERE id = ?').run(hashedPassword, userId);
+  sessions.revokeAllForUser(userId);
 
   writeAuditLog(req.user.sub, 'UPDATE', 'users', String(userId), {
     action: 'admin_password_reset',
@@ -9602,11 +9630,19 @@ app.post('/api/auth/login', loginLimiter, async (req, res) => {
 });
 
 app.post('/api/auth/logout', authMiddleware, (req, res) => {
+  sessions.revoke(req.user.sid);
   const secureCookies = shouldUseSecureCookies(req);
   clearSessionCookie(res, secureCookies);
   clearCsrfCookie(res, secureCookies);
   writeAuditLog(req.user.sub, 'LOGOUT', 'auth', String(req.user.sub));
   res.status(204).send();
+});
+
+// « Déconnecter mes autres sessions » (profil) : ferme toutes les sessions du compte sauf celle-ci.
+app.post('/api/auth/sessions/revoke-others', authMiddleware, (req, res) => {
+  const revoked = sessions.revokeAllForUser(req.user.sub, req.user.sid);
+  writeAuditLog(req.user.sub, 'SECURITY', 'auth', String(req.user.sub), { event: 'other_sessions_revoked', revoked });
+  return res.json({ revoked });
 });
 
 app.get('/api/auth/me', authMiddleware, (req, res) => {
@@ -15553,6 +15589,9 @@ if (process.env.OSTEOSOFT_SCRIPT_MODE !== '1') {
   // au-dela de la retention) restent automatiques.
   processExpiredDrafts();
   processExpiredAuditLogs();
+  sessions.purgeExpired();
+  // Sessions expirées retirées toutes les heures.
+  setInterval(() => sessions.purgeExpired(), 60 * 60 * 1000).unref();
 
   const retentionCheckIntervalMs = 24 * 60 * 60 * 1000;
   const draftPurgeInterval = setInterval(processExpiredDrafts, retentionCheckIntervalMs);

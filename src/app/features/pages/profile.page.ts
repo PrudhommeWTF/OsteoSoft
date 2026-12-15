@@ -78,6 +78,8 @@ export class ProfilePage {
 
   readonly isLoading = signal(false);
   readonly isSaving = signal(false);
+  readonly isRevokingSessions = signal(false);
+  readonly sessionsMessage = signal('');
   readonly error = signal('');
   readonly success = signal('');
   readonly activeTab = signal<ProfileTab>('identite');
@@ -177,6 +179,22 @@ export class ProfilePage {
       this.activeTab.set('securite');
     }
     void this.load();
+  }
+
+  /** « Déconnecter mes autres sessions » : la session en cours reste ouverte. */
+  async revokeOtherSessions(): Promise<void> {
+    this.isRevokingSessions.set(true);
+    this.sessionsMessage.set('');
+    try {
+      const { revoked } = await this.api.revokeOtherSessions();
+      this.sessionsMessage.set(revoked > 0
+        ? `${revoked} autre${revoked > 1 ? 's' : ''} session${revoked > 1 ? 's' : ''} déconnectée${revoked > 1 ? 's' : ''}.`
+        : 'Aucune autre session ouverte.');
+    } catch {
+      this.sessionsMessage.set('Impossible de déconnecter les autres sessions. Réessayez.');
+    } finally {
+      this.isRevokingSessions.set(false);
+    }
   }
 
   async save(): Promise<void> {
