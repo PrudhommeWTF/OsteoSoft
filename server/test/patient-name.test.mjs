@@ -14,6 +14,17 @@ test('splitPatientName : parties enregistrées, sinon premier espace', () => {
   assert.deepEqual(splitPatientName(`${UNDECIPHERED_NAME} Jean Marc`, {}), { lastName: UNDECIPHERED_NAME, firstName: 'Jean Marc' });
 });
 
+test('splitPatientName : sans parties, les premiers mots en majuscules forment le nom', () => {
+  assert.deepEqual(splitPatientName('LEBRUN FAURE Manon', {}), { lastName: 'LEBRUN FAURE', firstName: 'Manon' });
+  assert.deepEqual(splitPatientName('BEN SALAH Nael', null), { lastName: 'BEN SALAH', firstName: 'Nael' });
+  assert.deepEqual(splitPatientName('ROUX - ÉLIE Sandrine', null), { lastName: 'ROUX - ÉLIE', firstName: 'Sandrine' });
+  assert.deepEqual(splitPatientName('DE LA FONTAINE Jean Marc', null), { lastName: 'DE LA FONTAINE', firstName: 'Jean Marc' });
+  // Nom saisi en minuscules ou tout en majuscules : premier espace, comme avant.
+  assert.deepEqual(splitPatientName("L'hermite Thomas", null), { lastName: "L'hermite", firstName: 'Thomas' });
+  assert.deepEqual(splitPatientName('DUPONT JEAN', null), { lastName: 'DUPONT', firstName: 'JEAN' });
+  assert.deepEqual(splitPatientName('[Patients supprimés dans WebOsteo]', null), { lastName: '[Patients supprimés dans WebOsteo]', firstName: '' });
+});
+
 let server;
 let client;
 let officeId;

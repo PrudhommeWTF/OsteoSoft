@@ -46,6 +46,8 @@ import { PdfBuilderService, PAYMENT_PENDING_LABEL } from '../../core/pdf-builder
 import { ConsultationCanvasComponent } from '../consultation-canvas/consultation-canvas.component';
 import { DatePickerComponent } from '../../shared/date-picker/date-picker.component';
 import { PatientEmailService } from '../../core/patient-email.service';
+import { patientInitials } from '../../core/patient-name';
+import { RelatedPatient, RelatedPatientLink, relatedPatientLinks, relatedPatientsOf, unlinkedRelatedText } from '../../core/related-people';
 
 declare const bootstrap: any;
 
@@ -251,7 +253,9 @@ export class PatientDetailPage implements OnInit, OnDestroy {
   readonly showRelatedPicker = signal(false);
   readonly relatedSearch = signal('');
   readonly relatedSearchResults = signal<Patient[]>([]);
-  readonly selectedRelatedPatients = signal<Patient[]>([]);
+  readonly selectedRelatedPatients = signal<RelatedPatient[]>([]);
+  /** Proches affichés sur la fiche (hors modification). */
+  readonly viewRelatedPatients = signal<RelatedPatient[]>([]);
   readonly isSearchingRelated = signal(false);
   readonly primaryDoctorSearch = signal('');
   readonly primaryDoctorSuggestions = signal<PeoplePickerContact[]>([]);
@@ -320,7 +324,8 @@ export class PatientDetailPage implements OnInit, OnDestroy {
     referredBy: ['', Validators.maxLength(160)],
     manualPreference: ['Non renseigne' as PatientDetail['manualPreference']],
     generalRemarks: ['', Validators.maxLength(5000)],
-    relatedPeople: ['', Validators.maxLength(500)],
+    relatedPeople: ['', Validators.maxLength(1000)],
+    relatedPatientLinks: [[] as RelatedPatientLink[]],
     medicalHistory: ['', Validators.maxLength(5000)],
     isDeceased: [false]
   });
@@ -556,12 +561,7 @@ export class PatientDetailPage implements OnInit, OnDestroy {
 
   readonly totalConsultationCount = computed(() => this.consultationRecords().length);
 
-  readonly patientInitials = computed(() => {
-    const name = this.patient()?.fullName ?? '';
-    const parts = name.trim().split(/\s+/);
-    if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
-    return name.slice(0, 2).toUpperCase();
-  });
+  readonly patientInitials = computed(() => patientInitials(this.patient()?.fullName ?? ''));
 
   readonly fullAddress = computed(() => {
     const p = this.patient();
@@ -1321,11 +1321,16 @@ export class PatientDetailPage implements OnInit, OnDestroy {
         return items;
       }
 
-      return [...items, patient];
+      return [...items, { ...patient, relation: '' }];
     });
 
     this.relatedSearch.set('');
     this.relatedSearchResults.set([]);
+    this.syncRelatedPeopleField();
+  }
+
+  setRelatedRelation(patientId: number, relation: string): void {
+    this.selectedRelatedPatients.update((items) => items.map((item) => (item.id === patientId ? { ...item, relation } : item)));
     this.syncRelatedPeopleField();
   }
 
@@ -2912,6 +2917,7 @@ export class PatientDetailPage implements OnInit, OnDestroy {
       ]);
 
       this.patient.set(patient);
+      this.viewRelatedPatients.set(relatedPatientsOf(patient));
       this.consultations.set(consultations);
       this.patientDocuments.set(documents);
       this.preferences.set(preferences);
@@ -2979,56 +2985,9 @@ export class PatientDetailPage implements OnInit, OnDestroy {
     this.saveError.set('');
     this.primaryDoctorSearch.set(patient.primaryDoctor ?? '');
     this.primaryDoctorIsNew.set(false);
-    this.hydrateSelectedRelatedPatients(patient.relatedPeople);
+    this.selectedRelatedPatients.set(relatedPatientsOf(patient));
+    this.syncRelatedPeopleField();
     this.updateLocationSuggestions(patient.postalCode, patient.city);
-  }
-
-  private hydrateSelectedRelatedPatients(relatedPeople: string): void {
-    const names = String(relatedPeople ?? '')
-      .split(',')
-      .map((value) => value.trim())
-      .filter(Boolean);
-
-    this.selectedRelatedPatients.set(
-      names.map((fullName, index) => ({
-        id: -(index + 1),
-        fullName,
-        phone: '',
-        lastVisit: '',
-        sex: 'Non renseigne',
-        age: null,
-        city: '',
-        consultationCount: 0
-      }))
-    );
-
-    void this.enrichRelatedPatientsWithRealData(names);
-  }
-
-  private async enrichRelatedPatientsWithRealData(names: string[]): Promise<void> {
-    if (names.length === 0) {
-      return;
-    }
-
-    const normalize = (value: string): string => value.trim().replace(/\s+/g, ' ').toLowerCase();
-
-    await Promise.all(
-      names.map(async (name) => {
-        try {
-          const results = await this.api.getPatients(name);
-          const match = results.find((p) => normalize(p.fullName) === normalize(name));
-          if (match) {
-            this.selectedRelatedPatients.update((items) =>
-              items.map((item) => (normalize(item.fullName) === normalize(name) && item.id < 0 ? match : item))
-            );
-          }
-        } catch (error) {
-          console.error(`[enrichRelatedPatients] Failed to look up patient "${name}":`, error);
-        }
-      })
-    );
-
-    this.cdr.markForCheck();
   }
 
   private async loadLocationPairs(): Promise<void> {
@@ -3159,8 +3118,8 @@ export class PatientDetailPage implements OnInit, OnDestroy {
   }
 
   private syncRelatedPeopleField(): void {
-    const value = this.selectedRelatedPatients().map((patient) => patient.fullName).join(', ');
-    this.editForm.controls.relatedPeople.setValue(value);
+    this.editForm.controls.relatedPeople.setValue(unlinkedRelatedText(this.selectedRelatedPatients()));
+    this.editForm.controls.relatedPatientLinks.setValue(relatedPatientLinks(this.selectedRelatedPatients()));
   }
 
   private parseAntecedents(raw: string): AntecedentTimelineItem[] {
@@ -3999,15 +3958,12 @@ export class PatientDetailPage implements OnInit, OnDestroy {
     return null;
   }
 
-  private buildPatientUpdatePayload(): ReturnType<typeof this.editForm.getRawValue> {
-    const { relatedPeople, ...rest } = this.editForm.getRawValue();
-    return {
-      ...rest,
-      relatedPeople: this.editForm.controls.relatedPeople.value
-    };
+  private buildPatientUpdatePayload() {
+    const { relatedPatientLinks: links, ...rest } = this.editForm.getRawValue();
+    return { ...rest, relatedPatients: links };
   }
 
-  private applyPatientSnapshot(payload: ReturnType<typeof this.editForm.getRawValue>): void {
+  private applyPatientSnapshot({ relatedPatients: _links, ...payload }: ReturnType<typeof this.buildPatientUpdatePayload>): void {
     this.patient.update((current) => {
       if (!current) {
         return current;

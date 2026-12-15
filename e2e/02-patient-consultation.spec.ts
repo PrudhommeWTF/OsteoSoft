@@ -39,6 +39,10 @@ test.describe.serial('Creation patient et consultation', () => {
     await page.locator('#firstName').fill('Louis');
     await pickBirthDate(page);
     await page.locator('#consentSigned').check();
+    // Lien de parenté choisi par fiche, avec le lien saisi.
+    await page.locator('#relatedPatientSearch').fill(LAST_NAME);
+    await page.getByRole('button', { name: new RegExp(LAST_NAME, 'i') }).filter({ hasText: 'Ajouter' }).click();
+    await page.getByRole('textbox', { name: new RegExp(`Lien de parenté avec ${LAST_NAME}`, 'i') }).fill('sœur');
     for (const heading of ['Coordonnées', 'Autres informations']) {
       await page.getByRole('button', { name: 'Continuer', exact: true }).click();
       await expect(page.getByRole('heading', { name: heading })).toBeVisible();
@@ -51,6 +55,15 @@ test.describe.serial('Creation patient et consultation', () => {
     // Enregistre la fiche : sinon son brouillon rouvre la création à l'étape 3 pour les scénarios suivants.
     await page.getByRole('button', { name: 'Enregistrer la fiche', exact: true }).click();
     await page.waitForURL(/\/patients\/\d+\?nouveau=1$/);
+    await expect(page.locator('.pd-related-list')).toContainText(LAST_NAME, { ignoreCase: true });
+    await expect(page.locator('.pd-related-list')).toContainText('sœur');
+
+    // Depuis cette fiche, la recherche du bandeau ouvre la fiche d'un autre patient (la page se recrée).
+    await page.locator('input.topbar-search-input').fill(LAST_NAME);
+    await page.locator('.search-result-item').first().click();
+    await expect(page.locator('.pd-patient-name')).toContainText(LAST_NAME, { ignoreCase: true });
+    // Le lien est revenu sur la fiche de Camille, vers celle de Louis.
+    await expect(page.locator('.pd-related-list a')).toContainText(`Autre${SUFFIX}`, { ignoreCase: true });
 
     // Recherche avancée : décocher « Femme » et « Indéterminé » garde Louis et écarte Camille.
     await page.goto('/patients');

@@ -40,9 +40,30 @@ export function parseWeoDate(raw) {
   return null;
 }
 
+const PARIS_CLOCK = new Intl.DateTimeFormat('en-US', {
+  timeZone: 'Europe/Paris', hourCycle: 'h23', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit'
+});
+
 /**
- * Convertit un horodatage WebOsteo YYYYMMDDHHmm (ou YYYYMMDD) en ISO 8601 UTC.
- * Renvoie null si invalide.
+ * WebOsteo enregistre l'heure de Paris : « 10:00 » noté en Z par parseWeoDateTime devient la
+ * vraie heure UTC (08:00Z en été, 09:00Z en hiver), comme le reste d'OsteoSoft l'enregistre.
+ * @param {string} localIso heure de Paris notée en Z
+ * @returns {string}
+ */
+export function weoParisTimeToUtc(localIso) {
+  const local = Date.parse(localIso);
+  /** Écart Paris − UTC, en ms, à l'instant `ms`. @param {number} ms */
+  const offsetAt = (ms) => {
+    const p = Object.fromEntries(PARIS_CLOCK.formatToParts(ms).map(({ type, value }) => [type, Number(value)]));
+    return Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute) - Math.floor(ms / 60000) * 60000;
+  };
+  // Deux passes : l'écart se lit à l'instant UTC visé, qui peut tomber de l'autre côté d'un changement d'heure.
+  return new Date(local - offsetAt(local - offsetAt(local))).toISOString();
+}
+
+/**
+ * Convertit un horodatage WebOsteo YYYYMMDDHHmm (ou YYYYMMDD) en ISO 8601, heure de Paris notée en Z
+ * (passer par weoParisTimeToUtc avant d'enregistrer). Renvoie null si invalide.
  * @param {any} raw
  * @returns {string|null}
  */
@@ -104,6 +125,33 @@ export function mapMaritalStatus(raw) {
   if (v === 'd' || v === 'div' || v === 'divorce') return 'Divorce(e)';
   if (v === 'v' || v === 'veuf' || v === 'veuve' || v === 'veuvage') return 'Veuf(ve)';
   return 'Non renseigne';
+}
+
+const HTML_ENTITIES = {
+  nbsp: ' ', amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", eacute: 'é', egrave: 'è', ecirc: 'ê', euml: 'ë',
+  agrave: 'à', acirc: 'â', ccedil: 'ç', icirc: 'î', iuml: 'ï', ocirc: 'ô', ugrave: 'ù', ucirc: 'û', uuml: 'ü',
+  Eacute: 'É', Egrave: 'È', Agrave: 'À', Ccedil: 'Ç', oelig: 'œ', rsquo: '’', lsquo: '‘', laquo: '«', raquo: '»',
+  hellip: '…', deg: '°', euro: '€', ndash: '–', mdash: '—'
+};
+
+/**
+ * Texte d'un champ WebOsteo saisi dans un éditeur HTML, pour un champ OsteoSoft en texte simple :
+ * <br>, fins de paragraphe et de bloc deviennent des retours à la ligne, les balises disparaissent,
+ * les entités (&nbsp;, &eacute;, &#39;…) sont décodées.
+ * @param {any} raw
+ * @returns {string}
+ */
+export function weoHtmlToText(raw) {
+  return str(raw)
+    .replace(/<br\s*\/?>|<\/(?:p|div|li)>/gi, '\n')
+    .replace(/<[^>]*>/g, '')
+    .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (entity, name) => {
+      if (name[0] === '#') return String.fromCodePoint(name[1].toLowerCase() === 'x' ? parseInt(name.slice(2), 16) : Number(name.slice(1)));
+      return HTML_ENTITIES[/** @type {keyof typeof HTML_ENTITIES} */ (name)] ?? entity;
+    })
+    .split('\n').map((line) => line.replace(/[ \t ]+/g, ' ').trim()).join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 }
 
 /**
@@ -169,7 +217,7 @@ export function parseWeoAddress(raw) {
  *   decryptSensitiveField: (value: any) => any,
  *   resolveUserIdFromPractitionerText: (text: any) => any,
  *   parseImportedNullableNumber: (value: any) => any,
- *   formatRelatedPeople: (names: any) => any,
+ *   linkPatients: (a: number, b: number, relation?: unknown) => boolean,
  *   updatePatientRetentionFields: (patientId: any, consultationDateIso: any) => any,
  *   computePatientRetentionDateIso: (birthDateIso: any) => any,
  *   syncUserOffices: (userId: any, officeIds: any) => any,
@@ -185,7 +233,7 @@ export function createWebOsteoImport(db, {
   decryptSensitiveField,
   resolveUserIdFromPractitionerText,
   parseImportedNullableNumber,
-  formatRelatedPeople,
+  linkPatients,
   updatePatientRetentionFields,
   computePatientRetentionDateIso,
   syncUserOffices,
@@ -226,7 +274,8 @@ export function createWebOsteoImport(db, {
           const pid = str(row.patient);
           if (!pid || map.has(pid)) continue;
           // Pattern: "NOM [NOM2...] Prenom [- comment]" where NOM is all-uppercase
-          const parsed = splitWeoDisplayName(str(row.libelle).split('PATIENT SUPPRIME')[0]);
+          // Première ligne seulement : « NOM Prénom<br>06… », le téléphone n'est pas un prénom.
+          const parsed = splitWeoDisplayName(weoHtmlToText(row.libelle).split('\n')[0].split('PATIENT SUPPRIME')[0]);
           if (parsed) map.set(pid, parsed);
         }
       } catch { /* ignore */ }
@@ -292,7 +341,6 @@ export function createWebOsteoImport(db, {
     const tempPasswords = {};
     const userLoginToUsername = new Map(); // WebOsteo login -> OsteoSoft username
     const weoPatientIdToOsteoId = new Map(); // WebOsteo patient.id -> OsteoSoft patients.id
-    const weoPatientIdToFullName = new Map(); // WebOsteo patient.id -> full name (plain text)
     const weoConsultationIdToOsteoId = new Map(); // WebOsteo consultation.id -> OsteoSoft consultations.id
     const weoPaymentIdToOsteoInvoicePaymentId = new Map(); // WebOsteo paiement.id -> OsteoSoft invoice_payments.id
 
@@ -497,9 +545,15 @@ export function createWebOsteoImport(db, {
     // après correction du nom ou de la date de naissance dans OsteoSoft.
     /** @type {Map<string, number>} */
     const patientIdByWebosteoId = new Map();
+    // Fiche OsteoSoft -> patient WebOsteo dont elle vient. Une fiche liée à un patient WebOsteo
+    // n'en reçoit jamais un autre : deux patients distincts peuvent avoir même prénom, nom
+    // illisible et même date de naissance (l'import Excel de WebOsteo a mis 16/07/1999 à des centaines).
+    /** @type {Map<number, string>} */
+    const webosteoIdByPatientId = new Map();
     if (completing) {
       for (const row of /** @type {any[]} */ (db.prepare('SELECT id, cipher_medical_notes FROM patients WHERE office_id = ? AND is_deleted = 0').all(officeId))) {
         const notes = readNotes(row.cipher_medical_notes);
+        if (str(notes.webosteoId)) webosteoIdByPatientId.set(Number(row.id), str(notes.webosteoId));
         // webosteoAliases : patients supprimés dans WebOsteo, rattachés à cette fiche par l'assistant.
         for (const weoId of [str(notes.webosteoId), ...(Array.isArray(notes.webosteoAliases) ? notes.webosteoAliases.map(str) : [])]) {
           if (weoId && !patientIdByWebosteoId.has(weoId)) patientIdByWebosteoId.set(weoId, Number(row.id));
@@ -551,13 +605,9 @@ export function createWebOsteoImport(db, {
         const existingRows = /** @type {any[]} */ (db.prepare(
           // IS : un patient sans date de naissance se retrouve aussi.
           'SELECT id, cipher_full_name, cipher_medical_notes FROM patients WHERE birth_date IS ? AND office_id = ? AND is_deleted = 0'
-        ).all(birthDate, officeId));
+        ).all(birthDate, officeId)).filter((er) => !webosteoIdByPatientId.has(Number(er.id)));
         let existingId = patientIdByWebosteoId.get(pid) ?? 0;
-        if (existingId) {
-          const row = /** @type {any} */ (db.prepare('SELECT cipher_full_name FROM patients WHERE id = ?').get(existingId));
-          weoPatientIdToOsteoId.set(pid, existingId);
-          weoPatientIdToFullName.set(pid, decryptSensitiveField(row.cipher_full_name).trim());
-        }
+        if (existingId) weoPatientIdToOsteoId.set(pid, existingId);
         // Nom illisible dans cette sauvegarde, mais saisi depuis à la main : même prénom et même
         // naissance, et une seule fiche possible (sinon on ne devine pas).
         if (!existingId && lastName === UNDECIPHERED_NAME && firstName !== UNDECIPHERED_NAME) {
@@ -569,7 +619,6 @@ export function createWebOsteoImport(db, {
           if (sameFirstName.length === 1) {
             existingId = Number(sameFirstName[0].id);
             weoPatientIdToOsteoId.set(pid, existingId);
-            weoPatientIdToFullName.set(pid, decryptSensitiveField(sameFirstName[0].cipher_full_name).trim());
           }
         }
         for (const er of existingId ? [] : existingRows) {
@@ -577,7 +626,6 @@ export function createWebOsteoImport(db, {
             const existingName = decryptSensitiveField(er.cipher_full_name);
             if (existingName.trim().toLowerCase() === fullName.toLowerCase()) {
               weoPatientIdToOsteoId.set(pid, Number(er.id));
-              weoPatientIdToFullName.set(pid, existingName.trim());
               existingId = Number(er.id);
               break;
             }
@@ -631,8 +679,8 @@ export function createWebOsteoImport(db, {
           // Les commentaires de WebOsteo sur la situation familiale et les enfants n'ont pas de
           // champ propre : ils rejoignent les remarques, précédés de leur intitulé.
           generalRemarks: [
-            str(wp.remarques_antecedents),
-            str(wp.remarques),
+            weoHtmlToText(wp.remarques_antecedents),
+            weoHtmlToText(wp.remarques),
             str(wp.statut_marital).toLowerCase() === 'couple' && 'Situation familiale : en couple',
             str(wp.statut_marital_comment) && `Situation familiale : ${str(wp.statut_marital_comment)}`,
             str(wp.nombre_enfant_comment) && `Enfants : ${str(wp.nombre_enfant_comment)}`,
@@ -726,7 +774,7 @@ export function createWebOsteoImport(db, {
         const newOsteoId = Number(inserted.lastInsertRowid);
         addPrimaryDoctorToDirectory(medicalRecord.primaryDoctor, officeId, userId);
         weoPatientIdToOsteoId.set(pid, newOsteoId);
-        weoPatientIdToFullName.set(pid, fullName);
+        webosteoIdByPatientId.set(newOsteoId, pid);
         importedPatients += 1;
         if (lastName === UNDECIPHERED_NAME) undecipheredPatients += 1;
       } catch (err) {
@@ -897,20 +945,22 @@ export function createWebOsteoImport(db, {
     }
 
     const findExistingConsultation = db.prepare(
-      'SELECT id FROM consultations WHERE patient_id = ? AND started_at = ? AND office_id = ?'
+      // Deuxième heure : celle des imports d'avant la correction du fuseau (heure de Paris notée en Z).
+      'SELECT id FROM consultations WHERE patient_id = ? AND office_id = ? AND started_at IN (?, ?)'
     );
     for (const wc of weoConsultations) {
       try {
         const patientId = patientForWeo(str(wc.patient));
         if (!patientId) continue;
 
-        const startedAt = parseWeoDateTime(wc.date_consult);
-        if (!startedAt) continue;
+        const localStart = parseWeoDateTime(wc.date_consult);
+        if (!localStart) continue;
+        const startedAt = weoParisTimeToUtc(localStart);
         const orphan = trackOrphan(str(wc.patient), patientId);
         if (orphan) addClue(orphan, wc.paiement_nom);
 
         // Idempotency: skip if this consultation was already imported
-        const existingConsult = findExistingConsultation.get(patientId, startedAt, officeId);
+        const existingConsult = findExistingConsultation.get(patientId, officeId, startedAt, localStart);
         if (existingConsult) {
           weoConsultationIdToOsteoId.set(str(wc.id), Number(existingConsult.id));
           orphan?.consultations.push(Number(existingConsult.id));
@@ -926,10 +976,7 @@ export function createWebOsteoImport(db, {
         const profile = weoProfileNameById.get(str(wc.type_motifs)) || 'Adulte';
         // Use titre if present, otherwise derive a plain-text title from remarques_motifs (WebOsteo ≥ v7)
         // or motif (older schema fallback)
-        const rawTitle = str(wc.titre) || str(wc.remarques_motifs ?? wc.motif)
-          .replace(/<[^>]*>/g, ' ')
-          .replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&nbsp;/g, ' ')
-          .replace(/\s+/g, ' ').trim();
+        const rawTitle = weoHtmlToText(str(wc.titre) || str(wc.remarques_motifs ?? wc.motif)).replace(/\s+/g, ' ');
         const title = rawTitle.slice(0, 200);
 
         const inserted = db.prepare(
@@ -984,7 +1031,7 @@ export function createWebOsteoImport(db, {
     try { weoAgenda = weoDb.prepare('SELECT * FROM agenda').all(); } catch { /* ignore */ }
 
     const findExistingAppointment = db.prepare(
-      'SELECT id, status FROM appointments WHERE patient_id = ? AND starts_at = ? AND office_id = ?'
+      'SELECT id, status FROM appointments WHERE patient_id = ? AND office_id = ? AND starts_at IN (?, ?)'
     );
     for (const wa of weoAgenda) {
       try {
@@ -993,14 +1040,14 @@ export function createWebOsteoImport(db, {
         const patientId = isPrivate ? findOrCreatePrivatePlaceholderPatient?.(officeId) : patientForWeo(str(wa.patient));
         if (!patientId) continue;
         const orphan = isPrivate ? null : trackOrphan(str(wa.patient), patientId);
-        if (orphan) addClue(orphan, wa.libelle);
+        if (orphan) addClue(orphan, weoHtmlToText(wa.libelle));
 
         // Journée entière : OsteoSoft n'a pas ce type de créneau, il est posé en début de journée et signalé.
         const isAllDay = ['1', 'true', 'oui'].includes(str(wa.allday).toLowerCase());
         const firstStart = parseWeoDateTime(isAllDay ? str(wa.start_rdv).slice(0, 8) : wa.start_rdv);
         if (!firstStart) continue;
 
-        const libelle = [str(wa.libelle), isAllDay && '(journée entière)'].filter(Boolean).join(' ');
+        const libelle = [weoHtmlToText(wa.libelle), isAllDay && '(journée entière)'].filter(Boolean).join(' ');
         const statut = str(wa.statut).toLowerCase();
         let status = 'Confirme';
         if (statut === 'deleted') status = 'Annule'; // rendez-vous supprimé dans WebOsteo
@@ -1010,9 +1057,11 @@ export function createWebOsteoImport(db, {
 
         // Un rendez-vous récurrent devient un rendez-vous par occurrence ; une série supprimée
         // n'est gardée qu'une fois, comme trace.
-        for (const startsAt of str(wa.rrule) && status !== 'Annule' ? expandWeoRecurrence(firstStart, wa.rrule) : [firstStart]) {
+        // Récurrence déroulée en heure de Paris, puis chaque occurrence convertie : 10:00 reste 10:00 après le changement d'heure.
+        for (const localStart of str(wa.rrule) && status !== 'Annule' ? expandWeoRecurrence(firstStart, wa.rrule) : [firstStart]) {
+          const startsAt = weoParisTimeToUtc(localStart);
           // Idempotency: skip if this appointment was already imported
-          const existingAppointment = /** @type {any} */ (findExistingAppointment.get(patientId, startsAt, officeId));
+          const existingAppointment = /** @type {any} */ (findExistingAppointment.get(patientId, officeId, startsAt, localStart));
           if (existingAppointment) {
             // Annulé ou absent dans WebOsteo depuis le premier import : le statut suit.
             if (completing && status !== 'Confirme' && existingAppointment.status === 'Confirme') {
@@ -1425,52 +1474,31 @@ export function createWebOsteoImport(db, {
     }
 
     // ---- Liens de parenté ----
-    // Map WebOsteo family/kinship relationships to OsteoSoft relatedPeople field.
-    // Try common WebOsteo column name variations defensively.
+    // Liens de parenté WebOsteo (table lien_parente : deux numéros de fiche et un commentaire),
+    // repris par numéro de fiche. Le commentaire (« fille », « conjoint »…) ne dit pas dans quel
+    // sens il se lit : il est posé sur les deux fiches. Un lien déjà saisi n'est pas écrasé.
     let weoLiensParente = [];
     try { weoLiensParente = weoDb.prepare('SELECT * FROM lien_parente').all(); } catch { /* table may not exist */ }
 
-    if (weoLiensParente.length > 0) {
-      // relatedPeopleByOsteoId: osteoPatientId -> Set of related full names
-      const relatedPeopleByOsteoId = new Map();
-      const addRelated = (/** @type {any} */ osteoId, /** @type {any} */ relatedName) => {
-        if (!relatedPeopleByOsteoId.has(osteoId)) relatedPeopleByOsteoId.set(osteoId, new Set());
-        relatedPeopleByOsteoId.get(osteoId).add(relatedName);
-      };
-
-      for (const lp of weoLiensParente) {
-        try {
-          // Support multiple possible column name conventions
-          const pid1 = str(lp.patient ?? lp.patient1 ?? lp.id_patient ?? lp.patient_id ?? '');
-          const pid2 = str(lp.patient_lie ?? lp.patient2 ?? lp.id_patient_lie ?? lp.patient_lie_id ?? '');
-          if (!pid1 || !pid2 || pid1 === pid2) continue;
-
-          const osteoId1 = weoPatientIdToOsteoId.get(pid1);
-          const osteoId2 = weoPatientIdToOsteoId.get(pid2);
-          const name1 = weoPatientIdToFullName.get(pid1);
-          const name2 = weoPatientIdToFullName.get(pid2);
-
-          if (osteoId1 && name2) addRelated(osteoId1, name2);
-          if (osteoId2 && name1) addRelated(osteoId2, name1);
-        } catch (err) {
-          errors.push({ entity: 'lien_parente', message: err instanceof Error ? err.message : 'Erreur' });
+    const linkedPatientIds = new Set();
+    for (const lp of weoLiensParente) {
+      try {
+        // Support multiple possible column name conventions
+        const pid1 = str(lp.patient ?? lp.patient1 ?? lp.id_patient ?? lp.patient_id ?? '');
+        const pid2 = str(lp.patient_lie ?? lp.patient2 ?? lp.id_patient_lie ?? lp.patient_lie_id ?? '');
+        const osteoId1 = weoPatientIdToOsteoId.get(pid1);
+        const osteoId2 = weoPatientIdToOsteoId.get(pid2);
+        if (!osteoId1 || !osteoId2) continue; // lien vers un patient absent de la sauvegarde
+        const relation = weoHtmlToText(lp.comment);
+        if (linkPatients(osteoId1, osteoId2, relation)) {
+          linkPatients(osteoId2, osteoId1, relation);
+          linkedPatientIds.add(osteoId1).add(osteoId2);
         }
-      }
-
-      // Update cipher_medical_notes for each affected patient
-      for (const [osteoId, relatedNames] of relatedPeopleByOsteoId) {
-        try {
-          const row = db.prepare('SELECT cipher_medical_notes FROM patients WHERE id = ?').get(osteoId);
-          if (!row) continue;
-          const notes = JSON.parse(decryptSensitiveField(row.cipher_medical_notes));
-          if (completing && str(notes.relatedPeople)) continue; // déjà renseigné : conservé
-          notes.relatedPeople = formatRelatedPeople([...relatedNames]);
-          db.prepare('UPDATE patients SET cipher_medical_notes = ? WHERE id = ?')
-            .run(encryptSensitiveField(JSON.stringify(notes)), osteoId);
-          updatedRelatedPeople += 1;
-        } catch { /* ignore individual update errors */ }
+      } catch (err) {
+        errors.push({ entity: 'lien_parente', message: err instanceof Error ? err.message : 'Erreur' });
       }
     }
+    updatedRelatedPeople = linkedPatientIds.size;
 
     // ---- Remises bancaires (comptabilité) ----
     // WebOsteo stores remittances either as two separate typed tables (remise_cheque /

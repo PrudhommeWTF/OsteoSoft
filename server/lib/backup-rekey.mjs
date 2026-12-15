@@ -32,6 +32,7 @@ export const BACKUP_CIPHER_FIELDS = {
   smtpAccounts: { strict: ['password_cipher'] },
   microsoft365Accounts: { strict: ['refresh_token_cipher'] },
   googleBusinessConnections: { strict: ['client_secret_cipher', 'refresh_token_cipher'] },
+  patientRelations: { strict: ['relation_cipher'] },
   users: { tolerant: ['bank_name_cipher', 'iban_cipher'] },
   patientAntecedents: { tolerant: ['date_display', 'category', 'description'] },
   consultations: { tolerant: ['title'] },

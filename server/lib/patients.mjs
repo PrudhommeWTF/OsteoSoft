@@ -303,6 +303,11 @@ export function inferConsultationType(/** @type {any} */ reason) {
   return 'Consultation';
 }
 
+/** Clé de comparaison d'un nom : espaces réduits, minuscules. @param {unknown} name */
+export function normalizePersonNameKey(name) {
+  return String(name ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
 /** Nom posé par la reprise WebOsteo quand le nom de famille n'a pu être lu (chiffré dans la sauvegarde). */
 export const UNDECIPHERED_NAME = '[Non dechiffre]';
 
@@ -324,6 +329,12 @@ export function splitPatientName(/** @type {any} */ fullName, /** @type {any} */
   if (full === UNDECIPHERED_NAME || full.startsWith(`${UNDECIPHERED_NAME} `)) {
     return { lastName: UNDECIPHERED_NAME, firstName: full.slice(UNDECIPHERED_NAME.length).trim() };
   }
+  if (full === DELETED_PATIENTS_HOLDER_NAME) return { lastName: full, firstName: '' };
+  // Fiche sans les deux parties (plus ancienne) : les premiers mots en majuscules forment le nom
+  // (« MOUSSET NOYER Manon », « FASSEUR - FUZEAU Sandrine ») ; sinon, coupure au premier espace.
+  const words = full.split(' ');
+  const upperWords = words.findIndex((word) => !/^[\p{Lu}'’-]+$/u.test(word) || !/\p{Lu}|-/u.test(word));
+  if (upperWords > 1) return { lastName: words.slice(0, upperWords).join(' '), firstName: words.slice(upperWords).join(' ') };
   const space = full.indexOf(' ');
   return space >= 0
     ? { lastName: full.slice(0, space), firstName: full.slice(space + 1) }

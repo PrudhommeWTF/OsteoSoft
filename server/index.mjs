@@ -47,6 +47,7 @@ import { createWebOsteoImport } from './lib/webosteo-import.mjs';
 import { createWebosteoReconciliation } from './lib/webosteo-reconciliation.mjs';
 import { createPrimaryDoctorDirectory } from './lib/primary-doctor-directory.mjs';
 import { createPatientSearch, parsePatientSearchFilters } from './lib/patient-search.mjs';
+import { createPatientRelations, parseRelatedPeople } from './lib/patient-relations.mjs';
 import {
   PATIENT_IMPORT_COLUMNS,
   detectCsvDelimiter,
@@ -115,6 +116,7 @@ import {
   inferConsultationType,
   buildDataImportPatientKey,
   splitPatientName,
+  normalizePersonNameKey,
   CONSULTATION_SECTION_KEYS
 } from './lib/patients.mjs';
 import { createPatientRecords } from './lib/patient-records.mjs';
@@ -1094,6 +1096,19 @@ runMigrations(db, [{
   up: () => addAllPrimaryDoctorsToDirectory(decryptSensitiveField)
 }], { log: (message) => console.log(message) });
 
+// Liens de parenté par numéro de fiche (server/lib/patient-relations.mjs). La migration 5 reprend
+// les liens écrits en texte : un nom qui désigne une seule fiche du cabinet devient un vrai lien,
+// les autres (homonymes, personne sans fiche) restent écrits sur la fiche, à relier à la main.
+const patientRelations = createPatientRelations(db, { encryptSensitiveField, decryptSensitiveField });
+runMigrations(db, [{
+  version: 5,
+  name: 'liens de parenté: liens écrits en texte reliés aux fiches',
+  up: () => {
+    const { linked, kept } = patientRelations.linkTextEntries();
+    console.log(`  Liens de parenté : ${linked} relié(s) à une fiche, ${kept} laissé(s) en texte.`);
+  }
+}], { log: (message) => console.log(message) });
+
 // Contrôle d'accès lié à la base (server/lib/access.mjs) : contexte utilisateur,
 // middlewares d'autorisation et cloisonnement par cabinet. writeAuthSecurityLog
 // est injecté pour journaliser les refus d'autorisation.
@@ -1142,6 +1157,7 @@ const anonymizePatientTx = db.transaction((patientId) => {
 
   db.prepare('DELETE FROM patient_antecedents WHERE patient_id = ?').run(patientId);
   db.prepare('DELETE FROM patient_documents WHERE patient_id = ?').run(patientId);
+  patientRelations.removeAll(patientId);
 
   db.prepare(
     `DELETE FROM consultation_sections
@@ -3315,6 +3331,7 @@ async function installDemoInstanceData() {
         createdByUserId: user?.id ?? null
       });
 
+      patientRelations.linkTextEntries();
       totals.patients += officeSeed.patients;
       totals.consultations += officeSeed.consultations;
       totals.appointments += officeSeed.appointments;
@@ -4351,13 +4368,6 @@ function getAgeFromBirthDate(birthDate) {
 
 
 
-function normalizePersonNameKey(name) {
-  return String(name ?? '')
-    .trim()
-    .replace(/\s+/g, ' ')
-    .toLowerCase();
-}
-
 function resolveUserIdFromPractitionerText(practitionerText) {
   const key = normalizePersonNameKey(practitionerText);
   if (!key) {
@@ -4382,24 +4392,6 @@ function resolveUserIdFromPractitionerText(practitionerText) {
   return null;
 }
 
-function parseRelatedPeople(raw) {
-  const seen = new Set();
-  const names = [];
-
-  for (const part of String(raw ?? '').split(',')) {
-    const normalizedLabel = String(part).trim().replace(/\s+/g, ' ');
-    if (!normalizedLabel) continue;
-
-    const key = normalizePersonNameKey(normalizedLabel);
-    if (!key || seen.has(key)) continue;
-
-    seen.add(key);
-    names.push(normalizedLabel);
-  }
-
-  return names;
-}
-
 function formatRelatedPeople(names) {
   return parseRelatedPeople(names.join(', ')).join(', ');
 }
@@ -4411,136 +4403,6 @@ function normalizeManualPreference(value) {
   }
   return 'Non renseigne';
 }
-
-function synchronizeBidirectionalRelatedPeople({
-  targetPatientId,
-  targetCurrentFullName,
-  targetPreviousFullName,
-  previousRelatedPeople,
-  nextRelatedPeople
-}) {
-  const targetKey = normalizePersonNameKey(targetCurrentFullName);
-  if (!targetKey) {
-    return;
-  }
-
-  const targetPreviousKey = normalizePersonNameKey(targetPreviousFullName);
-  const previousNames = parseRelatedPeople(previousRelatedPeople);
-  const nextNames = parseRelatedPeople(nextRelatedPeople);
-  const previousSet = new Set(previousNames.map((name) => normalizePersonNameKey(name)));
-  const nextSet = new Set(nextNames.map((name) => normalizePersonNameKey(name)));
-
-  const namesToAdd = nextNames.filter((name) => !previousSet.has(normalizePersonNameKey(name)));
-  const namesToRemove = previousNames.filter((name) => !nextSet.has(normalizePersonNameKey(name)));
-
-  const rows = db
-    .prepare(
-      `SELECT id, cipher_full_name, cipher_medical_notes
-       FROM patients
-       WHERE is_deleted = 0 AND id != ?`
-    )
-    .all(targetPatientId);
-
-  const byName = new Map();
-  const byId = new Map();
-
-  for (const row of rows) {
-    let fullName;
-    let notes;
-
-    try {
-      fullName = decryptSensitiveField(row.cipher_full_name);
-      notes = JSON.parse(decryptSensitiveField(row.cipher_medical_notes)) ?? {};
-    } catch {
-      continue;
-    }
-
-    const key = normalizePersonNameKey(fullName);
-    if (!key) continue;
-
-    if (!byName.has(key)) {
-      byName.set(key, []);
-    }
-    byName.get(key).push({ id: row.id, notes });
-    byId.set(row.id, { key, notes });
-  }
-
-  const modified = new Map();
-
-  const ensureRow = (rowId) => {
-    if (modified.has(rowId)) return modified.get(rowId);
-    const source = byId.get(rowId);
-    if (!source) return null;
-    const clonedNotes = { ...source.notes };
-    modified.set(rowId, clonedNotes);
-    return clonedNotes;
-  };
-
-  for (const name of namesToAdd) {
-    const rowsForName = byName.get(normalizePersonNameKey(name)) ?? [];
-    for (const row of rowsForName) {
-      const notes = ensureRow(row.id);
-      if (!notes) continue;
-      const linkedNames = parseRelatedPeople(notes.relatedPeople ?? '');
-      if (!linkedNames.some((entry) => normalizePersonNameKey(entry) === targetKey)) {
-        linkedNames.push(targetCurrentFullName);
-      }
-      notes.relatedPeople = formatRelatedPeople(linkedNames);
-    }
-  }
-
-  for (const name of namesToRemove) {
-    const rowsForName = byName.get(normalizePersonNameKey(name)) ?? [];
-    for (const row of rowsForName) {
-      const notes = ensureRow(row.id);
-      if (!notes) continue;
-      const linkedNames = parseRelatedPeople(notes.relatedPeople ?? '').filter(
-        (entry) => normalizePersonNameKey(entry) !== targetKey
-      );
-      notes.relatedPeople = formatRelatedPeople(linkedNames);
-    }
-  }
-
-  const previousBackReferenceWasDifferent = targetPreviousKey && targetPreviousKey !== targetKey;
-  if (previousBackReferenceWasDifferent) {
-    for (const row of rows) {
-      const notes = ensureRow(row.id);
-      if (!notes) continue;
-
-      const linkedNames = parseRelatedPeople(notes.relatedPeople ?? '');
-      let changed = false;
-
-      for (let idx = 0; idx < linkedNames.length; idx += 1) {
-        if (normalizePersonNameKey(linkedNames[idx]) === targetPreviousKey) {
-          linkedNames[idx] = targetCurrentFullName;
-          changed = true;
-        }
-      }
-
-      if (changed) {
-        notes.relatedPeople = formatRelatedPeople(linkedNames);
-      }
-    }
-  }
-
-  const updateNotes = db.prepare(
-    `UPDATE patients
-     SET cipher_medical_notes = ?, updated_at = CURRENT_TIMESTAMP
-     WHERE id = ?`
-  );
-
-  for (const [rowId, notes] of modified.entries()) {
-    updateNotes.run(encryptSensitiveField(JSON.stringify(notes)), rowId);
-  }
-}
-
-
-
-
-
-
-
-
 
 const ALLOWED_DOCUMENT_MIME_TYPES = new Set([
   'application/pdf',
@@ -4882,7 +4744,9 @@ const createPatientSchema = z.object({
   referredBy: z.string().max(160).optional().default(''),
   manualPreference: z.enum(['Non renseigne', 'Droitier', 'Gaucher']).optional().default('Non renseigne'),
   generalRemarks: z.string().max(5000).optional().default(''),
-  relatedPeople: z.string().max(500).optional().default(''),
+  relatedPeople: z.string().max(1000).optional().default(''),
+  // fullName ne sert qu'au brouillon (réafficher le proche) : le lien s'enregistre par numéro de fiche.
+  relatedPatients: z.array(z.object({ id: z.number().int().positive(), relation: z.string().max(200).optional().default(''), fullName: z.string().max(300).optional() })).max(200).optional(),
   isDeceased: z.boolean().optional().default(false),
   medicalHistory: z.string().max(5000).optional().default(''),
   consultationNote: z.string().max(30000).optional().default(''),
@@ -4983,7 +4847,8 @@ const updatePatientSchema = z.object({
   referredBy: z.string().max(160).optional(),
   manualPreference: z.enum(['Non renseigne', 'Droitier', 'Gaucher']).optional(),
   generalRemarks: z.string().max(5000).optional(),
-  relatedPeople: z.string().max(500).optional(),
+  relatedPeople: z.string().max(1000).optional(),
+  relatedPatients: z.array(z.object({ id: z.number().int().positive(), relation: z.string().max(200).optional().default('') })).max(200).optional(),
   medicalHistory: z.string().max(5000).optional()
 });
 
@@ -7518,6 +7383,7 @@ app.post('/api/data-management/import', heavyOperationLimiter, authMiddleware, r
       }
     }
 
+    patientRelations.linkTextEntries({ patientIds: [...importedPatientIdByKey.values()] });
     const consultationPatientLookup = new Map(importedPatientIdByKey);
     if (consultationRows.length > 0) {
       const patientRowsForOffice = db
@@ -7987,6 +7853,8 @@ async function restoreBackupPayload(rawPayload, { sourceKeyBase64 = null, refuse
   beforeWrite?.();
   try {
     restoreDataBackupSnapshot(backup, prehashedUserPasswords);
+    // Sauvegarde d'avant les liens par fiche : ses liens écrits en texte sont repris.
+    patientRelations.linkTextEntries();
   } catch (error) {
     throw new BackupRestoreError(400, error instanceof Error ? error.message : 'La restauration de la sauvegarde a echoue');
   }
@@ -8376,7 +8244,7 @@ const { importWebOsteoDatabase } = createWebOsteoImport(db, {
   decryptSensitiveField,
   resolveUserIdFromPractitionerText,
   parseImportedNullableNumber,
-  formatRelatedPeople,
+  linkPatients: patientRelations.link,
   updatePatientRetentionFields,
   computePatientRetentionDateIso: computePatientRetentionDate,
   syncUserOffices,
@@ -11329,13 +11197,12 @@ app.post('/api/patients', authSessionOrToken, requirePermission('create-patient-
     preValidatedDocuments
   );
 
-  synchronizeBidirectionalRelatedPeople({
-    targetPatientId: Number(inserted.lastInsertRowid),
-    targetCurrentFullName: fullName,
-    targetPreviousFullName: fullName,
-    previousRelatedPeople: '',
-    nextRelatedPeople: normalizedRelatedPeople
-  });
+  patientRelations.replace(
+    Number(inserted.lastInsertRowid),
+    (payload.relatedPatients ?? []).filter((entry) => canUserAccessPatient(entry.id, req.userAccess))
+  );
+  // Proches écrits en texte (brouillon d'avant les liens par fiche) : reliés s'ils désignent une seule fiche.
+  patientRelations.linkTextEntries({ patientIds: [Number(inserted.lastInsertRowid)] });
 
   db.prepare(
     `DELETE FROM draft
@@ -12004,6 +11871,7 @@ app.get('/api/patients/:id', authMiddleware, requirePermission('read-patient-rec
       generalRemarks: notes.generalRemarks ?? '',
       medicalHistory: notes.medicalHistory ?? '',
       relatedPeople: notes.relatedPeople ?? '',
+      relatedPatients: patientRelations.list(row.id).map(({ birthDate, ...person }) => ({ ...person, age: getAgeFromBirthDate(birthDate) })),
       isDeceased: Boolean(notes.isDeceased),
       consentSigned: Boolean(row.consent_signed),
       consentSignedAt: row.consent_signed_at ?? null,
@@ -12421,7 +12289,6 @@ app.put('/api/patients/:id', authMiddleware, requirePermission('create-patient-r
   let existingNotes = {};
   try { existingNotes = JSON.parse(decryptSensitiveField(existing.cipher_medical_notes)) ?? {}; } catch { existingNotes = {}; }
 
-  const existingRelatedPeople = String(existingNotes.relatedPeople ?? '');
   const data = parsed.data;
   let fullName;
   /** @type {{ lastName: string, firstName: string } | null} */
@@ -12563,13 +12430,11 @@ app.put('/api/patients/:id', authMiddleware, requirePermission('create-patient-r
     id
   );
 
-  synchronizeBidirectionalRelatedPeople({
-    targetPatientId: id,
-    targetCurrentFullName: fullName,
-    targetPreviousFullName: existingFullName,
-    previousRelatedPeople: existingRelatedPeople,
-    nextRelatedPeople: String(updatedNotes.relatedPeople ?? '')
-  });
+  if (data.relatedPatients !== undefined) {
+    // Un proche déjà lié reste gardé même hors des cabinets de l'utilisateur ; un nouveau doit lui être accessible.
+    const linkedIds = new Set(patientRelations.list(id).map((person) => person.id));
+    patientRelations.replace(id, data.relatedPatients.filter((entry) => linkedIds.has(entry.id) || canUserAccessPatient(entry.id, req.userAccess)));
+  }
 
   if (data.medicalHistory !== undefined) {
     storeAntecedentTypes(extractAntecedentCategories(data.medicalHistory));
@@ -12582,7 +12447,8 @@ app.put('/api/patients/:id', authMiddleware, requirePermission('create-patient-r
   try {
     writeAuditLog(req.user.sub, 'UPDATE', 'patients', String(id), {
       changedFieldCount: changes.length,
-      changes
+      changes,
+      ...(data.relatedPatients !== undefined && { relatedPatientIds: patientRelations.list(id).map((person) => person.id) })
     });
   } catch (error) {
     console.warn('Unable to write patient update audit log:', error instanceof Error ? error.message : error);
@@ -12815,6 +12681,7 @@ app.get('/api/patients/:id/export', authMiddleware, requireAnyPermission(['expor
       medicalHistory: notes.medicalHistory ?? '',
       consultationNote: notes.consultationNote ?? '',
       relatedPeople: notes.relatedPeople ?? '',
+      relatedPatients: patientRelations.list(row.id).map(({ fullName, relation }) => ({ fullName, relation })),
       isDeceased: Boolean(notes.isDeceased),
       lastVisit: row.last_visit ? formatDateFr(row.last_visit) : '',
       consentSigned: Boolean(row.consent_signed),

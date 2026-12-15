@@ -9,6 +9,7 @@ import { sanitizeCellValue } from '../../core/xlsx-export.utils';
 import { DialogFocusDirective } from '../../core/dialog-focus.directive';
 import { DateRangePickerComponent, DateRangeValue } from '../../shared/date-range-picker/date-range-picker.component';
 import { DatePickerComponent } from '../../shared/date-picker/date-picker.component';
+import { patientInitials } from '../../core/patient-name';
 
 /**
  * Critères de la recherche avancée (repris de WebOsteo), sous les noms des paramètres
@@ -359,9 +360,7 @@ export class PatientsPage {
   }
 
   getPatientInitials(fullName: string): string {
-    const parts = fullName.trim().split(/\s+/);
-    if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
-    return fullName.slice(0, 2).toUpperCase();
+    return patientInitials(fullName);
   }
 
   sexIcon(sex: Patient['sex']): string | null {
