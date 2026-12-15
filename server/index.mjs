@@ -12521,7 +12521,11 @@ app.put('/api/patients/:id', authMiddleware, requirePermission('create-patient-r
   if (data.medicalHistory !== undefined) {
     storeAntecedentTypes(extractAntecedentCategories(data.medicalHistory));
   }
-  replacePatientAntecedents(id, String(updatedNotes.medicalHistory ?? ''));
+  // Reconstruits seulement si la liste a changé : une fiche dont les antécédents n'existent qu'en
+  // lignes (reprise WebOsteo) et dont le texte est vide les perdrait à chaque enregistrement.
+  if (String(updatedNotes.medicalHistory ?? '') !== String(existingNotes.medicalHistory ?? '')) {
+    replacePatientAntecedents(id, String(updatedNotes.medicalHistory ?? ''));
+  }
   if (updatedNotes.primaryDoctor !== existingNotes.primaryDoctor) {
     addPrimaryDoctorToDirectory(updatedNotes.primaryDoctor, existing.office_id, req.user.sub);
   }
