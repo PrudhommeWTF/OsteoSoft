@@ -2,6 +2,28 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [0.4.1-rc.27](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.26...v0.4.1-rc.27) (2026-12-15)
+
+
+### Corrections de bugs
+
+* **sauvegarde:** la sauvegarde contient tout le cabinet d9d6e43
+* **sauvegarde:** les sauvegardes d'avant la double authentification se restaurent de nouveau f1c8a50
+
+
+### Nouvelles fonctionnalités
+
+* **crédits:** liste des dépendances avec leur lien dans la fenêtre Crédits a712caf
+* **hébergement:** « Télécharger mon cabinet » dans les paramètres 7c2680a
+* **hébergement:** reprendre la sauvegarde d'un cabinet avec import-backup.mjs 463fa77
+* **installation:** restaurer une sauvegarde dès le premier démarrage 3336c76
+* **interface:** écrans de la double authentification c572a3e
+* **sauvegarde:** limites de taille relevées, réglables et documentées 4db4eb5
+* **sauvegarde:** restaurer une sauvegarde faite avec une autre clé e5c5076
+* **sauvegarde:** seconds facteurs inclus dans la sauvegarde et la restauration 46c7737
+* **sécurité:** double authentification côté serveur 71e1757
+* **sécurité:** réinitialisation du second facteur et script de dernier recours 11b6148
+
 ### [0.4.1-rc.26](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.25...v0.4.1-rc.26) (2026-12-15)
 
 
