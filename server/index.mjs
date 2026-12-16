@@ -16765,7 +16765,16 @@ app.use((err, req, res, _next) => {
 // Chargé par un script d'exploitation (server/scripts/provision-office.mjs) : base et
 // fonctions prêtes, mais ni écoute du port ni tâches planifiées.
 if (process.env.OSTEOSOFT_SCRIPT_MODE !== '1') {
-  app.listen(port, () => {
+  // Express 5 passe l'échec d'écoute au rappel : sans ce contrôle, un port déjà pris laissait le
+  // processus tourner en annonçant « ready » alors que personne ne lui répondait.
+  app.listen(port, (/** @type {any} */ error) => {
+    if (error) {
+      console.error(error.code === 'EADDRINUSE'
+        ? `Démarrage impossible : le port ${port} est déjà utilisé par un autre programme (un autre OsteoSoft est-il lancé ?). `
+          + 'Arrêtez-le, ou choisissez un autre port (API_PORT).'
+        : `Démarrage impossible : écoute du port ${port} refusée (${error.code ?? error.message}).`);
+      process.exit(1);
+    }
     // eslint-disable-next-line no-console
     console.log(`Secure SQLite API ready on http://localhost:${port}`);
   });
