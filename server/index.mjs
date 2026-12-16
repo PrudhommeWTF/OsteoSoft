@@ -5862,8 +5862,10 @@ app.put('/api/profile/me', authMiddleware, async (req, res) => {
     });
 
     db.prepare('UPDATE users SET password_hash = ?, must_change_password = 0 WHERE id = ?').run(passwordHash, req.user.sub);
-    // Mot de passe changé : toutes les sessions du compte sont fermées, celle-ci est remplacée.
+    // Mot de passe changé : toutes les sessions du compte sont fermées, celle-ci est remplacée ;
+    // les jetons de l'extension Doctolib sont révoqués.
     sessions.revokeAllForUser(req.user.sub);
+    doctolibIntegration.revokeAllForUser(req.user.sub);
 
     // Re-issue session cookie so the new JWT no longer carries mcp=true
     const updatedUser = db.prepare('SELECT id, role, username, must_change_password FROM users WHERE id = ?').get(req.user.sub);
@@ -9847,6 +9849,7 @@ app.put('/api/users/:id', authMiddleware, adminOnlyMiddleware, async (req, res) 
   // Mot de passe changé ou compte désactivé : ses sessions sont fermées.
   if (nextPassword || !payload.isActive) {
     sessions.revokeAllForUser(userId, userId === req.user.sub ? req.user.sid : undefined);
+    doctolibIntegration.revokeAllForUser(userId);
   }
 
   writeAuditLog(req.user.sub, 'UPDATE', 'users', String(userId), {
@@ -9886,6 +9889,7 @@ app.delete('/api/users/:id', authMiddleware, adminOnlyMiddleware, (req, res) => 
 
   removeUser();
   sessions.revokeAllForUser(userId);
+  doctolibIntegration.revokeAllForUser(userId);
   passwordTokens.revoke(userId);
   mfa.clearAll(userId);
 
@@ -9925,6 +9929,7 @@ app.post('/api/users/:id/reset-password', authMiddleware, adminOnlyMiddleware, a
 
   db.prepare('UPDATE users SET password_hash = ?, must_change_password = 1 WHERE id = ?').run(hashedPassword, userId);
   sessions.revokeAllForUser(userId);
+  doctolibIntegration.revokeAllForUser(userId);
 
   writeAuditLog(req.user.sub, 'UPDATE', 'users', String(userId), {
     action: 'admin_password_reset',
@@ -10637,6 +10642,7 @@ app.put('/api/settings/mfa-policy', authMiddleware, adminOnlyMiddleware, (req, r
 function resetUserMfa(userId, actorId, reason) {
   mfa.clearAll(userId);
   const sessionsClosed = sessions.revokeAllForUser(userId);
+  doctolibIntegration.revokeAllForUser(userId);
   auditMfa(userId, 'second_factor_reset', { reason, sessionsClosed }, actorId);
   return sessionsClosed;
 }
@@ -10923,6 +10929,7 @@ app.post('/api/auth/password-reset/confirm', passwordResetConfirmLimiter, async 
   db.prepare('UPDATE users SET password_hash = ?, must_change_password = 0, failed_login_attempts = 0, locked_until = NULL WHERE id = ?')
     .run(passwordHash, user.id);
   const revoked = sessions.revokeAllForUser(user.id);
+  doctolibIntegration.revokeAllForUser(user.id);
   writeAuditLog(user.id, 'UPDATE', 'users', String(user.id), {
     action: consumed.purpose === 'invite' ? 'invitation_accepted' : 'password_reset_completed',
     revokedSessions: revoked
