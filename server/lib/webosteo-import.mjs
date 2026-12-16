@@ -580,6 +580,28 @@ export function createWebOsteoImport(db, {
         }
       }
     }
+    // Fiche reprise avant que le numéro WebOsteo ne soit noté (avant la 0.4.1-rc.24), puis renommée :
+    // ni le numéro ni le nom ne la retrouvent, et un homonyme empêche de la reconnaître au prénom.
+    // Elle porte en revanche les séances de ce patient WebOsteo, aux mêmes heures.
+    /** @type {Map<string, string[]>} */
+    const weoConsultationTimes = new Map();
+    if (completing) {
+      try {
+        for (const row of /** @type {any[]} */ (weoDb.prepare('SELECT patient, date_consult FROM consultation').all())) {
+          const localStart = parseWeoDateTime(row.date_consult);
+          if (!localStart) continue;
+          const times = weoConsultationTimes.get(str(row.patient)) ?? [];
+          // Deuxième heure : celle des imports d'avant la correction du fuseau (heure locale notée en Z).
+          times.push(weoLocalTimeToUtc(localStart, weoTimeZone), localStart);
+          weoConsultationTimes.set(str(row.patient), times);
+        }
+      } catch { /* pas de séances : rien à recouper */ }
+    }
+    const findPatientsByConsultationTimes = db.prepare(
+      `SELECT c.patient_id AS id, COUNT(*) AS shared FROM consultations c JOIN patients p ON p.id = c.patient_id
+       WHERE c.office_id = ? AND p.is_deleted = 0 AND p.consent_signed = 1 AND c.started_at IN (SELECT value FROM json_each(?))
+       GROUP BY c.patient_id ORDER BY shared DESC`
+    );
 
     for (const wp of weoPatients) {
       try {
@@ -627,7 +649,23 @@ export function createWebOsteoImport(db, {
           'SELECT id, cipher_full_name, cipher_medical_notes FROM patients WHERE birth_date IS ? AND office_id = ? AND is_deleted = 0'
         ).all(birthDate, officeId)).filter((er) => !webosteoIdByPatientId.has(Number(er.id)));
         let existingId = patientIdByWebosteoId.get(pid) ?? 0;
-        if (existingId) weoPatientIdToOsteoId.set(pid, existingId);
+        if (!existingId && weoConsultationTimes.has(pid)) {
+          // La fiche de même naissance et même prénom, sans numéro WebOsteo, qui partage le plus de ces
+          // séances ; à égalité (séances sans heure, naissances par défaut), on ne devine pas.
+          const sameBirth = new Set(existingRows.filter((er) => {
+            try {
+              return splitPatientName(decryptSensitiveField(er.cipher_full_name), readNotes(er.cipher_medical_notes)).firstName.toLowerCase() === firstName.toLowerCase();
+            } catch { return false; }
+          }).map((er) => Number(er.id)));
+          const owners = /** @type {any[]} */ (findPatientsByConsultationTimes.all(officeId, JSON.stringify(weoConsultationTimes.get(pid))))
+            .filter((r) => sameBirth.has(Number(r.id)));
+          if (owners.length && (owners.length === 1 || owners[0].shared > owners[1].shared)) existingId = Number(owners[0].id);
+        }
+        if (existingId) {
+          weoPatientIdToOsteoId.set(pid, existingId);
+          // Plus jamais attribuée à un autre patient WebOsteo de cette reprise.
+          if (!webosteoIdByPatientId.has(existingId)) webosteoIdByPatientId.set(existingId, pid);
+        }
         // Nom illisible dans cette sauvegarde, mais saisi depuis à la main : même prénom et même
         // naissance, et une seule fiche possible (sinon on ne devine pas).
         if (!existingId && lastName === UNDECIPHERED_NAME && firstName !== UNDECIPHERED_NAME) {
@@ -738,14 +776,16 @@ export function createWebOsteoImport(db, {
           // Homonymes (même nom et naissance) : une seule fiche WebOsteo complète la fiche OsteoSoft.
           if (completedPatientIds.has(existingId)) continue;
           completedPatientIds.add(existingId);
-          const row = /** @type {any} */ (db.prepare('SELECT cipher_medical_notes, cipher_phone, marital_status, children_count FROM patients WHERE id = ?').get(existingId));
+          const row = /** @type {any} */ (db.prepare('SELECT cipher_full_name, cipher_medical_notes, cipher_phone, marital_status, children_count FROM patients WHERE id = ?').get(existingId));
+          // Fiche déjà nommée (réconciliation ou saisie) : plus de suggestions de nom à lui remettre.
+          const named = !decryptSensitiveField(row.cipher_full_name).startsWith(UNDECIPHERED_NAME);
           // Notes illisibles : rien n'est réécrit, pour ne rien perdre.
           const notes = JSON.parse(decryptSensitiveField(row.cipher_medical_notes));
           const isEmpty = (/** @type {any} */ v) => v === undefined || v === null || v === '' || v === 'Non renseigne' || v === 0 || v === false;
           let changed = false;
           for (const [key, value] of Object.entries(medicalRecord)) {
             // Le nom n'est jamais complété ici : la fiche OsteoSoft fait foi (il a pu être corrigé).
-            if (key === 'generalRemarks' || key === 'lastName' || key === 'firstName' || isEmpty(value) || !isEmpty(notes[key])) continue;
+            if (key === 'generalRemarks' || key === 'lastName' || key === 'firstName' || (named && key === 'webosteoListingCandidates') || isEmpty(value) || !isEmpty(notes[key])) continue;
             notes[key] = value;
             changed = true;
           }
