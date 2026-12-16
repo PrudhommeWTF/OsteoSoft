@@ -11,6 +11,7 @@ import {
   openTestDb,
   decryptField
 } from './helpers/harness.mjs';
+import { dumpDatabase, assertDatabaseUnchanged } from './helpers/backup-tools.mjs';
 
 const PATIENT_NAME = 'DurandSauvegarde';
 
@@ -58,22 +59,16 @@ describe('Sauvegarde et restauration', () => {
     }
   });
 
-  test('restauration avec une clé différente : rien ne se déchiffre', async () => {
+  test('restauration avec une clé différente : refusée, rien n\'est écrit', async () => {
     const target = await startTestServer(); // clé aléatoire, différente de la source
     try {
       const { client } = await setupCleanInstance(target.baseUrl);
+      const before = dumpDatabase(target);
       const restore = await client.post('/api/data-management/restore', backup);
-      assert.equal(restore.status, 200);
-
-      const db = openTestDb(target);
-      const row = db.prepare('SELECT cipher_full_name FROM patients WHERE cipher_full_name IS NOT NULL ORDER BY id DESC LIMIT 1').get();
-      db.close();
-      assert.ok(row && row.cipher_full_name, 'ciphertext restauré attendu');
-      assert.ok(!String(row.cipher_full_name).includes(PATIENT_NAME), 'le nom ne doit jamais être en clair');
-      assert.throws(
-        () => decryptField(target.dataKey, row.cipher_full_name),
-        'le déchiffrement avec une mauvaise clé doit échouer'
-      );
+      // Une sauvegarde .zip ne contient pas sa clé : ses données resteraient illisibles ici.
+      assert.equal(restore.status, 409);
+      assert.match(restore.body.message, /autre installation/);
+      assertDatabaseUnchanged(before, dumpDatabase(target));
     } finally {
       await target.stop();
     }

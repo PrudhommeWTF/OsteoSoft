@@ -1293,7 +1293,11 @@ export type DataImportErrorItem = {
 
 export type DataImportResult = {
   importedPatients: number;
+  /** Déjà présents dans le cabinet (même nom et même date de naissance) : pas recréés. */
+  existingPatients?: number;
   importedContacts: number;
+  /** Déjà présents dans le répertoire du cabinet : pas recréés. */
+  existingContacts?: number;
   importedConsultations: number;
   skippedRows: number;
   errorCount: number;

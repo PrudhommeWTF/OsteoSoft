@@ -109,6 +109,20 @@ export const BACKUP_WHOLE_TABLES = [
   { key: 'patientRelations', table: 'patient_relations' }
 ];
 
+/**
+ * Sauvegarde limitée à certains cabinets (faite par l'administrateur d'un cabinet) : elle ne contient
+ * ni les autres cabinets ni les réglages, et ne doit donc jamais remplacer toute une base qui contient
+ * des données. Reconnue à son manifeste ; une sauvegarde partielle d'avant ce marquage se reconnaît
+ * à ses réglages vides (une sauvegarde complète contient toujours au moins la version).
+ * @param {any} payload { manifest?, data }
+ */
+export function isPartialBackup(payload) {
+  const scoped = payload?.manifest?.scopedOfficeIds;
+  if (Array.isArray(scoped) && scoped.length > 0) return true;
+  const config = payload?.data?.config;
+  return Array.isArray(config) && config.length === 0;
+}
+
 /** Limite de lignes réglable par variable d'environnement. @param {string} name @param {number} fallback */
 const envLimit = (name, fallback) => Number(process.env[name] ?? fallback);
 
@@ -752,6 +766,8 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex 
       ? filterBackupDataByOfficeIds(data, selectedOfficeIds)
       : data;
     const dataSha256 = computeBackupDataSha256(scopedData);
+    // Sauvegarde limitée à certains cabinets : notée, pour ne jamais remplacer toute une base (isPartialBackup).
+    const scope = selectedOfficeIds.length > 0 ? { scopedOfficeIds: [...selectedOfficeIds].sort((a, b) => a - b) } : {};
 
     return {
       manifest: {
@@ -761,7 +777,8 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex 
         appVersion,
         appMajorVersion,
         sourceInstance: appName,
-        dataSha256
+        dataSha256,
+        ...scope
       },
       meta: {
         schemaVersion: 2,
@@ -822,8 +839,14 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex 
       db.prepare('DELETE FROM user_mfa_lockout').run();
 
       for (const { key, table } of BACKUP_WHOLE_TABLES) {
-        if (Array.isArray(backup[key]) && tableColumns(table).length > 0) {
+        if (tableColumns(table).length === 0) continue;
+        if (Array.isArray(backup[key])) {
           replaceWholeTable(table, backup[key]);
+        } else if (key !== 'offices') {
+          // Sauvegarde d'avant cette table : ses lignes actuelles se rattacheraient aux patients,
+          // factures ou comptes restaurés sous les mêmes numéros. Les cabinets, eux, sont recréés
+          // ci-dessous à partir des données.
+          db.prepare(`DELETE FROM ${table}`).run();
         }
       }
       if (!Array.isArray(backup.offices)) {
