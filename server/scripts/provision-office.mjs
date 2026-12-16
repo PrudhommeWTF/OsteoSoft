@@ -2,7 +2,11 @@
 // Offre hébergée : crée le cabinet et son administrateur sur une instance vierge.
 //
 //   node server/scripts/provision-office.mjs --cabinet "Cabinet Dupont" \
-//     --prenom Camille --nom Dupont --email camille.dupont@example.fr
+//     --prenom Camille --nom Dupont --email camille.dupont@example.fr [--demo]
+//
+// --demo : l'instance devient une instance de démonstration (bandeau permanent, données
+// fictives générées ensuite par « npm run seed:demo »). Ce choix est définitif : il n'est
+// possible qu'à la création, et une instance de démonstration ne redevient jamais réelle.
 //
 // À lancer avec le même environnement et le même dossier que le serveur (dans le
 // conteneur : docker compose exec osteosoft node server/scripts/provision-office.mjs …).
@@ -13,7 +17,7 @@
 import { parseArgs } from 'node:util';
 import { loadServerConfig } from '../lib/config.mjs';
 
-const usage = 'Usage : node server/scripts/provision-office.mjs --cabinet "Nom du cabinet" --prenom Prénom --nom Nom --email adresse@exemple.fr';
+const usage = 'Usage : node server/scripts/provision-office.mjs --cabinet "Nom du cabinet" --prenom Prénom --nom Nom --email adresse@exemple.fr [--demo]';
 
 /** @param {string} message */
 function fail(message) {
@@ -28,7 +32,8 @@ try {
       cabinet: { type: 'string' },
       prenom: { type: 'string' },
       nom: { type: 'string' },
-      email: { type: 'string' }
+      email: { type: 'string' },
+      demo: { type: 'boolean', default: false }
     }
   }));
 } catch (error) {
@@ -57,14 +62,15 @@ try {
     officeName: values.cabinet,
     firstName: values.prenom,
     lastName: values.nom,
-    email: values.email
+    email: values.email,
+    demo: values.demo === true
   });
 } catch (error) {
   fail(error instanceof Error ? error.message : String(error));
 }
 
 console.log('');
-console.log(`Cabinet créé : ${values.cabinet.trim()}`);
+console.log(`Cabinet créé : ${values.cabinet.trim()}${values.demo ? ' (instance de démonstration)' : ''}`);
 console.log(`Identifiant de l'administrateur : ${result.username}`);
 if (result.invitationSent) {
   console.log(`Invitation envoyée à ${result.username} : lien valable 72 heures pour choisir le mot de passe.`);

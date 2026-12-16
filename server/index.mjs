@@ -44,6 +44,7 @@ import {
 import { BACKUP_MANIFEST_FORMAT, BACKUP_WHOLE_TABLES, createBackupService, encryptBackupArchive, decryptBackupArchive, isEncryptedBackupArchive } from './lib/backup.mjs';
 import { rekeyBackupData, isBackupFromAnotherKey } from './lib/backup-rekey.mjs';
 import { createWebOsteoImport } from './lib/webosteo-import.mjs';
+import { installDemoMarkerGuards, isDemoInstance, markDemoInstance, isDemoBackupData } from './lib/demo-instance.mjs';
 import { createWebosteoReconciliation } from './lib/webosteo-reconciliation.mjs';
 import { createPrimaryDoctorDirectory } from './lib/primary-doctor-directory.mjs';
 import { createPatientSearch, parsePatientSearchFilters } from './lib/patient-search.mjs';
@@ -872,6 +873,9 @@ db.exec(`
   );
 `);
 
+// Marqueur « instance de démonstration » : posé seulement sur une base vide, jamais modifié ni retiré.
+installDemoMarkerGuards(db);
+
 // ---- Migrations versionnées (Priorité 2) ----
 // Le schéma créé ci-dessus est adopté comme socle (migration 1). Les évolutions
 // futures s'ajoutent à VERSIONED_MIGRATIONS : elles sont appliquées dans l'ordre,
@@ -1152,6 +1156,7 @@ const passwordTokens = createPasswordTokens(db);
 // Double authentification : secret TOTP chiffré avec la clé de données.
 const mfa = createMfaStore(db, { encrypt: encryptSensitiveField, decrypt: decryptSensitiveField });
 const systemMailer = createSystemMailer({ db, smtpMail, microsoft365, platformSmtp, allowInsecure: smtpAllowInsecure });
+
 if (deployment === 'hosted') {
   console.log(`Envoi d'e-mails de la plateforme : ${platformSmtp ? 'configuré' : 'non configuré'}`);
 }
@@ -3185,7 +3190,12 @@ async function installDemoInstanceData() {
     }
   ];
 
+  // Ne vide jamais une instance réelle : seulement une démo, ou une instance encore vierge (qui devient une démo).
+  if (!isDemoInstance(db) && !isInstanceEmpty()) {
+    throw new Error('Instance réelle : la démonstration ne peut pas y être installée.');
+  }
   resetDatabaseForDemoInstance();
+  markDemoInstance(db);
   deleteUsersByUsernames(['assistant', 'secretariat', 'compta', 'claire.martin', 'antoine.rousseau']);
 
   const insert = db.prepare(`
@@ -3411,6 +3421,7 @@ function getSetupStatusSnapshot() {
 
   return {
     requiresSetup,
+    demoInstance: isDemoInstance(db),
     stats: { offices }
   };
 }
@@ -6451,11 +6462,12 @@ app.get('/api/offices/:id/delegations/export', authMiddleware, requirePermission
 app.get('/api/setup/status', (_req, res) => {
   // Offre hébergée : le cabinet est créé par l'hébergeur (server/scripts/provision-office.mjs),
   // l'interface ne propose jamais l'assistant de premier démarrage ni la saisie de la clé.
+  // demoInstance : l'interface affiche alors le bandeau permanent « Instance de démonstration ».
   if (deployment === 'hosted') {
-    return res.json({ requiresSetup: false, hasEncryptionKey: true });
+    return res.json({ requiresSetup: false, hasEncryptionKey: true, demoInstance: isDemoInstance(db) });
   }
-  const { requiresSetup } = getSetupStatusSnapshot();
-  return res.json({ requiresSetup, hasEncryptionKey: !!rawDataKey });
+  const { requiresSetup, demoInstance } = getSetupStatusSnapshot();
+  return res.json({ requiresSetup, hasEncryptionKey: !!rawDataKey, demoInstance });
 });
 
 const DATA_IMPORT_PATIENTS_SHEET = 'Patients';
@@ -7949,6 +7961,13 @@ async function restoreBackupPayload(rawPayload, { sourceKeyBase64 = null, refuse
   } catch (error) {
     throw new BackupRestoreError(400, error instanceof Error ? error.message : 'Sauvegarde invalide');
   }
+  // Une démo ne se restaure que sur une démo, une instance réelle que sur une instance réelle.
+  const backupIsDemo = isDemoBackupData(rawPayload && typeof rawPayload === 'object' ? /** @type {any} */ (rawPayload).data : null);
+  if (backupIsDemo !== isDemoInstance(db)) {
+    throw new BackupRestoreError(409, backupIsDemo
+      ? 'Cette sauvegarde vient d\'une instance de démonstration : elle ne peut être restaurée que sur une instance de démonstration.'
+      : 'Cette instance est une instance de démonstration : elle n\'accepte que les sauvegardes d\'une instance de démonstration.');
+  }
   /** @type {any} */
   let backup = { data: parsed.data.data };
   let rekeyed = false;
@@ -8155,7 +8174,9 @@ function generateTemporaryPassword() {
  * avec un mot de passe temporaire à changer à la première connexion. Appelée par
  * server/scripts/provision-office.mjs ; refuse si un cabinet existe déjà. Le mot de
  * passe n'est renvoyé qu'à l'appelant, jamais journalisé.
- * @param {{ officeName: string, firstName: string, lastName: string, email: string }} input
+ * Avec demo : l'instance est créée comme instance de démonstration (marqueur posé avant le
+ * cabinet, sur la base encore vide) ; elle le restera, et seed:demo pourra la remplir.
+ * @param {{ officeName: string, firstName: string, lastName: string, email: string, demo?: boolean }} input
  */
 export async function provisionHostedOffice(input) {
   if (deployment !== 'hosted') {
@@ -8169,12 +8190,19 @@ export async function provisionHostedOffice(input) {
     throw new Error('Un cabinet existe déjà sur cette instance : rien n\'a été modifié.');
   }
   const { officeName, firstName, lastName, email } = parsed.data;
+  if (input.demo === true) {
+    try {
+      markDemoInstance(db);
+    } catch {
+      throw new Error('Cette instance contient déjà des données : elle ne peut pas devenir une instance de démonstration.');
+    }
+  }
   const temporaryPassword = generateTemporaryPassword();
   const officeId = await createInitialOffice(
     { name: officeName, email },
     { username: email, password: temporaryPassword, named: true, firstName, lastName, email }
   );
-  writeAuditLog(null, 'CREATE', 'office', officeId, { provisioned: true });
+  writeAuditLog(null, 'CREATE', 'office', officeId, { provisioned: true, demo: isDemoInstance(db) });
   // Envoi d'e-mails configuré : invitation (lien de 72 heures) ; sinon mot de passe temporaire affiché.
   /** @type {any} */
   const admin = db.prepare('SELECT id FROM users WHERE lower(username) = lower(?)').get(email);
@@ -8342,6 +8370,10 @@ app.post('/api/setup/demo', setupLimiter, setupBootstrapGuard, async (_req, res)
 });
 
 app.post('/api/data-management/reset-demo', authMiddleware, adminOnlyMiddleware, async (_req, res) => {
+  // Vide toute la base : réservé aux instances de démonstration.
+  if (!isDemoInstance(db)) {
+    return res.status(403).json({ message: 'Réinitialisation réservée aux instances de démonstration.' });
+  }
   try {
     const result = await installDemoInstanceData();
     return res.status(201).json(result);

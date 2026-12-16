@@ -15,6 +15,7 @@
 // db est typé de façon lâche (any) : better-sqlite3 n'expose pas de types.
 
 import crypto from 'node:crypto';
+import { DEMO_MARKER_KEY } from './demo-instance.mjs';
 
 /** @typedef {any} Db */
 
@@ -393,7 +394,8 @@ export function filterBackupDataByOfficeIds(data, officeIds) {
     paymentMethods: data.paymentMethods.filter((/** @type {any} */ row) => officeIdSet.has(Number(row.office_id))),
     localCalendars: data.localCalendars.filter((/** @type {any} */ row) => officeIdSet.has(Number(row.office_id))),
     directoryContacts: data.directoryContacts.filter((/** @type {any} */ row) => officeIdSet.has(Number(row.office_id))),
-    config: [],
+    // Seul le marqueur de démonstration suit une sauvegarde restreinte à des cabinets.
+    config: (data.config ?? []).filter((/** @type {any} */ row) => row?.key === DEMO_MARKER_KEY),
     patientDrafts: [],
     // Seconds facteurs : ceux des comptes gardés dans la sauvegarde restreinte.
     userMfaTotp: (data.userMfaTotp ?? []).filter((/** @type {any} */ row) => userIdSet.has(Number(row.user_id))),
@@ -809,7 +811,8 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex 
       db.prepare('DELETE FROM payment_methods').run();
       db.prepare('DELETE FROM local_calendars').run();
       db.prepare('DELETE FROM directory_contacts').run();
-      db.prepare('DELETE FROM config').run();
+      // Le marqueur de démonstration reste : il ne change jamais (vérifié avant la restauration).
+      db.prepare('DELETE FROM config WHERE key <> ?').run(DEMO_MARKER_KEY);
       db.prepare('DELETE FROM user_mfa_totp').run();
       db.prepare('DELETE FROM user_passkeys').run();
       db.prepare('DELETE FROM user_recovery_codes').run();
@@ -1057,6 +1060,7 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex 
       }
 
       for (const row of Array.isArray(backup.config) ? backup.config : []) {
+        if (row.key === DEMO_MARKER_KEY) continue;
         insertConfig.run(row.key, row.value ?? '');
       }
 
