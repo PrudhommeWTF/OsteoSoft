@@ -77,15 +77,13 @@ describe('Antécédents', () => {
     assert.equal(buildAntecedentSortKey('date', '99/99/9999'), null, 'date invalide rejetée');
   });
 
-  test('parsePatientAntecedentsFromMedicalHistory filtre les entrées incomplètes', () => {
+  test('parsePatientAntecedentsFromMedicalHistory garde les entrées sans date, écarte les vides', () => {
     const items = parsePatientAntecedentsFromMedicalHistory(JSON.stringify([
       { datePrecision: 'year', date: '2019', category: 'Médical', description: 'Asthme' },
-      { date: '', category: 'X' }, // date manquante -> écartée
-      { date: '2019', category: '' } // catégorie manquante -> écartée
+      { date: '', category: 'X' }, // date manquante -> gardée (reprise WebOsteo), en fin de liste
+      { date: '2019', category: '' } // ni catégorie ni description -> écartée
     ]));
-    assert.equal(items.length, 1);
-    assert.equal(items[0].category, 'Médical');
-    assert.equal(items[0].sortKey, 2019 * 10000 + 1231);
+    assert.deepEqual(items.map((i) => [i.category, i.sortKey]), [['Médical', 2019 * 10000 + 1231], ['X', 0]]);
   });
 });
 
