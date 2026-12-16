@@ -14808,10 +14808,28 @@ app.get('/api/statistics', authMiddleware, requirePermission('read-advanced-stat
   return res.json(payload);
 });
 
+/**
+ * Cabinets d'une lecture comptable. Un cabinet demandé mais inaccessible est refusé (403) au lieu
+ * d'être ignoré ; sans cabinet demandé, ceux de la personne (aucun si elle n'en a pas).
+ * @returns {number[] | null} null quand la réponse 403 est déjà envoyée
+ */
+function billingOfficeScopeOrRespond(req, res) {
+  const officeIds = getScopedBillingOfficeIds(req.userAccess, req.query.officeId);
+  const asked = Number(req.query.officeId);
+  if (Number.isInteger(asked) && asked > 0 && officeIds.length === 0) {
+    res.status(403).json({ message: 'Cabinet inaccessible' });
+    return null;
+  }
+  return officeIds;
+}
+
 app.get('/api/billing/operations', authMiddleware, requirePermission('read-billing-kpis'), (req, res) => {
   const range = buildBillingDateRange(req.query.from, req.query.to);
   const availableOfficeIds = getAccessibleBillingOfficeIds(req.userAccess);
-  const filterOfficeIds = getScopedBillingOfficeIds(req.userAccess, req.query.officeId);
+  const filterOfficeIds = billingOfficeScopeOrRespond(req, res);
+  if (!filterOfficeIds) {
+    return;
+  }
   const ownerUserId = Number(req.query.userId);
 
   const payload = getBillingOperationsData({
@@ -16595,7 +16613,10 @@ app.get('/api/billing/export', authMiddleware, requirePermission('export-billing
 
   const range = buildBillingDateRange(req.query.from, req.query.to);
   const availableOfficeIds = getAccessibleBillingOfficeIds(req.userAccess);
-  const filterOfficeIds = getScopedBillingOfficeIds(req.userAccess, req.query.officeId);
+  const filterOfficeIds = billingOfficeScopeOrRespond(req, res);
+  if (!filterOfficeIds) {
+    return;
+  }
   const ownerUserId = Number(req.query.userId);
 
   const payload = getBillingOperationsData({
@@ -16686,7 +16707,10 @@ app.get('/api/billing/recettes', authMiddleware, requirePermission('read-billing
   }
 
   const range = buildBillingDateRange(req.query.from, req.query.to);
-  const scopedOfficeIds = getScopedBillingOfficeIds(req.userAccess, req.query.officeId);
+  const scopedOfficeIds = billingOfficeScopeOrRespond(req, res);
+  if (!scopedOfficeIds) {
+    return;
+  }
 
   const journal = getRecettesJournal({
     fromIso: range.fromIso,
@@ -16726,7 +16750,10 @@ app.get('/api/billing/recettes', authMiddleware, requirePermission('read-billing
 app.get('/api/billing/monthly-revenue', authMiddleware, requirePermission('read-billing-kpis'), (req, res) => {
   const ranges = buildMonthToDateRanges(new Date());
   const availableOfficeIds = getAccessibleBillingOfficeIds(req.userAccess);
-  const filterOfficeIds = getScopedBillingOfficeIds(req.userAccess, req.query.officeId);
+  const filterOfficeIds = billingOfficeScopeOrRespond(req, res);
+  if (!filterOfficeIds) {
+    return;
+  }
 
   const receiptsCents = (/** @type {{ fromIso: string, toIso: string }} */ range) => getBillingOperationsData({
     userId: req.user.sub,
@@ -16758,7 +16785,10 @@ app.get('/api/invoices/summary', authMiddleware, requirePermission('read-billing
   };
 
   const availableOfficeIds = getAccessibleBillingOfficeIds(req.userAccess);
-  const filterOfficeIds = getScopedBillingOfficeIds(req.userAccess, req.query.officeId);
+  const filterOfficeIds = billingOfficeScopeOrRespond(req, res);
+  if (!filterOfficeIds) {
+    return;
+  }
   const payload = getBillingOperationsData({
     userId: req.user.sub,
     access: req.userAccess,

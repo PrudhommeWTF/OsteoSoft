@@ -73,6 +73,7 @@ export function createAccountingService(db, { decryptSensitiveField, getBillingO
   }
 
   /** @param {{ userId: any, access: any, fromIso: any, toIso: any, availableOfficeIds: any, filterOfficeIds: any, ownerUserId: any }} params */
+  // filterOfficeIds est toujours appliqué : une liste vide veut dire « aucun cabinet », jamais « tous ».
   function getBillingOperationsData({ userId, access, fromIso, toIso, availableOfficeIds, filterOfficeIds, ownerUserId }) {
     if (!Array.isArray(availableOfficeIds) || availableOfficeIds.length === 0) {
       return {
@@ -188,7 +189,7 @@ export function createAccountingService(db, { decryptSensitiveField, getBillingO
       }
 
       const officeId = row.office_id != null ? Number(row.office_id) : null;
-      if (Array.isArray(filterOfficeIds) && filterOfficeIds.length > 0 && (officeId == null || !filterOfficeIds.includes(officeId))) {
+      if (Array.isArray(filterOfficeIds) && (officeId == null || !filterOfficeIds.includes(officeId))) {
         continue;
       }
 
@@ -224,7 +225,7 @@ export function createAccountingService(db, { decryptSensitiveField, getBillingO
 
     for (const row of expenses) {
       const officeId = row.office_id != null ? Number(row.office_id) : null;
-      if (Array.isArray(filterOfficeIds) && filterOfficeIds.length > 0 && (officeId == null || !filterOfficeIds.includes(officeId))) {
+      if (Array.isArray(filterOfficeIds) && (officeId == null || !filterOfficeIds.includes(officeId))) {
         continue;
       }
 
@@ -257,7 +258,7 @@ export function createAccountingService(db, { decryptSensitiveField, getBillingO
 
     for (const row of deposits) {
       const officeId = row.office_id != null ? Number(row.office_id) : null;
-      if (Array.isArray(filterOfficeIds) && filterOfficeIds.length > 0 && (officeId == null || !filterOfficeIds.includes(officeId))) {
+      if (Array.isArray(filterOfficeIds) && (officeId == null || !filterOfficeIds.includes(officeId))) {
         continue;
       }
 
