@@ -26,7 +26,7 @@ test('mot de passe oublié : demande, e-mail, nouveau mot de passe, connexion', 
     });
     expect(smtp.status()).toBe(200);
     const profile = await (await page.request.get(`${base}/api/profile/me`)).json();
-    const saved = await page.request.put(`${base}/api/profile/me`, { headers, data: { ...(profile.profile ?? profile), email: 'admin@exemple.fr', password: '' } });
+    const saved = await page.request.put(`${base}/api/profile/me`, { headers, data: { ...(profile.profile ?? profile), email: 'admin@exemple.fr', password: '', currentPassword: ADMIN_PASSWORD } });
     expect(saved.status()).toBe(204);
     await page.context().clearCookies();
 

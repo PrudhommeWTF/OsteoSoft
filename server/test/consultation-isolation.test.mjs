@@ -39,22 +39,22 @@ before(async () => {
   const { client: admin, officeId: officeA } = await setupCleanInstance(server.baseUrl);
   const officeB = await createOffice(admin, 'Cabinet B');
 
-  await createUser(admin, { username: 'secr-a', password: 'test-secr-a-1', profileId: 'secretariat', officeIds: [officeA] });
-  await createUser(admin, { username: 'asst-a', password: 'test-asst-a-1', profileId: 'assistant', officeIds: [officeA] });
-  await createUser(admin, { username: 'asst-b', password: 'test-asst-b-1', profileId: 'assistant', officeIds: [officeB] });
+  await createUser(admin, { username: 'secr-a', password: 'Test-secr-a-1', profileId: 'secretariat', officeIds: [officeA] });
+  await createUser(admin, { username: 'asst-a', password: 'Test-asst-a-1', profileId: 'assistant', officeIds: [officeA] });
+  await createUser(admin, { username: 'asst-b', password: 'Test-asst-b-1', profileId: 'assistant', officeIds: [officeB] });
 
   // Le secrétariat du cabinet A crée le patient (rattaché au cabinet A).
   const secrA = createClient(server.baseUrl);
-  assert.equal((await secrA.login('secr-a', 'test-secr-a-1')).status, 200);
+  assert.equal((await secrA.login('secr-a', 'Test-secr-a-1')).status, 200);
   const pa = await secrA.post('/api/patients', { sex: 'Femme', lastName: 'PatientA', firstName: 'Alice', consentSigned: true });
   assert.equal(pa.status, 201);
   patientA = pa.body?.patient?.id;
   assert.ok(Number.isInteger(patientA));
 
   asstA = createClient(server.baseUrl);
-  assert.equal((await asstA.login('asst-a', 'test-asst-a-1')).status, 200);
+  assert.equal((await asstA.login('asst-a', 'Test-asst-a-1')).status, 200);
   asstB = createClient(server.baseUrl);
-  assert.equal((await asstB.login('asst-b', 'test-asst-b-1')).status, 200);
+  assert.equal((await asstB.login('asst-b', 'Test-asst-b-1')).status, 200);
 });
 
 after(async () => {

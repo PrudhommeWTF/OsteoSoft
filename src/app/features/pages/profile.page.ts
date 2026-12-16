@@ -15,6 +15,7 @@ type ProfileTab = 'securite' | 'identite' | 'pro' | 'documents' | 'compta' | 'ag
 
 // Rubrique où se trouve chaque champ : sert à y ramener l'utilisateur quand une saisie est refusée
 const ACCOUNT_CONTROL_TABS: Readonly<Record<string, ProfileTab>> = {
+  currentPassword: 'securite',
   password: 'securite',
   passwordConfirmation: 'securite',
   lastName: 'identite',
@@ -130,8 +131,12 @@ export class ProfilePage {
 
   readonly patientAutoSaveOptions = ['Jamais', 'Toutes les 2 minutes', 'Toutes les 5 minutes', 'Toutes les 10 minutes'] as const;
 
+  /** Adresse enregistrée : la changer demande le mot de passe actuel. */
+  private loadedEmail = '';
+
   readonly accountForm = this.fb.nonNullable.group({
     username: ['', [Validators.required, Validators.maxLength(100)]],
+    currentPassword: ['', [Validators.maxLength(256)]],
     password: ['', [Validators.maxLength(256)]],
     passwordConfirmation: ['', [Validators.maxLength(256)]],
     lastName: ['', [Validators.maxLength(100)]],
@@ -274,6 +279,17 @@ export class ProfilePage {
       return;
     }
 
+    const raw = this.accountForm.getRawValue();
+    const emailChanged = raw.email.trim().toLowerCase() !== this.loadedEmail.trim().toLowerCase();
+    const passwordChanged = raw.password.trim() !== '' && !this.authService.mustChangePassword();
+    if ((emailChanged || passwordChanged) && !raw.currentPassword) {
+      this.error.set(emailChanged
+        ? 'Pour changer d’adresse e-mail, saisissez votre mot de passe actuel dans la rubrique Sécurité.'
+        : 'Pour changer de mot de passe, saisissez d’abord votre mot de passe actuel.');
+      this.focusField('securite', 'currentPassword');
+      return;
+    }
+
     if (this.isSaving()) {
       return;
     }
@@ -290,14 +306,16 @@ export class ProfilePage {
       this.preferencesForm.reset(savedPreferences);
       this.themeService.setThemeMode(savedPreferences.themeMode, { persist: true });
       this.accountForm.patchValue({
+        currentPassword: '',
         password: '',
         passwordConfirmation: ''
       });
+      this.loadedEmail = profilePayload.email;
 
       await this.authService.refreshSession();
       this.success.set('Votre profil est enregistré.');
-    } catch {
-      this.error.set('Votre profil n’a pas pu être enregistré. Vérifiez votre connexion puis réessayez.');
+    } catch (error) {
+      this.error.set(apiMessage(error, 'Votre profil n’a pas pu être enregistré. Vérifiez votre connexion puis réessayez.'));
     } finally {
       this.isSaving.set(false);
     }
@@ -326,6 +344,7 @@ export class ProfilePage {
           .filter((name) => name.length > 0)
       );
 
+      this.loadedEmail = profile.email || '';
       this.accountForm.reset({
         username: profile.username || '',
         password: '',
@@ -333,6 +352,7 @@ export class ProfilePage {
         lastName: profile.lastName || '',
         firstName: profile.firstName || '',
         email: profile.email || '',
+        currentPassword: '',
         mobilePhone: profile.mobilePhone || '',
         country: profile.country || 'France',
         siret: profile.siret || '',
@@ -456,6 +476,7 @@ export class ProfilePage {
     const raw = this.accountForm.getRawValue();
 
     return {
+      currentPassword: raw.currentPassword,
       username: raw.username.trim(),
       password: raw.password.trim(),
       lastName: raw.lastName.trim(),

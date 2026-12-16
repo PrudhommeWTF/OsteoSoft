@@ -2464,6 +2464,8 @@ function resetDatabaseForDemoInstance() {
   }
 }
 
+const WEAK_PASSWORD_MESSAGE = 'Le mot de passe doit contenir au moins 12 caractères, une majuscule, une minuscule, un chiffre et un caractère spécial.';
+
 function isStrongPassword(password) {
   const normalized = String(password ?? '').trim();
   return /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9])\S{12,256}$/.test(normalized);
@@ -5024,6 +5026,9 @@ const updateMyProfileSchema = userAccountFieldsSchema.omit({
   role: true,
   officeId: true,
   officeIds: true
+}).extend({
+  // Exigé pour changer de mot de passe ou d'adresse e-mail (sauf changement imposé à la première connexion).
+  currentPassword: z.string().max(256).optional().default('')
 });
 
 const backupManifestSchema = z.object({
@@ -5750,10 +5755,28 @@ app.put('/api/profile/me', authMiddleware, async (req, res) => {
   }
 
   const payload = parsed.data;
-  const currentUser = db.prepare('SELECT id, username FROM users WHERE id = ?').get(req.user.sub);
+  const currentUser = db.prepare('SELECT id, username, email, must_change_password FROM users WHERE id = ?').get(req.user.sub);
 
   if (!currentUser) {
     return res.status(404).json({ message: 'Utilisateur introuvable' });
+  }
+
+  // Une session laissée ouverte ne suffit pas pour changer de mot de passe ou d'adresse e-mail (qui
+  // reçoit les liens de réinitialisation) : le mot de passe actuel est redemandé. Seule exception, le
+  // changement imposé à la première connexion, qui vient de demander le mot de passe provisoire.
+  const nextPassword = payload.password.trim();
+  if (nextPassword && !isStrongPassword(nextPassword)) {
+    return res.status(400).json({ message: WEAK_PASSWORD_MESSAGE });
+  }
+  const emailChanged = payload.email.trim().toLowerCase() !== String(currentUser.email ?? '').trim().toLowerCase();
+  const forcedPasswordChange = Number(currentUser.must_change_password) === 1 && !emailChanged;
+  if ((nextPassword || emailChanged) && !forcedPasswordChange
+    && !(await verifyOwnPassword(Number(req.user.sub), payload.currentPassword))) {
+    writeAuthSecurityLog(req, 'profile_change_password_rejected', { userId: req.user.sub, passwordChange: Boolean(nextPassword), emailChange: emailChanged });
+    return res.status(403).json({
+      message: 'Mot de passe actuel incorrect : il est demandé pour changer de mot de passe ou d\'adresse e-mail.',
+      code: 'CURRENT_PASSWORD_REQUIRED'
+    });
   }
 
   const username = payload.username.trim();
@@ -5830,7 +5853,6 @@ app.put('/api/profile/me', authMiddleware, async (req, res) => {
     req.user.sub
   );
 
-  const nextPassword = payload.password.trim();
   if (nextPassword) {
     const passwordHash = await argon2.hash(nextPassword, {
       type: argon2.argon2id,
@@ -9562,6 +9584,9 @@ app.post('/api/users', authMiddleware, adminOnlyMiddleware, async (req, res) => 
   if (!username || !password || !profileId) {
     return res.status(400).json({ message: 'Champs requis manquants' });
   }
+  if (!isStrongPassword(password)) {
+    return res.status(400).json({ message: WEAK_PASSWORD_MESSAGE });
+  }
   if (invite && (!payload.isActive || !payload.email.trim() || !passwordLinksAvailable())) {
     return res.status(400).json({ message: 'Invitation impossible : le compte doit être actif, avoir une adresse e-mail, et l\'envoi d\'e-mails doit être configuré.' });
   }
@@ -9685,6 +9710,9 @@ app.put('/api/users/:id', authMiddleware, adminOnlyMiddleware, async (req, res) 
   }
 
   const payload = parsed.data;
+  if (payload.password.trim() && !isStrongPassword(payload.password)) {
+    return res.status(400).json({ message: WEAK_PASSWORD_MESSAGE });
+  }
   const targetUser = db.prepare('SELECT id, username, role FROM users WHERE id = ?').get(userId);
   if (!targetUser) {
     return res.status(404).json({ message: 'Utilisateur introuvable' });
@@ -10877,9 +10905,7 @@ app.post('/api/auth/password-reset/confirm', passwordResetConfirmLimiter, async 
   const password = String(req.body?.password ?? '').trim();
   // Le mot de passe est vérifié avant d'utiliser le lien : une faute de saisie ne le gâche pas.
   if (!isStrongPassword(password)) {
-    return res.status(400).json({
-      message: 'Le mot de passe doit contenir au moins 12 caractères, une majuscule, une minuscule, un chiffre et un caractère spécial.'
-    });
+    return res.status(400).json({ message: WEAK_PASSWORD_MESSAGE });
   }
   const consumed = passwordTokens.consume(req.body?.token);
   /** @type {any} */

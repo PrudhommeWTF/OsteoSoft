@@ -55,7 +55,7 @@ test('déconnexion, autres sessions, mot de passe changé, compte désactivé ou
     await self1.login('secretaire', 'N0uveau!MotDePasse');
     await self2.login('secretaire', 'N0uveau!MotDePasse');
     const profile = (await self1.get('/api/profile/me')).body;
-    const changed = await self1.put('/api/profile/me', { ...profile.profile ?? profile, password: PASSWORD });
+    const changed = await self1.put('/api/profile/me', { ...profile.profile ?? profile, password: PASSWORD, currentPassword: 'N0uveau!MotDePasse' });
     assert.equal(changed.status, 204, changed.raw);
     assert.equal((await self2.get('/api/auth/me')).status, 401, 'autre session fermée');
     assert.equal((await self1.get('/api/auth/me')).status, 200, 'la session qui a changé le mot de passe continue');

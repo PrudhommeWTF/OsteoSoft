@@ -47,10 +47,23 @@
                 </h3>
               </div>
               <div class="card-body">
-                <p class="text-secondary small mb-3">Pour garder votre mot de passe actuel, laissez ces deux champs vides.</p>
+                <p class="text-secondary small mb-3">Pour garder votre mot de passe actuel, laissez les champs « Nouveau mot de passe » vides. Pour changer de mot de passe ou d’adresse e-mail, saisissez votre mot de passe actuel.</p>
                 <!-- Aide les gestionnaires de mots de passe à rattacher le nouveau mot de passe au bon compte -->
                 <input type="text" class="visually-hidden" name="username" autocomplete="username" [value]="accountForm.controls.username.value" readonly tabindex="-1" aria-hidden="true" />
                 <div class="row g-3">
+                  @if (!authService.mustChangePassword()) {
+                    <div class="col-12 profile-horizontal-field">
+                      <label class="form-label" for="profile-current-password">Mot de passe actuel</label>
+                      <input
+                        id="profile-current-password"
+                        type="password"
+                        class="form-control"
+                        formControlName="currentPassword"
+                        name="current-password"
+                        autocomplete="current-password"
+                      />
+                    </div>
+                  }
                   <!-- Password -->
                   <div class="col-12 profile-horizontal-field">
                     <label class="form-label" for="profile-password">Nouveau mot de passe</label>

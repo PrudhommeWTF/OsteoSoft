@@ -22,12 +22,12 @@ test('un cabinet qui a des données ne se supprime pas ; ses patients restent cl
     const { client: admin, officeId: officeA } = await setupCleanInstance(server.baseUrl);
     const officeB = await createOffice(admin, 'Cabinet B');
     const empty = await createOffice(admin, 'Cabinet créé par erreur');
-    await createUser(admin, { username: 'prat-a', password: 'test-prat-a-1', profileId: 'secretariat', officeIds: [officeA] });
-    await createUser(admin, { username: 'prat-b', password: 'test-prat-b-1', profileId: 'secretariat', officeIds: [officeB] });
+    await createUser(admin, { username: 'prat-a', password: 'Test-prat-a-1', profileId: 'secretariat', officeIds: [officeA] });
+    await createUser(admin, { username: 'prat-b', password: 'Test-prat-b-1', profileId: 'secretariat', officeIds: [officeB] });
     const clientA = createClient(server.baseUrl);
-    assert.equal((await clientA.login('prat-a', 'test-prat-a-1')).status, 200);
+    assert.equal((await clientA.login('prat-a', 'Test-prat-a-1')).status, 200);
     const clientB = createClient(server.baseUrl);
-    assert.equal((await clientB.login('prat-b', 'test-prat-b-1')).status, 200);
+    assert.equal((await clientB.login('prat-b', 'Test-prat-b-1')).status, 200);
 
     const created = await clientB.post('/api/patients', { sex: 'Femme', lastName: 'Cloisonnee', firstName: 'Berthe', consentSigned: true });
     assert.equal(created.status, 201);
