@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [0.4.1-rc.34](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.33...v0.4.1-rc.34) (2026-12-16)
+
+
+### Corrections de bugs
+
+* **import WebOsteo:** « compléter » retrouve par ses séances une fiche nommée sans numéro WebOsteo dd4355b
+
 ### [0.4.1-rc.33](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.32...v0.4.1-rc.33) (2026-12-16)
 
 
