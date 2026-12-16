@@ -37,39 +37,49 @@ function getFreePort() {
 // options.dir : démarrer sur un dossier déjà préparé (base copiée), par exemple pour un redémarrage.
 export async function startTestServer(options = {}) {
   const dir = options.dir ?? mkdtempSync(join(tmpdir(), 'osteosoft-e2e-'));
-  const port = await getFreePort();
   const dataKey = options.dataKey ?? randomBytes(32).toString('base64');
-  const env = {
-    ...process.env,
-    NODE_ENV: 'development',
-    OSTEOSOFT_DATA_KEY: dataKey,
-    JWT_SECRET: randomBytes(48).toString('base64'),
-    API_PORT: String(port),
-    ALLOW_REMOTE_SETUP: 'false',
-    // Surcharges d'environnement pour un test (ex. NODE_ENV=production, FORCE_HTTPS).
-    ...(options.env ?? {})
-  };
+  const jwtSecret = randomBytes(48).toString('base64');
 
-  const proc = spawn(process.execPath, [SERVER_ENTRY], { cwd: dir, env, stdio: ['ignore', 'pipe', 'pipe'] });
-
+  // Plusieurs fichiers de tests démarrent des serveurs en même temps : un port vu libre peut être
+  // pris entre-temps. Le serveur s'arrête alors (code 1) ; on recommence sur un autre port.
+  let port = 0;
+  let proc;
   let logs = '';
-  await new Promise((res, rej) => {
-    const timer = setTimeout(() => rej(new Error('Timeout au démarrage du serveur de test.\n' + logs)), 30000);
-    const onData = (chunk) => {
-      logs += String(chunk);
-      if (process.env.HARNESS_DEBUG) process.stderr.write(chunk);
-      if (logs.includes('ready on')) {
-        clearTimeout(timer);
-        res();
-      }
+  for (let attempt = 1; ; attempt += 1) {
+    port = await getFreePort();
+    const env = {
+      ...process.env,
+      NODE_ENV: 'development',
+      OSTEOSOFT_DATA_KEY: dataKey,
+      JWT_SECRET: jwtSecret,
+      API_PORT: String(port),
+      ALLOW_REMOTE_SETUP: 'false',
+      // Surcharges d'environnement pour un test (ex. NODE_ENV=production, FORCE_HTTPS).
+      ...(options.env ?? {})
     };
-    proc.stdout.on('data', onData);
-    proc.stderr.on('data', onData);
-    proc.once('exit', (code) => {
-      clearTimeout(timer);
-      rej(new Error(`Le serveur de test s'est arrêté avant d'être prêt (code=${code}).\n` + logs));
+    proc = spawn(process.execPath, [SERVER_ENTRY], { cwd: dir, env, stdio: ['ignore', 'pipe', 'pipe'] });
+    logs = '';
+    const child = proc;
+    const started = await new Promise((res, rej) => {
+      const timer = setTimeout(() => rej(new Error('Timeout au démarrage du serveur de test.\n' + logs)), 30000);
+      const onData = (chunk) => {
+        logs += String(chunk);
+        if (process.env.HARNESS_DEBUG) process.stderr.write(chunk);
+        if (logs.includes('ready on')) {
+          clearTimeout(timer);
+          res(true);
+        }
+      };
+      child.stdout.on('data', onData);
+      child.stderr.on('data', onData);
+      child.once('exit', (code) => {
+        clearTimeout(timer);
+        if (logs.includes('déjà utilisé') && attempt < 5) return res(false);
+        rej(new Error(`Le serveur de test s'est arrêté avant d'être prêt (code=${code}).\n` + logs));
+      });
     });
-  });
+    if (started) break;
+  }
 
   return {
     baseUrl: `http://127.0.0.1:${port}`,
