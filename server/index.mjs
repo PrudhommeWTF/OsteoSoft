@@ -47,7 +47,7 @@ import { createWebOsteoImport } from './lib/webosteo-import.mjs';
 import { installDemoMarkerGuards, isDemoInstance, markDemoInstance, isDemoBackupData } from './lib/demo-instance.mjs';
 import { createWebosteoReconciliation } from './lib/webosteo-reconciliation.mjs';
 import { createPrimaryDoctorDirectory } from './lib/primary-doctor-directory.mjs';
-import { createPatientSearch, parsePatientSearchFilters } from './lib/patient-search.mjs';
+import { createPatientSearch, fold, parsePatientSearchFilters } from './lib/patient-search.mjs';
 import { createPatientRelations, parseRelatedPeople } from './lib/patient-relations.mjs';
 import { findDuplicateGroups, MERGE_MOVED_TABLES } from './lib/patient-duplicates.mjs';
 import {
@@ -12063,7 +12063,8 @@ app.delete('/api/patient-documents/:documentRef', authMiddleware, requirePermiss
 });
 
 app.get('/api/patients', authSessionOrToken, requireAnyPermission(['read-patient-list', 'manage-data-rgpd']), (req, res) => {
-  const query = String(req.query.search ?? '').trim().toLowerCase();
+  // Même comparaison que la recherche avancée : « helene » trouve « Hélène ».
+  const query = fold(req.query.search);
   // Recherche avancée (critères WebOsteo) : null si aucun critère n'est donné.
   const advanced = parsePatientSearchFilters(/** @type {Record<string, unknown>} */ (req.query));
   const advancedIds = advanced ? patientSearch.prefilter(advanced) : null;
@@ -12185,7 +12186,7 @@ app.get('/api/patients', authSessionOrToken, requireAnyPermission(['read-patient
     const fullName = decryptSensitiveField(row.cipher_full_name);
 
     // Short-circuit before additional expensive decryptions/parsing when searching.
-    if (query && !fullName.toLowerCase().includes(query)) {
+    if (query && !fold(fullName).includes(query)) {
       continue;
     }
 
