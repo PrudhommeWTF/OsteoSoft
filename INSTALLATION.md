@@ -36,6 +36,15 @@ node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
 
 > ⚠️ **Sécurité** : ne jamais inclure `OSTEOSOFT_DATA_KEY` dans une sauvegarde. Conservez-la dans un gestionnaire de secrets séparé (Vault, Bitwarden Secrets, variable d'environnement système chiffrée).
 
+### Fuseau horaire du cabinet
+
+`OSTEOSOFT_TIME_ZONE` (facultatif, `Europe/Paris` par défaut) : fuseau dans lequel se comptent les dates de facturation et de comptabilité, c'est-à-dire la série annuelle des numéros de facture, le mois du livre des recettes et les totaux du jour et du mois. Le fuseau de la machine ou du conteneur n'est pas utilisé : un conteneur tourne souvent en UTC, et une facture émise le 1er janvier à 0 h 30 tomberait dans l'année précédente.
+
+- Hors métropole, réglez le fuseau du cabinet, par exemple `Indian/Reunion`, `America/Martinique`, `America/Guadeloupe`, `America/Cayenne`, `Indian/Mayotte` ou `Pacific/Noumea`.
+- Un nom inconnu empêche le serveur de démarrer, avec un message qui le signale.
+- Le fuseau retenu est rappelé au démarrage, dans la ligne `Secure SQLite API ready`.
+- Changer ce réglage ne modifie aucune facture déjà émise.
+
 ### Mode de déploiement et dossier des données
 
 - `OSTEOSOFT_DEPLOYMENT` : `selfhosted` (défaut) ou `hosted`. Laissez-le absent ou à `selfhosted` pour toute installation chez vous (Docker, LXC Proxmox, Node) : rien ne change. `hosted` est **réservé à l'offre hébergée**. Il impose, quelles que soient les autres variables :

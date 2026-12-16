@@ -64,6 +64,7 @@ import {
 import { parseListingWorkbook, createListingMatcher } from './lib/webosteo-listing.mjs';
 import {
   parseBillingOperationId,
+  parseDepositItemId,
   billingPaymentMethodMatchesDepositType,
   buildBillingDateRange,
   buildMonthToDateRanges,
@@ -142,8 +143,11 @@ import {
   normalizeOfficePaymentMethodsPayload,
   normalizeOfficeIds
 } from './lib/office-settings.mjs';
+import { applyOfficeTimeZone, localDateKey } from './lib/time-zone.mjs';
 
 dotenv.config();
+// Avant toute date : les dates de facturation se comptent à l'heure du cabinet.
+const OFFICE_TIME_ZONE = applyOfficeTimeZone();
 
 const { createRequire } = await import('node:module');
 const requireJson = createRequire(import.meta.url);
@@ -15016,7 +15020,7 @@ app.get('/api/billing/insights', authMiddleware, requirePermission('read-billing
            GROUP BY invoice_id
          ) pay ON pay.invoice_id = i.id
          WHERE i.office_id IN (${placeholders})
-           AND i.status <> 'payee'
+           AND i.status NOT IN ('payee', 'annulee')
          ORDER BY datetime(COALESCE(i.due_at, i.issued_at)) ASC, i.id ASC`
       )
       .all(...effectiveOfficeIds);
@@ -15573,7 +15577,7 @@ app.get('/api/billing/alerts/export', authMiddleware, requirePermission('export-
     unassignedOwnerCount: unassignedOwnerOperations.length
   });
 
-  const datePart = new Date().toISOString().slice(0, 10);
+  const datePart = localDateKey(new Date());
   if (format === 'json') {
     const fileName = `billing-alerts-${datePart}.json`;
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -15694,6 +15698,10 @@ app.post('/api/billing/invoices', authMiddleware, requirePermission('invoice-con
   if (!Number.isFinite(amountCents) || amountCents < 0) {
     return res.status(400).json({ message: 'Montant invalide' });
   }
+  const overpayment = describeOverpayment(payments, amountCents);
+  if (overpayment) {
+    return res.status(400).json({ message: overpayment });
+  }
 
   const patient = db.prepare('SELECT id FROM patients WHERE id = ? AND is_deleted = 0').get(patientId);
   if (!patient) {
@@ -15722,7 +15730,8 @@ app.post('/api/billing/invoices', authMiddleware, requirePermission('invoice-con
     return res.status(400).json({ message: 'Cabinet requis pour la création d\'une facture' });
   }
   const effectiveConsultationId = Number.isInteger(consultationId) && consultationId > 0 ? consultationId : null;
-  const effectiveStatus = computeInvoiceStatusFromPayments(amountCents, payments, status);
+  // Une facture naît émise : l'annulation passe par sa route (règlements retirés, trace d'audit).
+  const effectiveStatus = computeInvoiceStatusFromPayments(amountCents, payments, status === 'annulee' ? '' : status);
   const dueAt = issuedAt;
   const notesCipher = notes ? encryptSensitiveField(notes) : '';
   const officeNumberFormat = db
@@ -15843,6 +15852,19 @@ app.delete('/api/billing/invoices/:id', authMiddleware, requirePermission('cance
   return res.json({ ok: true });
 });
 
+// L'application ne gère pas de trop-perçu (ni avoir, ni solde patient) : un total réglé supérieur au
+// montant de la facture est une faute de frappe, qui gonflerait le livre des recettes.
+function describeOverpayment(/** @type {{ amountCents: number }[]} */ payments, /** @type {number} */ invoiceAmountCents) {
+  const paidCents = payments.reduce((sum, payment) => sum + Number(payment.amountCents ?? 0), 0);
+  if (paidCents <= invoiceAmountCents) {
+    return null;
+  }
+  const euros = (/** @type {number} */ cents) => `${(cents / 100).toFixed(2).replace('.', ',')} €`;
+  return `Le total réglé (${euros(paidCents)}) dépasse le montant de la facture (${euros(invoiceAmountCents)}). Vérifiez les montants saisis.`;
+}
+
+const CANCELLED_INVOICE_PAYMENT_MESSAGE = 'Facture annulée : elle ne peut plus recevoir de règlement.';
+
 app.put('/api/billing/invoices/:id/payments', authMiddleware, requirePermission('mark-payment'), (req, res) => {
   const invoiceId = Number(req.params.id);
   if (!Number.isInteger(invoiceId) || invoiceId <= 0) {
@@ -15870,6 +15892,24 @@ app.put('/api/billing/invoices/:id/payments', authMiddleware, requirePermission(
     }
   }
 
+  if (invoice.status === 'annulee') {
+    return res.status(409).json({ message: CANCELLED_INVOICE_PAYMENT_MESSAGE });
+  }
+  // Remplacer les règlements les recrée : un règlement déjà remis en banque perdrait sa remise et
+  // pourrait être remis une seconde fois.
+  const deposited = db.prepare(
+    `SELECT 1
+     FROM accounting_deposit_items di
+     INNER JOIN accounting_deposits d ON d.id = di.deposit_id
+     WHERE d.is_deleted = 0
+       AND ((di.source_type = 'invoice' AND di.source_id = ?)
+         OR (di.source_type = 'payment' AND di.source_id IN (SELECT id FROM invoice_payments WHERE invoice_id = ?)))
+     LIMIT 1`
+  ).get(invoiceId, invoiceId);
+  if (deposited) {
+    return res.status(409).json({ message: 'Un règlement de cette facture figure dans une remise en banque : retirez-le d\'abord de la remise.' });
+  }
+
   const payments = normalizeInvoicePayments(
     req.body?.payments,
     '',
@@ -15879,6 +15919,10 @@ app.put('/api/billing/invoices/:id/payments', authMiddleware, requirePermission(
   );
   if (payments.some((payment) => inferPaymentMethodSystemKey(payment.paymentMethod) === 'cheque' && (!String(payment.bankName ?? '').trim() || !String(payment.chequeNumber ?? '').trim()))) {
     return res.status(400).json({ message: 'La banque et le numero de chèque sont obligatoires pour un paiement par chèque.' });
+  }
+  const overpayment = describeOverpayment(payments, Number(invoice.amount_cents ?? 0));
+  if (overpayment) {
+    return res.status(400).json({ message: overpayment });
   }
 
   const replacePayments = db.transaction(() => {
@@ -15930,7 +15974,7 @@ app.post('/api/billing/invoice-payments/grouped', authMiddleware, requirePermiss
 
   const placeholders = invoiceIds.map(() => '?').join(', ');
   const invoices = db.prepare(
-    `SELECT id, invoice_number, amount_cents, office_id, issued_at
+    `SELECT id, invoice_number, amount_cents, office_id, issued_at, status
      FROM invoices
      WHERE id IN (${placeholders})
      ORDER BY datetime(issued_at) ASC, id ASC`
@@ -15938,6 +15982,10 @@ app.post('/api/billing/invoice-payments/grouped', authMiddleware, requirePermiss
 
   if (invoices.length !== invoiceIds.length) {
     return res.status(404).json({ message: 'Une ou plusieurs factures sont introuvables.' });
+  }
+  const cancelledInvoice = invoices.find((invoice) => invoice.status === 'annulee');
+  if (cancelledInvoice) {
+    return res.status(409).json({ message: `${CANCELLED_INVOICE_PAYMENT_MESSAGE} (${String(cancelledInvoice.invoice_number ?? '').trim()})` });
   }
 
   const isAdmin = req.userAccess?.role === 'admin' || req.userAccess?.profileId === SUPER_ADMIN_PROFILE_ID;
@@ -16073,6 +16121,79 @@ app.post('/api/billing/expenses', authMiddleware, requirePermission('mark-paymen
   });
 });
 
+// Lignes d'une remise en banque (un règlement chacune ; une facture entière pour les remises
+// d'avant) : elles existent, sont du cabinet de la remise et de son type (chèque ou espèces), et ne
+// figurent dans aucune autre remise active. À appeler dans la transaction qui enregistre la remise.
+// Renvoie le montant total des lignes, ou l'erreur à répondre.
+function checkDepositItems(/** @type {{ sourceType: string, sourceId: number }[]} */ items, /** @type {{ officeId: number, type: string, excludeDepositId?: number | null }} */ { officeId, type, excludeDepositId = null }) {
+  if (new Set(items.map((item) => `${item.sourceType}:${item.sourceId}`)).size !== items.length) {
+    return { status: 400, message: 'Opérations en double dans la remise' };
+  }
+  const paymentIds = items.filter((item) => item.sourceType === 'payment').map((item) => item.sourceId);
+  const invoiceIds = items.filter((item) => item.sourceType === 'invoice').map((item) => item.sourceId);
+  let amountCents = 0;
+  const paymentInvoiceIds = [];
+
+  if (paymentIds.length > 0) {
+    const rows = db.prepare(
+      `SELECT ip.amount_cents, ip.payment_method, i.id AS invoice_id, i.office_id, i.status
+       FROM invoice_payments ip
+       INNER JOIN invoices i ON i.id = ip.invoice_id
+       WHERE ip.id IN (SELECT value FROM json_each(?))`
+    ).all(JSON.stringify(paymentIds));
+    if (rows.length !== paymentIds.length) {
+      return { status: 400, message: 'Operations de remise invalides' };
+    }
+    if (rows.some((row) => Number(row.office_id) !== Number(officeId))) {
+      return { status: 403, message: 'Cabinet inaccessible' };
+    }
+    if (rows.some((row) => row.status === 'annulee' || !billingPaymentMethodMatchesDepositType(row.payment_method, type))) {
+      return { status: 400, message: type === 'especes' ? 'Une remise d\'espèces ne contient que des règlements en espèces.' : 'Une remise de chèques ne contient que des règlements par chèque.' };
+    }
+    for (const row of rows) {
+      amountCents += Number(row.amount_cents ?? 0);
+      paymentInvoiceIds.push(Number(row.invoice_id));
+    }
+  }
+
+  if (invoiceIds.length > 0) {
+    const rows = db.prepare('SELECT office_id, amount_cents FROM invoices WHERE id IN (SELECT value FROM json_each(?))').all(JSON.stringify(invoiceIds));
+    if (rows.length !== invoiceIds.length) {
+      return { status: 400, message: 'Operations de remise invalides' };
+    }
+    if (rows.some((row) => Number(row.office_id) !== Number(officeId))) {
+      return { status: 403, message: 'Cabinet inaccessible' };
+    }
+    amountCents += rows.reduce((sum, row) => sum + Number(row.amount_cents ?? 0), 0);
+  }
+
+  // Un règlement déjà remis, seul ou avec sa facture entière (remise d'avant), ne se remet pas deux fois.
+  const conflict = db.prepare(
+    `SELECT 1
+     FROM accounting_deposit_items di
+     INNER JOIN accounting_deposits d ON d.id = di.deposit_id
+     WHERE d.is_deleted = 0
+       AND (? IS NULL OR di.deposit_id <> ?)
+       AND (
+         (di.source_type = 'payment' AND (
+           di.source_id IN (SELECT value FROM json_each(?))
+           OR di.source_id IN (SELECT id FROM invoice_payments WHERE invoice_id IN (SELECT value FROM json_each(?)))
+         ))
+         OR (di.source_type = 'invoice' AND di.source_id IN (SELECT value FROM json_each(?)))
+       )
+     LIMIT 1`
+  ).get(
+    excludeDepositId, excludeDepositId,
+    JSON.stringify(paymentIds),
+    JSON.stringify(invoiceIds),
+    JSON.stringify([...invoiceIds, ...paymentInvoiceIds])
+  );
+  if (conflict) {
+    return { status: 409, message: 'Certains règlements figurent déjà dans une autre remise en banque.' };
+  }
+  return { amountCents };
+}
+
 app.post('/api/billing/deposits', authMiddleware, requirePermission('mark-payment'), (req, res) => {
   const occurredAt = String(req.body?.occurredAt ?? '').trim() || new Date().toISOString();
   const type = String(req.body?.type ?? 'cheque').trim().toLowerCase() === 'especes' ? 'especes' : 'cheque';
@@ -16127,37 +16248,26 @@ app.post('/api/billing/deposits', authMiddleware, requirePermission('mark-paymen
   }
   const effectiveOfficeId = officeIds[0];
 
-  const parsedOperationIds = operationIds
-    .map((value) => parseBillingOperationId(value))
-    .filter(Boolean);
-
-  let computedAmountCents = 0;
-  if (Number.isFinite(amountRaw) && amountRaw > 0) {
-    computedAmountCents = Math.round(amountRaw * 100);
-  } else if (parsedOperationIds.length > 0) {
-    const invoiceIds = parsedOperationIds.filter((item) => item.sourceType === 'invoice').map((item) => item.sourceId);
-    if (invoiceIds.length > 0) {
-      const placeholders = invoiceIds.map(() => '?').join(', ');
-      const invoiceRows = db
-        .prepare(`SELECT id, amount_cents, office_id FROM invoices WHERE id IN (${placeholders}) AND status = 'payee'`)
-        .all(...invoiceIds);
-      if (invoiceRows.length !== invoiceIds.length) {
-        return res.status(400).json({ message: 'Operations de remise invalides' });
-      }
-      const hasForeignOffice = invoiceRows.some((row) => Number(row.office_id) !== Number(effectiveOfficeId));
-      if (hasForeignOffice) {
-        return res.status(403).json({ message: 'Cabinet inaccessible' });
-      }
-      computedAmountCents += invoiceRows.reduce((sum, row) => sum + Number(row.amount_cents ?? 0), 0);
-    }
+  const parsedOperationIds = operationIds.map((value) => parseDepositItemId(value));
+  if (parsedOperationIds.some((item) => !item)) {
+    return res.status(400).json({ message: 'Operations de remise invalides' });
   }
-
-  if (computedAmountCents <= 0) {
+  const requestedAmountCents = Number.isFinite(amountRaw) && amountRaw > 0 ? Math.round(amountRaw * 100) : 0;
+  if (requestedAmountCents <= 0 && parsedOperationIds.length === 0) {
     return res.status(400).json({ message: 'Montant de remise invalide' });
   }
 
   const validatedOwnerUserId = Number.isInteger(ownerUserId) && ownerUserId > 0 ? ownerUserId : null;
   const tx = db.transaction(() => {
+    // Contrôle et enregistrement dans la même transaction : deux onglets ne déposent pas deux fois le même chèque.
+    const checked = checkDepositItems(parsedOperationIds, { officeId: effectiveOfficeId, type });
+    if (checked.message) {
+      return checked;
+    }
+    const computedAmountCents = requestedAmountCents > 0 ? requestedAmountCents : checked.amountCents;
+    if (computedAmountCents <= 0) {
+      return { status: 400, message: 'Montant de remise invalide' };
+    }
     const inserted = db.prepare(
       `INSERT INTO accounting_deposits
         (occurred_at, office_id, owner_user_id, type, deposit_code, bank_name_cipher, account_label, title, amount_cents, currency, notes, created_by)
@@ -16186,10 +16296,14 @@ app.post('/api/billing/deposits', authMiddleware, requirePermission('mark-paymen
       insertItem.run(depositId, item.sourceType, item.sourceId);
     }
 
-    return depositId;
+    return { depositId, computedAmountCents };
   });
 
-  const depositId = tx();
+  const created = tx();
+  if ('message' in created) {
+    return res.status(created.status).json({ message: created.message });
+  }
+  const { depositId, computedAmountCents } = created;
 
   writeAuditLog(req.user.sub, 'CREATE', 'billing-deposit', String(depositId), {
     officeId: effectiveOfficeId,
@@ -16217,7 +16331,7 @@ app.get('/api/billing/deposits', authMiddleware, requirePermission('read-billing
             (
               SELECT COUNT(*)
               FROM accounting_deposit_items di
-              WHERE di.deposit_id = d.id AND di.source_type = 'invoice'
+              WHERE di.deposit_id = d.id
             ) AS cheque_count
      FROM accounting_deposits d
      LEFT JOIN offices o ON o.id = d.office_id
@@ -16298,25 +16412,27 @@ app.get('/api/billing/deposit-candidates', authMiddleware, requirePermission('re
   }
 
   const placeholders = scopedOfficeIds.map(() => '?').join(', ');
+  // Une ligne par règlement (montant et mode de ce règlement), pas par facture : une facture réglée
+  // 40 € par chèque et 20 € en espèces donne un chèque de 40 €. Un règlement déjà remis, seul ou
+  // avec sa facture entière (remise d'avant), n'est plus proposé.
   const rows = db.prepare(
-    `SELECT i.id, i.patient_id, i.consultation_id, i.invoice_number, i.issued_at, i.amount_cents, i.status, i.payment_method, i.office_id,
+    `SELECT i.id, i.patient_id, i.consultation_id, i.invoice_number, i.issued_at, i.office_id,
             p.cipher_full_name,
-            ip.id AS payment_id, ip.paid_at, ip.bank_name_cipher, ip.cheque_number, ip.notes AS payment_notes
-     FROM invoices i
+            ip.id AS payment_id, ip.amount_cents, ip.payment_method, ip.paid_at, ip.bank_name_cipher, ip.cheque_number, ip.notes AS payment_notes
+     FROM invoice_payments ip
+     INNER JOIN invoices i ON i.id = ip.invoice_id
      INNER JOIN patients p ON p.id = i.patient_id
-     LEFT JOIN invoice_payments ip ON ip.invoice_id = i.id
      WHERE i.office_id IN (${placeholders})
-       AND i.status = 'payee'
+       AND i.status <> 'annulee'
        AND NOT EXISTS (
          SELECT 1
          FROM accounting_deposit_items di
          INNER JOIN accounting_deposits d ON d.id = di.deposit_id
-         WHERE di.source_type = 'invoice'
-           AND di.source_id = i.id
-           AND d.is_deleted = 0
+         WHERE d.is_deleted = 0
            AND (? IS NULL OR di.deposit_id <> ?)
+           AND ((di.source_type = 'payment' AND di.source_id = ip.id) OR (di.source_type = 'invoice' AND di.source_id = i.id))
        )
-     ORDER BY datetime(i.issued_at) DESC, i.id DESC, ip.paid_at DESC, ip.id DESC`
+     ORDER BY datetime(ip.paid_at) DESC, ip.id DESC`
   ).all(...scopedOfficeIds, currentDepositId, currentDepositId);
 
   const extractGroupRef = (notes) => {
@@ -16326,26 +16442,23 @@ app.get('/api/billing/deposit-candidates', authMiddleware, requirePermission('re
 
   const candidates = rows
     .filter((row) => billingPaymentMethodMatchesDepositType(row.payment_method, type))
-    .map((row) => {
-      const groupRef = extractGroupRef(row.payment_notes);
-      return {
-        operationId: `invoice:${Number(row.id)}`,
-        sourceId: Number(row.id),
-        patientId: row.patient_id != null ? Number(row.patient_id) : null,
-        consultationId: row.consultation_id != null ? Number(row.consultation_id) : null,
-        occurredAt: String(row.issued_at),
-        patientName: decryptSensitiveField(row.cipher_full_name),
-        invoiceNumber: String(row.invoice_number ?? '').trim(),
-        amountCents: Number(row.amount_cents ?? 0),
-        currency: 'EUR',
-        paymentMethod: String(row.payment_method ?? '').trim(),
-        officeId: row.office_id != null ? Number(row.office_id) : null,
-        groupRef: groupRef,
-        bankName: safeDecryptField(String(row.bank_name_cipher ?? '')).trim(),
-        chequeNumber: String(row.cheque_number ?? '').trim(),
-        paidAt: row.paid_at != null ? String(row.paid_at) : null
-      };
-    });
+    .map((row) => ({
+      operationId: `payment:${Number(row.payment_id)}`,
+      sourceId: Number(row.id),
+      patientId: row.patient_id != null ? Number(row.patient_id) : null,
+      consultationId: row.consultation_id != null ? Number(row.consultation_id) : null,
+      occurredAt: String(row.issued_at),
+      patientName: decryptSensitiveField(row.cipher_full_name),
+      invoiceNumber: String(row.invoice_number ?? '').trim(),
+      amountCents: Number(row.amount_cents ?? 0),
+      currency: 'EUR',
+      paymentMethod: String(row.payment_method ?? '').trim(),
+      officeId: row.office_id != null ? Number(row.office_id) : null,
+      groupRef: extractGroupRef(row.payment_notes),
+      bankName: safeDecryptField(String(row.bank_name_cipher ?? '')).trim(),
+      chequeNumber: String(row.cheque_number ?? '').trim(),
+      paidAt: row.paid_at != null ? String(row.paid_at) : null
+    }));
 
   return res.json({ candidates });
 });
@@ -16356,7 +16469,7 @@ app.patch('/api/billing/deposits/:id', authMiddleware, requirePermission('mark-p
     return res.status(400).json({ message: 'ID de remise invalide' });
   }
 
-  const existing = db.prepare('SELECT id, office_id FROM accounting_deposits WHERE id = ? AND is_deleted = 0').get(depositId);
+  const existing = db.prepare('SELECT id, office_id, type FROM accounting_deposits WHERE id = ? AND is_deleted = 0').get(depositId);
   if (!existing) {
     return res.status(404).json({ message: 'Remise introuvable' });
   }
@@ -16378,55 +16491,19 @@ app.patch('/api/billing/deposits/:id', authMiddleware, requirePermission('mark-p
     return res.status(400).json({ message: 'Montant invalide' });
   }
 
-  let parsedOperationIds = null;
-  if (operationIds) {
-    parsedOperationIds = operationIds
-      .map((value) => parseBillingOperationId(value))
-      .filter(Boolean);
-
-    const duplicateCheck = new Set(parsedOperationIds.map((item) => `${item.sourceType}:${item.sourceId}`));
-    if (duplicateCheck.size !== parsedOperationIds.length) {
-      return res.status(400).json({ message: 'Operations en double dans la remise' });
-    }
-
-    const invoiceIds = parsedOperationIds
-      .filter((item) => item.sourceType === 'invoice')
-      .map((item) => item.sourceId);
-
-    if (invoiceIds.length > 0) {
-      const invoicePlaceholders = invoiceIds.map(() => '?').join(', ');
-      const invoiceRows = db
-        .prepare(`SELECT id, office_id FROM invoices WHERE id IN (${invoicePlaceholders})`)
-        .all(...invoiceIds);
-
-      if (invoiceRows.length !== invoiceIds.length) {
-        return res.status(400).json({ message: 'Operations de remise invalides' });
-      }
-
-      const hasForeignOffice = invoiceRows.some((row) => Number(row.office_id) !== Number(existing.office_id));
-      if (hasForeignOffice) {
-        return res.status(403).json({ message: 'Cabinet inaccessible' });
-      }
-
-      const conflicts = db
-        .prepare(
-          `SELECT di.source_id
-           FROM accounting_deposit_items di
-           INNER JOIN accounting_deposits d ON d.id = di.deposit_id
-           WHERE di.source_type = 'invoice'
-             AND di.source_id IN (${invoicePlaceholders})
-             AND di.deposit_id <> ?
-             AND d.is_deleted = 0`
-        )
-        .all(...invoiceIds, depositId);
-
-      if (conflicts.length > 0) {
-        return res.status(400).json({ message: 'Certaines operations sont deja affectees a une autre remise' });
-      }
-    }
+  /** @type {any[] | null} */
+  const parsedOperationIds = operationIds ? operationIds.map((value) => parseDepositItemId(value)) : null;
+  if (parsedOperationIds?.some((item) => !item)) {
+    return res.status(400).json({ message: 'Operations de remise invalides' });
   }
 
   const tx = db.transaction(() => {
+    if (parsedOperationIds) {
+      const checked = checkDepositItems(parsedOperationIds, { officeId: Number(existing.office_id), type: existing.type === 'especes' ? 'especes' : 'cheque', excludeDepositId: depositId });
+      if (checked.message) {
+        return checked;
+      }
+    }
     db.prepare(
       `UPDATE accounting_deposits
        SET occurred_at = ?, deposit_code = ?, bank_name_cipher = ?, account_label = ?, title = ?, notes = ?, amount_cents = ?
@@ -16452,9 +16529,13 @@ app.patch('/api/billing/deposits/:id', authMiddleware, requirePermission('mark-p
         insertItem.run(depositId, item.sourceType, item.sourceId);
       }
     }
+    return null;
   });
 
-  tx();
+  const refused = tx();
+  if (refused) {
+    return res.status(refused.status).json({ message: refused.message });
+  }
 
   return res.status(204).send();
 });
@@ -16518,16 +16599,26 @@ app.get('/api/billing/deposits/:id/detail', authMiddleware, requirePermission('r
     return res.status(403).json({ message: 'Cabinet inaccessible' });
   }
 
+  // Une ligne par règlement remis, à son montant. Remise d'avant (facture entière) : une ligne par
+  // facture, au montant de la facture, avec son premier règlement pour la banque et le numéro.
   const items = db.prepare(
-    `SELECT i.id AS invoice_id, i.invoice_number, i.issued_at, i.amount_cents, p.cipher_full_name,
-            ip.bank_name_cipher, ip.cheque_number, ip.notes AS payment_notes, ip.paid_at
+    `SELECT di.source_type, di.source_id, i.invoice_number, i.issued_at, p.cipher_full_name,
+            ip.amount_cents, ip.bank_name_cipher, ip.cheque_number, ip.notes AS payment_notes, ip.paid_at
      FROM accounting_deposit_items di
-     INNER JOIN invoices i ON i.id = di.source_id AND di.source_type = 'invoice'
+     INNER JOIN invoice_payments ip ON ip.id = di.source_id
+     INNER JOIN invoices i ON i.id = ip.invoice_id
      INNER JOIN patients p ON p.id = i.patient_id
-     LEFT JOIN invoice_payments ip ON ip.invoice_id = i.id
-     WHERE di.deposit_id = ?
-     ORDER BY datetime(i.issued_at) DESC, i.id DESC, ip.paid_at DESC, ip.id DESC`
-  ).all(depositId);
+     WHERE di.deposit_id = ? AND di.source_type = 'payment'
+     UNION ALL
+     SELECT di.source_type, di.source_id, i.invoice_number, i.issued_at, p.cipher_full_name,
+            i.amount_cents, ip.bank_name_cipher, ip.cheque_number, ip.notes AS payment_notes, ip.paid_at
+     FROM accounting_deposit_items di
+     INNER JOIN invoices i ON i.id = di.source_id
+     INNER JOIN patients p ON p.id = i.patient_id
+     LEFT JOIN invoice_payments ip ON ip.id = (SELECT MIN(id) FROM invoice_payments WHERE invoice_id = i.id)
+     WHERE di.deposit_id = ? AND di.source_type = 'invoice'
+     ORDER BY 4 DESC, 2 DESC`
+  ).all(depositId, depositId);
 
   const extractGroupRef = (notes) => {
     const match = String(notes ?? '').match(/\[encaissement groupe\s+([^\]]+)\]/);
@@ -16550,7 +16641,7 @@ app.get('/api/billing/deposits/:id/detail', authMiddleware, requirePermission('r
         officeName: String(row.office_name ?? '').trim(),
         title: String(row.title ?? '').trim(),
         notes: String(row.notes ?? '').trim(),
-        operationIds: items.map((item) => `invoice:${Number(item.invoice_id)}`)
+        operationIds: items.map((item) => `${item.source_type}:${Number(item.source_id)}`)
       },
       office: {
         id: row.office_id != null ? Number(row.office_id) : null,
@@ -16563,7 +16654,7 @@ app.get('/api/billing/deposits/:id/detail', authMiddleware, requirePermission('r
         email: String(row.email ?? '').trim()
       },
       items: items.map((item) => ({
-        operationId: `invoice:${Number(item.invoice_id)}`,
+        operationId: `${item.source_type}:${Number(item.source_id)}`,
         occurredAt: String(item.issued_at),
         patientName: decryptSensitiveField(item.cipher_full_name),
         invoiceNumber: String(item.invoice_number ?? '').trim(),
@@ -16592,17 +16683,14 @@ app.patch('/api/billing/operations/bulk', authMiddleware, requirePermission('mar
   const retrocessionPercent = req.body?.retrocessionPercent == null ? undefined : Number(req.body.retrocessionPercent);
   const retrocessionRecipient = req.body?.retrocessionRecipient == null ? undefined : String(req.body.retrocessionRecipient ?? '').trim();
   const shouldDelete = req.body?.delete === true;
+  // Une facture émise ne se supprime pas (obligation comptable) : la voie légale est l'annulation.
+  if (shouldDelete && parsed.some((item) => item.sourceType === 'invoice')) {
+    return res.status(400).json({ message: 'Une facture émise ne peut pas être supprimée : annulez-la depuis la fiche du patient. Décochez les factures pour supprimer les autres opérations.' });
+  }
 
-  const upsertMeta = db.prepare(
-    `INSERT INTO accounting_operation_meta (source_type, source_id, owner_user_id, retrocession_percent, retrocession_recipient, is_deleted, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-     ON CONFLICT(source_type, source_id)
-     DO UPDATE SET
-       owner_user_id = COALESCE(excluded.owner_user_id, accounting_operation_meta.owner_user_id),
-       retrocession_percent = excluded.retrocession_percent,
-       retrocession_recipient = excluded.retrocession_recipient,
-       is_deleted = excluded.is_deleted,
-       updated_at = CURRENT_TIMESTAMP`
+  // Les réglages d'une facture vivent dans accounting_operation_meta : la ligne est créée au besoin.
+  const ensureInvoiceMeta = db.prepare(
+    `INSERT OR IGNORE INTO accounting_operation_meta (source_type, source_id) VALUES ('invoice', ?)`
   );
 
   const tx = db.transaction(() => {
@@ -16628,19 +16716,7 @@ app.patch('/api/billing/operations/bulk', authMiddleware, requirePermission('mar
         throw new Error('Cabinet inaccessible');
       }
 
-      if (item.sourceType === 'invoice') {
-        upsertMeta.run(
-          item.sourceType,
-          item.sourceId,
-          Number.isInteger(ownerUserId) && ownerUserId > 0 ? ownerUserId : null,
-          Number.isFinite(retrocessionPercent) ? retrocessionPercent : 0,
-          retrocessionRecipient ?? '',
-          shouldDelete ? 1 : 0
-        );
-        continue;
-      }
-
-      const tableName = item.sourceType === 'expense' ? 'accounting_expenses' : 'accounting_deposits';
+      // Seuls les champs envoyés changent : changer le propriétaire ne remet pas la rétrocession à zéro.
       const updates = [];
       const params = [];
 
@@ -16664,6 +16740,14 @@ app.patch('/api/billing/operations/bulk', authMiddleware, requirePermission('mar
         continue;
       }
 
+      if (item.sourceType === 'invoice') {
+        ensureInvoiceMeta.run(item.sourceId);
+        updates.push('updated_at = CURRENT_TIMESTAMP');
+        params.push(item.sourceId);
+        db.prepare(`UPDATE accounting_operation_meta SET ${updates.join(', ')} WHERE source_type = 'invoice' AND source_id = ?`).run(...params);
+        continue;
+      }
+      const tableName = item.sourceType === 'expense' ? 'accounting_expenses' : 'accounting_deposits';
       params.push(item.sourceId);
       db.prepare(`UPDATE ${tableName} SET ${updates.join(', ')} WHERE id = ?`).run(...params);
     }
@@ -16719,7 +16803,7 @@ app.get('/api/billing/export', authMiddleware, requirePermission('export-billing
     ownerUserId: Number.isInteger(ownerUserId) && ownerUserId > 0 ? ownerUserId : null
   });
 
-  const datePart = new Date().toISOString().slice(0, 10);
+  const datePart = localDateKey(new Date());
   if (format === 'json') {
     const fileName = `comptabilite-${mode}-${datePart}.json`;
     const officeNameById = new Map((payload.offices ?? []).map((office) => [Number(office.id), String(office.name ?? '').trim()]));
@@ -16752,8 +16836,8 @@ app.get('/api/billing/export', authMiddleware, requirePermission('export-billing
   const ownerNameById = new Map((payload.users ?? []).map((user) => [Number(user.id), String(user.displayName ?? '').trim()]));
 
   const header = mode === 'analytical'
-    ? ['Date', 'Titre', 'Debit', 'Credit', 'Devise', 'Retrocession', 'Facture', 'Type', 'SourceId', 'Cabinet', 'CabinetId', 'Praticien', 'PraticienId']
-    : ['Date', 'Titre', 'Debit', 'Credit', 'Devise', 'Retrocession', 'Facture', 'Type'];
+    ? ['Date', 'Titre', 'Debit', 'Credit', 'Devise', 'Retrocession', 'Facture', 'Type', 'SourceId', 'Cabinet', 'CabinetId', 'Praticien', 'PraticienId', 'Remise en banque']
+    : ['Date', 'Titre', 'Debit', 'Credit', 'Devise', 'Retrocession', 'Facture', 'Type', 'Remise en banque'];
 
   const rows = payload.operations.map((row) => [
     row.occurredAt,
@@ -16772,7 +16856,9 @@ app.get('/api/billing/export', authMiddleware, requirePermission('export-billing
         row.ownerUserId != null ? String(ownerNameById.get(Number(row.ownerUserId)) ?? '') : '',
         row.ownerUserId != null ? String(row.ownerUserId) : ''
       ]
-      : [])
+      : []),
+    // Mouvement de banque, hors recettes : l'argent est déjà compté avec les factures.
+    row.bankDepositCents ? (row.bankDepositCents / 100).toFixed(2) : ''
   ]);
   const csv = [header, ...rows]
     .map((line) => line.map((value) => serializeCsvCell(value, ';')).join(';'))
@@ -16816,11 +16902,11 @@ app.get('/api/billing/recettes', authMiddleware, requirePermission('read-billing
     });
   }
 
-  const datePart = new Date().toISOString().slice(0, 10);
+  const datePart = localDateKey(new Date());
   const fileName = `livre-recettes-${datePart}.csv`;
   const header = ['Date encaissement', 'Client', 'Numero facture', 'Mode de reglement', 'Montant', 'Devise'];
   const rows = journal.entries.map((entry) => [
-    String(entry.paidAt ?? '').slice(0, 10),
+    localDateKey(String(entry.paidAt ?? '')),
     entry.patientName,
     entry.invoiceNumber,
     entry.paymentMethod,
@@ -16944,7 +17030,7 @@ if (process.env.OSTEOSOFT_SCRIPT_MODE !== '1') {
       process.exit(1);
     }
     // eslint-disable-next-line no-console
-    console.log(`Secure SQLite API ready on http://localhost:${port}`);
+    console.log(`Secure SQLite API ready on http://localhost:${port} (fuseau des dates : ${OFFICE_TIME_ZONE})`);
   });
 
   // Les dossiers patients ne sont PLUS anonymises automatiquement : l'anonymisation

@@ -466,10 +466,8 @@ export function createStatisticsService(db, {
         continue;
       }
 
+      // Une facture émise ne se supprime pas : une ancienne « suppression » groupée ne la retire plus.
       const meta = metaByInvoiceId.get(Number(row.id));
-      if (meta?.isDeleted) {
-        continue;
-      }
 
       const effectiveOwnerUserId = meta?.ownerUserId ?? null;
       if (Number.isInteger(ownerUserId) && ownerUserId > 0 && effectiveOwnerUserId !== ownerUserId) {

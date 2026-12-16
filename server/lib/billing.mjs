@@ -102,6 +102,20 @@ export function parseBillingOperationId(/** @type {any} */ rawValue) {
   return { sourceType, sourceId };
 }
 
+/**
+ * Ligne d'une remise en banque : un règlement (« payment:<id> »), ou une facture entière
+ * (« invoice:<id> ») pour les remises faites avant que les lignes ne soient des règlements.
+ * @param {any} rawValue
+ * @returns {{ sourceType: 'payment' | 'invoice', sourceId: number } | null}
+ */
+export function parseDepositItemId(rawValue) {
+  const match = /^(payment|invoice):(\d+)$/.exec(String(rawValue ?? '').trim());
+  if (!match || Number(match[2]) <= 0) {
+    return null;
+  }
+  return { sourceType: /** @type {'payment' | 'invoice'} */ (match[1]), sourceId: Number(match[2]) };
+}
+
 export function normalizeBillingPaymentMethod(/** @type {any} */ rawValue) {
   const value = String(rawValue ?? '').trim().toLowerCase();
   return value
@@ -122,13 +136,24 @@ export function billingPaymentMethodMatchesDepositType(/** @type {any} */ rawMet
   return method.includes('espece') || method.includes('cash') || method.includes('liquide');
 }
 
+/**
+ * « AAAA-MM-JJ » est un jour du calendrier du cabinet, pas minuit UTC : new Date('2027-01-01')
+ * tomberait la veille au soir à l'ouest de Greenwich (Antilles).
+ * @param {any} rawValue
+ */
+function parseCalendarDate(rawValue) {
+  const value = String(rawValue ?? '').trim();
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  return match ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])) : new Date(value);
+}
+
 export function buildBillingDateRange(/** @type {any} */ fromRaw, /** @type {any} */ toRaw) {
   const now = new Date();
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
   const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
 
-  const parsedFrom = new Date(String(fromRaw ?? '').trim());
-  const parsedTo = new Date(String(toRaw ?? '').trim());
+  const parsedFrom = parseCalendarDate(fromRaw);
+  const parsedTo = parseCalendarDate(toRaw);
 
   const from = Number.isNaN(parsedFrom.getTime()) ? monthStart : parsedFrom;
   const to = Number.isNaN(parsedTo.getTime()) ? monthEnd : parsedTo;
@@ -260,11 +285,15 @@ export function normalizeInvoicePayments(/** @type {any} */ rawPayments, /** @ty
 
 export function computeInvoiceStatusFromPayments(/** @type {any} */ totalAmountCents, /** @type {any} */ payments, /** @type {any} */ requestedStatus) {
   const requested = String(requestedStatus ?? '').trim();
+  // Une facture annulée le reste : aucun règlement ne la fait redevenir « payée ».
+  if (requested === 'annulee') {
+    return 'annulee';
+  }
   const paidAmountCents = payments.reduce((/** @type {any} */ sum, /** @type {any} */ item) => sum + Number(item.amountCents ?? 0), 0);
   const effectiveTotal = Math.max(0, Math.round(Number(totalAmountCents ?? 0)));
 
   if (paidAmountCents <= 0) {
-    return requested === 'annulee' ? 'annulee' : 'impayee';
+    return 'impayee';
   }
   if (paidAmountCents >= effectiveTotal) {
     return 'payee';
@@ -361,7 +390,7 @@ export function createBillingService(/** @type {Db} */ db, /** @type {{ encryptS
       invoiceNumber: String(invoiceRow.invoice_number ?? '').trim(),
       amountCents: Number(invoiceRow.amount_cents ?? 0),
       paidAmountCents,
-      remainingAmountCents: Math.max(0, Number(invoiceRow.amount_cents ?? 0) - paidAmountCents),
+      remainingAmountCents: invoiceRow.status === 'annulee' ? 0 : Math.max(0, Number(invoiceRow.amount_cents ?? 0) - paidAmountCents),
       status: String(invoiceRow.status ?? '').trim() || 'impayee',
       issuedAt: String(invoiceRow.issued_at ?? ''),
       dueAt: String(invoiceRow.due_at ?? ''),

@@ -1850,6 +1850,11 @@ export class BillingPage implements OnDestroy {
       return;
     }
 
+    if (this.selectedOperations().some((operation) => operation.sourceType === 'invoice')) {
+      this.errorMessage.set('Une facture émise ne peut pas être supprimée : annulez-la depuis la fiche du patient. Décochez les factures pour supprimer les autres opérations.');
+      return;
+    }
+
     this.isSaving.set(true);
     this.errorMessage.set('');
     this.successMessage.set('');

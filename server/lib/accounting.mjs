@@ -115,7 +115,12 @@ export function createAccountingService(db, { decryptSensitiveField, getBillingO
 
     const depositItemRows = db
       .prepare(
-        `SELECT di.source_type, di.source_id, di.deposit_id, d.type AS deposit_type
+        // Une ligne de remise est un règlement (rattaché ici à sa facture) ou, avant, une facture entière.
+        `SELECT 'invoice' AS source_type,
+                CASE WHEN di.source_type = 'payment'
+                  THEN (SELECT invoice_id FROM invoice_payments WHERE id = di.source_id)
+                  ELSE di.source_id END AS source_id,
+                di.deposit_id, d.type AS deposit_type
          FROM accounting_deposit_items di
          INNER JOIN accounting_deposits d ON d.id = di.deposit_id
          WHERE d.is_deleted = 0`
@@ -153,7 +158,9 @@ export function createAccountingService(db, { decryptSensitiveField, getBillingO
            GROUP BY invoice_id
          ) pay ON pay.invoice_id = i.id
          WHERE datetime(i.issued_at) >= datetime(?)
-           AND datetime(i.issued_at) <= datetime(?)`
+           AND datetime(i.issued_at) <= datetime(?)
+           -- Une facture annulée n'est pas une recette.
+           AND i.status <> 'annulee'`
       )
       .all(fromIso, toIso);
 
@@ -183,10 +190,9 @@ export function createAccountingService(db, { decryptSensitiveField, getBillingO
 
     for (const row of invoices) {
       const operationId = `invoice:${Number(row.id)}`;
+      // Une facture émise ne se supprime pas : une ancienne « suppression » groupée (is_deleted) ne la
+      // retire plus des recettes, qui concordent ainsi avec le livre des recettes. Seule l'annulation compte.
       const meta = metaByKey.get(operationId);
-      if (meta?.isDeleted) {
-        continue;
-      }
 
       const officeId = row.office_id != null ? Number(row.office_id) : null;
       if (Array.isArray(filterOfficeIds) && (officeId == null || !filterOfficeIds.includes(officeId))) {
@@ -273,8 +279,11 @@ export function createAccountingService(db, { decryptSensitiveField, getBillingO
         sourceId: Number(row.id),
         occurredAt: String(row.occurred_at),
         title: String(row.title ?? '').trim() || (String(row.type ?? '').toLowerCase() === 'especes' ? 'Remise d\'especes' : 'Remise de cheques'),
+        // Une remise en banque déplace de l'argent déjà compté avec ses factures : mouvement de
+        // banque, montré à part (bankDepositCents), jamais une recette de plus.
         debitCents: 0,
-        creditCents: Number(row.amount_cents ?? 0),
+        creditCents: 0,
+        bankDepositCents: Number(row.amount_cents ?? 0),
         currency: String(row.currency ?? 'EUR').trim() || 'EUR',
         officeId,
         ownerUserId: effectiveOwner,

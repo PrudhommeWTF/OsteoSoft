@@ -1,3 +1,4 @@
+import { apiErrorMessage } from '../../core/system-update.service';
 import {
   ChangeDetectionStrategy,
   ChangeDetectorRef,
@@ -1222,8 +1223,8 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
         this.persistBillingState(newState);
       }
       this.isBillingModalOpen.set(false);
-    } catch {
-      this.documentActionError.set('Impossible de générer la facture PDF.');
+    } catch (error) {
+      this.documentActionError.set(apiErrorMessage(error, 'Impossible de générer la facture PDF.'));
     } finally {
       this.isGeneratingInvoice.set(false);
     }
@@ -1319,8 +1320,8 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
       link.download = `facture-${invoice.invoiceNumber || invoiceId}.pdf`;
       link.click();
       setTimeout(() => URL.revokeObjectURL(url), 60_000);
-    } catch {
-      this.documentActionError.set('Impossible de générer la facture PDF.');
+    } catch (error) {
+      this.documentActionError.set(apiErrorMessage(error, 'Impossible de générer la facture PDF.'));
     }
   }
 
@@ -1421,8 +1422,8 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
         this.persistBillingState(updatedState);
       }
       this.closePaymentModal(true);
-    } catch {
-      this.documentActionError.set('Impossible de mettre à jour le paiement.');
+    } catch (error) {
+      this.documentActionError.set(apiErrorMessage(error, 'Impossible de mettre à jour le paiement.'));
     } finally {
       this.isSavingPayment.set(false);
     }
@@ -1460,8 +1461,8 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
         this.billingState.set(updated);
         this.persistBillingState(updated);
       }
-    } catch {
-      this.documentActionError.set('Impossible de supprimer le paiement.');
+    } catch (error) {
+      this.documentActionError.set(apiErrorMessage(error, 'Impossible de supprimer le paiement.'));
     } finally {
       this.isSavingPayment.set(false);
     }

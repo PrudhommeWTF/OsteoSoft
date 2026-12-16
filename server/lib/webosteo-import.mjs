@@ -1623,7 +1623,7 @@ export function createWebOsteoImport(db, {
         try {
           db.prepare(
             `INSERT OR IGNORE INTO accounting_deposit_items (deposit_id, source_type, source_id, created_at) VALUES (?, ?, ?, ?)`
-          ).run(depositId, 'invoice', osteoIpId, new Date().toISOString());
+          ).run(depositId, 'payment', osteoIpId, new Date().toISOString());
         } catch { /* ignore duplicate / FK errors */ }
       }
     };
