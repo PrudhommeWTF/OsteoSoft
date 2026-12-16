@@ -17,6 +17,7 @@
 import crypto from 'node:crypto';
 import { DEMO_MARKER_KEY } from './demo-instance.mjs';
 import { semverCmp } from './releases.mjs';
+import { getAppliedVersions } from './migrations.mjs';
 
 /** @typedef {any} Db */
 
@@ -789,6 +790,10 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex,
         createdAt,
         appVersion,
         appMajorVersion,
+        // Migrations déjà jouées sur ces données : la restauration rejoue les autres.
+        appliedMigrations: tableColumns('schema_migrations').length > 0
+          ? [...getAppliedVersions(db)].sort((a, b) => a - b)
+          : [],
         sourceInstance: appName,
         dataSha256,
         ...scope
@@ -808,9 +813,10 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex,
    * celui de la sauvegarde (dans une transaction, foreign_keys désactivées).
    * @param {any} backupPayload
    * @param {Map<number, { hash: string, tempPassword?: string }>} [prehashedUserPasswords]
-   * @param {{ markDemo?: boolean }} [options] markDemo : instance vide qui reçoit une démo et en devient une
+   * @param {{ markDemo?: boolean, afterRestore?: () => void }} [options] markDemo : instance vide qui reçoit une
+   *   démo et en devient une ; afterRestore : joué en fin de la même transaction (son échec annule tout).
    */
-  function restoreDataBackupSnapshot(backupPayload, prehashedUserPasswords = new Map(), { markDemo = false } = {}) {
+  function restoreDataBackupSnapshot(backupPayload, prehashedUserPasswords = new Map(), { markDemo = false, afterRestore } = {}) {
     const { data: backup } = normalizeBackupEnvelope(backupPayload);
 
     const transaction = db.transaction(() => {
@@ -1446,6 +1452,8 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex,
           row.integrity_hash ?? null
         );
       }
+
+      afterRestore?.();
     });
 
     db.pragma('foreign_keys = OFF');

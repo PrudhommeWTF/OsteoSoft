@@ -85,3 +85,28 @@ export function runMigrations(db, migrations, options = {}) {
     }
   }
 }
+
+/**
+ * Migrations de données à rejouer après la restauration d'une sauvegarde. schema_migrations
+ * n'est pas sauvegardée : la base restaurée croit déjà jouées des migrations que les données
+ * de la sauvegarde n'ont jamais reçues. Le manifeste liste les migrations jouées au moment de la
+ * sauvegarde (appliedMigrations) ; sans cette liste (sauvegarde d'avant), une migration est
+ * rejouée si la sauvegarde précède la publication de la version qui l'a apportée (shippedAt),
+ * ou si sa date est inconnue.
+ *
+ * @template {{ version: number, shippedAt: string }} M
+ * @param {any} manifest
+ * @param {M[]} migrations
+ * @returns {M[]}
+ */
+export function migrationsToReplayAfterRestore(manifest, migrations) {
+  const applied = Array.isArray(manifest?.appliedMigrations)
+    ? new Set(manifest.appliedMigrations.map(Number))
+    : null;
+  const createdAt = Date.parse(String(manifest?.createdAt ?? ''));
+  return [...migrations]
+    .sort((a, b) => a.version - b.version)
+    .filter((migration) => (applied
+      ? !applied.has(migration.version)
+      : !(createdAt >= Date.parse(migration.shippedAt))));
+}
