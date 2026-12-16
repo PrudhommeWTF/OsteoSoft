@@ -7933,10 +7933,12 @@ app.post('/api/data-management/import', heavyOperationLimiter, authMiddleware, r
 
 app.get('/api/data-management/backup', heavyOperationLimiter, authMiddleware, requirePermission('manage-data-backup-restore'), async (req, res) => {
   const scopedOfficeIds = getDataManagementScopedOfficeIds(req.userAccess);
+  if (!isApplicationSuperAdmin(req.userAccess) && scopedOfficeIds.length === 0) {
+    writeAuthSecurityLog(req, 'authorization_denied', { userId: req.user.sub, permissionId: 'manage-data-backup-restore', reason: 'no_office' });
+    return res.status(403).json({ message: 'Vous n\'êtes rattaché à aucun cabinet : aucune donnée à sauvegarder.' });
+  }
   const snapshot = buildDataBackupSnapshot(
-    isApplicationSuperAdmin(req.userAccess)
-      ? {}
-      : { officeIds: scopedOfficeIds }
+    isApplicationSuperAdmin(req.userAccess) ? {} : { officeIds: scopedOfficeIds }
   );
   const now = new Date().toISOString().replace(/[:.]/g, '-');
   const fileName = `osteosoft-backup-${now}.zip`;
@@ -8002,6 +8004,10 @@ app.post('/api/data-management/backup/encrypted', heavyOperationLimiter, authMid
   }
 
   const scopedOfficeIds = getDataManagementScopedOfficeIds(req.userAccess);
+  if (!isApplicationSuperAdmin(req.userAccess) && scopedOfficeIds.length === 0) {
+    writeAuthSecurityLog(req, 'authorization_denied', { userId: req.user.sub, permissionId: 'manage-data-backup-restore', reason: 'no_office' });
+    return res.status(403).json({ message: 'Vous n\'êtes rattaché à aucun cabinet : aucune donnée à sauvegarder.' });
+  }
   const snapshot = buildDataBackupSnapshot(
     isApplicationSuperAdmin(req.userAccess) ? {} : { officeIds: scopedOfficeIds }
   );
