@@ -7402,6 +7402,16 @@ app.post('/api/data-management/duplicates/merge', authMiddleware, requirePermiss
   return res.json({ keepId, mergedIds: mergeIds, moved, duplicateAntecedents });
 });
 
+/**
+ * Identifiants des patients que la personne a le droit de voir (accessiblePatientsCondition).
+ * @param {any} access
+ * @returns {Set<number>}
+ */
+function accessiblePatientIds(access) {
+  const visible = accessiblePatientsCondition(access);
+  return new Set(db.prepare(`SELECT id FROM patients WHERE ${visible.clause}`).all(...visible.params).map((row) => Number(row.id)));
+}
+
 app.get('/api/data-management/retention-status', authMiddleware, requirePermission('manage-data-rgpd'), (req, res) => {
   const today = new Date().toISOString().slice(0, 10);
   const in30Days = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
@@ -7414,15 +7424,17 @@ app.get('/api/data-management/retention-status', authMiddleware, requirePermissi
        AND retention_until <= ?
      ORDER BY retention_until ASC`
   ).all(in30Days);
+  // Seuls les dossiers des cabinets de la personne : ni listés, ni anonymisables au-delà.
+  const visibleIds = accessiblePatientIds(req.userAccess);
 
-  const expiringSoon = rows.map((row) => ({
+  const expiringSoon = rows.filter((row) => visibleIds.has(Number(row.id))).map((row) => ({
     id: row.id,
     retentionUntil: row.retention_until,
     isExpired: row.retention_until < today
   }));
 
   // Dossiers deja echus, donc eligibles a l'anonymisation confirmee (apercu).
-  const eligibleForAnonymization = getPatientsDueForAnonymization(today);
+  const eligibleForAnonymization = getPatientsDueForAnonymization(today).filter((row) => visibleIds.has(row.id));
 
   writeAuditLog(req.user.sub, 'READ_LIST', 'data-management-retention', null, {
     count: expiringSoon.length,
@@ -7441,6 +7453,12 @@ app.post('/api/data-management/anonymize-expired', heavyOperationLimiter, authMi
   }
   if (patientIds.length > 1000) {
     return res.status(400).json({ message: 'Trop de dossiers dans une seule demande (maximum 1000).' });
+  }
+
+  const visibleIds = accessiblePatientIds(req.userAccess);
+  if (patientIds.some((id) => !visibleIds.has(Number(id)))) {
+    writeAuthSecurityLog(req, 'authorization_denied', { userId: req.user.sub, permissionId: 'manage-data-rgpd', reason: 'patient_scope_denied' });
+    return res.status(403).json({ message: 'Certains dossiers ne relèvent pas de vos cabinets : rien n\'a été anonymisé.' });
   }
 
   const result = anonymizeExpiredPatients(patientIds, req.user.sub);
@@ -7462,7 +7480,8 @@ app.get('/api/data-management/consent-status', authMiddleware, requirePermission
      ORDER BY id ASC`
   ).all(CURRENT_CONSENT_FORM_VERSION);
 
-  const outdated = rows.map((row) => ({ id: row.id }));
+  const visibleIds = accessiblePatientIds(req.userAccess);
+  const outdated = rows.filter((row) => visibleIds.has(Number(row.id))).map((row) => ({ id: row.id }));
 
   writeAuditLog(req.user.sub, 'READ_LIST', 'data-management-consent', null, { count: outdated.length, currentVersion: CURRENT_CONSENT_FORM_VERSION });
   return res.json({ outdated, currentVersion: CURRENT_CONSENT_FORM_VERSION });
