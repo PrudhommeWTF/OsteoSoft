@@ -2,6 +2,26 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [0.4.1-rc.35](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.34...v0.4.1-rc.35) (2026-12-16)
+
+
+### Nouvelles fonctionnalités
+
+* **démo:** marqueur « instance de démonstration », posé à la création et jamais retiré 15df08e
+* **démo:** un seul générateur, seed:demo, qui passe par l'API de l'application a2a2a3b
+* **démo:** aucun e-mail réel ne part d'une instance de démonstration b5d4e69
+* **démo:** bandeau permanent « Instance de démonstration » e308ceb
+
+
+### Corrections de bugs
+
+* **cabinets:** supprimer le dernier cabinet ne peut plus faire perdre les dossiers 8cb82fa
+* **sauvegardes:** les Paramètres refusent une sauvegarde faite avec une autre clé 3844f1c
+* **sauvegardes:** une sauvegarde ancienne ou partielle ne mélange ni n'efface plus de données afc23bb
+* **import:** importer deux fois le même fichier ne crée plus de doublons a0a30ba
+* **démo:** la réinitialisation des Paramètres n'efface plus une démo hébergée sans la recréer 66d216b
+* **démo:** la réponse de /api/setup/status ne change pas sur une instance réelle ; une démo peut fonder une instance vide d23c0dc
+
 ### [0.4.1-rc.34](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.33...v0.4.1-rc.34) (2026-12-16)
 
 
