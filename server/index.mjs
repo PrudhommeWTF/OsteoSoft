@@ -7967,13 +7967,15 @@ async function readBackupArchive(buffer, passphrase) {
  * seule transaction : au moindre échec, la base reste exactement dans son état d'avant.
  *
  * @param {unknown} rawPayload { manifest?, meta?, data }
- * @param {{ sourceKeyBase64?: string | null, refuseForeignKey?: boolean, beforeWrite?: () => void }} [options]
+ * Une sauvegarde sans clé embarquée qui ne se déchiffre pas avec la clé de l'instance est toujours
+ * refusée, quel que soit le chemin : ses données resteraient illisibles ici.
+ *
+ * @param {{ sourceKeyBase64?: string | null, beforeWrite?: () => void }} [options]
  *   sourceKeyBase64 : clé embarquée dans la sauvegarde, s'il y en a une ;
- *   refuseForeignKey : refuser une sauvegarde sans clé qui ne se déchiffre pas avec la clé de l'instance ;
  *   beforeWrite : dernier contrôle, juste avant d'écrire (sans attente entre les deux).
  * @returns {Promise<{ tempPasswords: Array<{ userId: number, username: string, tempPassword: string }>, rekeyed: boolean }>}
  */
-async function restoreBackupPayload(rawPayload, { sourceKeyBase64 = null, refuseForeignKey = false, beforeWrite } = {}) {
+async function restoreBackupPayload(rawPayload, { sourceKeyBase64 = null, beforeWrite } = {}) {
   const parsed = dataRestoreSchema.safeParse(rawPayload);
   if (!parsed.success) {
     throw new BackupRestoreError(400, 'Fichier de sauvegarde invalide');
@@ -7999,7 +8001,7 @@ async function restoreBackupPayload(rawPayload, { sourceKeyBase64 = null, refuse
     if (sourceKey && !sourceKey.equals(dataKey)) {
       backup = { data: rekeyBackupData(backup.data, sourceKey, dataKey) };
       rekeyed = true;
-    } else if (refuseForeignKey && !sourceKey && isBackupFromAnotherKey(backup.data, dataKey)) {
+    } else if (!sourceKey && isBackupFromAnotherKey(backup.data, dataKey)) {
       throw new BackupRestoreError(409,
         'Cette sauvegarde .zip a été faite sur une autre installation : elle ne contient pas sa clé de chiffrement, '
         + 'et les données resteraient illisibles ici. Utilisez la sauvegarde chiffrée (.osteobackup) de cette installation, '
@@ -8307,7 +8309,6 @@ app.post('/api/setup/restore', setupLimiter, setupBootstrapGuard, async (req, re
     const { payload, embeddedKey, encrypted } = await readBackupArchive(archive, String(req.body?.passphrase ?? ''));
     const { tempPasswords, rekeyed } = await restoreBackupPayload(payload, {
       sourceKeyBase64: embeddedKey,
-      refuseForeignKey: true,
       // Dernier contrôle juste avant d'écrire : deux restaurations simultanées ne passent pas toutes les deux.
       beforeWrite: () => {
         if (!isInstanceEmpty()) throw new BackupRestoreError(403, INSTANCE_NOT_EMPTY_MESSAGE);
@@ -8355,7 +8356,6 @@ export async function importBackupArchive(buffer, passphrase, confirm) {
   if (!(await confirm(summary))) return { imported: false };
   const { tempPasswords, rekeyed } = await restoreBackupPayload(payload, {
     sourceKeyBase64: embeddedKey,
-    refuseForeignKey: true,
     beforeWrite: () => {
       if (!isInstanceEmpty()) throw new BackupRestoreError(403, 'L\'instance n\'est plus vide : rien n\'a été modifié.');
     }
@@ -8398,10 +8398,11 @@ app.post('/api/data-management/restore', heavyOperationLimiter, authMiddleware, 
   }
 
   try {
-    const { tempPasswords } = await restoreBackupPayload(req.body);
+    const { tempPasswords, rekeyed } = await restoreBackupPayload(req.body);
     // Tous les mots de passe sont remplacés : les sessions sont fermées, sauf celle qui
     // restaure (elle affiche ensuite les mots de passe temporaires).
     sessions.revokeAll(req.user.sid);
+    writeAuditLog(req.user.sub, 'RESTORE', 'data-management', null, { encrypted: false, rekeyed });
     return res.status(200).json({ tempPasswords });
   } catch (error) {
     const statusCode = error instanceof BackupRestoreError ? error.statusCode : 400;
