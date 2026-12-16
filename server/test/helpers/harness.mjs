@@ -34,8 +34,9 @@ function getFreePort() {
 // Démarre le serveur sur un port libre, avec une base et une clé jetables.
 // options.dataKey : réutiliser une clé existante (base64 32 octets), par exemple
 // pour tester une restauration avec la même clé ou avec une clé différente.
+// options.dir : démarrer sur un dossier déjà préparé (base copiée), par exemple pour un redémarrage.
 export async function startTestServer(options = {}) {
-  const dir = mkdtempSync(join(tmpdir(), 'osteosoft-e2e-'));
+  const dir = options.dir ?? mkdtempSync(join(tmpdir(), 'osteosoft-e2e-'));
   const port = await getFreePort();
   const dataKey = options.dataKey ?? randomBytes(32).toString('base64');
   const env = {

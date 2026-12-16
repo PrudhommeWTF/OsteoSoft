@@ -2320,7 +2320,39 @@ function createLocalCalendarFromOffice(officeId, officeName) {
   ).run(trimmedName, `Agenda du cabinet ${trimmedName}`, getCalendarColorByIndex(displayOrder - 1), officeId, displayOrder);
 }
 
+// Ce qu'un cabinet contient encore et qui empêche de le supprimer. Renvoie le message à afficher, ou null.
+const OFFICE_DELETION_BLOCKERS = [
+  ['patients', 'patient', 'patients'],
+  ['consultations', 'consultation', 'consultations'],
+  ['appointments', 'rendez-vous', 'rendez-vous'],
+  ['invoices', 'facture', 'factures'],
+  ['patient_documents', 'document', 'documents'],
+  ['accounting_expenses', 'dépense', 'dépenses'],
+  ['accounting_deposits', 'remise en banque', 'remises en banque'],
+  ['patient_payment_credits', 'crédit patient', 'crédits patients'],
+  ['directory_contacts', 'contact du répertoire', 'contacts du répertoire']
+];
+/** @param {number} officeId @returns {string | null} */
+function describeOfficeDeletionBlockers(officeId) {
+  if (Number(db.prepare('SELECT COUNT(*) AS n FROM offices').get()?.n ?? 0) <= 1) {
+    return 'C\'est le seul cabinet de l\'installation : il ne peut pas être supprimé. Pour changer son nom ou ses réglages, modifiez-le.';
+  }
+  const found = [];
+  for (const [table, one, many] of OFFICE_DELETION_BLOCKERS) {
+    if (!tableExists(table)) continue;
+    const count = Number(db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE office_id = ?`).get(officeId)?.n ?? 0);
+    if (count > 0) found.push(`${count} ${count > 1 ? many : one}`);
+  }
+  if (found.length === 0) return null;
+  return `Ce cabinet ne peut pas être supprimé : il contient encore ${found.join(', ')}. `
+    + 'Les dossiers patients, consultations et factures doivent être conservés : un cabinet qui a servi reste en place, '
+    + 'vous pouvez le renommer. Seul un cabinet vide (par exemple créé par erreur) peut être supprimé ; '
+    + 's\'il ne contient que des contacts, supprimez-les d\'abord du répertoire.';
+}
+
 function clearBusinessDataForInitialSetup() {
+  // Dernier garde-fou, pour tous les appelants : jamais sur une base qui contient des dossiers.
+  if (!isInstanceEmpty()) return;
   db.exec('DELETE FROM patient_documents');
   db.exec('DELETE FROM appointments');
   db.exec('DELETE FROM consultations');
@@ -4292,9 +4324,9 @@ async function ensureSeedData() {
   ).run(superAdminProfileId, 'admin');
 
 
-  const officeCount = Number(db.prepare('SELECT COUNT(*) as count FROM offices').get()?.count ?? 0);
-  if (officeCount === 0) {
-    // Keep first-run setup deterministic: no business entities until the first office is configured or restored.
+  // Premier démarrage : aucune donnée métier avant le premier cabinet. « Aucun cabinet » ne suffit
+  // jamais : une base qui contient des dossiers n'est pas vidée.
+  if (isInstanceEmpty()) {
     clearBusinessDataForInitialSetup();
   }
 }
@@ -6180,6 +6212,13 @@ app.delete('/api/offices/:id', authMiddleware, requirePermission('delete-office'
     const existing = db.prepare('SELECT id FROM offices WHERE id = ?').get(officeId);
     if (!existing) {
       return res.status(404).json({ message: 'Cabinet introuvable' });
+    }
+
+    // Supprimer un cabinet détache ses données (elles deviendraient visibles par tous) ou les efface
+    // (répertoire) : refusé tant qu'il en a, et toujours pour le dernier cabinet.
+    const blocking = describeOfficeDeletionBlockers(officeId);
+    if (blocking) {
+      return res.status(409).json({ message: blocking });
     }
 
     db.transaction(() => {
