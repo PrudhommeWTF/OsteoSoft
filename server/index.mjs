@@ -3232,6 +3232,10 @@ async function installDemoInstanceData() {
   if (!isDemoInstance(db) && !isInstanceEmpty()) {
     throw new Error('Instance réelle : la démonstration ne peut pas y être installée.');
   }
+  // Vérifié avant d'effacer quoi que ce soit : sans ce compte, la démo ne pourrait pas être recréée.
+  if (!db.prepare("SELECT id FROM users WHERE lower(username) = 'admin' LIMIT 1").get()) {
+    throw new Error('Compte bootstrap introuvable pour initialiser la demonstration');
+  }
   resetDatabaseForDemoInstance();
   markDemoInstance(db);
   deleteUsersByUsernames(['assistant', 'secretariat', 'compta', 'claire.martin', 'antoine.rousseau']);
@@ -8480,7 +8484,11 @@ app.post('/api/setup/demo', setupLimiter, setupBootstrapGuard, async (_req, res)
 });
 
 app.post('/api/data-management/reset-demo', authMiddleware, adminOnlyMiddleware, async (_req, res) => {
-  // Vide toute la base : réservé aux instances de démonstration.
+  // Vide toute la base : réservé aux instances de démonstration. Dans l'offre hébergée (pas de compte
+  // « admin » à reprendre), c'est seed:demo --reset qui régénère une démo.
+  if (deployment === 'hosted') {
+    return res.status(403).json({ message: 'Dans l\'offre hébergée, la démo se régénère avec seed:demo --reset.' });
+  }
   if (!isDemoInstance(db)) {
     return res.status(403).json({ message: 'Réinitialisation réservée aux instances de démonstration.' });
   }

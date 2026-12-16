@@ -925,6 +925,8 @@ export class SettingsPage implements OnDestroy {
   );
   // Marqueur posé par le serveur à la création d'une démo : jamais déduit du nom d'un cabinet.
   readonly isSetupDemoInstance = signal(false);
+  // Offre hébergée : la démo se régénère avec seed:demo --reset (pas de compte « admin » à reprendre).
+  readonly canShowDemoReset = computed(() => this.isSetupDemoInstance() && !this.config.isHosted());
 
   // L'intégration Doctolib crée des rendez-vous et des patients : réservée à qui
   // peut déjà le faire dans OsteoSoft.

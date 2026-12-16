@@ -178,7 +178,14 @@ test('offre hébergée : génération sur une instance --demo, refus sur une ins
     assert.equal(run.status, 0, run.stderr);
     const [[adminUser, adminPassword]] = accounts(run.stdout);
     assert.equal(adminUser, 'direction@example.com');
-    assert.equal((await createClient(demo.baseUrl).login(adminUser, adminPassword)).status, 200);
+    const direction = createClient(demo.baseUrl);
+    assert.equal((await direction.login(adminUser, adminPassword)).status, 200);
+    assert.equal(tableCount(demo, 'patients'), 12);
+    // La réinitialisation des Paramètres (compte « admin » de l'auto-hébergé) est fermée ici : rien n'est effacé.
+    const inApp = await direction.post('/api/data-management/reset-demo', {});
+    assert.equal(inApp.status, 403);
+    assert.match(inApp.body.message, /seed:demo --reset/);
+    assert.equal(tableCount(demo, 'users'), 8);
     assert.equal(tableCount(demo, 'patients'), 12);
     assert.equal(tableCount(demo, 'offices'), 1, 'le cabinet créé par provision-office est rempli');
     // Jamais de compte « admin » dans l'offre hébergée.
