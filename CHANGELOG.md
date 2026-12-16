@@ -2,6 +2,24 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [0.4.1-rc.36](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.35...v0.4.1-rc.36) (2026-12-16)
+
+
+### Corrections de bugs
+
+* **démarrage:** un port déjà utilisé arrête le serveur avec un message clair et le code 1 dccd635
+* **délégations:** un responsable de cabinet ne peut plus se donner de droits, et l'ajout d'une délégation fonctionne 4b271cd
+* **agenda:** un rendez-vous ne se prend ni ne se modifie pour un patient d'un autre cabinet 37424e1
+* **agenda:** un compte sans cabinet ne voit plus les agendas de tous les cabinets 014c499
+* **patients:** un compte sans cabinet ne voit plus la liste, la carte ni les suggestions de tous les patients 0161981
+* **comptabilité:** demander un cabinet inaccessible est refusé au lieu de montrer tous les cabinets c47d6f8
+* **rgpd:** les listes et l'anonymisation ne portent que sur les patients des cabinets de la personne a867075
+* **sauvegardes:** un administrateur rattaché à aucun cabinet n'obtient plus la base entière 68a25ba
+* **profil:** changer de mot de passe ou d'adresse e-mail demande le mot de passe actuel 42f70ce
+* **e-mails:** l'adresse des liens n'est retenue qu'une fois la connexion complète 9ec40f5
+* **doctolib:** les jetons de l'extension sont révoqués avec les sessions 96975b8
+* **connexion:** un compte désactivé ou bloqué ne se distingue plus d'un mauvais mot de passe bf9b83a
+
 ### [0.4.1-rc.35](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.34...v0.4.1-rc.35) (2026-12-16)
 
 
