@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [0.4.1-rc.37](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.36...v0.4.1-rc.37) (2026-12-16)
+
+
+### Corrections de bugs
+
+* **facturation:** les dates de facturation se comptent à l'heure du cabinet, pas en UTC (réglage OSTEOSOFT_TIME_ZONE, Europe/Paris par défaut) 03e13b8
+* **comptabilité:** les recettes ne comptent plus les factures annulées ni les remises en banque e8ace98
+* **facturation:** une facture annulée ne peut plus être réglée ni redevenir « payée » 9521af5
+* **remises en banque:** une ligne par règlement, à son montant, et un chèque ne se remet qu'une fois ff92228
+* **règlements:** trop-perçu et suppression d'une facture refusés, rétrocession conservée 286b45e
+
 ### [0.4.1-rc.36](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.35...v0.4.1-rc.36) (2026-12-16)
 
 
