@@ -41,7 +41,7 @@ import {
   loadServerConfig,
   assertConfigUsable
 } from './lib/config.mjs';
-import { BACKUP_MANIFEST_FORMAT, BACKUP_WHOLE_TABLES, createBackupService, encryptBackupArchive, decryptBackupArchive, isEncryptedBackupArchive } from './lib/backup.mjs';
+import { BACKUP_MANIFEST_FORMAT, BACKUP_WHOLE_TABLES, createBackupService, isPartialBackup, encryptBackupArchive, decryptBackupArchive, isEncryptedBackupArchive } from './lib/backup.mjs';
 import { rekeyBackupData, isBackupFromAnotherKey } from './lib/backup-rekey.mjs';
 import { createWebOsteoImport } from './lib/webosteo-import.mjs';
 import { createWebosteoReconciliation } from './lib/webosteo-reconciliation.mjs';
@@ -7989,6 +7989,14 @@ async function restoreBackupPayload(rawPayload, { sourceKeyBase64 = null, before
     normalizeBackupEnvelope(rawPayload);
   } catch (error) {
     throw new BackupRestoreError(400, error instanceof Error ? error.message : 'Sauvegarde invalide');
+  }
+  // Une sauvegarde d'un seul cabinet remplacerait toute la base et effacerait les autres cabinets et
+  // les réglages : elle ne se restaure que sur une installation encore vide.
+  if (isPartialBackup(rawPayload) && !isInstanceEmpty()) {
+    throw new BackupRestoreError(409,
+      'Cette sauvegarde ne contient qu\'une partie des cabinets (elle a été faite par l\'administrateur d\'un cabinet). '
+      + 'La restaurer remplacerait toute la base et effacerait les autres cabinets : rien n\'a été modifié. '
+      + 'Restaurez une sauvegarde complète, faite par un super administrateur.');
   }
   /** @type {any} */
   let backup = { data: parsed.data.data };
