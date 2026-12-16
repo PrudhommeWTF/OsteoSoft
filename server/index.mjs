@@ -7413,10 +7413,31 @@ app.post('/api/data-management/import', heavyOperationLimiter, authMiddleware, r
 
     const errors = [];
     let importedPatients = 0;
+    let existingPatients = 0;
     let importedContacts = 0;
+    let existingContacts = 0;
     let importedConsultations = 0;
     let skippedRows = 0;
     const importedPatientIdByKey = new Map();
+    // Patients déjà dans le cabinet, par nom et date de naissance : un second import du même fichier
+    // ne les recrée pas, et ses consultations se rattachent à eux.
+    /** @type {Map<string, number>} */
+    const existingPatientIdByKey = new Map();
+    for (const patientRow of db
+      .prepare('SELECT id, cipher_full_name, cipher_medical_notes, birth_date FROM patients WHERE is_deleted = 0 AND office_id = ?')
+      .all(payload.officeId)) {
+      const fullName = decryptSensitiveField(patientRow.cipher_full_name);
+      if (!fullName.trim()) {
+        continue;
+      }
+      let storedNotes = {};
+      try { storedNotes = JSON.parse(decryptSensitiveField(patientRow.cipher_medical_notes)) ?? {}; } catch { storedNotes = {}; }
+      const { lastName, firstName } = splitPatientName(fullName, storedNotes);
+      const key = buildDataImportPatientKey(lastName, firstName, String(patientRow.birth_date ?? ''));
+      if (!existingPatientIdByKey.has(key)) {
+        existingPatientIdByKey.set(key, Number(patientRow.id));
+      }
+    }
 
     for (let index = 0; index < patientRows.length; index += 1) {
       const row = patientRows[index];
@@ -7489,6 +7510,12 @@ app.post('/api/data-management/import', heavyOperationLimiter, authMiddleware, r
         const landlinePhone = patient.landlinePhone.trim();
         const mainPhone = mobilePhone || landlinePhone || 'Non renseigne';
 
+        const patientKey = buildDataImportPatientKey(lastName, firstName, patient.birthDate.trim());
+        if (existingPatientIdByKey.has(patientKey) || importedPatientIdByKey.has(patientKey)) {
+          existingPatients += 1;
+          continue;
+        }
+
         const normalizedRelatedPeople = formatRelatedPeople(parseRelatedPeople(patient.relatedPeople));
 
         const medicalRecord = {
@@ -7542,10 +7569,7 @@ app.post('/api/data-management/import', heavyOperationLimiter, authMiddleware, r
             payload.officeId
           );
 
-        importedPatientIdByKey.set(
-          buildDataImportPatientKey(lastName, firstName, birthDate || ''),
-          Number(inserted.lastInsertRowid)
-        );
+        importedPatientIdByKey.set(patientKey, Number(inserted.lastInsertRowid));
 
         storeAntecedentTypes(extractAntecedentCategories(patient.medicalHistory));
         replacePatientAntecedents(Number(inserted.lastInsertRowid), patient.medicalHistory);
@@ -7558,31 +7582,7 @@ app.post('/api/data-management/import', heavyOperationLimiter, authMiddleware, r
     }
 
     patientRelations.linkTextEntries({ patientIds: [...importedPatientIdByKey.values()] });
-    const consultationPatientLookup = new Map(importedPatientIdByKey);
-    if (consultationRows.length > 0) {
-      const patientRowsForOffice = db
-        .prepare(
-          `SELECT id, cipher_full_name, cipher_medical_notes, birth_date
-           FROM patients
-           WHERE is_deleted = 0
-             AND office_id = ?`
-        )
-        .all(payload.officeId);
-
-      for (const patientRow of patientRowsForOffice) {
-        const fullName = decryptSensitiveField(patientRow.cipher_full_name);
-        if (!fullName.trim()) {
-          continue;
-        }
-        let storedNotes = {};
-        try { storedNotes = JSON.parse(decryptSensitiveField(patientRow.cipher_medical_notes)) ?? {}; } catch { storedNotes = {}; }
-        const { lastName, firstName } = splitPatientName(fullName, storedNotes);
-        const key = buildDataImportPatientKey(lastName, firstName, String(patientRow.birth_date ?? ''));
-        if (!consultationPatientLookup.has(key)) {
-          consultationPatientLookup.set(key, Number(patientRow.id));
-        }
-      }
-    }
+    const consultationPatientLookup = new Map([...existingPatientIdByKey, ...importedPatientIdByKey]);
 
     const findExistingConsultationCsv = db.prepare(
       'SELECT id FROM consultations WHERE patient_id = ? AND started_at = ? AND office_id = ?'
@@ -7711,6 +7711,18 @@ app.post('/api/data-management/import', heavyOperationLimiter, authMiddleware, r
 
       const kindRaw = getDataImportFieldValue(row, ['kind', 'type']).toLowerCase();
       const kind = kindRaw === 'company' || kindRaw === 'societe' ? 'company' : 'person';
+      const email = getDataImportFieldValue(row, ['email']).slice(0, 160);
+
+      // Même contact déjà dans le répertoire du cabinet (un second import du même fichier) : pas recréé.
+      const alreadyPresent = db.prepare(
+        `SELECT id FROM directory_contacts
+         WHERE office_id = ? AND lower(first_name) = lower(?) AND lower(last_name) = lower(?)
+           AND lower(organization) = lower(?) AND lower(email) = lower(?) LIMIT 1`
+      ).get(payload.officeId, firstName.slice(0, 120), lastName.slice(0, 120), organization.slice(0, 200), email);
+      if (alreadyPresent) {
+        existingContacts += 1;
+        continue;
+      }
 
       try {
         db
@@ -7729,7 +7741,7 @@ app.post('/api/data-management/import', heavyOperationLimiter, authMiddleware, r
             lastName.slice(0, 120),
             organization.slice(0, 200),
             getDataImportFieldValue(row, ['role', 'fonction']).slice(0, 120),
-            getDataImportFieldValue(row, ['email']).slice(0, 160),
+            email,
             getDataImportFieldValue(row, ['mobilePhone', 'telephonePortable', 'portable']).slice(0, 50),
             getDataImportFieldValue(row, ['landlinePhone', 'telephoneFixe', 'fixe']).slice(0, 50),
             getDataImportFieldValue(row, ['address1', 'adresse1']).slice(0, 200),
@@ -7752,7 +7764,9 @@ app.post('/api/data-management/import', heavyOperationLimiter, authMiddleware, r
       dataset: payload.dataset,
       format: payload.format,
       importedPatients,
+      existingPatients,
       importedContacts,
+      existingContacts,
       importedConsultations,
       skippedRows,
       errorCount: errors.length
@@ -7760,7 +7774,9 @@ app.post('/api/data-management/import', heavyOperationLimiter, authMiddleware, r
 
     return res.json({
       importedPatients,
+      existingPatients,
       importedContacts,
+      existingContacts,
       importedConsultations,
       skippedRows,
       errorCount: errors.length,
