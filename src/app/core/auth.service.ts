@@ -4,7 +4,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { ApiService } from './api.service';
 import { AuthUser, MfaMethods, OfficeOption } from './api.types';
 
-export type LoginResult = 'success' | 'mfa-required' | 'mfa-enrollment-required' | 'invalid-credentials' | 'account-locked' | 'server-unreachable';
+export type LoginResult = 'success' | 'mfa-required' | 'mfa-enrollment-required' | 'invalid-credentials' | 'account-locked' | 'account-disabled' | 'server-unreachable';
 
 /** Étape 2 de la connexion : jeton d'étape (5 minutes) et méthodes du compte. */
 export type PendingMfa = { pendingToken: string; methods: MfaMethods | null; enrollment: boolean };
@@ -114,6 +114,11 @@ export class AuthService {
 
       if (error instanceof HttpErrorResponse && error.status === 429) {
         return 'account-locked';
+      }
+
+      // Dit seulement à qui a donné le bon mot de passe.
+      if (error instanceof HttpErrorResponse && error.status === 403) {
+        return 'account-disabled';
       }
 
       return 'server-unreachable';

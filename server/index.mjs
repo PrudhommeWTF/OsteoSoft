@@ -10116,6 +10116,20 @@ app.put('/api/auth/me/access-profile', authMiddleware, adminOnlyMiddleware, (req
   return res.status(204).send();
 });
 
+// Empreinte d'un mot de passe aléatoire : vérifiée à la place de celle d'un compte inconnu ou bloqué,
+// pour que la connexion prenne le même temps dans tous les cas.
+const timingDecoyHash = argon2.hash(crypto.randomBytes(32).toString('hex'), { type: argon2.argon2id, memoryCost: 2 ** 16, timeCost: 3, parallelism: 1 });
+
+/** @param {string | null} hash @param {string} password */
+async function verifyLoginPassword(hash, password) {
+  try {
+    const valid = await argon2.verify(hash ?? await timingDecoyHash, password);
+    return hash !== null && valid;
+  } catch {
+    return false;
+  }
+}
+
 app.post('/api/auth/login', loginLimiter, async (req, res) => {
   const parsed = loginSchema.safeParse(req.body);
   if (!parsed.success) {
@@ -10145,6 +10159,16 @@ app.post('/api/auth/login', loginLimiter, async (req, res) => {
     )
     .get(parsed.data.username);
 
+  // Rien ne doit distinguer un compte inconnu, bloqué ou désactivé d'un mauvais mot de passe :
+  // même réponse, et un mot de passe vérifié dans tous les cas (même durée de réponse).
+  // Pendant un blocage, le mot de passe n'est pas jugé : la réponse ne peut pas servir à le deviner.
+  // locked_until vient de datetime('now') : heure UTC sans fuseau, à ne pas lire comme une heure
+  // locale (sinon, sur un serveur à l'heure de Paris, le blocage expirait dès sa pose).
+  const lockedUntil = String(user?.locked_until ?? '');
+  const lockedUntilUtc = /(z|[+-]\d{2}:?\d{2})$/i.test(lockedUntil) ? lockedUntil : `${lockedUntil.replace(' ', 'T')}Z`;
+  const isLocked = Boolean(lockedUntil && new Date(lockedUntilUtc) > new Date());
+  const validPassword = await verifyLoginPassword(user && !isLocked ? user.password_hash : null, parsed.data.password);
+
   if (!user) {
     writeAuthSecurityLog(req, 'login_attempt_failed', {
       reason: 'unknown_user',
@@ -10154,7 +10178,18 @@ app.post('/api/auth/login', loginLimiter, async (req, res) => {
     return res.status(401).json({ message: 'Identifiants invalides' });
   }
 
-  if (!user.is_active) {
+  if (isLocked) {
+    writeAuthSecurityLog(req, 'login_attempt_failed', {
+      reason: 'account_locked',
+      statusCode: 401,
+      attemptedUsername,
+      userId: Number(user.id),
+      lockedUntil: user.locked_until
+    });
+    return res.status(401).json({ message: 'Identifiants invalides' });
+  }
+
+  if (validPassword && !user.is_active) {
     writeAuthSecurityLog(req, 'login_attempt_failed', {
       reason: 'inactive_user',
       statusCode: 403,
@@ -10164,18 +10199,6 @@ app.post('/api/auth/login', loginLimiter, async (req, res) => {
     return res.status(403).json({ message: 'Compte desactive' });
   }
 
-  if (user.locked_until && new Date(user.locked_until) > new Date()) {
-    writeAuthSecurityLog(req, 'login_attempt_failed', {
-      reason: 'account_locked',
-      statusCode: 429,
-      attemptedUsername,
-      userId: Number(user.id),
-      lockedUntil: user.locked_until
-    });
-    return res.status(429).json({ message: 'Compte temporairement verrouillé. Reessayez plus tard.' });
-  }
-
-  const validPassword = await argon2.verify(user.password_hash, parsed.data.password);
   if (!validPassword) {
     db.prepare(
       `UPDATE users SET
@@ -14006,6 +14029,11 @@ app.get('/api/integrations/doctolib/appointment-exists', authSessionOrToken, req
   const startsAt = typeof req.query.startsAt === 'string' ? req.query.startsAt : '';
   if (!Number.isInteger(patientId) || patientId <= 0 || !startsAt) {
     return res.status(400).json({ message: 'Paramètres invalides' });
+  }
+  // Seulement pour un patient que la personne a le droit de voir : sinon la réponse dirait si un
+  // patient d'un autre cabinet a rendez-vous, et à quelle heure.
+  if (!canUserAccessPatient(patientId, req.userAccess)) {
+    return res.status(403).json({ message: 'Patient inaccessible' });
   }
   const appointment = findAppointmentAtInstant(patientId, startsAt);
   return res.json({

@@ -73,10 +73,12 @@ export class LoginPage {
     if (result !== 'success') {
       this.errorMessage.set(
         result === 'invalid-credentials'
-          ? 'Identifiant ou mot de passe incorrect. Vérifiez votre saisie (majuscules comprises) puis réessayez.'
+          ? 'Identifiant ou mot de passe incorrect. Vérifiez votre saisie (majuscules comprises) puis réessayez. Après 10 essais manqués, la connexion du compte est bloquée 15 minutes.'
           : result === 'account-locked'
             ? 'Trop d’essais : votre compte est bloqué pour quelques minutes. Patientez un peu puis réessayez.'
-            : 'Le logiciel ne répond pas. Vérifiez votre connexion puis réessayez. Si le problème continue, contactez la personne qui a installé OsteoSoft.'
+            : result === 'account-disabled'
+              ? 'Ce compte est désactivé. Demandez à l’administrateur du cabinet de le réactiver.'
+              : 'Le logiciel ne répond pas. Vérifiez votre connexion puis réessayez. Si le problème continue, contactez la personne qui a installé OsteoSoft.'
       );
       this.isSubmitting.set(false);
       // Échec : le curseur revient sur le mot de passe, prêt à être ressaisi.
