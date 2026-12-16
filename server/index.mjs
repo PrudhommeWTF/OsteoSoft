@@ -3493,7 +3493,7 @@ const {
   buildDataBackupSnapshot,
   normalizeBackupEnvelope,
   restoreDataBackupSnapshot
-} = createBackupService(db, { restoreCipherField, normalizeColorHex });
+} = createBackupService(db, { restoreCipherField, normalizeColorHex, appVersion: APP_VERSION });
 
 function getSetupStatusSnapshot() {
   const offices = Number(db.prepare('SELECT COUNT(*) AS count FROM offices').get()?.count ?? 0);
