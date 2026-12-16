@@ -13998,7 +13998,9 @@ app.post('/api/appointments', authSessionOrToken, requirePermission('create-appo
 
   const userOfficeIds = new Set(Array.isArray(req.userAccess?.officeIds) ? req.userAccess.officeIds : []);
   let effectiveOfficeId = Number.isInteger(Number(officeId)) && Number(officeId) > 0 ? Number(officeId) : null;
-  if (effectiveOfficeId !== null && userOfficeIds.size > 0 && !userOfficeIds.has(effectiveOfficeId)) {
+  // Aucun cabinet autorisé = aucun accès (seul le super administrateur global voit tout).
+  if (!isApplicationSuperAdmin(req.userAccess)
+    && (userOfficeIds.size === 0 || (effectiveOfficeId !== null && !userOfficeIds.has(effectiveOfficeId)))) {
     return res.status(403).json({ error: 'Office access denied' });
   }
 
@@ -14048,6 +14050,12 @@ app.post('/api/appointments', authSessionOrToken, requirePermission('create-appo
       return res.status(400).json({ error: 'Patient information required' });
     }
     effectivePatientId = quickPatientId;
+  }
+
+  // Un rendez-vous rattache le patient au cabinet de l'agenda : il ne se prend que pour un patient
+  // que la personne a déjà le droit de voir (patient choisi, ou retrouvé par son nom).
+  if (!isPrivateAppointment && !canUserAccessPatient(effectivePatientId, req.userAccess)) {
+    return res.status(403).json({ error: 'Patient access denied' });
   }
 
   // Intégration (extension Doctolib) : un re-clic ne doit pas recréer le même RDV.
@@ -14484,6 +14492,22 @@ app.get('/api/dashboard', authMiddleware, requirePermission('read-dashboard'), (
   });
 });
 
+/**
+ * Un rendez-vous est accessible si son cabinet l'est ; sans cabinet (données anciennes), si son
+ * patient l'est. Une personne sans cabinet n'accède à aucun rendez-vous rattaché à un cabinet.
+ * @param {{ office_id?: unknown, patient_id?: unknown }} appointment
+ * @param {any} access
+ */
+function canUserAccessAppointment(appointment, access) {
+  if (isApplicationSuperAdmin(access)) {
+    return true;
+  }
+  if (appointment.office_id != null) {
+    return getAccessibleBillingOfficeIds(access).includes(Number(appointment.office_id));
+  }
+  return canUserAccessPatient(Number(appointment.patient_id), access);
+}
+
 app.get('/api/appointments/:id/patient', authMiddleware, requirePermission('read-dashboard'), (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isInteger(id) || id <= 0) {
@@ -14499,15 +14523,8 @@ app.get('/api/appointments/:id/patient', authMiddleware, requirePermission('read
     return res.status(404).json({ message: 'Ce rendez-vous prive n\'est pas lie a une fiche patient.' });
   }
 
-  const appointmentOfficeId = row.office_id != null ? Number(row.office_id) : null;
-  if (appointmentOfficeId !== null) {
-    const isAdmin = req.userAccess?.role === 'admin' || req.userAccess?.profileId === SUPER_ADMIN_PROFILE_ID;
-    if (!isAdmin) {
-      const accessibleOfficeIds = getAccessibleBillingOfficeIds(req.userAccess);
-      if (!accessibleOfficeIds.includes(appointmentOfficeId)) {
-        return res.status(403).json({ message: 'Accès refusé - rendez-vous d\'un autre cabinet' });
-      }
-    }
+  if (!canUserAccessAppointment(row, req.userAccess)) {
+    return res.status(403).json({ message: 'Accès refusé - rendez-vous d\'un autre cabinet' });
   }
 
   return res.json({ patientId: Number(row.patient_id) });
@@ -14539,15 +14556,8 @@ app.patch('/api/appointments/:id/consultation-meta', authMiddleware, requirePerm
     return res.status(404).json({ message: 'Rendez-vous introuvable' });
   }
 
-  const appointmentOfficeId = appointment.office_id != null ? Number(appointment.office_id) : null;
-  if (appointmentOfficeId !== null) {
-    const isAdmin = req.userAccess?.role === 'admin' || req.userAccess?.profileId === SUPER_ADMIN_PROFILE_ID;
-    if (!isAdmin) {
-      const accessibleOfficeIds = getAccessibleBillingOfficeIds(req.userAccess);
-      if (!accessibleOfficeIds.includes(appointmentOfficeId)) {
-        return res.status(403).json({ message: 'Accès refusé - rendez-vous d\'un autre cabinet' });
-      }
-    }
+  if (!canUserAccessAppointment(appointment, req.userAccess)) {
+    return res.status(403).json({ message: 'Accès refusé - rendez-vous d\'un autre cabinet' });
   }
 
   if (isPatientProcessingRestricted(appointment.patient_id)) {
@@ -14656,21 +14666,14 @@ app.patch('/api/appointments/:id/reschedule', authMiddleware, requirePermission(
   const startsAtIso = parsedDate.toISOString();
 
   const appointment = db
-    .prepare('SELECT id, office_id, starts_at FROM appointments WHERE id = ?')
+    .prepare('SELECT id, office_id, patient_id, starts_at FROM appointments WHERE id = ?')
     .get(id);
   if (!appointment) {
     return res.status(404).json({ message: 'Rendez-vous introuvable' });
   }
 
-  const appointmentOfficeId = appointment.office_id != null ? Number(appointment.office_id) : null;
-  if (appointmentOfficeId !== null) {
-    const isAdmin = req.userAccess?.role === 'admin' || req.userAccess?.profileId === SUPER_ADMIN_PROFILE_ID;
-    if (!isAdmin) {
-      const accessibleOfficeIds = getAccessibleBillingOfficeIds(req.userAccess);
-      if (!accessibleOfficeIds.includes(appointmentOfficeId)) {
-        return res.status(403).json({ message: 'Accès refusé - rendez-vous d\'un autre cabinet' });
-      }
-    }
+  if (!canUserAccessAppointment(appointment, req.userAccess)) {
+    return res.status(403).json({ message: 'Accès refusé - rendez-vous d\'un autre cabinet' });
   }
 
   db.prepare('UPDATE appointments SET starts_at = ? WHERE id = ?').run(startsAtIso, id);
@@ -14702,21 +14705,14 @@ app.patch('/api/appointments/:id/cancel', authMiddleware, requirePermission('edi
   }
 
   const appointment = db
-    .prepare('SELECT id, office_id, status FROM appointments WHERE id = ?')
+    .prepare('SELECT id, office_id, patient_id, status FROM appointments WHERE id = ?')
     .get(id);
   if (!appointment) {
     return res.status(404).json({ message: 'Rendez-vous introuvable' });
   }
 
-  const appointmentOfficeId = appointment.office_id != null ? Number(appointment.office_id) : null;
-  if (appointmentOfficeId !== null) {
-    const isAdmin = req.userAccess?.role === 'admin' || req.userAccess?.profileId === SUPER_ADMIN_PROFILE_ID;
-    if (!isAdmin) {
-      const accessibleOfficeIds = getAccessibleBillingOfficeIds(req.userAccess);
-      if (!accessibleOfficeIds.includes(appointmentOfficeId)) {
-        return res.status(403).json({ message: 'Accès refusé - rendez-vous d\'un autre cabinet' });
-      }
-    }
+  if (!canUserAccessAppointment(appointment, req.userAccess)) {
+    return res.status(403).json({ message: 'Accès refusé - rendez-vous d\'un autre cabinet' });
   }
 
   // A patient no-show ("absence") is recorded as "Absent"; every other reason cancels the slot.
