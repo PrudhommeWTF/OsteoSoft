@@ -381,6 +381,8 @@ export type BillingOperation = {
   title: string;
   debitCents: number;
   creditCents: number;
+  /** Remise en banque : montant déposé, hors recettes (déjà compté avec les factures). */
+  bankDepositCents?: number;
   currency: string;
   officeId: number | null;
   ownerUserId: number | null;

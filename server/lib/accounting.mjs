@@ -153,7 +153,9 @@ export function createAccountingService(db, { decryptSensitiveField, getBillingO
            GROUP BY invoice_id
          ) pay ON pay.invoice_id = i.id
          WHERE datetime(i.issued_at) >= datetime(?)
-           AND datetime(i.issued_at) <= datetime(?)`
+           AND datetime(i.issued_at) <= datetime(?)
+           -- Une facture annulée n'est pas une recette.
+           AND i.status <> 'annulee'`
       )
       .all(fromIso, toIso);
 
@@ -273,8 +275,11 @@ export function createAccountingService(db, { decryptSensitiveField, getBillingO
         sourceId: Number(row.id),
         occurredAt: String(row.occurred_at),
         title: String(row.title ?? '').trim() || (String(row.type ?? '').toLowerCase() === 'especes' ? 'Remise d\'especes' : 'Remise de cheques'),
+        // Une remise en banque déplace de l'argent déjà compté avec ses factures : mouvement de
+        // banque, montré à part (bankDepositCents), jamais une recette de plus.
         debitCents: 0,
-        creditCents: Number(row.amount_cents ?? 0),
+        creditCents: 0,
+        bankDepositCents: Number(row.amount_cents ?? 0),
         currency: String(row.currency ?? 'EUR').trim() || 'EUR',
         officeId,
         ownerUserId: effectiveOwner,

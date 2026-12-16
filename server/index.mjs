@@ -16755,8 +16755,8 @@ app.get('/api/billing/export', authMiddleware, requirePermission('export-billing
   const ownerNameById = new Map((payload.users ?? []).map((user) => [Number(user.id), String(user.displayName ?? '').trim()]));
 
   const header = mode === 'analytical'
-    ? ['Date', 'Titre', 'Debit', 'Credit', 'Devise', 'Retrocession', 'Facture', 'Type', 'SourceId', 'Cabinet', 'CabinetId', 'Praticien', 'PraticienId']
-    : ['Date', 'Titre', 'Debit', 'Credit', 'Devise', 'Retrocession', 'Facture', 'Type'];
+    ? ['Date', 'Titre', 'Debit', 'Credit', 'Devise', 'Retrocession', 'Facture', 'Type', 'SourceId', 'Cabinet', 'CabinetId', 'Praticien', 'PraticienId', 'Remise en banque']
+    : ['Date', 'Titre', 'Debit', 'Credit', 'Devise', 'Retrocession', 'Facture', 'Type', 'Remise en banque'];
 
   const rows = payload.operations.map((row) => [
     row.occurredAt,
@@ -16775,7 +16775,9 @@ app.get('/api/billing/export', authMiddleware, requirePermission('export-billing
         row.ownerUserId != null ? String(ownerNameById.get(Number(row.ownerUserId)) ?? '') : '',
         row.ownerUserId != null ? String(row.ownerUserId) : ''
       ]
-      : [])
+      : []),
+    // Mouvement de banque, hors recettes : l'argent est déjà compté avec les factures.
+    row.bankDepositCents ? (row.bankDepositCents / 100).toFixed(2) : ''
   ]);
   const csv = [header, ...rows]
     .map((line) => line.map((value) => serializeCsvCell(value, ';')).join(';'))

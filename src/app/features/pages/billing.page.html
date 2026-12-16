@@ -907,7 +907,13 @@
                 <td class="tabular-nums text-nowrap">{{ formatDateTime(operation.occurredAt) }}</td>
                 <td class="text-break">{{ operation.title }}</td>
                 <td class="text-end tabular-nums text-nowrap">{{ operation.debitCents > 0 ? formatMoney(operation.debitCents, operation.currency) : '-' }}</td>
-                <td class="text-end tabular-nums text-nowrap">{{ operation.creditCents > 0 ? formatMoney(operation.creditCents, operation.currency) : '-' }}</td>
+                <td class="text-end tabular-nums text-nowrap">
+                  @if (operation.bankDepositCents) {
+                    <span class="text-secondary" title="Mouvement de banque : cet argent est déjà compté dans les recettes, avec ses factures">({{ formatMoney(operation.bankDepositCents, operation.currency) }} déposés)</span>
+                  } @else {
+                    {{ operation.creditCents > 0 ? formatMoney(operation.creditCents, operation.currency) : '-' }}
+                  }
+                </td>
                 <td class="text-break">
                   @if (operation.retrocessionPercent > 0 || operation.retrocessionRecipient) {
                     <span class="tabular-nums">{{ formatRate(operation.retrocessionPercent) }}</span> pour {{ operation.retrocessionRecipient || '-' }}
