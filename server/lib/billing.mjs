@@ -102,6 +102,20 @@ export function parseBillingOperationId(/** @type {any} */ rawValue) {
   return { sourceType, sourceId };
 }
 
+/**
+ * Ligne d'une remise en banque : un règlement (« payment:<id> »), ou une facture entière
+ * (« invoice:<id> ») pour les remises faites avant que les lignes ne soient des règlements.
+ * @param {any} rawValue
+ * @returns {{ sourceType: 'payment' | 'invoice', sourceId: number } | null}
+ */
+export function parseDepositItemId(rawValue) {
+  const match = /^(payment|invoice):(\d+)$/.exec(String(rawValue ?? '').trim());
+  if (!match || Number(match[2]) <= 0) {
+    return null;
+  }
+  return { sourceType: /** @type {'payment' | 'invoice'} */ (match[1]), sourceId: Number(match[2]) };
+}
+
 export function normalizeBillingPaymentMethod(/** @type {any} */ rawValue) {
   const value = String(rawValue ?? '').trim().toLowerCase();
   return value

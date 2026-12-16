@@ -115,7 +115,12 @@ export function createAccountingService(db, { decryptSensitiveField, getBillingO
 
     const depositItemRows = db
       .prepare(
-        `SELECT di.source_type, di.source_id, di.deposit_id, d.type AS deposit_type
+        // Une ligne de remise est un règlement (rattaché ici à sa facture) ou, avant, une facture entière.
+        `SELECT 'invoice' AS source_type,
+                CASE WHEN di.source_type = 'payment'
+                  THEN (SELECT invoice_id FROM invoice_payments WHERE id = di.source_id)
+                  ELSE di.source_id END AS source_id,
+                di.deposit_id, d.type AS deposit_type
          FROM accounting_deposit_items di
          INNER JOIN accounting_deposits d ON d.id = di.deposit_id
          WHERE d.is_deleted = 0`
