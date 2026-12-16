@@ -14,6 +14,8 @@
 //
 // db est typé de façon lâche (any) : better-sqlite3 n'expose pas de types.
 
+import { SUPER_ADMIN_PROFILE_ID } from './access.mjs';
+
 /** @typedef {any} Db */
 
 // Clés de jours d'ouverture, du lundi au dimanche (index ISO).
@@ -241,6 +243,10 @@ export function createAgendaService(db, {
 
   function getAccessibleCalendarIdsForUser(/** @type {any} */ userId, officeIdFilter = null) {
     const userOfficeIds = new Set(getUserOfficeIds(userId));
+    // Sans cabinet, seul le super administrateur global voit les agendas de tous les cabinets ;
+    // pour les autres, aucun cabinet veut dire aucun agenda.
+    const account = db.prepare('SELECT role, profile_id FROM users WHERE id = ?').get(userId);
+    const isGlobalAdmin = account?.role === 'admin' || account?.profile_id === SUPER_ADMIN_PROFILE_ID;
     const filterOfficeId = Number(officeIdFilter);
     const hasOfficeFilter = Number.isInteger(filterOfficeId) && filterOfficeId > 0;
 
@@ -267,7 +273,7 @@ export function createAgendaService(db, {
         continue;
       }
 
-      if (calendarOfficeId != null && userOfficeIds.size > 0 && !userOfficeIds.has(calendarOfficeId)) {
+      if (userOfficeIds.size > 0 ? !userOfficeIds.has(calendarOfficeId) : !isGlobalAdmin) {
         continue;
       }
 

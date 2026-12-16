@@ -125,5 +125,16 @@ export function createDoctolibIntegration(db) {
     };
   }
 
-  return { issueToken, listTokens, revokeToken, verifyToken };
+  /**
+   * Révoque tous les jetons actifs d'un utilisateur : mot de passe changé ou réinitialisé, double
+   * authentification réinitialisée, compte désactivé ou supprimé. Renvoie le nombre révoqué.
+   * @param {number} userId
+   */
+  function revokeAllForUser(userId) {
+    return db
+      .prepare('UPDATE doctolib_integration_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL')
+      .run(new Date().toISOString(), userId).changes;
+  }
+
+  return { issueToken, listTokens, revokeToken, revokeAllForUser, verifyToken };
 }

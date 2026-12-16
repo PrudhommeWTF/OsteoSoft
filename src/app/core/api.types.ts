@@ -132,7 +132,10 @@ export type MyUserProfile = AccessManagedUser;
 export type UpdateMyUserProfilePayload = Omit<
   UserAccountPayload,
   'isActive' | 'profileId' | 'role' | 'officeId' | 'officeIds'
->;
+> & {
+  /** Exigé pour changer de mot de passe ou d'adresse e-mail. */
+  currentPassword?: string;
+};
 
 export type BackupRestoreTempPassword = {
   userId: number;

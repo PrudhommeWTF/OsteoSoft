@@ -27,13 +27,13 @@ before(async () => {
 
   // Deux praticiens (profil secretariat : lecture et création de patients),
   // chacun rattaché à un seul cabinet.
-  await createUser(admin, { username: 'prat-a', password: 'test-prat-a-1', profileId: 'secretariat', officeIds: [officeA] });
-  await createUser(admin, { username: 'prat-b', password: 'test-prat-b-1', profileId: 'secretariat', officeIds: [officeB] });
+  await createUser(admin, { username: 'prat-a', password: 'Test-prat-a-1', profileId: 'secretariat', officeIds: [officeA] });
+  await createUser(admin, { username: 'prat-b', password: 'Test-prat-b-1', profileId: 'secretariat', officeIds: [officeB] });
 
   clientA = createClient(server.baseUrl);
-  assert.equal((await clientA.login('prat-a', 'test-prat-a-1')).status, 200);
+  assert.equal((await clientA.login('prat-a', 'Test-prat-a-1')).status, 200);
   clientB = createClient(server.baseUrl);
-  assert.equal((await clientB.login('prat-b', 'test-prat-b-1')).status, 200);
+  assert.equal((await clientB.login('prat-b', 'Test-prat-b-1')).status, 200);
 
   // Chaque praticien crée un patient : il est rattaché à son cabinet.
   const pa = await clientA.post('/api/patients', { sex: 'Femme', lastName: 'PatientA', firstName: 'Alice', consentSigned: true });

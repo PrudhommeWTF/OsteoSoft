@@ -15,7 +15,7 @@ test('sauvegarde partielle (un cabinet) : refusée en restauration globale, acce
   try {
     const { client: admin, officeId: officeA } = await setupCleanInstance(server.baseUrl);
     const officeB = await createOffice(admin, 'Cabinet B');
-    const userId = await createUser(admin, { username: 'resp-a', password: 'test-resp-a-1', profileId: 'secretariat', officeIds: [officeA] });
+    const userId = await createUser(admin, { username: 'resp-a', password: 'Test-resp-a-1', profileId: 'secretariat', officeIds: [officeA] });
     // Administrateur du seul cabinet A (délégation super administrateur sur ce cabinet).
     const writable = new Database(server.dbPath);
     writable.prepare('INSERT INTO office_user_delegations (office_id, user_id, profile_id) VALUES (?, ?, ?)').run(officeA, userId, 'super-admin');
@@ -23,7 +23,7 @@ test('sauvegarde partielle (un cabinet) : refusée en restauration globale, acce
     assert.equal((await admin.post('/api/patients', { sex: 'Femme', lastName: 'Autre', firstName: 'Cabinet', consentSigned: true, officeId: officeB })).status, 201);
 
     const officeAdmin = createClient(server.baseUrl);
-    assert.equal((await officeAdmin.login('resp-a', 'test-resp-a-1')).status, 200);
+    assert.equal((await officeAdmin.login('resp-a', 'Test-resp-a-1')).status, 200);
     const partial = await downloadBackup(officeAdmin);
     assert.deepEqual(partial.manifest.scopedOfficeIds, [officeA], 'la sauvegarde dit qu\'elle est limitée au cabinet A');
 

@@ -461,7 +461,8 @@ export function createStatisticsService(db, {
 
     for (const row of rows) {
       const officeId = row.office_id != null ? Number(row.office_id) : null;
-      if (Array.isArray(scopedOfficeIds) && scopedOfficeIds.length > 0 && (officeId == null || !scopedOfficeIds.includes(officeId))) {
+      // Une liste vide veut dire « aucun cabinet », jamais « tous ».
+      if (Array.isArray(scopedOfficeIds) && (officeId == null || !scopedOfficeIds.includes(officeId))) {
         continue;
       }
 

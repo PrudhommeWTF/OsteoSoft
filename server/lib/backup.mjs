@@ -762,6 +762,10 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex 
     };
 
     const selectedOfficeIds = Array.isArray(options.officeIds) ? options.officeIds : [];
+    // Une liste de cabinets vide veut dire « aucun cabinet », jamais « toute la base ».
+    if (Array.isArray(options.officeIds) && selectedOfficeIds.length === 0) {
+      throw new Error('Sauvegarde refusée : aucun cabinet autorisé.');
+    }
     const scopedData = selectedOfficeIds.length > 0
       ? filterBackupDataByOfficeIds(data, selectedOfficeIds)
       : data;
