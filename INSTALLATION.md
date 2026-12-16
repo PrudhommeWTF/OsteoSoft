@@ -101,6 +101,104 @@ Le script crée le cabinet et son administrateur (profil super-administrateur). 
 
 Le script refuse de tourner hors mode `hosted`, avec une information manquante ou une adresse invalide, ou si un cabinet existe déjà sur l'instance (rien n'est alors modifié).
 
+#### Ouvrir une démo hébergée
+
+Une démo hébergée est **une instance à part**, jamais celle d'un client. Démarrez une nouvelle instance vide (son propre dossier de données et sa propre clé), puis créez-la avec `--demo`, et remplissez-la :
+
+```bash
+docker compose exec osteosoft node server/scripts/provision-office.mjs --demo \
+  --cabinet "Cabinet de démonstration" --prenom Camille --nom Démo --email camille.demo@example.com
+docker compose exec -e OSTEOSOFT_DEMO=1 osteosoft npm run seed:demo
+```
+
+- `--demo` pose le marqueur « instance de démonstration » au moment de la création, et seulement à ce moment. Le choix est définitif : une instance de démonstration ne redevient jamais une instance réelle, et une instance créée sans `--demo` ne peut pas devenir une démo.
+- Sur une démo, aucun e-mail ne part : le mot de passe temporaire est donc toujours affiché, sans invitation.
+- `seed:demo` remplit le cabinet créé et ajoute ses comptes, dont `direction@example.com` (super administrateur). Les identifiants sont affichés une seule fois, à la fin, avec la clé TOTP du compte à double authentification.
+- Pour repartir de zéro : `docker compose exec -e OSTEOSOFT_DEMO=1 osteosoft npm run seed:demo -- --reset`. Tout est effacé, y compris le compte créé par `provision-office.mjs`, puis régénéré.
+- Le générateur refuse toute instance hébergée créée sans `--demo`, avec ou sans `--reset`.
+
+Le reste du fonctionnement est décrit dans « Instance de démonstration » ci-dessous.
+
+## Instance de démonstration
+
+Une instance remplie de données **entièrement inventées**, pour essayer l'application, faire des captures d'écran, la présenter ou préparer des tests de sécurité. Le générateur `server/scripts/seed-demo.mjs` (`npm run seed:demo`) ne fait aucun appel réseau.
+
+### Ce qui la protège d'un vrai cabinet
+
+- **Le marqueur.** Une démo porte un marqueur posé dans la base à sa création, et seulement à ce moment :
+  - en auto-hébergé, lors de la première génération sur une base vide ;
+  - dans l'offre hébergée, par `provision-office.mjs --demo`.
+
+  La base elle-même refuse de l'ajouter dès qu'elle contient une donnée (cabinet, patient, séance, rendez-vous, facture ou document). Elle refuse aussi de le modifier ou de le retirer.
+- **Le générateur** refuse de tourner :
+  - sans la variable `OSTEOSOFT_DEMO=1` ;
+  - sur une base qui contient des données sans porter le marqueur ;
+  - avec `--reset` sur toute instance sans marqueur.
+- **Les sauvegardes.** Le marqueur fait partie de la sauvegarde. Une sauvegarde de démo ne se restaure que sur une démo, et une sauvegarde de vrai cabinet jamais sur une démo.
+- **Les e-mails.** Sur une démo, aucun e-mail ne part, quelle que soit la boîte configurée : l'envoi est simulé et noté dans le journal.
+- **Le bandeau.** Un bandeau permanent, sans bouton de fermeture, rappelle sur chaque écran : « Instance de démonstration – données fictives, ne saisissez aucune donnée réelle ».
+
+### Ouvrir une démo chez soi (Docker)
+
+Utilisez un **conteneur et un volume à part**, jamais ceux d'un cabinet réel :
+
+```bash
+docker build -t osteosoft .
+docker run -d --name osteosoft-demo -p 4299:4199 \
+  -e NODE_ENV=production \
+  -e OSTEOSOFT_DATA_KEY="$(openssl rand -base64 32)" \
+  -e JWT_SECRET="$(openssl rand -base64 48)" \
+  -v osteosoft_demo:/app/server/data \
+  osteosoft
+docker exec -e OSTEOSOFT_DEMO=1 osteosoft-demo npm run seed:demo
+```
+
+Ouvrez ensuite http://localhost:4299/ et connectez-vous avec les identifiants affichés à la fin, notamment `admin` (super administrateur). Ils ne sont affichés qu'une fois.
+
+Pour supprimer la démo : `docker rm -f osteosoft-demo && docker volume rm osteosoft_demo`.
+
+Sans Docker, depuis le dossier du projet :
+
+```bash
+OSTEOSOFT_DATA_DIR=demo-data OSTEOSOFT_DEMO=1 npm run seed:demo
+OSTEOSOFT_DATA_DIR=demo-data npm run start:api
+```
+
+Gardez le même dossier de données et la même clé (`OSTEOSOFT_DATA_KEY`) que le serveur qui servira la démo.
+
+### Options
+
+| Option | Effet |
+|---|---|
+| `--patients 300` | Nombre de patients, de 10 à 5000 (300 par défaut). Les séances, rendez-vous et factures suivent. |
+| `--seed osteosoft-demo` | Graine : la même graine donne toujours le même jeu de données. Les dates partent du jour de génération ; seuls les mots de passe changent à chaque fois. |
+| `--reset` | Vide la démo et la régénère. Refusé sur toute instance sans marqueur. Sans `--reset`, une démo déjà remplie est refusée. |
+
+Exemple : `docker exec -e OSTEOSOFT_DEMO=1 osteosoft-demo npm run seed:demo -- --patients 500 --seed salon-2027 --reset`.
+
+### Ce que contient le jeu de données
+
+- **Comptes.** Un cabinet et sept comptes de rôles différents :
+  - le super administrateur ;
+  - trois ostéopathes, dont Claire Fontaine avec la double authentification par application (TOTP) ;
+  - le secrétariat, la comptabilité et une assistante.
+- **Patients.** On y trouve :
+  - des noms composés, accentués ou à particule ;
+  - des fiches sans ville ;
+  - des homonymes, et quelques vrais doublons pour l'outil de fusion ;
+  - des patients décédés ;
+  - des enfants reliés à un parent.
+- **Dossiers.** Des antécédents, et des consultations sur trois ans, avec motif, examens, traitement et remarques, selon le profil (adulte, enfant, nourrisson, sportif, femme enceinte).
+- **Agenda.** Des rendez-vous passés et à venir, annulés, des absences et des séries hebdomadaires. L'agenda n'ayant pas de récurrence automatique, une série est un rendez-vous par semaine.
+- **Facturation.** Des factures réglées par carte, chèque, espèces ou virement, des impayées et des partiellement réglées. Quelques factures sont annulées puis refaites : le logiciel n'a pas d'avoir distinct. On trouve aussi des remises en banque de chèques et d'espèces.
+- **Répertoire et documents.** Un répertoire de professionnels de santé et d'organismes, et de petits documents (PDF, image) dans les dossiers.
+
+Toutes les données sont fictives :
+- e-mails en `@example.com` ;
+- téléphones dans les plages réservées par l'Arcep aux œuvres de fiction (`02 61 91 …`, `06 39 98 …`) ;
+- numéros RPPS, ADELI et SIRET faits de zéros, qui échouent à leur clé de contrôle ;
+- IBAN à clé `00`, toujours invalide.
+
 ## Changer d'installation sans perte : sauvegarde et restauration
 
 Un cabinet passe d'une installation chez lui à l'offre hébergée, ou l'inverse, avec **un seul fichier** : la sauvegarde chiffrée `.osteobackup` (Paramètres → Sauvegardes → sauvegarde chiffrée, avec une phrase de passe d'au moins 12 caractères). Elle contient toutes les données du cabinet et sa clé de chiffrement, protégée par la phrase de passe.
