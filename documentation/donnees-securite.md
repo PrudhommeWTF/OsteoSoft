@@ -86,5 +86,5 @@ Voir exploitation.md, section « Mises a jour depuis l'interface ».
 ## Regle : aucune donnee reelle
 
 Aucune donnee patient reelle dans le depot, les tests, les captures ou les
-journaux de CI. Utiliser des donnees fictives (`npm run seed:fakename`). La CI
+journaux de CI. Utiliser des donnees fictives (instance de démonstration, `OSTEOSOFT_DEMO=1 npm run seed:demo`). La CI
 inclut un scan de secrets (gitleaks) qui fait echouer le build.

@@ -46,6 +46,8 @@ export type OfficeOption = {
 export type SetupStatus = {
   requiresSetup: boolean;
   hasEncryptionKey: boolean;
+  /** Instance de démonstration : bandeau permanent (absent des serveurs plus anciens). */
+  demoInstance?: boolean;
 };
 
 export type AccessManagedUser = {

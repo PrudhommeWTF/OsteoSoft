@@ -164,7 +164,7 @@ npm run start:full
 | `npm run test:api` | Tests de l'API |
 | `npm run test:e2e` | Tests navigateur (Playwright) |
 | `npm run typecheck` | Contrôle de types du serveur |
-| `npm run seed:fakename` | Patients fictifs générés localement |
+| `OSTEOSOFT_DEMO=1 npm run seed:demo` | Instance de démonstration remplie de données fictives (voir INSTALLATION.md) |
 | `npm run package:extension` | Paquets de l'extension Doctolib |
 | `npm run release` | Nouvelle version et changelog |
 

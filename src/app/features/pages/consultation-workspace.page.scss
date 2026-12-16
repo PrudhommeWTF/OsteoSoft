@@ -1,7 +1,7 @@
 :host {
   display: flex;
   flex-direction: column;
-  height: 100vh;
+  height: calc(100vh - var(--demo-banner-height));
   background: var(--bg);
   color: var(--text);
   font-family: 'Manrope', sans-serif;
