@@ -6098,6 +6098,15 @@ app.put('/api/offices/:id', authMiddleware, requirePermission('update-office-set
     return res.status(400).json({ message: 'Le nom du cabinet est obligatoire' });
   }
 
+  // Les délégations passent aussi par cet enregistrement : mêmes règles que les routes dédiées.
+  const forbiddenDelegation = describeForbiddenDelegation(
+    req.userAccess, officeId, normalizeOfficeUserDelegationsPayload(officeId, officeUserDelegations)
+  );
+  if (forbiddenDelegation) {
+    writeAuthSecurityLog(req, 'authorization_denied', { userId: req.user.sub, officeId, reason: 'delegation_denied' });
+    return res.status(403).json({ message: forbiddenDelegation });
+  }
+
   const normalizedOpeningHours = normalizeOfficeOpeningHours(openingHours);
   const normalizedDefaultSessionDurationMinutes = normalizeOfficeDefaultSessionDurationMinutes(defaultSessionDurationMinutes);
   const normalizedCountry = String(country ?? '').trim() || 'France';
@@ -6363,6 +6372,52 @@ function checkOfficeScopeOrRespond(req, res, officeId, permissionId) {
   return true;
 }
 
+/**
+ * Délégations qu'une personne qui n'est pas super administrateur global ne peut pas accorder :
+ * à elle-même, le profil super administrateur, ou un profil qui donne un droit qu'elle n'a pas.
+ * Seules les délégations nouvelles ou modifiées sont contrôlées : enregistrer un cabinet sans
+ * toucher à une délégation posée par un super administrateur reste possible.
+ * @param {any} actorAccess contexte d'accès de la personne qui agit
+ * @param {number} officeId
+ * @param {Array<{ userId: number, profileId: string }>} delegations
+ * @returns {string | null} le motif du refus, ou null
+ */
+function describeForbiddenDelegation(actorAccess, officeId, delegations) {
+  if (isApplicationSuperAdmin(actorAccess)) {
+    return null;
+  }
+  const current = new Map(
+    db.prepare('SELECT user_id, profile_id FROM office_user_delegations WHERE office_id = ?').all(officeId)
+      .map((row) => [Number(row.user_id), String(row.profile_id)])
+  );
+  for (const { userId, profileId } of delegations) {
+    if (current.get(Number(userId)) === profileId) {
+      continue;
+    }
+    if (Number(userId) === Number(actorAccess?.id)) {
+      return 'Vous ne pouvez pas modifier votre propre délégation : demandez-le à un super administrateur.';
+    }
+    if (profileId === SUPER_ADMIN_PROFILE_ID) {
+      return 'Seul un super administrateur peut déléguer le profil Super Administrateur.';
+    }
+    const profile = db.prepare('SELECT rights_json FROM access_profiles WHERE id = ?').get(profileId);
+    let rights = {};
+    try {
+      rights = JSON.parse(profile?.rights_json ?? '{}');
+    } catch {
+      rights = {};
+    }
+    for (const domainRights of Object.values(normalizeAccessRights(rights, false))) {
+      for (const [permissionId, enabled] of Object.entries(domainRights)) {
+        if (enabled && !hasPermission(actorAccess?.rights, permissionId)) {
+          return 'Ce profil donne des droits que vous n\'avez pas vous-même : seul un super administrateur peut le déléguer.';
+        }
+      }
+    }
+  }
+  return null;
+}
+
 app.get('/api/offices/:id/delegations', authMiddleware, requirePermission('read-office-settings'), (req, res) => {
   const officeId = Number(req.params.id);
   if (!Number.isInteger(officeId) || officeId <= 0) {
@@ -6414,9 +6469,15 @@ app.post('/api/offices/:id/delegations', authMiddleware, requirePermission('upda
     return res.status(404).json({ message: 'Profil introuvable' });
   }
 
-  const existing = db.prepare('SELECT id FROM office_user_delegations WHERE office_id = ? AND user_id = ?').get(officeId, userId);
+  const existing = db.prepare('SELECT 1 FROM office_user_delegations WHERE office_id = ? AND user_id = ?').get(officeId, userId);
   if (existing) {
     return res.status(409).json({ message: 'Cet utilisateur possède déjà une délégation dans ce cabinet' });
+  }
+
+  const forbiddenNew = describeForbiddenDelegation(req.userAccess, officeId, [{ userId, profileId }]);
+  if (forbiddenNew) {
+    writeAuthSecurityLog(req, 'authorization_denied', { userId: req.user.sub, officeId, delegatedUserId: userId, profileId, reason: 'delegation_denied' });
+    return res.status(403).json({ message: forbiddenNew });
   }
 
   try {
@@ -6458,9 +6519,15 @@ app.put('/api/offices/:id/delegations/:userId', authMiddleware, requirePermissio
     return res.status(404).json({ message: 'Profil introuvable' });
   }
 
-  const existing = db.prepare('SELECT id FROM office_user_delegations WHERE office_id = ? AND user_id = ?').get(officeId, userId);
+  const existing = db.prepare('SELECT 1 FROM office_user_delegations WHERE office_id = ? AND user_id = ?').get(officeId, userId);
   if (!existing) {
     return res.status(404).json({ message: 'Délégation introuvable' });
+  }
+
+  const forbiddenChange = describeForbiddenDelegation(req.userAccess, officeId, [{ userId, profileId }]);
+  if (forbiddenChange) {
+    writeAuthSecurityLog(req, 'authorization_denied', { userId: req.user.sub, officeId, delegatedUserId: userId, profileId, reason: 'delegation_denied' });
+    return res.status(403).json({ message: forbiddenChange });
   }
 
   try {
@@ -6490,7 +6557,7 @@ app.delete('/api/offices/:id/delegations/:userId', authMiddleware, requirePermis
     return;
   }
 
-  const existing = db.prepare('SELECT id FROM office_user_delegations WHERE office_id = ? AND user_id = ?').get(officeId, userId);
+  const existing = db.prepare('SELECT 1 FROM office_user_delegations WHERE office_id = ? AND user_id = ?').get(officeId, userId);
   if (!existing) {
     return res.status(404).json({ message: 'Délégation introuvable' });
   }
