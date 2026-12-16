@@ -10192,9 +10192,6 @@ app.post('/api/auth/login', loginLimiter, async (req, res) => {
   }
 
   db.prepare('UPDATE users SET failed_login_attempts = 0, locked_until = NULL WHERE id = ?').run(user.id);
-  if (user.role === 'admin' || user.profile_id === SUPER_ADMIN_PROFILE_ID) {
-    rememberAdminOrigin(req);
-  }
 
   const remember = Boolean(parsed.data.remember);
 
@@ -10226,6 +10223,13 @@ app.post('/api/auth/login', loginLimiter, async (req, res) => {
  * @param {any} req @param {any} res @param {any} user @param {boolean} remember @param {string} attemptedUsername
  */
 function openSession(req, res, user, remember, attemptedUsername) {
+  // L'adresse des liens envoyés par e-mail n'est retenue qu'ici, une fois la connexion complète
+  // (second facteur compris) : un mot de passe volé ne suffit pas à la détourner.
+  const account = db.prepare('SELECT role, profile_id FROM users WHERE id = ?').get(user.id);
+  if (account && (account.role === 'admin' || account.profile_id === SUPER_ADMIN_PROFILE_ID)) {
+    rememberAdminOrigin(req);
+  }
+
   const token = signTokenForSession(user, remember);
   const secureCookies = shouldUseSecureCookies(req);
   res.cookie(SESSION_COOKIE_NAME, token, buildSessionCookieOptions(remember, secureCookies));
