@@ -1189,7 +1189,10 @@ export class PatientDetailPage implements OnInit, OnDestroy {
     const category = this.antecedentCategory().trim();
     const description = this.antecedentDescription().trim();
 
-    if (!dateDisplay || !category) {
+    const editingId = this.editingAntecedentId();
+    // Un antécédent repris sans date peut être corrigé sans en inventer une.
+    const keepsNoDate = !dateDisplay && Boolean(editingId) && this.antecedents().find((item) => item.id === editingId)?.dateDisplay === '';
+    if ((!dateDisplay && !keepsNoDate) || !category) {
       this.antecedentError.set('La date et le type d\'antécédent sont obligatoires.');
       const fieldId = dateDisplay ? 'antecedentCategory' : 'antecedentDateInput';
       setTimeout(() => {
@@ -1200,13 +1203,14 @@ export class PatientDetailPage implements OnInit, OnDestroy {
     }
 
     const precision = this.antecedentDatePrecision();
-    const sortKey = this.buildAntecedentSortKey(precision, dateDisplay);
+    const sortKey = keepsNoDate
+      ? this.antecedents().find((item) => item.id === editingId)?.sortKey ?? 0
+      : this.buildAntecedentSortKey(precision, dateDisplay);
     if (sortKey === null) {
       this.antecedentError.set('Le format de date est invalide pour la précision choisie.');
       return;
     }
 
-    const editingId = this.editingAntecedentId();
     const normalizedDescription = description || 'Détail non renseigné';
     const nextItem: AntecedentTimelineItem = {
       id: editingId ?? this.createTempKey('antecedent'),
@@ -3245,12 +3249,14 @@ export class PatientDetailPage implements OnInit, OnDestroy {
         id: `db-${record.id}`,
         category: String(record.category ?? '').trim() || 'Antécédent',
         description: String(record.description ?? '').trim() || 'Détail non renseigné',
-        dateDisplay: String(record.date ?? '').trim(),
+        // Une ancienne reprise WebOsteo notait AAAA-MM-JJ : affichée et modifiée en JJ/MM/AAAA.
+        dateDisplay: String(record.date ?? '').trim().replace(/^(\d{4})-(\d{2})-(\d{2})$/, '$3/$2/$1'),
         precision: record.datePrecision,
         sortKey: Number(record.sortKey) || 0,
         important: Boolean(record.important)
       }))
-      .filter((item) => item.dateDisplay.length > 0 && item.category.length > 0)
+      // Un antécédent sans date (reprise WebOsteo) reste affiché : l'écarter le ferait disparaître au prochain enregistrement.
+      .filter((item) => item.category.length > 0)
       .sort((left, right) => right.sortKey - left.sortKey);
   }
 

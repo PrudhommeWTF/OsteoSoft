@@ -119,6 +119,7 @@ import {
   splitPatientName,
   normalizePersonNameKey,
   UNDECIPHERED_NAME,
+  normalizeImportedAntecedentDates,
   CONSULTATION_SECTION_KEYS
 } from './lib/patients.mjs';
 import { createPatientRecords } from './lib/patient-records.mjs';
@@ -1108,6 +1109,15 @@ runMigrations(db, [{
   up: () => {
     const { linked, kept } = patientRelations.linkTextEntries();
     console.log(`  Liens de parenté : ${linked} relié(s) à une fiche, ${kept} laissé(s) en texte.`);
+  }
+}, {
+  version: 6,
+  name: 'antécédents repris de WebOsteo: dates au format JJ/MM/AAAA, tri par date',
+  // La reprise écrivait AAAA-MM-JJ et triait selon l'ordre WebOsteo : l'écran ne pouvait plus modifier
+  // la liste sans les écarter. Seules ces dates et les antécédents sans date sont touchés ; rien n'est supprimé.
+  up: () => {
+    const { converted, unreadable } = normalizeImportedAntecedentDates(db, { encryptSensitiveField, decryptSensitiveField });
+    console.log(`  Antécédents : ${converted} date(s) mise(s) au format JJ/MM/AAAA, ${unreadable} illisible(s) laissé(s) tels quels.`);
   }
 }], { log: (message) => console.log(message) });
 

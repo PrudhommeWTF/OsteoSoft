@@ -132,6 +132,48 @@ export function buildAntecedentSortKey(/** @type {any} */ precision, /** @type {
   return year * 10000 + month * 100 + day;
 }
 
+/**
+ * Date d'antécédent au format d'OsteoSoft : une date complète AAAA-MM-JJ (reprise WebOsteo)
+ * devient JJ/MM/AAAA ; tout autre texte est gardé tel quel.
+ * @param {unknown} display
+ */
+export function normalizeAntecedentDate(display) {
+  const value = String(display ?? '').trim();
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  return iso ? `${iso[3]}/${iso[2]}/${iso[1]}` : value;
+}
+
+/**
+ * Clé de tri d'un antécédent ; sans date lisible, 0 (en fin de liste) plutôt que de l'écarter.
+ * @param {unknown} precision
+ * @param {string} display date déjà normalisée
+ */
+export function antecedentSortKeyOrZero(precision, display) {
+  return display ? buildAntecedentSortKey(precision, display) ?? 0 : 0;
+}
+
+/**
+ * Antécédents repris de WebOsteo datés AAAA-MM-JJ remis au format d'OsteoSoft : date JJ/MM/AAAA et
+ * tri par date. Les autres lignes (sans date : ordre WebOsteo gardé) ne sont pas touchées, une date
+ * illisible reste telle quelle, rien n'est supprimé.
+ * @param {any} db
+ * @param {{ encryptSensitiveField: (v: string) => string, decryptSensitiveField: (v: string) => string }} crypto
+ */
+export function normalizeImportedAntecedentDates(db, { encryptSensitiveField, decryptSensitiveField }) {
+  const update = db.prepare('UPDATE patient_antecedents SET date_display = ?, sort_key = ? WHERE id = ?');
+  let converted = 0;
+  let unreadable = 0;
+  for (const row of db.prepare('SELECT id, date_precision, date_display, sort_key FROM patient_antecedents').all()) {
+    let display;
+    try { display = decryptSensitiveField(row.date_display); } catch { unreadable += 1; continue; }
+    const normalized = normalizeAntecedentDate(display);
+    if (normalized === display) continue;
+    update.run(encryptSensitiveField(normalized), antecedentSortKeyOrZero(row.date_precision, normalized), row.id);
+    converted += 1;
+  }
+  return { converted, unreadable };
+}
+
 export function parsePatientAntecedentsFromMedicalHistory(/** @type {any} */ medicalHistoryRaw) {
   const raw = String(medicalHistoryRaw ?? '').trim();
   if (!raw) {
@@ -154,11 +196,16 @@ export function parsePatientAntecedentsFromMedicalHistory(/** @type {any} */ med
       const precision = item?.datePrecision === 'year' || item?.datePrecision === 'month' || item?.datePrecision === 'date'
         ? item.datePrecision
         : 'date';
-      const dateDisplay = String(item?.date ?? '').trim();
-      const category = String(item?.category ?? '').trim();
+      const dateDisplay = normalizeAntecedentDate(item?.date);
       const description = String(item?.description ?? '').trim();
-      const sortKey = buildAntecedentSortKey(precision, dateDisplay);
-      if (!category || !dateDisplay || sortKey == null) {
+      // Un antécédent sans date ou à la date illisible (reprise WebOsteo) est gardé, jamais écarté ;
+      // sans date, il garde sa place (ordre WebOsteo) plutôt que de passer à 0.
+      const category = String(item?.category ?? '').trim() || (description ? 'Antécédent' : '');
+      const givenKey = Number(item?.sortKey);
+      const sortKey = dateDisplay
+        ? antecedentSortKeyOrZero(precision, dateDisplay)
+        : (Number.isInteger(givenKey) && givenKey >= 0 && givenKey < 10000 ? givenKey : 0);
+      if (!category) {
         return null;
       }
 

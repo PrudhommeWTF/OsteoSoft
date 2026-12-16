@@ -12,7 +12,7 @@
 
 import crypto from 'node:crypto';
 import argon2 from 'argon2';
-import { parseOfficeConsultationProfiles, normalizeOfficeConsultationProfiles, UNDECIPHERED_NAME, DELETED_PATIENTS_HOLDER_NAME, splitPatientName } from './patients.mjs';
+import { parseOfficeConsultationProfiles, normalizeOfficeConsultationProfiles, UNDECIPHERED_NAME, DELETED_PATIENTS_HOLDER_NAME, splitPatientName, normalizeAntecedentDate, antecedentSortKeyOrZero } from './patients.mjs';
 
 /** @typedef {any} Db */
 
@@ -878,8 +878,11 @@ export function createWebOsteoImport(db, {
         const category = str(antecedent.nom) || str(antecedent.type) || 'Antecedent';
         const description = str(ap.comment) || str(antecedent.nom) || '';
         const important = Number(ap.important) === 1 ? 1 : 0;
-        const sortKey = Number(antecedent.ordre) || 99;
-        const dateDisplay = parseWeoDate(str(ap.date_debut ?? ap.date ?? '')) || '';
+        // Date au format d'OsteoSoft (JJ/MM/AAAA) et tri par date, comme un antécédent saisi à l'écran :
+        // l'écran peut ensuite modifier la liste sans l'écarter.
+        const dateDisplay = normalizeAntecedentDate(parseWeoDate(str(ap.date_debut ?? ap.date ?? '')));
+        // Sans date (le cas de WebOsteo) : l'ordre des types d'antécédents de WebOsteo.
+        const sortKey = dateDisplay ? antecedentSortKeyOrZero('date', dateDisplay) : Number(antecedent.ordre) || 99;
 
         if (completing) {
           if (!knownAntecedents.has(patientId)) {

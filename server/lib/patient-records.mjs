@@ -444,7 +444,8 @@ export function createPatientRecords(db, {
          VALUES (?, ?, ?, ?, ?, ?, ?)`
       );
 
-      for (const item of items) {
+      // À l'envers : relus par clé de tri puis numéro décroissants, les ex æquo gardent l'ordre de la liste.
+      for (const item of [...items].reverse()) {
         insertAntecedent.run(
           id,
           item.datePrecision,
