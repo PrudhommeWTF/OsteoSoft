@@ -15815,6 +15815,18 @@ app.post('/api/billing/invoices', authMiddleware, requirePermission('invoice-con
   return res.status(201).json({ invoiceId, invoiceNumber });
 });
 
+function invoiceHasDepositedPayment(/** @type {number} */ invoiceId) {
+  return Boolean(db.prepare(
+    `SELECT 1
+     FROM accounting_deposit_items di
+     INNER JOIN accounting_deposits d ON d.id = di.deposit_id
+     WHERE d.is_deleted = 0
+       AND ((di.source_type = 'invoice' AND di.source_id = ?)
+         OR (di.source_type = 'payment' AND di.source_id IN (SELECT id FROM invoice_payments WHERE invoice_id = ?)))
+     LIMIT 1`
+  ).get(invoiceId, invoiceId));
+}
+
 app.delete('/api/billing/invoices/:id', authMiddleware, requirePermission('cancel-invoice'), (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isInteger(id) || id <= 0) {
@@ -15835,6 +15847,12 @@ app.delete('/api/billing/invoices/:id', authMiddleware, requirePermission('cance
         return res.status(403).json({ message: 'Acces refuse - facture d\'un autre cabinet' });
       }
     }
+  }
+
+  // L'annulation efface les règlements : la remise garderait son montant sans la ligne du chèque,
+  // et le bordereau ne correspondrait plus à la banque.
+  if (invoiceHasDepositedPayment(id)) {
+    return res.status(409).json({ message: 'Un règlement de cette facture figure dans une remise en banque : retirez d\'abord ce règlement de la remise, puis annulez la facture.' });
   }
 
   // Annulation conservatrice : une facture émise ne se supprime pas (obligation
@@ -15897,16 +15915,7 @@ app.put('/api/billing/invoices/:id/payments', authMiddleware, requirePermission(
   }
   // Remplacer les règlements les recrée : un règlement déjà remis en banque perdrait sa remise et
   // pourrait être remis une seconde fois.
-  const deposited = db.prepare(
-    `SELECT 1
-     FROM accounting_deposit_items di
-     INNER JOIN accounting_deposits d ON d.id = di.deposit_id
-     WHERE d.is_deleted = 0
-       AND ((di.source_type = 'invoice' AND di.source_id = ?)
-         OR (di.source_type = 'payment' AND di.source_id IN (SELECT id FROM invoice_payments WHERE invoice_id = ?)))
-     LIMIT 1`
-  ).get(invoiceId, invoiceId);
-  if (deposited) {
+  if (invoiceHasDepositedPayment(invoiceId)) {
     return res.status(409).json({ message: 'Un règlement de cette facture figure dans une remise en banque : retirez-le d\'abord de la remise.' });
   }
 
