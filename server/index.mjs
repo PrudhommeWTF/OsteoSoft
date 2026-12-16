@@ -8972,7 +8972,7 @@ app.post('/api/data-management/webosteo-import', heavyOperationLimiter, authMidd
   } catch (error) {
     // Log the detail server-side; return a generic message so internal/SQLite
     // error text is never surfaced to the client.
-    logger.error('WebOsteo import failed:', error);
+    console.error('WebOsteo import failed:', error);
     return res.status(400).json({ message: 'Echec de l\'import WebOsteo. Vérifiez le fichier fourni.' });
   } finally {
     if (weoDb) {
@@ -14230,7 +14230,7 @@ app.post('/api/appointments', authSessionOrToken, requirePermission('create-appo
       }
     });
   } catch (ex) {
-    logger.error('Failed to create appointment:', ex);
+    console.error('Failed to create appointment:', ex);
     return res.status(500).json({ error: 'Failed to create appointment' });
   }
 });

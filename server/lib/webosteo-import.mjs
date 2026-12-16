@@ -479,7 +479,15 @@ export function createWebOsteoImport(db, {
       db.prepare('DELETE FROM invoices WHERE office_id = ?').run(officeId);
       db.prepare('DELETE FROM patient_payment_credits WHERE office_id = ?').run(officeId);
       db.prepare('DELETE FROM consultations WHERE office_id = ?').run(officeId);
-      db.prepare('DELETE FROM patients WHERE office_id = ?').run(officeId);
+      // Une fiche qui porte aussi une séance, un rendez-vous ou une facture d'un autre cabinet est gardée :
+      // l'effacer échouait (clé étrangère) et aurait détruit les données de ce cabinet. Elle est retrouvée
+      // plus bas par son numéro WebOsteo et reçoit à nouveau les séances de ce cabinet.
+      db.prepare(
+        `DELETE FROM patients WHERE office_id = ? AND id NOT IN (
+           SELECT patient_id FROM consultations WHERE office_id IS NOT ?
+           UNION SELECT patient_id FROM appointments WHERE office_id IS NOT ?
+           UNION SELECT patient_id FROM invoices WHERE office_id IS NOT ?)`
+      ).run(officeId, officeId, officeId, officeId);
       db.prepare('DELETE FROM directory_contacts WHERE office_id = ?').run(officeId);
       // Les remises bancaires du cabinet sont aussi remplacées, sinon un second
       // import créerait des doublons (elles n'ont ni identifiant source ni upsert).
@@ -570,14 +578,13 @@ export function createWebOsteoImport(db, {
     // illisible et même date de naissance (l'import Excel de WebOsteo a mis 16/07/1999 à des centaines).
     /** @type {Map<number, string>} */
     const webosteoIdByPatientId = new Map();
-    if (completing) {
-      for (const row of /** @type {any[]} */ (db.prepare('SELECT id, cipher_medical_notes FROM patients WHERE office_id = ? AND is_deleted = 0').all(officeId))) {
-        const notes = readNotes(row.cipher_medical_notes);
-        if (str(notes.webosteoId)) webosteoIdByPatientId.set(Number(row.id), str(notes.webosteoId));
-        // webosteoAliases : patients supprimés dans WebOsteo, rattachés à cette fiche par l'assistant.
-        for (const weoId of [str(notes.webosteoId), ...(Array.isArray(notes.webosteoAliases) ? notes.webosteoAliases.map(str) : [])]) {
-          if (weoId && !patientIdByWebosteoId.has(weoId)) patientIdByWebosteoId.set(weoId, Number(row.id));
-        }
+    // En mode « remplacer », seules restent les fiches gardées parce qu'un autre cabinet les utilise.
+    for (const row of /** @type {any[]} */ (db.prepare('SELECT id, cipher_medical_notes FROM patients WHERE office_id = ? AND is_deleted = 0').all(officeId))) {
+      const notes = readNotes(row.cipher_medical_notes);
+      if (str(notes.webosteoId)) webosteoIdByPatientId.set(Number(row.id), str(notes.webosteoId));
+      // webosteoAliases : patients supprimés dans WebOsteo, rattachés à cette fiche par l'assistant.
+      for (const weoId of [str(notes.webosteoId), ...(Array.isArray(notes.webosteoAliases) ? notes.webosteoAliases.map(str) : [])]) {
+        if (weoId && !patientIdByWebosteoId.has(weoId)) patientIdByWebosteoId.set(weoId, Number(row.id));
       }
     }
     // Fiche reprise avant que le numéro WebOsteo ne soit noté (avant la 0.4.1-rc.24), puis renommée :
