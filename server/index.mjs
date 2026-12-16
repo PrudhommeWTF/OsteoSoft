@@ -2392,6 +2392,12 @@ function resetDatabaseForDemoInstance() {
   db.exec("UPDATE users SET office_id = NULL WHERE lower(username) = 'admin'");
   db.exec("DELETE FROM users WHERE lower(username) <> 'admin'");
   db.exec('DELETE FROM offices');
+  // Ce qui restait attaché aux comptes supprimés (double authentification, boîtes d'envoi, sessions…).
+  for (const { name } of db.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'").all()) {
+    if (db.prepare(`PRAGMA table_info(${name})`).all().some((column) => column.name === 'user_id')) {
+      db.prepare(`DELETE FROM ${name} WHERE user_id IS NOT NULL AND user_id NOT IN (SELECT id FROM users)`).run();
+    }
+  }
 }
 
 function isStrongPassword(password) {
@@ -8210,6 +8216,77 @@ export async function provisionHostedOffice(input) {
     return { officeId, username: email, invitationSent: true, temporaryPassword: null };
   }
   return { officeId, username: email, invitationSent: false, temporaryPassword };
+}
+
+// Générateur de démonstration (server/scripts/seed-demo.mjs) : contrôles, marqueur, cabinet et compte
+// d'administration. Tout le reste passe par l'API, avec ses contrôles et son chiffrement.
+const DEMO_SEED_ADMIN = { selfhosted: 'admin', hosted: 'direction@example.com' };
+
+/**
+ * Prépare une génération de démonstration et renvoie le compte d'administration à utiliser. Refuse :
+ * une instance sans marqueur qui contient des données (auto-hébergé) ; toute instance sans marqueur
+ * (hébergé : seule provision-office.mjs --demo crée une démo) ; --reset sans marqueur ; une démo déjà
+ * remplie sans --reset. Le mot de passe n'est renvoyé qu'à l'appelant, jamais journalisé.
+ * @param {{ reset?: boolean }} [options]
+ * @returns {Promise<{ officeId: number, username: string, password: string }>}
+ */
+export async function prepareDemoSeed({ reset = false } = {}) {
+  if (!isDemoInstance(db)) {
+    if (reset) {
+      throw new Error('--reset refusé : cette instance n\'est pas une instance de démonstration. Rien n\'a été modifié.');
+    }
+    if (deployment === 'hosted') {
+      throw new Error('Instance hébergée créée sans --demo : la génération est refusée. Rien n\'a été modifié. '
+        + 'Pour une démo, créez une nouvelle instance avec provision-office.mjs --demo.');
+    }
+    if (!isInstanceEmpty()) {
+      throw new Error('Cette base contient des données et n\'est pas une instance de démonstration : la génération est refusée. '
+        + 'Rien n\'a été modifié. Lancez le générateur sur une base vide (nouveau dossier OSTEOSOFT_DATA_DIR).');
+    }
+    markDemoInstance(db);
+  }
+  if (reset) {
+    resetDatabaseForDemoInstance();
+    db.exec('DELETE FROM invoice_number_sequences');
+    if (tableExists('patient_relations')) db.exec('DELETE FROM patient_relations');
+    sessions.revokeAll();
+  } else if (Number(db.prepare('SELECT COUNT(*) AS n FROM patients').get()?.n ?? 0) > 0) {
+    throw new Error('Cette démo contient déjà des patients. Relancez avec --reset pour la vider et la régénérer.');
+  }
+
+  const username = DEMO_SEED_ADMIN[deployment === 'hosted' ? 'hosted' : 'selfhosted'];
+  const password = generateTemporaryPassword();
+  /** @type {any} */
+  let office = db.prepare('SELECT id FROM offices ORDER BY display_order ASC, id ASC LIMIT 1').get();
+  if (!office) {
+    const officeId = await createInitialOffice({ name: 'Cabinet des Tilleuls (démo)' }, {
+      username, password, named: deployment === 'hosted', firstName: 'Direction', lastName: 'Démo', email: username
+    });
+    office = { id: officeId };
+  } else {
+    // Démo hébergée déjà créée par provision-office.mjs --demo : un compte d'administration en plus.
+    const hash = await argon2.hash(password, { type: argon2.argon2id, memoryCost: 2 ** 16, timeCost: 3, parallelism: 1 });
+    /** @type {any} */
+    const existing = db.prepare('SELECT id FROM users WHERE lower(username) = lower(?)').get(username);
+    const userId = existing
+      ? Number(existing.id)
+      : Number(db.prepare('INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)').run(username, hash, 'admin').lastInsertRowid);
+    db.prepare(`UPDATE users SET password_hash = ?, role = 'admin', profile_id = ?, is_active = 1, office_id = ?,
+                first_name = 'Direction', last_name = 'Démo', email = ? WHERE id = ?`)
+      .run(hash, SUPER_ADMIN_PROFILE_ID, Number(office.id), username, userId);
+    syncUserOffices(userId, [Number(office.id)]);
+  }
+  db.prepare('UPDATE users SET must_change_password = 0 WHERE lower(username) = lower(?)').run(username);
+  writeAuditLog(null, 'CREATE', 'demo', null, { reset });
+  return { officeId: Number(office.id), username, password };
+}
+
+/** Script de démonstration : sert l'API sur 127.0.0.1, port libre, le temps de la génération. */
+export function listenForScript() {
+  if (process.env.OSTEOSOFT_SCRIPT_MODE !== '1') throw new Error('Réservé aux scripts d\'exploitation.');
+  return new Promise((resolve) => {
+    const server = app.listen(0, '127.0.0.1', () => resolve(server));
+  });
 }
 
 app.post('/api/setup/office', setupLimiter, setupBootstrapGuard, async (req, res) => {

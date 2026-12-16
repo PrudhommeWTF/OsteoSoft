@@ -11,7 +11,7 @@ Pages) et n'a pas vocation a documenter l'implementation.
 - Interface et documents en francais.
 - Pas de tiret long dans les textes produits (virgules, parentheses, deux-points).
 - Aucune donnee patient reelle dans le depot, les tests, les captures ou les
-  journaux de CI (donnees fictives, `npm run seed:fakename`).
+  journaux de CI (donnees fictives, instance de démonstration, `npm run seed:demo`).
 - Livraison par petites PR, une par domaine, chacune deployable et reversible.
 - Avant tout changement de schema, de chiffrement ou d'authentification :
   expliquer l'impact sur une base existante et la procedure de retour arriere.
