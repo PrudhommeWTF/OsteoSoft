@@ -1157,6 +1157,38 @@ const passwordTokens = createPasswordTokens(db);
 const mfa = createMfaStore(db, { encrypt: encryptSensitiveField, decrypt: decryptSensitiveField });
 const systemMailer = createSystemMailer({ db, smtpMail, microsoft365, platformSmtp, allowInsecure: smtpAllowInsecure });
 
+// Instance de démonstration : aucun e-mail ne part, par aucune des trois voies (Microsoft 365, SMTP du
+// praticien, SMTP de la plateforme). L'envoi est simulé et journalisé, sans destinataire ni contenu.
+/** @param {'microsoft365' | 'smtp' | 'platform'} channel */
+function simulateDemoMail(channel) {
+  console.log(`[démo] E-mail simulé (${channel}) : rien n'a été envoyé.`);
+  writeAuditLog(null, 'SECURITY', 'mail', null, { event: 'demo_mail_simulated', channel });
+}
+{
+  const sendViaMicrosoft365 = microsoft365.sendMail;
+  microsoft365.sendMail = async (userId, mail, options) => {
+    if (!isDemoInstance(db)) return sendViaMicrosoft365(userId, mail, options);
+    const account = microsoft365.getAccount(userId);
+    if (!account) throw new Microsoft365Error('not_connected');
+    simulateDemoMail('microsoft365');
+    return { from: account.email ?? '' };
+  };
+  const sendViaSmtp = smtpMail.sendMail;
+  smtpMail.sendMail = async (userId, mail, options) => {
+    if (!isDemoInstance(db)) return sendViaSmtp(userId, mail, options);
+    const account = smtpMail.getAccount(userId);
+    if (!account) throw new SmtpMailError('not_configured');
+    simulateDemoMail('smtp');
+    return { from: account.email };
+  };
+  // Les deux voies ci-dessus sont déjà simulées ; reste la plateforme, appelée directement.
+  const sendSystem = systemMailer.send;
+  systemMailer.send = async (mail) => {
+    if (!isDemoInstance(db) || !platformSmtp) return sendSystem(mail);
+    simulateDemoMail('platform');
+    return 'platform';
+  };
+}
 if (deployment === 'hosted') {
   console.log(`Envoi d'e-mails de la plateforme : ${platformSmtp ? 'configuré' : 'non configuré'}`);
 }
@@ -8210,9 +8242,10 @@ export async function provisionHostedOffice(input) {
   );
   writeAuditLog(null, 'CREATE', 'office', officeId, { provisioned: true, demo: isDemoInstance(db) });
   // Envoi d'e-mails configuré : invitation (lien de 72 heures) ; sinon mot de passe temporaire affiché.
+  // En démo, aucun e-mail ne part (envoi simulé) : le mot de passe temporaire est toujours affiché.
   /** @type {any} */
   const admin = db.prepare('SELECT id FROM users WHERE lower(username) = lower(?)').get(email);
-  if (admin && await sendInvitation(Number(admin.id), null)) {
+  if (admin && !isDemoInstance(db) && await sendInvitation(Number(admin.id), null)) {
     return { officeId, username: email, invitationSent: true, temporaryPassword: null };
   }
   return { officeId, username: email, invitationSent: false, temporaryPassword };
