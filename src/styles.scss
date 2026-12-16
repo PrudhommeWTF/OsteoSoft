@@ -5,8 +5,14 @@
 
 @import '@fortawesome/fontawesome-free/css/all.min.css';
 
+html.demo-instance {
+  --demo-banner-height: 32px;
+}
+
 /* ─── Design tokens — Clinique theme ───────────────────────────────────────── */
 html {
+  /* Hauteur du bandeau « Instance de démonstration » (0 hors démo), déduite des écrans pleine hauteur. */
+  --demo-banner-height: 0px;
   /* Light mode (default) */
   --bg: #f5f7fa;
   --surface: #ffffff;

@@ -4,7 +4,7 @@
 
 /* ── Screen wrapper ── */
 .setup-screen {
-  min-height: 100dvh;
+  min-height: calc(100dvh - var(--demo-banner-height));
   padding: 24px;
   background: var(--bg);
   display: flex;
