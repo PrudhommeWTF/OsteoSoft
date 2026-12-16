@@ -11445,9 +11445,42 @@ app.get('/api/people/search', authMiddleware, requirePermission('create-patient-
   return res.json({ contacts });
 });
 
+/**
+ * Patients visibles par une personne, en condition SQL sur la table patients : tous pour le super
+ * administrateur global, aucun sans cabinet autorisé, sinon ceux de ses cabinets et les patients
+ * anciens rattachés à aucun cabinet (même règle que canUserAccessPatient).
+ * @param {any} access
+ * @returns {{ clause: string, params: number[] }}
+ */
+function accessiblePatientsCondition(access) {
+  if (isApplicationSuperAdmin(access)) {
+    return { clause: '1 = 1', params: [] };
+  }
+  const officeIds = getAccessibleBillingOfficeIds(access);
+  if (officeIds.length === 0) {
+    return { clause: '0 = 1', params: [] };
+  }
+  const placeholders = officeIds.map(() => '?').join(', ');
+  return {
+    clause: `(
+      id IN (SELECT DISTINCT patient_id FROM consultations WHERE office_id IN (${placeholders}))
+      OR id IN (SELECT DISTINCT patient_id FROM appointments WHERE office_id IN (${placeholders}))
+      OR office_id IN (${placeholders})
+      OR (
+        office_id IS NULL
+        AND NOT EXISTS (SELECT 1 FROM consultations WHERE patient_id = patients.id AND office_id IS NOT NULL)
+        AND NOT EXISTS (SELECT 1 FROM appointments WHERE patient_id = patients.id AND office_id IS NOT NULL)
+      )
+    )`,
+    params: [...officeIds, ...officeIds, ...officeIds]
+  };
+}
+
 app.get('/api/patients/referrals', authMiddleware, requirePermission('create-patient-record'), (req, res) => {
   const query = String(req.query.search ?? '').trim().toLowerCase();
-  const rows = db.prepare('SELECT cipher_medical_notes FROM patients WHERE is_deleted = 0').all();
+  // Les suggestions viennent des fiches : seulement celles que la personne a le droit de voir.
+  const visible = accessiblePatientsCondition(req.userAccess);
+  const rows = db.prepare(`SELECT cipher_medical_notes FROM patients WHERE is_deleted = 0 AND ${visible.clause}`).all(...visible.params);
 
   const unique = new Set();
   const referrals = [];
@@ -11961,8 +11994,8 @@ app.get('/api/patients', authSessionOrToken, requireAnyPermission(['read-patient
 
   const activityCountByPatientId = new Map();
   // For non-admin users, tracks exactly which patient IDs are visible.
-  // null means admin — all patients may be shown.
-  let visiblePatientIds = null;
+  // null means admin — all patients may be shown. No accessible office means an empty set: nothing.
+  let visiblePatientIds = scopedOfficeIds === null ? null : new Set();
 
   if (scopedOfficeIds === null) {
     const rows = db
@@ -11982,7 +12015,6 @@ app.get('/api/patients', authSessionOrToken, requireAnyPermission(['read-patient
       }
     }
   } else if (scopedOfficeIds.length > 0) {
-    visiblePatientIds = new Set();
     const placeholders = scopedOfficeIds.map(() => '?').join(', ');
 
     // Count activity (appointments + consultations + patients.office_id) per
@@ -12111,31 +12143,10 @@ app.get('/api/patients/locations', authMiddleware, requirePermission('search-pat
   const requestedLimit = Number(req.query.limit ?? 100);
   const limit = Number.isFinite(requestedLimit) ? Math.max(1, Math.min(5000, Math.floor(requestedLimit))) : 100;
 
-  const isAdmin = req.userAccess?.role === 'admin' || req.userAccess?.profileId === SUPER_ADMIN_PROFILE_ID;
-  const accessibleOfficeIds = isAdmin ? null : getAccessibleBillingOfficeIds(req.userAccess);
-
-  let rows;
-  if (isAdmin || !accessibleOfficeIds || accessibleOfficeIds.length === 0) {
-    rows = db.prepare('SELECT cipher_medical_notes FROM patients WHERE is_deleted = 0').all();
-  } else {
-    const placeholders = accessibleOfficeIds.map(() => '?').join(', ');
-    rows = db
-      .prepare(
-        `SELECT cipher_medical_notes FROM patients
-         WHERE is_deleted = 0
-           AND (
-             id IN (SELECT DISTINCT patient_id FROM consultations WHERE office_id IN (${placeholders}))
-             OR id IN (SELECT DISTINCT patient_id FROM appointments  WHERE office_id IN (${placeholders}))
-             OR office_id IN (${placeholders})
-             OR (
-               office_id IS NULL
-               AND NOT EXISTS (SELECT 1 FROM consultations WHERE patient_id = patients.id AND office_id IS NOT NULL)
-               AND NOT EXISTS (SELECT 1 FROM appointments  WHERE patient_id = patients.id AND office_id IS NOT NULL)
-             )
-           )`
-      )
-      .all(...accessibleOfficeIds, ...accessibleOfficeIds, ...accessibleOfficeIds);
-  }
+  const visible = accessiblePatientsCondition(req.userAccess);
+  const rows = db
+    .prepare(`SELECT cipher_medical_notes FROM patients WHERE is_deleted = 0 AND ${visible.clause}`)
+    .all(...visible.params);
 
   const seen = new Set();
   const locations = [];
@@ -12185,37 +12196,11 @@ app.get('/api/patients/locations', authMiddleware, requirePermission('search-pat
 });
 
 app.get('/api/patients/count', authMiddleware, requirePermission('read-patient-list'), (req, res) => {
-  const isAdmin = req.userAccess?.role === 'admin' || req.userAccess?.profileId === SUPER_ADMIN_PROFILE_ID;
-
-  let count;
-  if (isAdmin) {
-    const row = db.prepare('SELECT COUNT(*) AS cnt FROM patients WHERE is_deleted = 0').get();
-    count = Number(row?.cnt ?? 0);
-  } else {
-    const accessibleOfficeIds = getAccessibleBillingOfficeIds(req.userAccess);
-    if (accessibleOfficeIds.length === 0) {
-      count = 0;
-    } else {
-      const placeholders = accessibleOfficeIds.map(() => '?').join(', ');
-      const row = db
-        .prepare(
-          `SELECT COUNT(DISTINCT id) AS cnt FROM patients
-           WHERE is_deleted = 0
-             AND (
-               id IN (SELECT DISTINCT patient_id FROM consultations WHERE office_id IN (${placeholders}))
-               OR id IN (SELECT DISTINCT patient_id FROM appointments  WHERE office_id IN (${placeholders}))
-               OR office_id IN (${placeholders})
-               OR (
-                 office_id IS NULL
-                 AND NOT EXISTS (SELECT 1 FROM consultations WHERE patient_id = patients.id AND office_id IS NOT NULL)
-                 AND NOT EXISTS (SELECT 1 FROM appointments  WHERE patient_id = patients.id AND office_id IS NOT NULL)
-               )
-             )`
-        )
-        .get(...accessibleOfficeIds, ...accessibleOfficeIds, ...accessibleOfficeIds);
-      count = Number(row?.cnt ?? 0);
-    }
-  }
+  const visible = accessiblePatientsCondition(req.userAccess);
+  const row = db
+    .prepare(`SELECT COUNT(*) AS cnt FROM patients WHERE is_deleted = 0 AND ${visible.clause}`)
+    .get(...visible.params);
+  const count = Number(row?.cnt ?? 0);
 
   return res.json({ count });
 });
