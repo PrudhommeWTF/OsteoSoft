@@ -122,13 +122,24 @@ export function billingPaymentMethodMatchesDepositType(/** @type {any} */ rawMet
   return method.includes('espece') || method.includes('cash') || method.includes('liquide');
 }
 
+/**
+ * « AAAA-MM-JJ » est un jour du calendrier du cabinet, pas minuit UTC : new Date('2027-01-01')
+ * tomberait la veille au soir à l'ouest de Greenwich (Antilles).
+ * @param {any} rawValue
+ */
+function parseCalendarDate(rawValue) {
+  const value = String(rawValue ?? '').trim();
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  return match ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])) : new Date(value);
+}
+
 export function buildBillingDateRange(/** @type {any} */ fromRaw, /** @type {any} */ toRaw) {
   const now = new Date();
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
   const monthEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0, 23, 59, 59, 999);
 
-  const parsedFrom = new Date(String(fromRaw ?? '').trim());
-  const parsedTo = new Date(String(toRaw ?? '').trim());
+  const parsedFrom = parseCalendarDate(fromRaw);
+  const parsedTo = parseCalendarDate(toRaw);
 
   const from = Number.isNaN(parsedFrom.getTime()) ? monthStart : parsedFrom;
   const to = Number.isNaN(parsedTo.getTime()) ? monthEnd : parsedTo;

@@ -142,8 +142,11 @@ import {
   normalizeOfficePaymentMethodsPayload,
   normalizeOfficeIds
 } from './lib/office-settings.mjs';
+import { applyOfficeTimeZone, localDateKey } from './lib/time-zone.mjs';
 
 dotenv.config();
+// Avant toute date : les dates de facturation se comptent à l'heure du cabinet.
+const OFFICE_TIME_ZONE = applyOfficeTimeZone();
 
 const { createRequire } = await import('node:module');
 const requireJson = createRequire(import.meta.url);
@@ -15573,7 +15576,7 @@ app.get('/api/billing/alerts/export', authMiddleware, requirePermission('export-
     unassignedOwnerCount: unassignedOwnerOperations.length
   });
 
-  const datePart = new Date().toISOString().slice(0, 10);
+  const datePart = localDateKey(new Date());
   if (format === 'json') {
     const fileName = `billing-alerts-${datePart}.json`;
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
@@ -16719,7 +16722,7 @@ app.get('/api/billing/export', authMiddleware, requirePermission('export-billing
     ownerUserId: Number.isInteger(ownerUserId) && ownerUserId > 0 ? ownerUserId : null
   });
 
-  const datePart = new Date().toISOString().slice(0, 10);
+  const datePart = localDateKey(new Date());
   if (format === 'json') {
     const fileName = `comptabilite-${mode}-${datePart}.json`;
     const officeNameById = new Map((payload.offices ?? []).map((office) => [Number(office.id), String(office.name ?? '').trim()]));
@@ -16816,11 +16819,11 @@ app.get('/api/billing/recettes', authMiddleware, requirePermission('read-billing
     });
   }
 
-  const datePart = new Date().toISOString().slice(0, 10);
+  const datePart = localDateKey(new Date());
   const fileName = `livre-recettes-${datePart}.csv`;
   const header = ['Date encaissement', 'Client', 'Numero facture', 'Mode de reglement', 'Montant', 'Devise'];
   const rows = journal.entries.map((entry) => [
-    String(entry.paidAt ?? '').slice(0, 10),
+    localDateKey(String(entry.paidAt ?? '')),
     entry.patientName,
     entry.invoiceNumber,
     entry.paymentMethod,
@@ -16944,7 +16947,7 @@ if (process.env.OSTEOSOFT_SCRIPT_MODE !== '1') {
       process.exit(1);
     }
     // eslint-disable-next-line no-console
-    console.log(`Secure SQLite API ready on http://localhost:${port}`);
+    console.log(`Secure SQLite API ready on http://localhost:${port} (fuseau des dates : ${OFFICE_TIME_ZONE})`);
   });
 
   // Les dossiers patients ne sont PLUS anonymises automatiquement : l'anonymisation
