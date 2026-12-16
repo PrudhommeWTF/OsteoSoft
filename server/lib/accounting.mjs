@@ -190,10 +190,9 @@ export function createAccountingService(db, { decryptSensitiveField, getBillingO
 
     for (const row of invoices) {
       const operationId = `invoice:${Number(row.id)}`;
+      // Une facture émise ne se supprime pas : une ancienne « suppression » groupée (is_deleted) ne la
+      // retire plus des recettes, qui concordent ainsi avec le livre des recettes. Seule l'annulation compte.
       const meta = metaByKey.get(operationId);
-      if (meta?.isDeleted) {
-        continue;
-      }
 
       const officeId = row.office_id != null ? Number(row.office_id) : null;
       if (Array.isArray(filterOfficeIds) && (officeId == null || !filterOfficeIds.includes(officeId))) {

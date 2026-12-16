@@ -15698,6 +15698,10 @@ app.post('/api/billing/invoices', authMiddleware, requirePermission('invoice-con
   if (!Number.isFinite(amountCents) || amountCents < 0) {
     return res.status(400).json({ message: 'Montant invalide' });
   }
+  const overpayment = describeOverpayment(payments, amountCents);
+  if (overpayment) {
+    return res.status(400).json({ message: overpayment });
+  }
 
   const patient = db.prepare('SELECT id FROM patients WHERE id = ? AND is_deleted = 0').get(patientId);
   if (!patient) {
@@ -15848,6 +15852,17 @@ app.delete('/api/billing/invoices/:id', authMiddleware, requirePermission('cance
   return res.json({ ok: true });
 });
 
+// L'application ne gère pas de trop-perçu (ni avoir, ni solde patient) : un total réglé supérieur au
+// montant de la facture est une faute de frappe, qui gonflerait le livre des recettes.
+function describeOverpayment(/** @type {{ amountCents: number }[]} */ payments, /** @type {number} */ invoiceAmountCents) {
+  const paidCents = payments.reduce((sum, payment) => sum + Number(payment.amountCents ?? 0), 0);
+  if (paidCents <= invoiceAmountCents) {
+    return null;
+  }
+  const euros = (/** @type {number} */ cents) => `${(cents / 100).toFixed(2).replace('.', ',')} €`;
+  return `Le total réglé (${euros(paidCents)}) dépasse le montant de la facture (${euros(invoiceAmountCents)}). Vérifiez les montants saisis.`;
+}
+
 const CANCELLED_INVOICE_PAYMENT_MESSAGE = 'Facture annulée : elle ne peut plus recevoir de règlement.';
 
 app.put('/api/billing/invoices/:id/payments', authMiddleware, requirePermission('mark-payment'), (req, res) => {
@@ -15904,6 +15919,10 @@ app.put('/api/billing/invoices/:id/payments', authMiddleware, requirePermission(
   );
   if (payments.some((payment) => inferPaymentMethodSystemKey(payment.paymentMethod) === 'cheque' && (!String(payment.bankName ?? '').trim() || !String(payment.chequeNumber ?? '').trim()))) {
     return res.status(400).json({ message: 'La banque et le numero de chèque sont obligatoires pour un paiement par chèque.' });
+  }
+  const overpayment = describeOverpayment(payments, Number(invoice.amount_cents ?? 0));
+  if (overpayment) {
+    return res.status(400).json({ message: overpayment });
   }
 
   const replacePayments = db.transaction(() => {
@@ -16664,17 +16683,14 @@ app.patch('/api/billing/operations/bulk', authMiddleware, requirePermission('mar
   const retrocessionPercent = req.body?.retrocessionPercent == null ? undefined : Number(req.body.retrocessionPercent);
   const retrocessionRecipient = req.body?.retrocessionRecipient == null ? undefined : String(req.body.retrocessionRecipient ?? '').trim();
   const shouldDelete = req.body?.delete === true;
+  // Une facture émise ne se supprime pas (obligation comptable) : la voie légale est l'annulation.
+  if (shouldDelete && parsed.some((item) => item.sourceType === 'invoice')) {
+    return res.status(400).json({ message: 'Une facture émise ne peut pas être supprimée : annulez-la depuis la fiche du patient. Décochez les factures pour supprimer les autres opérations.' });
+  }
 
-  const upsertMeta = db.prepare(
-    `INSERT INTO accounting_operation_meta (source_type, source_id, owner_user_id, retrocession_percent, retrocession_recipient, is_deleted, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
-     ON CONFLICT(source_type, source_id)
-     DO UPDATE SET
-       owner_user_id = COALESCE(excluded.owner_user_id, accounting_operation_meta.owner_user_id),
-       retrocession_percent = excluded.retrocession_percent,
-       retrocession_recipient = excluded.retrocession_recipient,
-       is_deleted = excluded.is_deleted,
-       updated_at = CURRENT_TIMESTAMP`
+  // Les réglages d'une facture vivent dans accounting_operation_meta : la ligne est créée au besoin.
+  const ensureInvoiceMeta = db.prepare(
+    `INSERT OR IGNORE INTO accounting_operation_meta (source_type, source_id) VALUES ('invoice', ?)`
   );
 
   const tx = db.transaction(() => {
@@ -16700,19 +16716,7 @@ app.patch('/api/billing/operations/bulk', authMiddleware, requirePermission('mar
         throw new Error('Cabinet inaccessible');
       }
 
-      if (item.sourceType === 'invoice') {
-        upsertMeta.run(
-          item.sourceType,
-          item.sourceId,
-          Number.isInteger(ownerUserId) && ownerUserId > 0 ? ownerUserId : null,
-          Number.isFinite(retrocessionPercent) ? retrocessionPercent : 0,
-          retrocessionRecipient ?? '',
-          shouldDelete ? 1 : 0
-        );
-        continue;
-      }
-
-      const tableName = item.sourceType === 'expense' ? 'accounting_expenses' : 'accounting_deposits';
+      // Seuls les champs envoyés changent : changer le propriétaire ne remet pas la rétrocession à zéro.
       const updates = [];
       const params = [];
 
@@ -16736,6 +16740,14 @@ app.patch('/api/billing/operations/bulk', authMiddleware, requirePermission('mar
         continue;
       }
 
+      if (item.sourceType === 'invoice') {
+        ensureInvoiceMeta.run(item.sourceId);
+        updates.push('updated_at = CURRENT_TIMESTAMP');
+        params.push(item.sourceId);
+        db.prepare(`UPDATE accounting_operation_meta SET ${updates.join(', ')} WHERE source_type = 'invoice' AND source_id = ?`).run(...params);
+        continue;
+      }
+      const tableName = item.sourceType === 'expense' ? 'accounting_expenses' : 'accounting_deposits';
       params.push(item.sourceId);
       db.prepare(`UPDATE ${tableName} SET ${updates.join(', ')} WHERE id = ?`).run(...params);
     }

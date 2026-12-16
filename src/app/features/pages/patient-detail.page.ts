@@ -1,3 +1,4 @@
+import { apiErrorMessage } from '../../core/system-update.service';
 import {
   ChangeDetectionStrategy,
   ChangeDetectorRef,
@@ -2429,8 +2430,8 @@ export class PatientDetailPage implements OnInit, OnDestroy {
       }
 
       this.isConsultationBillingModalOpen.set(false);
-    } catch {
-      this.documentActionError.set('Impossible de générer la facture PDF pour cette consultation.');
+    } catch (error) {
+      this.documentActionError.set(apiErrorMessage(error, 'Impossible de générer la facture PDF pour cette consultation.'));
     } finally {
       this.isGeneratingConsultationInvoice.set(false);
     }
@@ -2709,8 +2710,8 @@ export class PatientDetailPage implements OnInit, OnDestroy {
       }
 
       this.closeConsultationPaymentEditModal();
-    } catch {
-      this.documentActionError.set('Impossible de mettre à jour le paiement pour le moment.');
+    } catch (error) {
+      this.documentActionError.set(apiErrorMessage(error, 'Impossible de mettre à jour le paiement pour le moment.'));
     } finally {
       this.isSavingConsultationPayment.set(false);
     }
@@ -2758,8 +2759,8 @@ export class PatientDetailPage implements OnInit, OnDestroy {
           paymentStatus: this.computeConsultationPaymentStatus(billing.totalAmount, nextPayments)
         });
       }
-    } catch {
-      this.documentActionError.set('Impossible de supprimer le paiement pour le moment.');
+    } catch (error) {
+      this.documentActionError.set(apiErrorMessage(error, 'Impossible de supprimer le paiement pour le moment.'));
     } finally {
       this.isSavingConsultationPayment.set(false);
     }
