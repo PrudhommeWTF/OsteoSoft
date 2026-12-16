@@ -41,7 +41,7 @@ import {
   loadServerConfig,
   assertConfigUsable
 } from './lib/config.mjs';
-import { BACKUP_MANIFEST_FORMAT, BACKUP_WHOLE_TABLES, createBackupService, encryptBackupArchive, decryptBackupArchive, isEncryptedBackupArchive } from './lib/backup.mjs';
+import { BACKUP_MANIFEST_FORMAT, BACKUP_WHOLE_TABLES, createBackupService, isPartialBackup, encryptBackupArchive, decryptBackupArchive, isEncryptedBackupArchive } from './lib/backup.mjs';
 import { rekeyBackupData, isBackupFromAnotherKey } from './lib/backup-rekey.mjs';
 import { createWebOsteoImport } from './lib/webosteo-import.mjs';
 import { createWebosteoReconciliation } from './lib/webosteo-reconciliation.mjs';
@@ -2320,7 +2320,39 @@ function createLocalCalendarFromOffice(officeId, officeName) {
   ).run(trimmedName, `Agenda du cabinet ${trimmedName}`, getCalendarColorByIndex(displayOrder - 1), officeId, displayOrder);
 }
 
+// Ce qu'un cabinet contient encore et qui empêche de le supprimer. Renvoie le message à afficher, ou null.
+const OFFICE_DELETION_BLOCKERS = [
+  ['patients', 'patient', 'patients'],
+  ['consultations', 'consultation', 'consultations'],
+  ['appointments', 'rendez-vous', 'rendez-vous'],
+  ['invoices', 'facture', 'factures'],
+  ['patient_documents', 'document', 'documents'],
+  ['accounting_expenses', 'dépense', 'dépenses'],
+  ['accounting_deposits', 'remise en banque', 'remises en banque'],
+  ['patient_payment_credits', 'crédit patient', 'crédits patients'],
+  ['directory_contacts', 'contact du répertoire', 'contacts du répertoire']
+];
+/** @param {number} officeId @returns {string | null} */
+function describeOfficeDeletionBlockers(officeId) {
+  if (Number(db.prepare('SELECT COUNT(*) AS n FROM offices').get()?.n ?? 0) <= 1) {
+    return 'C\'est le seul cabinet de l\'installation : il ne peut pas être supprimé. Pour changer son nom ou ses réglages, modifiez-le.';
+  }
+  const found = [];
+  for (const [table, one, many] of OFFICE_DELETION_BLOCKERS) {
+    if (!tableExists(table)) continue;
+    const count = Number(db.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE office_id = ?`).get(officeId)?.n ?? 0);
+    if (count > 0) found.push(`${count} ${count > 1 ? many : one}`);
+  }
+  if (found.length === 0) return null;
+  return `Ce cabinet ne peut pas être supprimé : il contient encore ${found.join(', ')}. `
+    + 'Les dossiers patients, consultations et factures doivent être conservés : un cabinet qui a servi reste en place, '
+    + 'vous pouvez le renommer. Seul un cabinet vide (par exemple créé par erreur) peut être supprimé ; '
+    + 's\'il ne contient que des contacts, supprimez-les d\'abord du répertoire.';
+}
+
 function clearBusinessDataForInitialSetup() {
+  // Dernier garde-fou, pour tous les appelants : jamais sur une base qui contient des dossiers.
+  if (!isInstanceEmpty()) return;
   db.exec('DELETE FROM patient_documents');
   db.exec('DELETE FROM appointments');
   db.exec('DELETE FROM consultations');
@@ -4292,9 +4324,9 @@ async function ensureSeedData() {
   ).run(superAdminProfileId, 'admin');
 
 
-  const officeCount = Number(db.prepare('SELECT COUNT(*) as count FROM offices').get()?.count ?? 0);
-  if (officeCount === 0) {
-    // Keep first-run setup deterministic: no business entities until the first office is configured or restored.
+  // Premier démarrage : aucune donnée métier avant le premier cabinet. « Aucun cabinet » ne suffit
+  // jamais : une base qui contient des dossiers n'est pas vidée.
+  if (isInstanceEmpty()) {
     clearBusinessDataForInitialSetup();
   }
 }
@@ -6182,6 +6214,13 @@ app.delete('/api/offices/:id', authMiddleware, requirePermission('delete-office'
       return res.status(404).json({ message: 'Cabinet introuvable' });
     }
 
+    // Supprimer un cabinet détache ses données (elles deviendraient visibles par tous) ou les efface
+    // (répertoire) : refusé tant qu'il en a, et toujours pour le dernier cabinet.
+    const blocking = describeOfficeDeletionBlockers(officeId);
+    if (blocking) {
+      return res.status(409).json({ message: blocking });
+    }
+
     db.transaction(() => {
       db.prepare('DELETE FROM service_types WHERE office_id = ?').run(officeId);
       db.prepare('DELETE FROM payment_methods WHERE office_id = ?').run(officeId);
@@ -7374,10 +7413,31 @@ app.post('/api/data-management/import', heavyOperationLimiter, authMiddleware, r
 
     const errors = [];
     let importedPatients = 0;
+    let existingPatients = 0;
     let importedContacts = 0;
+    let existingContacts = 0;
     let importedConsultations = 0;
     let skippedRows = 0;
     const importedPatientIdByKey = new Map();
+    // Patients déjà dans le cabinet, par nom et date de naissance : un second import du même fichier
+    // ne les recrée pas, et ses consultations se rattachent à eux.
+    /** @type {Map<string, number>} */
+    const existingPatientIdByKey = new Map();
+    for (const patientRow of db
+      .prepare('SELECT id, cipher_full_name, cipher_medical_notes, birth_date FROM patients WHERE is_deleted = 0 AND office_id = ?')
+      .all(payload.officeId)) {
+      const fullName = decryptSensitiveField(patientRow.cipher_full_name);
+      if (!fullName.trim()) {
+        continue;
+      }
+      let storedNotes = {};
+      try { storedNotes = JSON.parse(decryptSensitiveField(patientRow.cipher_medical_notes)) ?? {}; } catch { storedNotes = {}; }
+      const { lastName, firstName } = splitPatientName(fullName, storedNotes);
+      const key = buildDataImportPatientKey(lastName, firstName, String(patientRow.birth_date ?? ''));
+      if (!existingPatientIdByKey.has(key)) {
+        existingPatientIdByKey.set(key, Number(patientRow.id));
+      }
+    }
 
     for (let index = 0; index < patientRows.length; index += 1) {
       const row = patientRows[index];
@@ -7450,6 +7510,12 @@ app.post('/api/data-management/import', heavyOperationLimiter, authMiddleware, r
         const landlinePhone = patient.landlinePhone.trim();
         const mainPhone = mobilePhone || landlinePhone || 'Non renseigne';
 
+        const patientKey = buildDataImportPatientKey(lastName, firstName, patient.birthDate.trim());
+        if (existingPatientIdByKey.has(patientKey) || importedPatientIdByKey.has(patientKey)) {
+          existingPatients += 1;
+          continue;
+        }
+
         const normalizedRelatedPeople = formatRelatedPeople(parseRelatedPeople(patient.relatedPeople));
 
         const medicalRecord = {
@@ -7503,10 +7569,7 @@ app.post('/api/data-management/import', heavyOperationLimiter, authMiddleware, r
             payload.officeId
           );
 
-        importedPatientIdByKey.set(
-          buildDataImportPatientKey(lastName, firstName, birthDate || ''),
-          Number(inserted.lastInsertRowid)
-        );
+        importedPatientIdByKey.set(patientKey, Number(inserted.lastInsertRowid));
 
         storeAntecedentTypes(extractAntecedentCategories(patient.medicalHistory));
         replacePatientAntecedents(Number(inserted.lastInsertRowid), patient.medicalHistory);
@@ -7519,31 +7582,7 @@ app.post('/api/data-management/import', heavyOperationLimiter, authMiddleware, r
     }
 
     patientRelations.linkTextEntries({ patientIds: [...importedPatientIdByKey.values()] });
-    const consultationPatientLookup = new Map(importedPatientIdByKey);
-    if (consultationRows.length > 0) {
-      const patientRowsForOffice = db
-        .prepare(
-          `SELECT id, cipher_full_name, cipher_medical_notes, birth_date
-           FROM patients
-           WHERE is_deleted = 0
-             AND office_id = ?`
-        )
-        .all(payload.officeId);
-
-      for (const patientRow of patientRowsForOffice) {
-        const fullName = decryptSensitiveField(patientRow.cipher_full_name);
-        if (!fullName.trim()) {
-          continue;
-        }
-        let storedNotes = {};
-        try { storedNotes = JSON.parse(decryptSensitiveField(patientRow.cipher_medical_notes)) ?? {}; } catch { storedNotes = {}; }
-        const { lastName, firstName } = splitPatientName(fullName, storedNotes);
-        const key = buildDataImportPatientKey(lastName, firstName, String(patientRow.birth_date ?? ''));
-        if (!consultationPatientLookup.has(key)) {
-          consultationPatientLookup.set(key, Number(patientRow.id));
-        }
-      }
-    }
+    const consultationPatientLookup = new Map([...existingPatientIdByKey, ...importedPatientIdByKey]);
 
     const findExistingConsultationCsv = db.prepare(
       'SELECT id FROM consultations WHERE patient_id = ? AND started_at = ? AND office_id = ?'
@@ -7672,6 +7711,18 @@ app.post('/api/data-management/import', heavyOperationLimiter, authMiddleware, r
 
       const kindRaw = getDataImportFieldValue(row, ['kind', 'type']).toLowerCase();
       const kind = kindRaw === 'company' || kindRaw === 'societe' ? 'company' : 'person';
+      const email = getDataImportFieldValue(row, ['email']).slice(0, 160);
+
+      // Même contact déjà dans le répertoire du cabinet (un second import du même fichier) : pas recréé.
+      const alreadyPresent = db.prepare(
+        `SELECT id FROM directory_contacts
+         WHERE office_id = ? AND lower(first_name) = lower(?) AND lower(last_name) = lower(?)
+           AND lower(organization) = lower(?) AND lower(email) = lower(?) LIMIT 1`
+      ).get(payload.officeId, firstName.slice(0, 120), lastName.slice(0, 120), organization.slice(0, 200), email);
+      if (alreadyPresent) {
+        existingContacts += 1;
+        continue;
+      }
 
       try {
         db
@@ -7690,7 +7741,7 @@ app.post('/api/data-management/import', heavyOperationLimiter, authMiddleware, r
             lastName.slice(0, 120),
             organization.slice(0, 200),
             getDataImportFieldValue(row, ['role', 'fonction']).slice(0, 120),
-            getDataImportFieldValue(row, ['email']).slice(0, 160),
+            email,
             getDataImportFieldValue(row, ['mobilePhone', 'telephonePortable', 'portable']).slice(0, 50),
             getDataImportFieldValue(row, ['landlinePhone', 'telephoneFixe', 'fixe']).slice(0, 50),
             getDataImportFieldValue(row, ['address1', 'adresse1']).slice(0, 200),
@@ -7713,7 +7764,9 @@ app.post('/api/data-management/import', heavyOperationLimiter, authMiddleware, r
       dataset: payload.dataset,
       format: payload.format,
       importedPatients,
+      existingPatients,
       importedContacts,
+      existingContacts,
       importedConsultations,
       skippedRows,
       errorCount: errors.length
@@ -7721,7 +7774,9 @@ app.post('/api/data-management/import', heavyOperationLimiter, authMiddleware, r
 
     return res.json({
       importedPatients,
+      existingPatients,
       importedContacts,
+      existingContacts,
       importedConsultations,
       skippedRows,
       errorCount: errors.length,
@@ -7928,13 +7983,15 @@ async function readBackupArchive(buffer, passphrase) {
  * seule transaction : au moindre échec, la base reste exactement dans son état d'avant.
  *
  * @param {unknown} rawPayload { manifest?, meta?, data }
- * @param {{ sourceKeyBase64?: string | null, refuseForeignKey?: boolean, beforeWrite?: () => void }} [options]
+ * Une sauvegarde sans clé embarquée qui ne se déchiffre pas avec la clé de l'instance est toujours
+ * refusée, quel que soit le chemin : ses données resteraient illisibles ici.
+ *
+ * @param {{ sourceKeyBase64?: string | null, beforeWrite?: () => void }} [options]
  *   sourceKeyBase64 : clé embarquée dans la sauvegarde, s'il y en a une ;
- *   refuseForeignKey : refuser une sauvegarde sans clé qui ne se déchiffre pas avec la clé de l'instance ;
  *   beforeWrite : dernier contrôle, juste avant d'écrire (sans attente entre les deux).
  * @returns {Promise<{ tempPasswords: Array<{ userId: number, username: string, tempPassword: string }>, rekeyed: boolean }>}
  */
-async function restoreBackupPayload(rawPayload, { sourceKeyBase64 = null, refuseForeignKey = false, beforeWrite } = {}) {
+async function restoreBackupPayload(rawPayload, { sourceKeyBase64 = null, beforeWrite } = {}) {
   const parsed = dataRestoreSchema.safeParse(rawPayload);
   if (!parsed.success) {
     throw new BackupRestoreError(400, 'Fichier de sauvegarde invalide');
@@ -7949,6 +8006,14 @@ async function restoreBackupPayload(rawPayload, { sourceKeyBase64 = null, refuse
   } catch (error) {
     throw new BackupRestoreError(400, error instanceof Error ? error.message : 'Sauvegarde invalide');
   }
+  // Une sauvegarde d'un seul cabinet remplacerait toute la base et effacerait les autres cabinets et
+  // les réglages : elle ne se restaure que sur une installation encore vide.
+  if (isPartialBackup(rawPayload) && !isInstanceEmpty()) {
+    throw new BackupRestoreError(409,
+      'Cette sauvegarde ne contient qu\'une partie des cabinets (elle a été faite par l\'administrateur d\'un cabinet). '
+      + 'La restaurer remplacerait toute la base et effacerait les autres cabinets : rien n\'a été modifié. '
+      + 'Restaurez une sauvegarde complète, faite par un super administrateur.');
+  }
   /** @type {any} */
   let backup = { data: parsed.data.data };
   let rekeyed = false;
@@ -7960,7 +8025,7 @@ async function restoreBackupPayload(rawPayload, { sourceKeyBase64 = null, refuse
     if (sourceKey && !sourceKey.equals(dataKey)) {
       backup = { data: rekeyBackupData(backup.data, sourceKey, dataKey) };
       rekeyed = true;
-    } else if (refuseForeignKey && !sourceKey && isBackupFromAnotherKey(backup.data, dataKey)) {
+    } else if (!sourceKey && isBackupFromAnotherKey(backup.data, dataKey)) {
       throw new BackupRestoreError(409,
         'Cette sauvegarde .zip a été faite sur une autre installation : elle ne contient pas sa clé de chiffrement, '
         + 'et les données resteraient illisibles ici. Utilisez la sauvegarde chiffrée (.osteobackup) de cette installation, '
@@ -8268,7 +8333,6 @@ app.post('/api/setup/restore', setupLimiter, setupBootstrapGuard, async (req, re
     const { payload, embeddedKey, encrypted } = await readBackupArchive(archive, String(req.body?.passphrase ?? ''));
     const { tempPasswords, rekeyed } = await restoreBackupPayload(payload, {
       sourceKeyBase64: embeddedKey,
-      refuseForeignKey: true,
       // Dernier contrôle juste avant d'écrire : deux restaurations simultanées ne passent pas toutes les deux.
       beforeWrite: () => {
         if (!isInstanceEmpty()) throw new BackupRestoreError(403, INSTANCE_NOT_EMPTY_MESSAGE);
@@ -8316,7 +8380,6 @@ export async function importBackupArchive(buffer, passphrase, confirm) {
   if (!(await confirm(summary))) return { imported: false };
   const { tempPasswords, rekeyed } = await restoreBackupPayload(payload, {
     sourceKeyBase64: embeddedKey,
-    refuseForeignKey: true,
     beforeWrite: () => {
       if (!isInstanceEmpty()) throw new BackupRestoreError(403, 'L\'instance n\'est plus vide : rien n\'a été modifié.');
     }
@@ -8359,10 +8422,11 @@ app.post('/api/data-management/restore', heavyOperationLimiter, authMiddleware, 
   }
 
   try {
-    const { tempPasswords } = await restoreBackupPayload(req.body);
+    const { tempPasswords, rekeyed } = await restoreBackupPayload(req.body);
     // Tous les mots de passe sont remplacés : les sessions sont fermées, sauf celle qui
     // restaure (elle affiche ensuite les mots de passe temporaires).
     sessions.revokeAll(req.user.sid);
+    writeAuditLog(req.user.sub, 'RESTORE', 'data-management', null, { encrypted: false, rekeyed });
     return res.status(200).json({ tempPasswords });
   } catch (error) {
     const statusCode = error instanceof BackupRestoreError ? error.statusCode : 400;

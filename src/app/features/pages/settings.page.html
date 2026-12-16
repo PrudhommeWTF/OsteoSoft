@@ -679,7 +679,7 @@
                   <div class="mt-3 border rounded p-3 bg-light-subtle">
                     <p class="mb-2 fw-semibold">Résultat de l'import</p>
                     <div class="small text-secondary mb-2">
-                      Patients importés&nbsp;: {{ result.importedPatients }} — Consultations importées&nbsp;: {{ result.importedConsultations }} — Contacts importés&nbsp;: {{ result.importedContacts }} — Lignes ignorées&nbsp;: {{ result.skippedRows }}
+                      Patients importés&nbsp;: {{ result.importedPatients }} — Consultations importées&nbsp;: {{ result.importedConsultations }} — Contacts importés&nbsp;: {{ result.importedContacts }} — Lignes ignorées&nbsp;: {{ result.skippedRows }}@if (result.existingPatients || result.existingContacts) { — Déjà présents, non recréés&nbsp;: {{ (result.existingPatients ?? 0) + (result.existingContacts ?? 0) }}}
                     </div>
 
                     @if (result.errors.length > 0) {
