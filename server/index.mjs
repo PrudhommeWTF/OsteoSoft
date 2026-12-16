@@ -15019,7 +15019,7 @@ app.get('/api/billing/insights', authMiddleware, requirePermission('read-billing
            GROUP BY invoice_id
          ) pay ON pay.invoice_id = i.id
          WHERE i.office_id IN (${placeholders})
-           AND i.status <> 'payee'
+           AND i.status NOT IN ('payee', 'annulee')
          ORDER BY datetime(COALESCE(i.due_at, i.issued_at)) ASC, i.id ASC`
       )
       .all(...effectiveOfficeIds);
@@ -15725,7 +15725,8 @@ app.post('/api/billing/invoices', authMiddleware, requirePermission('invoice-con
     return res.status(400).json({ message: 'Cabinet requis pour la création d\'une facture' });
   }
   const effectiveConsultationId = Number.isInteger(consultationId) && consultationId > 0 ? consultationId : null;
-  const effectiveStatus = computeInvoiceStatusFromPayments(amountCents, payments, status);
+  // Une facture naît émise : l'annulation passe par sa route (règlements retirés, trace d'audit).
+  const effectiveStatus = computeInvoiceStatusFromPayments(amountCents, payments, status === 'annulee' ? '' : status);
   const dueAt = issuedAt;
   const notesCipher = notes ? encryptSensitiveField(notes) : '';
   const officeNumberFormat = db
@@ -15846,6 +15847,8 @@ app.delete('/api/billing/invoices/:id', authMiddleware, requirePermission('cance
   return res.json({ ok: true });
 });
 
+const CANCELLED_INVOICE_PAYMENT_MESSAGE = 'Facture annulée : elle ne peut plus recevoir de règlement.';
+
 app.put('/api/billing/invoices/:id/payments', authMiddleware, requirePermission('mark-payment'), (req, res) => {
   const invoiceId = Number(req.params.id);
   if (!Number.isInteger(invoiceId) || invoiceId <= 0) {
@@ -15871,6 +15874,10 @@ app.put('/api/billing/invoices/:id/payments', authMiddleware, requirePermission(
         return res.status(403).json({ message: 'Acces refuse - facture d\'un autre cabinet' });
       }
     }
+  }
+
+  if (invoice.status === 'annulee') {
+    return res.status(409).json({ message: CANCELLED_INVOICE_PAYMENT_MESSAGE });
   }
 
   const payments = normalizeInvoicePayments(
@@ -15933,7 +15940,7 @@ app.post('/api/billing/invoice-payments/grouped', authMiddleware, requirePermiss
 
   const placeholders = invoiceIds.map(() => '?').join(', ');
   const invoices = db.prepare(
-    `SELECT id, invoice_number, amount_cents, office_id, issued_at
+    `SELECT id, invoice_number, amount_cents, office_id, issued_at, status
      FROM invoices
      WHERE id IN (${placeholders})
      ORDER BY datetime(issued_at) ASC, id ASC`
@@ -15941,6 +15948,10 @@ app.post('/api/billing/invoice-payments/grouped', authMiddleware, requirePermiss
 
   if (invoices.length !== invoiceIds.length) {
     return res.status(404).json({ message: 'Une ou plusieurs factures sont introuvables.' });
+  }
+  const cancelledInvoice = invoices.find((invoice) => invoice.status === 'annulee');
+  if (cancelledInvoice) {
+    return res.status(409).json({ message: `${CANCELLED_INVOICE_PAYMENT_MESSAGE} (${String(cancelledInvoice.invoice_number ?? '').trim()})` });
   }
 
   const isAdmin = req.userAccess?.role === 'admin' || req.userAccess?.profileId === SUPER_ADMIN_PROFILE_ID;

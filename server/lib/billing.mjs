@@ -271,11 +271,15 @@ export function normalizeInvoicePayments(/** @type {any} */ rawPayments, /** @ty
 
 export function computeInvoiceStatusFromPayments(/** @type {any} */ totalAmountCents, /** @type {any} */ payments, /** @type {any} */ requestedStatus) {
   const requested = String(requestedStatus ?? '').trim();
+  // Une facture annulée le reste : aucun règlement ne la fait redevenir « payée ».
+  if (requested === 'annulee') {
+    return 'annulee';
+  }
   const paidAmountCents = payments.reduce((/** @type {any} */ sum, /** @type {any} */ item) => sum + Number(item.amountCents ?? 0), 0);
   const effectiveTotal = Math.max(0, Math.round(Number(totalAmountCents ?? 0)));
 
   if (paidAmountCents <= 0) {
-    return requested === 'annulee' ? 'annulee' : 'impayee';
+    return 'impayee';
   }
   if (paidAmountCents >= effectiveTotal) {
     return 'payee';
@@ -372,7 +376,7 @@ export function createBillingService(/** @type {Db} */ db, /** @type {{ encryptS
       invoiceNumber: String(invoiceRow.invoice_number ?? '').trim(),
       amountCents: Number(invoiceRow.amount_cents ?? 0),
       paidAmountCents,
-      remainingAmountCents: Math.max(0, Number(invoiceRow.amount_cents ?? 0) - paidAmountCents),
+      remainingAmountCents: invoiceRow.status === 'annulee' ? 0 : Math.max(0, Number(invoiceRow.amount_cents ?? 0) - paidAmountCents),
       status: String(invoiceRow.status ?? '').trim() || 'impayee',
       issuedAt: String(invoiceRow.issued_at ?? ''),
       dueAt: String(invoiceRow.due_at ?? ''),
