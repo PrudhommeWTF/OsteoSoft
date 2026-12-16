@@ -134,7 +134,7 @@ Une instance remplie de données **entièrement inventées**, pour essayer l'app
   - sans la variable `OSTEOSOFT_DEMO=1` ;
   - sur une base qui contient des données sans porter le marqueur ;
   - avec `--reset` sur toute instance sans marqueur.
-- **Les sauvegardes.** Le marqueur fait partie de la sauvegarde. Une sauvegarde de démo ne se restaure que sur une démo, et une sauvegarde de vrai cabinet jamais sur une démo.
+- **Les sauvegardes.** Le marqueur fait partie de la sauvegarde. Une sauvegarde de démo ne se restaure que sur une démo, et une sauvegarde de vrai cabinet jamais sur une démo. Seule exception : une installation neuve, encore entièrement vide, peut recevoir une sauvegarde de démo (au premier démarrage, ou par `import-backup.mjs`). Elle devient alors une démo, définitivement.
 - **Les e-mails.** Sur une démo, aucun e-mail ne part, quelle que soit la boîte configurée : l'envoi est simulé et noté dans le journal.
 - **Le bandeau.** Un bandeau permanent, sans bouton de fermeture, rappelle sur chaque écran : « Instance de démonstration – données fictives, ne saisissez aucune donnée réelle ».
 

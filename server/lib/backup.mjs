@@ -778,8 +778,9 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex 
    * celui de la sauvegarde (dans une transaction, foreign_keys désactivées).
    * @param {any} backupPayload
    * @param {Map<number, { hash: string, tempPassword?: string }>} [prehashedUserPasswords]
+   * @param {{ markDemo?: boolean }} [options] markDemo : instance vide qui reçoit une démo et en devient une
    */
-  function restoreDataBackupSnapshot(backupPayload, prehashedUserPasswords = new Map()) {
+  function restoreDataBackupSnapshot(backupPayload, prehashedUserPasswords = new Map(), { markDemo = false } = {}) {
     const { data: backup } = normalizeBackupEnvelope(backupPayload);
 
     const transaction = db.transaction(() => {
@@ -813,6 +814,8 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex 
       db.prepare('DELETE FROM directory_contacts').run();
       // Le marqueur de démonstration reste : il ne change jamais (vérifié avant la restauration).
       db.prepare('DELETE FROM config WHERE key <> ?').run(DEMO_MARKER_KEY);
+      // Base vidée juste au-dessus : le marqueur est accepté, et annulé avec le reste si la restauration échoue.
+      if (markDemo) db.prepare('INSERT INTO config (key, value) VALUES (?, ?)').run(DEMO_MARKER_KEY, '1');
       db.prepare('DELETE FROM user_mfa_totp').run();
       db.prepare('DELETE FROM user_passkeys').run();
       db.prepare('DELETE FROM user_recovery_codes').run();

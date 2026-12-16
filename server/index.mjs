@@ -6505,11 +6505,13 @@ app.get('/api/setup/status', (_req, res) => {
   // Offre hébergée : le cabinet est créé par l'hébergeur (server/scripts/provision-office.mjs),
   // l'interface ne propose jamais l'assistant de premier démarrage ni la saisie de la clé.
   // demoInstance : l'interface affiche alors le bandeau permanent « Instance de démonstration ».
+  // Le champ n'apparaît que sur une démo : la réponse d'une instance réelle reste celle d'avant.
+  const demo = isDemoInstance(db) ? { demoInstance: true } : {};
   if (deployment === 'hosted') {
-    return res.json({ requiresSetup: false, hasEncryptionKey: true, demoInstance: isDemoInstance(db) });
+    return res.json({ requiresSetup: false, hasEncryptionKey: true, ...demo });
   }
-  const { requiresSetup, demoInstance } = getSetupStatusSnapshot();
-  return res.json({ requiresSetup, hasEncryptionKey: !!rawDataKey, demoInstance });
+  const { requiresSetup } = getSetupStatusSnapshot();
+  return res.json({ requiresSetup, hasEncryptionKey: !!rawDataKey, ...demo });
 });
 
 const DATA_IMPORT_PATIENTS_SHEET = 'Patients';
@@ -8003,9 +8005,12 @@ async function restoreBackupPayload(rawPayload, { sourceKeyBase64 = null, refuse
   } catch (error) {
     throw new BackupRestoreError(400, error instanceof Error ? error.message : 'Sauvegarde invalide');
   }
-  // Une démo ne se restaure que sur une démo, une instance réelle que sur une instance réelle.
+  // Une démo ne se restaure que sur une démo, une instance réelle que sur une instance réelle. Seule
+  // exception : une instance neuve, encore entièrement vide, reçoit une démo et en devient une (marqueur
+  // posé dans la même transaction que la restauration).
   const backupIsDemo = isDemoBackupData(rawPayload && typeof rawPayload === 'object' ? /** @type {any} */ (rawPayload).data : null);
-  if (backupIsDemo !== isDemoInstance(db)) {
+  const becomesDemo = backupIsDemo && !isDemoInstance(db) && isInstanceEmpty();
+  if (backupIsDemo !== isDemoInstance(db) && !becomesDemo) {
     throw new BackupRestoreError(409, backupIsDemo
       ? 'Cette sauvegarde vient d\'une instance de démonstration : elle ne peut être restaurée que sur une instance de démonstration.'
       : 'Cette instance est une instance de démonstration : elle n\'accepte que les sauvegardes d\'une instance de démonstration.');
@@ -8048,7 +8053,8 @@ async function restoreBackupPayload(rawPayload, { sourceKeyBase64 = null, refuse
 
   beforeWrite?.();
   try {
-    restoreDataBackupSnapshot(backup, prehashedUserPasswords);
+    if (becomesDemo && !isInstanceEmpty()) throw new Error('L\'instance n\'est plus vide : rien n\'a été modifié.');
+    restoreDataBackupSnapshot(backup, prehashedUserPasswords, { markDemo: becomesDemo });
     // Sauvegarde d'avant les liens par fiche : ses liens écrits en texte sont repris.
     patientRelations.linkTextEntries();
   } catch (error) {

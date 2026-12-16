@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
+import { writeFileSync } from 'node:fs';
 import Database from 'better-sqlite3';
 import { startTestServer, createClient, setupCleanInstance, downloadBackup } from './helpers/harness.mjs';
 
@@ -53,7 +54,7 @@ test('instance réelle : marqueur impossible à ajouter, réinitialisation de d�
     const { client } = await setupCleanInstance(server.baseUrl);
     const patient = await client.post('/api/patients', { sex: 'Femme', lastName: 'Réelle', firstName: 'Anne', consentSigned: true });
     assert.equal(patient.status, 201);
-    assert.equal((await client.get('/api/setup/status')).body.demoInstance, false);
+    assert.equal((await client.get('/api/setup/status')).body.demoInstance, undefined);
 
     const db = openWritable(server);
     try {
@@ -70,7 +71,7 @@ test('instance réelle : marqueur impossible à ajouter, réinitialisation de d�
     const after = await client.get('/api/patients');
     assert.equal(after.status, 200);
     assert.equal(JSON.stringify(after.body).includes('Réelle'), true, 'le patient est toujours là');
-    assert.equal((await client.get('/api/setup/status')).body.demoInstance, false);
+    assert.equal((await client.get('/api/setup/status')).body.demoInstance, undefined);
   } finally {
     await server.stop();
   }
@@ -97,12 +98,12 @@ test('offre hébergée : provision-office --demo crée une démo ; sans --demo, 
   const real = await startTestServer({ env: { OSTEOSOFT_DEPLOYMENT: 'hosted' } });
   try {
     assert.equal(run(real, []).status, 0);
-    assert.equal((await createClient(real.baseUrl).get('/api/setup/status')).body.demoInstance, false);
+    assert.equal((await createClient(real.baseUrl).get('/api/setup/status')).body.demoInstance, undefined);
     // Après coup, --demo ne change rien : le cabinet existe déjà.
     const late = run(real, ['--demo']);
     assert.equal(late.status, 1);
     assert.match(late.stderr, /Un cabinet existe déjà/);
-    assert.equal((await createClient(real.baseUrl).get('/api/setup/status')).body.demoInstance, false);
+    assert.equal((await createClient(real.baseUrl).get('/api/setup/status')).body.demoInstance, undefined);
   } finally {
     await real.stop();
   }
@@ -127,7 +128,7 @@ test('sauvegardes : une démo ne se restaure pas sur une instance réelle, ni l\
 
     // Rien n'a bougé : l'instance réelle garde son patient et reste réelle.
     assert.ok(JSON.stringify((await realClient.get('/api/patients')).body).includes('Garde'));
-    assert.equal((await realClient.get('/api/setup/status')).body.demoInstance, false);
+    assert.equal((await realClient.get('/api/setup/status')).body.demoInstance, undefined);
 
     // Une démo se restaure sur une démo ; le marqueur reste.
     const demoOnDemo = await demo.client.post('/api/data-management/restore', demoBackup);
@@ -136,5 +137,33 @@ test('sauvegardes : une démo ne se restaure pas sur une instance réelle, ni l\
   } finally {
     await demo.server.stop();
     await real.stop();
+  }
+});
+
+test('sauvegarde de démo sur une instance neuve et vide : elle devient une démo, définitivement', async () => {
+  const demo = await startSetupDemo();
+  const blank = await startTestServer({ dataKey: demo.server.dataKey, env: { OSTEOSOFT_DEPLOYMENT: 'hosted' } });
+  try {
+    const archive = await demo.client.getBinary('/api/data-management/backup');
+    assert.equal(archive.status, 200);
+    const file = join(blank.dir, 'demo.zip');
+    writeFileSync(file, archive.buffer);
+    assert.equal((await createClient(blank.baseUrl).get('/api/setup/status')).body.demoInstance, undefined);
+    const run = spawnSync(process.execPath, [join(import.meta.dirname, '..', 'scripts', 'import-backup.mjs'), '--fichier', file], {
+      cwd: blank.dir, encoding: 'utf8', input: 'RESTAURER\n',
+      env: { ...process.env, NODE_ENV: 'development', OSTEOSOFT_DATA_KEY: blank.dataKey, OSTEOSOFT_DEPLOYMENT: 'hosted' }
+    });
+    assert.equal(run.status, 0, run.stderr);
+    assert.equal((await createClient(blank.baseUrl).get('/api/setup/status')).body.demoInstance, true);
+    const db = openWritable(blank);
+    try {
+      assert.equal(db.prepare("SELECT COUNT(*) AS n FROM config WHERE key = 'demo_instance'").get().n, 1);
+      assert.throws(() => db.prepare("DELETE FROM config WHERE key = 'demo_instance'").run(), /ne peut pas être retiré/);
+    } finally {
+      db.close();
+    }
+  } finally {
+    await demo.server.stop();
+    await blank.stop();
   }
 });

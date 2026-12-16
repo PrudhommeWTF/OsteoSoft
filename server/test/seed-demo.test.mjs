@@ -23,7 +23,7 @@ const tableCount = (server, table) => {
   const db = openTestDb(server);
   try { return Number(db.prepare(`SELECT COUNT(*) AS n FROM ${table}`).get().n); } finally { db.close(); }
 };
-const isDemo = async (server) => (await createClient(server.baseUrl).get('/api/setup/status')).body.demoInstance;
+const isDemo = async (server) => (await createClient(server.baseUrl).get('/api/setup/status')).body.demoInstance === true;
 /** Comptes affichés à la fin : [identifiant, mot de passe]. */
 const accounts = (stdout) => [...stdout.matchAll(/identifiant : (\S+)\n\s+mot de passe : (\S+)/g)].map((m) => [m[1], m[2]]);
 
