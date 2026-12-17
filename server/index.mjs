@@ -8050,16 +8050,14 @@ app.post('/api/data-management/backup/encrypted', heavyOperationLimiter, authMid
     return res.status(400).json({ message: 'Phrase de passe trop courte (au moins 12 caractères).' });
   }
 
-  const scopedOfficeIds = getDataManagementScopedOfficeIds(req.userAccess);
-  if (!isApplicationSuperAdmin(req.userAccess) && scopedOfficeIds.length === 0) {
-    writeAuthSecurityLog(req, 'authorization_denied', { userId: req.user.sub, permissionId: 'manage-data-backup-restore', reason: 'no_office' });
-    return res.status(403).json({ message: 'Vous n\'êtes rattaché à aucun cabinet : aucune donnée à sauvegarder.' });
+  // Cette sauvegarde contient la clé de chiffrement de toute l'installation (key.json) : elle est
+  // réservée au super administrateur. Un responsable de cabinet garde la sauvegarde .zip, limitée à ses cabinets.
+  if (!isApplicationSuperAdmin(req.userAccess)) {
+    writeAuthSecurityLog(req, 'authorization_denied', { userId: req.user.sub, permissionId: 'manage-data-backup-restore', reason: 'application_super_admin_required' });
+    return res.status(403).json({ message: 'La sauvegarde chiffrée contient la clé de toute l\'installation : elle est réservée au super administrateur. Utilisez « Télécharger la sauvegarde ».' });
   }
-  const snapshot = buildDataBackupSnapshot(
-    isApplicationSuperAdmin(req.userAccess) ? {} : { officeIds: scopedOfficeIds }
-  );
 
-  const encrypted = await buildEncryptedBackupArchive(snapshot, passphrase);
+  const encrypted = await buildEncryptedBackupArchive(buildDataBackupSnapshot({}), passphrase);
   markBackupDone();
   writeAuditLog(req.user.sub, 'BACKUP', 'data-management', null, { encrypted: true });
   return sendEncryptedBackup(res, encrypted, 'osteosoft-backup');

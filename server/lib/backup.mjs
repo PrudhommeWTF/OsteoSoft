@@ -413,11 +413,14 @@ export function filterBackupDataByOfficeIds(data, officeIds) {
     // Seul le marqueur de démonstration suit une sauvegarde restreinte à des cabinets.
     config: (data.config ?? []).filter((/** @type {any} */ row) => row?.key === DEMO_MARKER_KEY),
     patientDrafts: [],
-    // Seconds facteurs : ceux des comptes gardés dans la sauvegarde restreinte.
-    userMfaTotp: (data.userMfaTotp ?? []).filter((/** @type {any} */ row) => userIdSet.has(Number(row.user_id))),
+    // Secrets des comptes et journal d'audit : jamais dans une sauvegarde faite par un responsable de
+    // cabinet (graines de double authentification, codes de secours, connexions e-mail et Google de ses
+    // collègues). Restaurée, elle redemande ces réglages. Les clés de sécurité (passkeys) ne sont que
+    // des clés publiques : elles restent.
+    userMfaTotp: [],
     userPasskeys: (data.userPasskeys ?? []).filter((/** @type {any} */ row) => userIdSet.has(Number(row.user_id))),
-    userRecoveryCodes: (data.userRecoveryCodes ?? []).filter((/** @type {any} */ row) => userIdSet.has(Number(row.user_id))),
-    auditLogs: data.auditLogs.filter((/** @type {any} */ row) => userIdSet.has(Number(row.user_id))),
+    userRecoveryCodes: [],
+    auditLogs: [],
     ...filterWholeTablesByOffices(data, officeIdSet, userIdSet, patientIdSet)
   };
 }
@@ -432,6 +435,8 @@ function filterWholeTablesByOffices(data, officeIds, userIds, patientIds) {
   const pick = (key, keep) => (Array.isArray(data[key]) ? { [key]: data[key].filter(keep) } : {});
   const inOffice = (/** @type {any} */ row) => officeIds.has(Number(row.office_id));
   const ofUser = (/** @type {any} */ row) => userIds.has(Number(row.user_id));
+  // Connexions e-mail, Microsoft 365 et Google : secrets des comptes, jamais dans une sauvegarde limitée.
+  const never = () => false;
   const credits = (data.patientPaymentCredits ?? []).filter((/** @type {any} */ row) => inOffice(row) || patientIds.has(Number(row.patient_id)));
   const creditIds = new Set(credits.map((/** @type {any} */ row) => Number(row.id)));
   return {
@@ -440,10 +445,10 @@ function filterWholeTablesByOffices(data, officeIds, userIds, patientIds) {
     ...pick('patientPaymentCredits', (row) => credits.includes(row)),
     ...pick('patientPaymentCreditAllocations', (row) => creditIds.has(Number(row.credit_id))),
     ...pick('userPreferences', ofUser),
-    ...pick('smtpAccounts', ofUser),
-    ...pick('microsoft365Settings', inOffice),
-    ...pick('microsoft365Accounts', ofUser),
-    ...pick('googleBusinessConnections', inOffice),
+    ...pick('smtpAccounts', never),
+    ...pick('microsoft365Settings', never),
+    ...pick('microsoft365Accounts', never),
+    ...pick('googleBusinessConnections', never),
     ...pick('doctolibIntegrationTokens', (row) => inOffice(row) || ofUser(row)),
     ...pick('patientRelations', (row) => patientIds.has(Number(row.patient_id)) && patientIds.has(Number(row.related_patient_id)))
   };

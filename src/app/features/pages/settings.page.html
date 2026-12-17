@@ -187,6 +187,7 @@
                   @if (isDownloadingBackup()) { <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Télécharger la sauvegarde… } @else { <i class="fa-solid fa-download me-1" aria-hidden="true"></i>Télécharger la sauvegarde }
                 </button>
 
+                @if (isApplicationSuperAdmin()) {
                 <hr class="my-3" />
                 <p class="settings-card-status mb-1">Sauvegarde chiffrée (protégée par une phrase de passe)</p>
                 <p class="small text-secondary mb-2">Le chiffrement rend le fichier illisible sans votre phrase de passe&nbsp;: à choisir si la sauvegarde quitte le cabinet (clé USB, stockage en ligne). Notez la phrase de passe en lieu sûr, séparément du fichier&nbsp;: sans elle, la restauration est impossible.</p>
@@ -213,6 +214,7 @@
                     <i class="fa-solid fa-lock me-1" aria-hidden="true"></i>Télécharger une sauvegarde chiffrée
                   </button>
                 </form>
+                }
 
                 @if (canDownloadOffice()) {
                   <hr class="my-3" />
