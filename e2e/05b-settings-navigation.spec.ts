@@ -204,4 +204,32 @@ test('parametres : vue d ensemble, recherche, cabinet ouvert dans la page, exten
   await google.getByRole('button', { name: 'Comparer avec la fiche Google' }).click();
   await expect(google.getByRole('row', { name: /Mardi/ })).toContainText('09:00 – 12:00');
   await expect(google.getByText('Modifié')).toHaveCount(0);
+
+  // Sur un téléphone, le menu et la rubrique ne tiennent pas côte à côte : la rubrique choisie
+  // remplace le menu (au lieu de s'afficher sous un long menu), et un bouton ramène au menu.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/parametres');
+
+  const phoneMenu = page.getByRole('navigation', { name: 'Rubriques des paramètres' });
+  const back = page.getByRole('button', { name: 'Toutes les rubriques' });
+  await expect(phoneMenu).toBeVisible();
+  await expect(back).toBeHidden();
+
+  await phoneMenu.getByRole('button', { name: 'Sauvegardes', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Sauvegardes', level: 2 })).toBeInViewport();
+  await expect(phoneMenu).toBeHidden();
+
+  await back.click();
+  await expect(phoneMenu).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Sauvegardes', level: 2 })).toBeHidden();
+
+  // Un lien direct vers une rubrique (cloche des mises à jour) l'ouvre sans passer par le menu.
+  await page.goto('/parametres?section=mises-a-jour');
+  await expect(back).toBeVisible();
+  await expect(phoneMenu).toBeHidden();
+
+  // Sur ordinateur, menu et rubrique restent côte à côte, sans bouton de retour.
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await expect(phoneMenu).toBeVisible();
+  await expect(back).toBeHidden();
 });

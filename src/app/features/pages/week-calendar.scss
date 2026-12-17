@@ -976,7 +976,8 @@
 
 @media (max-width: 900px) {
   .wc-day-layout {
-    grid-template-columns: 1fr;
+    // minmax(0, …) : la colonne ne s'élargit pas au-delà de l'écran pour suivre son contenu.
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .wc-day-pills {

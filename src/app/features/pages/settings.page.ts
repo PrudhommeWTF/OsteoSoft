@@ -1126,6 +1126,7 @@ export class SettingsPage implements OnDestroy {
       if (google === 'echec') this.googleError.set('La connexion à Google n\'a pas abouti. Recommencez.');
       // Un retour de connexion ouvre l'intégration concernée.
       this.requestedIntegrationId.set(params.get('integration') ?? (google ? 'google' : microsoft365 ? 'microsoft365' : ''));
+      if (params.get('section')) this.mobilePanelOpen.set(true);
       this.restoreStateFromUrl(params.get('section') ?? '', params.get('onglet') ?? '', params.get('correction') ?? '');
     });
 
@@ -1412,7 +1413,26 @@ export class SettingsPage implements OnDestroy {
       .filter((group) => group.items.length > 0);
   });
 
+  /**
+   * Sur téléphone et petite tablette, le menu et la rubrique ne tiennent pas côte à côte : on montre
+   * l'un ou l'autre (sans effet sur ordinateur, où les deux restent visibles).
+   */
+  readonly mobilePanelOpen = signal(false);
+
+  /** Affiche la rubrique choisie en haut de l'écran. */
+  private showMobilePanel(): void {
+    this.mobilePanelOpen.set(true);
+    setTimeout(() => this.hostElement.nativeElement.querySelector('.set-layout')?.scrollIntoView({ block: 'start' }));
+  }
+
+  /** Revient à la liste des rubriques. */
+  backToMobileMenu(): void {
+    this.mobilePanelOpen.set(false);
+    setTimeout(() => this.hostElement.nativeElement.scrollIntoView({ block: 'start' }));
+  }
+
   selectNavItem(item: SettingsNavItem): void {
+    this.showMobilePanel();
     if (item.officeTabs) {
       this.openOfficePage(item.officeTabs[0]);
       return;
@@ -1438,6 +1458,7 @@ export class SettingsPage implements OnDestroy {
   openNavById(navId: string, officeId?: number): void {
     const item = this.navItems.find((candidate) => candidate.id === navId);
     if (item?.officeTabs) {
+      this.showMobilePanel();
       this.openOfficePage(item.officeTabs[0], officeId);
     } else if (item) {
       this.selectNavItem(item);

@@ -33,3 +33,24 @@
     padding-inline: 14px;
   }
 }
+
+// Petit écran : les périodes tiennent sur une ligne qu'on fait défiler au doigt, au lieu de trois
+@media (max-width: 575px) {
+  .os-drp-wrapper .os-drp-presets {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    margin-inline: -4px;
+    padding: 2px 4px;
+    scroll-padding-inline: 4px;
+    scroll-snap-type: x proximity;
+
+    &::-webkit-scrollbar { display: none; }
+  }
+
+  .os-drp-wrapper .os-drp-preset-btn {
+    flex: none;
+    white-space: nowrap;
+    scroll-snap-align: start;
+  }
+}
