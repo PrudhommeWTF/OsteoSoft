@@ -14721,7 +14721,7 @@ app.patch('/api/appointments/:id/consultation-meta', authMiddleware, requirePerm
            eva_before, eva_after, profile
          ) VALUES (?, ?, ?, ?, ?, ?, 0, 0, 0, 'Adulte')`
       )
-      .run(appointment.patient_id, appointment.starts_at, appointmentOfficeId, practitioner, resolveUserIdFromPractitionerText(practitioner), encryptSensitiveField(title));
+      .run(appointment.patient_id, appointment.starts_at, appointment.office_id ?? null, practitioner, resolveUserIdFromPractitionerText(practitioner), encryptSensitiveField(title));
     consultationId = Number(created.lastInsertRowid);
   }
 
