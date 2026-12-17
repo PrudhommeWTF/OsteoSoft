@@ -32,6 +32,9 @@ import {
   isApplicationSuperAdmin,
   getAccessibleBillingOfficeIds,
   getScopedBillingOfficeIds,
+  getOfficeRights,
+  hasOfficePermission,
+  restrictAccessToPermissions,
   createAccessControl
 } from './lib/access.mjs';
 import {
@@ -6162,9 +6165,15 @@ app.put('/api/offices/:id', authMiddleware, requirePermission('update-office-set
   }
 
   // Les délégations passent aussi par cet enregistrement : mêmes règles que les routes dédiées.
-  const forbiddenDelegation = describeForbiddenDelegation(
-    req.userAccess, officeId, normalizeOfficeUserDelegationsPayload(officeId, officeUserDelegations)
-  );
+  // Sans le champ, elles restent telles quelles (avant, elles étaient toutes effacées).
+  const updatesDelegations = officeUserDelegations !== undefined;
+  const nextDelegations = updatesDelegations ? normalizeOfficeUserDelegationsPayload(officeId, officeUserDelegations) : [];
+  const keptUserIds = new Set(nextDelegations.map((delegation) => Number(delegation.userId)));
+  const removedUserIds = updatesDelegations
+    ? db.prepare('SELECT user_id FROM office_user_delegations WHERE office_id = ?').all(officeId)
+      .map((row) => Number(row.user_id)).filter((userId) => !keptUserIds.has(userId))
+    : [];
+  const forbiddenDelegation = describeForbiddenDelegation(req.userAccess, officeId, nextDelegations, { removedUserIds });
   if (forbiddenDelegation) {
     writeAuthSecurityLog(req, 'authorization_denied', { userId: req.user.sub, officeId, reason: 'delegation_denied' });
     return res.status(403).json({ message: forbiddenDelegation });
@@ -6211,7 +6220,9 @@ app.put('/api/offices/:id', authMiddleware, requirePermission('update-office-set
     );
 
     replaceOfficeBusinessSettings(officeId, serviceTypes, paymentMethods);
-    replaceOfficeUserDelegations(officeId, officeUserDelegations);
+    if (updatesDelegations) {
+      replaceOfficeUserDelegations(officeId, officeUserDelegations);
+    }
 
     writeAuditLog(req.user.sub, 'UPDATE', 'office', officeId, { name, city, defaultSessionDurationMinutes: normalizedDefaultSessionDurationMinutes });
 
@@ -6252,8 +6263,9 @@ app.patch('/api/offices/:id/invoice-template', publicEndpointLimiter, authMiddle
   req.userAccess = access;
 
   const isGlobalAdmin = access.role === 'admin' || access.profileId === SUPER_ADMIN_PROFILE_ID;
-  const canCustomize = hasPermission(access.rights, 'customize-invoice-template');
-  const canUpdateOffice = hasPermission(access.rights, 'update-office-settings');
+  // Droits de CE cabinet.
+  const canCustomize = hasOfficePermission(access, officeId, 'customize-invoice-template');
+  const canUpdateOffice = hasOfficePermission(access, officeId, 'update-office-settings');
 
   if (!isGlobalAdmin && !canCustomize && !canUpdateOffice) {
     writeAuthSecurityLog(req, 'authorization_denied', {
@@ -6436,16 +6448,44 @@ function checkOfficeScopeOrRespond(req, res, officeId, permissionId) {
 }
 
 /**
- * Délégations qu'une personne qui n'est pas super administrateur global ne peut pas accorder :
- * à elle-même, le profil super administrateur, ou un profil qui donne un droit qu'elle n'a pas.
- * Seules les délégations nouvelles ou modifiées sont contrôlées : enregistrer un cabinet sans
- * toucher à une délégation posée par un super administrateur reste possible.
+ * Vrai si la grille `rights` donne un droit que la personne qui agit n'a pas dans ce cabinet.
+ * @param {any} actorAccess @param {number} officeId @param {any} rights
+ */
+function grantsMoreThanActorInOffice(actorAccess, officeId, rights) {
+  const actorRights = getOfficeRights(actorAccess, officeId);
+  return Object.values(normalizeAccessRights(rights, false)).some((domainRights) =>
+    Object.entries(domainRights).some(([permissionId, enabled]) => enabled && !hasPermission(actorRights, permissionId)));
+}
+
+/**
+ * Vrai si cette personne a, dans ce cabinet, un droit que la personne qui agit n'y a pas (ou si elle
+ * est super administrateur global) : sa délégation ne se touche pas.
+ * @param {any} actorAccess @param {number} officeId @param {number} userId
+ */
+function outranksActorInOffice(actorAccess, officeId, userId) {
+  const target = getUserAccessContext(Number(userId));
+  if (!target) {
+    return false;
+  }
+  if (isApplicationSuperAdmin(target)) {
+    return true;
+  }
+  return target.officeIds.includes(officeId) && grantsMoreThanActorInOffice(actorAccess, officeId, getOfficeRights(target, officeId));
+}
+
+/**
+ * Délégations qu'une personne qui n'est pas super administrateur global ne peut pas accorder,
+ * modifier ni retirer dans ce cabinet : la sienne, le profil super administrateur, un profil qui
+ * donne un droit qu'elle n'a pas dans CE cabinet, ou la délégation de quelqu'un qui y a plus de
+ * droits qu'elle. Seules les délégations nouvelles, modifiées ou retirées sont contrôlées :
+ * enregistrer un cabinet sans toucher à une délégation posée par un super administrateur reste possible.
  * @param {any} actorAccess contexte d'accès de la personne qui agit
  * @param {number} officeId
  * @param {Array<{ userId: number, profileId: string }>} delegations
+ * @param {{ removedUserIds?: number[] }} [options] délégations retirées
  * @returns {string | null} le motif du refus, ou null
  */
-function describeForbiddenDelegation(actorAccess, officeId, delegations) {
+function describeForbiddenDelegation(actorAccess, officeId, delegations, { removedUserIds = [] } = {}) {
   if (isApplicationSuperAdmin(actorAccess)) {
     return null;
   }
@@ -6453,6 +6493,14 @@ function describeForbiddenDelegation(actorAccess, officeId, delegations) {
     db.prepare('SELECT user_id, profile_id FROM office_user_delegations WHERE office_id = ?').all(officeId)
       .map((row) => [Number(row.user_id), String(row.profile_id)])
   );
+  for (const userId of removedUserIds) {
+    if (Number(userId) === Number(actorAccess?.id)) {
+      return 'Vous ne pouvez pas modifier votre propre délégation : demandez-le à un super administrateur.';
+    }
+    if (outranksActorInOffice(actorAccess, officeId, userId)) {
+      return 'Cette personne a plus de droits que vous dans ce cabinet : seul un super administrateur peut retirer sa délégation.';
+    }
+  }
   for (const { userId, profileId } of delegations) {
     if (current.get(Number(userId)) === profileId) {
       continue;
@@ -6463,6 +6511,9 @@ function describeForbiddenDelegation(actorAccess, officeId, delegations) {
     if (profileId === SUPER_ADMIN_PROFILE_ID) {
       return 'Seul un super administrateur peut déléguer le profil Super Administrateur.';
     }
+    if (outranksActorInOffice(actorAccess, officeId, userId)) {
+      return 'Cette personne a plus de droits que vous dans ce cabinet : seul un super administrateur peut changer sa délégation.';
+    }
     const profile = db.prepare('SELECT rights_json FROM access_profiles WHERE id = ?').get(profileId);
     let rights = {};
     try {
@@ -6470,12 +6521,8 @@ function describeForbiddenDelegation(actorAccess, officeId, delegations) {
     } catch {
       rights = {};
     }
-    for (const domainRights of Object.values(normalizeAccessRights(rights, false))) {
-      for (const [permissionId, enabled] of Object.entries(domainRights)) {
-        if (enabled && !hasPermission(actorAccess?.rights, permissionId)) {
-          return 'Ce profil donne des droits que vous n\'avez pas vous-même : seul un super administrateur peut le déléguer.';
-        }
-      }
+    if (grantsMoreThanActorInOffice(actorAccess, officeId, rights)) {
+      return 'Ce profil donne des droits que vous n\'avez pas vous-même dans ce cabinet : seul un super administrateur peut le déléguer.';
     }
   }
   return null;
@@ -6623,6 +6670,12 @@ app.delete('/api/offices/:id/delegations/:userId', authMiddleware, requirePermis
   const existing = db.prepare('SELECT 1 FROM office_user_delegations WHERE office_id = ? AND user_id = ?').get(officeId, userId);
   if (!existing) {
     return res.status(404).json({ message: 'Délégation introuvable' });
+  }
+
+  const forbiddenRemoval = describeForbiddenDelegation(req.userAccess, officeId, [], { removedUserIds: [userId] });
+  if (forbiddenRemoval) {
+    writeAuthSecurityLog(req, 'authorization_denied', { userId: req.user.sub, officeId, delegatedUserId: userId, reason: 'delegation_denied' });
+    return res.status(403).json({ message: forbiddenRemoval });
   }
 
   try {
@@ -10346,6 +10399,7 @@ function openSession(req, res, user, remember, attemptedUsername) {
       officeIds: access?.officeIds ?? [],
       offices: access?.offices ?? [],
       rights: access?.rights ?? buildAccessRights(false),
+      rightsByOffice: access?.rightsByOffice ?? {},
       mustChangePassword: user.must_change_password === 1
     }
   };
@@ -11063,7 +11117,9 @@ app.get('/api/auth/me', authMiddleware, (req, res) => {
       profileLabel: user.profileLabel ?? null,
       officeIds: user.officeIds ?? [],
       offices: user.offices ?? [],
-      rights: user.rights
+      rights: user.rights,
+      // Droits dans chaque cabinet : l'interface suit le cabinet en cours.
+      rightsByOffice: user.rightsByOffice ?? {}
     }
   });
 });
@@ -13396,6 +13452,16 @@ function isOfficeAccessible(access, officeId) {
   return officeId === null || isApplicationSuperAdmin(access) || getAccessibleBillingOfficeIds(access).includes(officeId);
 }
 
+/**
+ * Cabinets où la route peut agir (ceux où la personne a le droit demandé), ou null pour le super
+ * administrateur : sert à restreindre les agendas.
+ * @param {any} access
+ * @returns {number[] | null}
+ */
+function routeOfficeScope(access) {
+  return isApplicationSuperAdmin(access) ? null : getAccessibleBillingOfficeIds(access);
+}
+
 app.get('/api/appointments', authMiddleware, requirePermission('read-agenda'), (req, res) => {
   const requestedOfficeId = Number(req.query.officeId);
   const officeIdFilter = Number.isInteger(requestedOfficeId) && requestedOfficeId > 0 ? requestedOfficeId : null;
@@ -13403,7 +13469,7 @@ app.get('/api/appointments', authMiddleware, requirePermission('read-agenda'), (
     return res.status(403).json({ message: 'Accès refusé - cabinet non autorisé' });
   }
   const agendaConfig = readAgendaSettings(req.user.sub, officeIdFilter);
-  const accessibleCalendarIds = new Set(getAccessibleCalendarIdsForUser(req.user.sub, officeIdFilter));
+  const accessibleCalendarIds = new Set(getAccessibleCalendarIdsForUser(req.user.sub, officeIdFilter, routeOfficeScope(req.userAccess)));
   const userOffices = getUserOfficeOptions(req.user.sub);
   const fallbackCalendar = agendaConfig.localCalendars[0] ?? null;
 
@@ -14182,7 +14248,7 @@ app.post('/api/appointments', authSessionOrToken, requirePermission('create-appo
       return res.status(404).json({ error: 'Calendar not found' });
     }
 
-    const accessibleCalendarIds = new Set(getAccessibleCalendarIdsForUser(req.user.sub, effectiveOfficeId));
+    const accessibleCalendarIds = new Set(getAccessibleCalendarIdsForUser(req.user.sub, effectiveOfficeId, routeOfficeScope(req.userAccess)));
     if (!accessibleCalendarIds.has(effectiveCalendarId)) {
       return res.status(403).json({ error: 'Calendar access denied' });
     }
@@ -14192,7 +14258,7 @@ app.post('/api/appointments', authSessionOrToken, requirePermission('create-appo
       effectiveOfficeId = calendarOfficeId;
     }
   } else {
-    const fallbackCalendar = getDefaultCalendarForUser(req.user.sub, effectiveOfficeId);
+    const fallbackCalendar = getDefaultCalendarForUser(req.user.sub, effectiveOfficeId, routeOfficeScope(req.userAccess));
     if (fallbackCalendar) {
       effectiveCalendarId = fallbackCalendar.id;
       if (fallbackCalendar.officeId != null) {
@@ -14316,7 +14382,7 @@ app.get('/api/dashboard', authMiddleware, requirePermission('read-dashboard'), (
     return res.status(403).json({ message: 'Accès refusé - cabinet non autorisé' });
   }
   const agendaConfig = readAgendaSettings(req.user.sub, officeIdFilter);
-  const accessibleCalendarIds = new Set(getAccessibleCalendarIdsForUser(req.user.sub, officeIdFilter));
+  const accessibleCalendarIds = new Set(getAccessibleCalendarIdsForUser(req.user.sub, officeIdFilter, routeOfficeScope(req.userAccess)));
 
   const officeIds = Array.from(
     new Set(
@@ -16943,9 +17009,12 @@ app.get('/api/billing/recettes', authMiddleware, requirePermission('read-billing
   if (!['json', 'csv'].includes(format)) {
     return res.status(400).json({ message: 'Format invalide' });
   }
-  if (format === 'csv' && !hasPermission(req.userAccess?.rights, 'export-billing')
-    && req.userAccess?.role !== 'admin' && req.userAccess?.profileId !== SUPER_ADMIN_PROFILE_ID) {
-    return res.status(403).json({ message: 'Droit d\'export insuffisant' });
+  if (format === 'csv') {
+    // L'export ne couvre que les cabinets où la personne a aussi le droit d'exporter.
+    req.userAccess = restrictAccessToPermissions(req.userAccess, ['export-billing']);
+    if (!hasPermission(req.userAccess?.rights, 'export-billing') && !isApplicationSuperAdmin(req.userAccess)) {
+      return res.status(403).json({ message: 'Droit d\'export insuffisant' });
+    }
   }
 
   const range = buildBillingDateRange(req.query.from, req.query.to);

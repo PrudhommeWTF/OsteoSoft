@@ -2060,9 +2060,9 @@
                   </thead>
                   <tbody>
                     @for (office of offices(); track office.id) {
-                      <tr [class.settings-clickable-row]="canUpdateOfficeSettings()" (click)="canUpdateOfficeSettings() && openOfficeModal(office.id)">
+                      <tr [class.settings-clickable-row]="canUpdateOffice(office.id)" (click)="canUpdateOffice(office.id) && openOfficeModal(office.id)">
                         <td class="fw-semibold">
-                          @if (canUpdateOfficeSettings()) {
+                          @if (canUpdateOffice(office.id)) {
                             <button type="button" class="btn btn-link p-0 text-decoration-none fw-semibold text-start" [attr.aria-label]="'Ouvrir le cabinet ' + office.name" (click)="$event.stopPropagation(); openOfficeModal(office.id)">
                               {{ office.name }}
                             </button>

@@ -909,6 +909,10 @@ export class SettingsPage implements OnDestroy {
   readonly isApplicationSuperAdmin = computed(() => this.auth.role() === 'admin' || this.auth.isSuperAdmin());
   readonly canCreateOffice = computed(() => this.isApplicationSuperAdmin() && this.auth.hasPermission('create-office'));
   readonly canUpdateOfficeSettings = computed(() => this.auth.hasPermission('update-office-settings'));
+  /** Droit de modifier CE cabinet : ce sont ses propres droits qui comptent, pas ceux du cabinet en cours. */
+  canUpdateOffice(officeId: number): boolean {
+    return this.auth.hasPermissionInOffice('update-office-settings', officeId);
+  }
   readonly canCustomizeInvoiceTemplate = computed(() => this.auth.hasPermission('customize-invoice-template') || this.canUpdateOfficeSettings());
   readonly canDeleteOffice = computed(() => this.isApplicationSuperAdmin() && this.auth.hasPermission('delete-office'));
   readonly canReorderOffices = computed(() => this.auth.hasPermission('reorder-offices'));
@@ -1332,7 +1336,7 @@ export class SettingsPage implements OnDestroy {
     return this.modeNavItems().filter((item) =>
       item.sections.some((id) => sectionIds.has(id))
       && (!item.dataTabs || item.dataTabs.some((id) => dataTabIds.has(id)))
-      && (!item.officeTabs || (this.canUpdateOfficeSettings() && this.offices().length > 0))
+      && (!item.officeTabs || this.offices().some((office) => this.canUpdateOffice(office.id)))
     );
   });
 
@@ -4872,7 +4876,7 @@ export class SettingsPage implements OnDestroy {
   }
 
   openOfficeModal(officeId?: number): void {
-    if (officeId && !this.canUpdateOfficeSettings()) {
+    if (officeId && !this.canUpdateOffice(officeId)) {
       return;
     }
 
@@ -5623,7 +5627,7 @@ export class SettingsPage implements OnDestroy {
 
   async saveOffice(): Promise<void> {
     const editId = this.editingOfficeId();
-    if (editId && !this.canUpdateOfficeSettings()) {
+    if (editId && !this.canUpdateOffice(editId)) {
       this.officesError.set('Vous n\'avez pas le droit de modifier ce cabinet.');
       return;
     }
