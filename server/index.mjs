@@ -15888,6 +15888,16 @@ app.post('/api/billing/invoices', authMiddleware, requirePermission('invoice-con
     return res.status(400).json({ message: 'Cabinet requis pour la création d\'une facture' });
   }
   const effectiveConsultationId = Number.isInteger(consultationId) && consultationId > 0 ? consultationId : null;
+  // La consultation facturée est celle de ce patient, dans un cabinet de la personne : sinon une facture
+  // pourrait viser (et retirer de la liste « à facturer ») la consultation d'un autre cabinet.
+  if (effectiveConsultationId !== null) {
+    const consultation = db.prepare('SELECT patient_id, office_id FROM consultations WHERE id = ?').get(effectiveConsultationId);
+    if (!consultation || Number(consultation.patient_id) !== patientId
+      || !isOfficeAccessible(req.userAccess, consultation.office_id != null ? Number(consultation.office_id) : null)) {
+      writeAuthSecurityLog(req, 'authorization_denied', { userId: req.user.sub, permissionId: 'invoice-consultation', consultationId: effectiveConsultationId, reason: 'consultation_scope_denied' });
+      return res.status(403).json({ message: 'Cette consultation n\'est pas celle de ce patient dans vos cabinets.' });
+    }
+  }
   // Une facture naît émise : l'annulation passe par sa route (règlements retirés, trace d'audit).
   const effectiveStatus = computeInvoiceStatusFromPayments(amountCents, payments, status === 'annulee' ? '' : status);
   const dueAt = issuedAt;
