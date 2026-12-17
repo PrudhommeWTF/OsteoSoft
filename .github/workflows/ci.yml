@@ -23,6 +23,20 @@ jobs:
       - name: Suite d'API
         run: npm run test:api
 
+  unit-tests:
+    name: Tests unitaires de l'interface (Karma)
+    # Google Chrome est déjà installé sur les machines ubuntu de GitHub : rien à télécharger.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Tests Karma (Chrome sans fenêtre)
+        run: npm test
+
   typecheck:
     name: Vérification de types (checkJs)
     runs-on: ubuntu-latest

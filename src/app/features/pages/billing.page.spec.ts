@@ -1,3 +1,4 @@
+import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
 import { ApiService } from '../../core/api.service';
@@ -19,7 +20,11 @@ describe('BillingPage export history alignments', () => {
       'getBillingForecast',
       'getBillingAlerts'
     ]);
-    authSpy = jasmine.createSpyObj<AuthService>('AuthService', ['hasPermission']);
+    // activeOfficeId / username : signaux lus par la page (cabinet actif, auteur des exports).
+    authSpy = jasmine.createSpyObj<AuthService>('AuthService', ['hasPermission', 'setActiveOfficeId'], {
+      activeOfficeId: signal<number | null>(null),
+      username: signal('test')
+    });
 
     authSpy.hasPermission.and.returnValue(true);
     apiSpy.getBillingOperations.and.resolveTo(buildOperationsPayload());
@@ -54,11 +59,11 @@ describe('BillingPage export history alignments', () => {
     ]);
 
     component.setExportHistoryFilter('all');
-    component.setExportHistoryFormatFilter('json');
+    // Le filtre porte sur le format de l'export des opérations (l'export des alertes n'existe plus).
+    component.setExportHistoryFormatFilter('excel');
 
     const rows = component.filteredExportHistory();
-    expect(rows.length).toBe(2);
-    expect(rows.map((row) => row.id)).toEqual(['a', 'c']);
+    expect(rows.map((row) => row.id)).toEqual(['b', 'c']);
   });
 
   it('moves selected exports to trash on delete confirmation', () => {
@@ -129,16 +134,15 @@ describe('BillingPage export history alignments', () => {
     expect(component.compatibleDepositCandidates().map((item) => item.operationId)).toEqual(['op1']);
   });
 
-  it('blocks save in creation mode when wizard is not at recap step', async () => {
+  // L'assistant en trois étapes a laissé place à un seul écran : c'est l'absence de paiement coché qui bloque.
+  it('blocks deposit creation when no payment is selected', async () => {
     component.editingDepositId.set(null);
-    component.depositWizardStep.set(2);
-    component.depositEditorCandidateIds.set(['op1']);
+    component.depositEditorCandidateIds.set([]);
     component.depositCandidates.set([buildDepositCandidate('op1', 'Cheque')]);
-    component.depositAmount.set('10');
 
     await component.saveDepositEditor();
 
-    expect(component.errorMessage()).toContain('Finalisez le recapitulatif');
+    expect(component.errorMessage()).toContain('Cochez au moins un paiement');
   });
 
   it('prunes incompatible selections when switching template type', () => {

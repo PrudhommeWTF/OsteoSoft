@@ -16,6 +16,8 @@
 
 import crypto from 'node:crypto';
 import { DEMO_MARKER_KEY } from './demo-instance.mjs';
+import { semverCmp } from './releases.mjs';
+import { getAppliedVersions } from './migrations.mjs';
 
 /** @typedef {any} Db */
 
@@ -450,9 +452,10 @@ function filterWholeTablesByOffices(data, officeIds, userIds, patientIds) {
 /**
  * Crée les opérations de sauvegarde/restauration liées à une base.
  * @param {Db} db
- * @param {{ restoreCipherField: (value: any) => any, normalizeColorHex: (value: any, fallback?: string) => string }} deps
+ * @param {{ restoreCipherField: (value: any) => any, normalizeColorHex: (value: any, fallback?: string) => string, appVersion: string }} deps
+ *   appVersion : version du logiciel en service (package.json), écrite dans le manifeste.
  */
-export function createBackupService(db, { restoreCipherField, normalizeColorHex }) {
+export function createBackupService(db, { restoreCipherField, normalizeColorHex, appVersion: runningAppVersion }) {
   /** Colonnes d'une table de la base ([] si elle n'existe pas). @param {string} table @returns {string[]} */
   function tableColumns(table) {
     return db.prepare(`PRAGMA table_info(${table})`).all().map((/** @type {any} */ column) => String(column.name));
@@ -560,8 +563,15 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex 
         throw new Error('Integrite de la sauvegarde invalide (checksum)');
       }
 
-      const currentAppVersion = db.prepare('SELECT value FROM config WHERE key = ?').get('version')?.value ?? '0.0.2';
-      const currentMajor = parseMajorVersion(currentAppVersion);
+      // Une version plus récente peut contenir des données que ce logiciel ne sait pas relire : elles
+      // seraient perdues sans bruit. Les sauvegardes d'avant ce contrôle portent toutes « 0.0.2 ».
+      const backupAppVersion = String(manifest.appVersion ?? '').trim();
+      if (/^\d+\.\d+\.\d+/.test(backupAppVersion) && semverCmp(backupAppVersion, runningAppVersion) > 0) {
+        throw new Error(`Cette sauvegarde a été faite avec OsteoSoft ${backupAppVersion}, plus récent que la version en service `
+          + `(${runningAppVersion}). Mettez d'abord OsteoSoft à jour, puis relancez la restauration. Rien n'a été modifié.`);
+      }
+
+      const currentMajor = parseMajorVersion(runningAppVersion);
       const backupMajor = Number.isInteger(Number(manifest.appMajorVersion))
         ? Number(manifest.appMajorVersion)
         : parseMajorVersion(manifest.appVersion);
@@ -585,7 +595,7 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex 
    */
   function buildDataBackupSnapshot(options = {}) {
     const appName = db.prepare('SELECT value FROM config WHERE key = ?').get('app_name')?.value ?? 'OsteoSoft';
-    const appVersion = db.prepare('SELECT value FROM config WHERE key = ?').get('version')?.value ?? '0.0.2';
+    const appVersion = runningAppVersion;
     const createdAt = new Date().toISOString();
     const appMajorVersion = parseMajorVersion(appVersion);
 
@@ -780,6 +790,10 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex 
         createdAt,
         appVersion,
         appMajorVersion,
+        // Migrations déjà jouées sur ces données : la restauration rejoue les autres.
+        appliedMigrations: tableColumns('schema_migrations').length > 0
+          ? [...getAppliedVersions(db)].sort((a, b) => a - b)
+          : [],
         sourceInstance: appName,
         dataSha256,
         ...scope
@@ -799,9 +813,10 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex 
    * celui de la sauvegarde (dans une transaction, foreign_keys désactivées).
    * @param {any} backupPayload
    * @param {Map<number, { hash: string, tempPassword?: string }>} [prehashedUserPasswords]
-   * @param {{ markDemo?: boolean }} [options] markDemo : instance vide qui reçoit une démo et en devient une
+   * @param {{ markDemo?: boolean, afterRestore?: () => void }} [options] markDemo : instance vide qui reçoit une
+   *   démo et en devient une ; afterRestore : joué en fin de la même transaction (son échec annule tout).
    */
-  function restoreDataBackupSnapshot(backupPayload, prehashedUserPasswords = new Map(), { markDemo = false } = {}) {
+  function restoreDataBackupSnapshot(backupPayload, prehashedUserPasswords = new Map(), { markDemo = false, afterRestore } = {}) {
     const { data: backup } = normalizeBackupEnvelope(backupPayload);
 
     const transaction = db.transaction(() => {
@@ -1437,6 +1452,8 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex 
           row.integrity_hash ?? null
         );
       }
+
+      afterRestore?.();
     });
 
     db.pragma('foreign_keys = OFF');

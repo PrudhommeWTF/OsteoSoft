@@ -1243,21 +1243,24 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     )) return;
 
     this.documentActionError.set('');
+    // Le serveur d'abord : s'il refuse (règlement remis en banque…), la facture et son PDF restent intacts.
+    if (billing.billingInvoiceId != null) {
+      try {
+        await this.api.deleteBillingInvoice(billing.billingInvoiceId);
+      } catch (error) {
+        this.documentActionError.set(apiErrorMessage(error, 'Impossible d\'annuler la facture.'));
+        return;
+      }
+    }
+
     const documentRef = String(billing.invoiceDocumentRef ?? '').trim();
     if (documentRef) {
       try {
         await this.api.deletePatientDocument(documentRef);
         this.patientDocuments.update((items) => items.filter((d) => d.documentRef !== documentRef));
       } catch {
-        this.documentActionError.set('Impossible d\'annuler la facture.');
-        return;
+        this.documentActionError.set('La facture est annulée, mais son PDF n\'a pas pu être retiré du dossier.');
       }
-    }
-
-    if (billing.billingInvoiceId != null) {
-      try {
-        await this.api.deleteBillingInvoice(billing.billingInvoiceId);
-      } catch { /* best-effort */ }
     }
 
     this.billingState.set(null);

@@ -16,7 +16,7 @@ const TEXT_FIELDS = /** @type {const} */ ({
 });
 
 /** Sans accents, majuscules ni ponctuation (« Saint-Étienne » = « saint etienne »), pour comparer du texte saisi. */
-const fold = (/** @type {unknown} */ value) => String(value ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
+export const fold = (/** @type {unknown} */ value) => String(value ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
   .replace(/[^a-z0-9]+/g, ' ').trim();
 const digits = (/** @type {unknown} */ value) => String(value ?? '').replace(/\D/g, '');
 const isoDay = (/** @type {unknown} */ value) => (/^\d{4}-\d{2}-\d{2}$/.test(String(value ?? '')) ? String(value) : '');

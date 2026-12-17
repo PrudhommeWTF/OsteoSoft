@@ -19,7 +19,7 @@ import ExcelJS from 'exceljs';
 import { z } from 'zod';
 
 import { createFieldCrypto } from './lib/crypto.mjs';
-import { markBaselineIfEmpty, runMigrations } from './lib/migrations.mjs';
+import { markBaselineIfEmpty, migrationsToReplayAfterRestore, runMigrations } from './lib/migrations.mjs';
 import { createDoctolibIntegration } from './lib/doctolib-integration.mjs';
 import { mapAuditLogRow, createAuditLog } from './lib/audit.mjs';
 import {
@@ -47,7 +47,7 @@ import { createWebOsteoImport } from './lib/webosteo-import.mjs';
 import { installDemoMarkerGuards, isDemoInstance, markDemoInstance, isDemoBackupData } from './lib/demo-instance.mjs';
 import { createWebosteoReconciliation } from './lib/webosteo-reconciliation.mjs';
 import { createPrimaryDoctorDirectory } from './lib/primary-doctor-directory.mjs';
-import { createPatientSearch, parsePatientSearchFilters } from './lib/patient-search.mjs';
+import { createPatientSearch, fold, parsePatientSearchFilters } from './lib/patient-search.mjs';
 import { createPatientRelations, parseRelatedPeople } from './lib/patient-relations.mjs';
 import { findDuplicateGroups, MERGE_MOVED_TABLES } from './lib/patient-duplicates.mjs';
 import {
@@ -1101,24 +1101,18 @@ const { addPrimaryDoctorToDirectory, addAllPrimaryDoctorsToDirectory, findPrimar
 const patientSearch = createPatientSearch(db, decryptSensitiveField);
 // Reprise unique des patients existants. Hors de VERSIONED_MIGRATIONS : elle déchiffre les dossiers,
 // donc s'exécute une fois la clé de données et le journal d'audit prêts.
-runMigrations(db, [{
+const PRIMARY_DOCTORS_MIGRATION = {
   version: 4,
   name: 'carnet: médecins traitants des patients existants',
-  up: () => addAllPrimaryDoctorsToDirectory(decryptSensitiveField)
-}], { log: (message) => console.log(message) });
+  up: () => { addAllPrimaryDoctorsToDirectory(decryptSensitiveField); }
+};
+runMigrations(db, [PRIMARY_DOCTORS_MIGRATION], { log: (message) => console.log(message) });
 
 // Liens de parenté par numéro de fiche (server/lib/patient-relations.mjs). La migration 5 reprend
 // les liens écrits en texte : un nom qui désigne une seule fiche du cabinet devient un vrai lien,
 // les autres (homonymes, personne sans fiche) restent écrits sur la fiche, à relier à la main.
 const patientRelations = createPatientRelations(db, { encryptSensitiveField, decryptSensitiveField });
-runMigrations(db, [{
-  version: 5,
-  name: 'liens de parenté: liens écrits en texte reliés aux fiches',
-  up: () => {
-    const { linked, kept } = patientRelations.linkTextEntries();
-    console.log(`  Liens de parenté : ${linked} relié(s) à une fiche, ${kept} laissé(s) en texte.`);
-  }
-}, {
+const ANTECEDENT_DATES_MIGRATION = {
   version: 6,
   name: 'antécédents repris de WebOsteo: dates au format JJ/MM/AAAA, tri par date',
   // La reprise écrivait AAAA-MM-JJ et triait selon l'ordre WebOsteo : l'écran ne pouvait plus modifier
@@ -1127,7 +1121,25 @@ runMigrations(db, [{
     const { converted, unreadable } = normalizeImportedAntecedentDates(db, { encryptSensitiveField, decryptSensitiveField });
     console.log(`  Antécédents : ${converted} date(s) mise(s) au format JJ/MM/AAAA, ${unreadable} illisible(s) laissé(s) tels quels.`);
   }
-}], { log: (message) => console.log(message) });
+};
+runMigrations(db, [{
+  version: 5,
+  name: 'liens de parenté: liens écrits en texte reliés aux fiches',
+  up: () => {
+    const { linked, kept } = patientRelations.linkTextEntries();
+    console.log(`  Liens de parenté : ${linked} relié(s) à une fiche, ${kept} laissé(s) en texte.`);
+  }
+}, ANTECEDENT_DATES_MIGRATION], { log: (message) => console.log(message) });
+
+// Migrations de données rejouées après une restauration, pour une sauvegarde faite avant elles
+// (voir migrationsToReplayAfterRestore). shippedAt : publication de la version qui l'a apportée
+// (0.4.1-rc.18 et 0.4.1-rc.33). La migration 5 est déjà rejouée après chaque restauration
+// (restoreBackupPayload), et la numérotation des factures (2) repart toujours du plus grand
+// numéro existant.
+const MIGRATIONS_REPLAYED_ON_RESTORE = [
+  { ...PRIMARY_DOCTORS_MIGRATION, shippedAt: '2026-12-13T22:58:22Z' },
+  { ...ANTECEDENT_DATES_MIGRATION, shippedAt: '2026-12-16T00:10:13Z' }
+];
 
 // Contrôle d'accès lié à la base (server/lib/access.mjs) : contexte utilisateur,
 // middlewares d'autorisation et cloisonnement par cabinet. writeAuthSecurityLog
@@ -3493,7 +3505,7 @@ const {
   buildDataBackupSnapshot,
   normalizeBackupEnvelope,
   restoreDataBackupSnapshot
-} = createBackupService(db, { restoreCipherField, normalizeColorHex });
+} = createBackupService(db, { restoreCipherField, normalizeColorHex, appVersion: APP_VERSION });
 
 function getSetupStatusSnapshot() {
   const offices = Number(db.prepare('SELECT COUNT(*) AS count FROM offices').get()?.count ?? 0);
@@ -5041,6 +5053,7 @@ const backupManifestSchema = z.object({
   createdAt: z.string().min(1),
   appVersion: z.string().min(1),
   appMajorVersion: z.number().int().min(0).optional(),
+  appliedMigrations: z.array(z.number().int()).optional(),
   sourceInstance: z.string().optional(),
   dataSha256: z.string().regex(/^[a-f0-9]{64}$/i)
 });
@@ -8239,7 +8252,15 @@ async function restoreBackupPayload(rawPayload, { sourceKeyBase64 = null, before
   beforeWrite?.();
   try {
     if (becomesDemo && !isInstanceEmpty()) throw new Error('L\'instance n\'est plus vide : rien n\'a été modifié.');
-    restoreDataBackupSnapshot(backup, prehashedUserPasswords, { markDemo: becomesDemo });
+    const replayed = migrationsToReplayAfterRestore(rawPayload?.manifest, MIGRATIONS_REPLAYED_ON_RESTORE);
+    restoreDataBackupSnapshot(backup, prehashedUserPasswords, {
+      markDemo: becomesDemo,
+      // Dans la transaction de la restauration : une migration qui échoue annule la restauration entière.
+      afterRestore: () => replayed.forEach((migration) => {
+        console.log(`Restauration : migration ${migration.version} rejouée (${migration.name}).`);
+        migration.up();
+      })
+    });
     // Sauvegarde d'avant les liens par fiche : ses liens écrits en texte sont repris.
     patientRelations.linkTextEntries();
   } catch (error) {
@@ -8951,7 +8972,7 @@ app.post('/api/data-management/webosteo-import', heavyOperationLimiter, authMidd
   } catch (error) {
     // Log the detail server-side; return a generic message so internal/SQLite
     // error text is never surfaced to the client.
-    logger.error('WebOsteo import failed:', error);
+    console.error('WebOsteo import failed:', error);
     return res.status(400).json({ message: 'Echec de l\'import WebOsteo. Vérifiez le fichier fourni.' });
   } finally {
     if (weoDb) {
@@ -12063,7 +12084,8 @@ app.delete('/api/patient-documents/:documentRef', authMiddleware, requirePermiss
 });
 
 app.get('/api/patients', authSessionOrToken, requireAnyPermission(['read-patient-list', 'manage-data-rgpd']), (req, res) => {
-  const query = String(req.query.search ?? '').trim().toLowerCase();
+  // Même comparaison que la recherche avancée : « helene » trouve « Hélène ».
+  const query = fold(req.query.search);
   // Recherche avancée (critères WebOsteo) : null si aucun critère n'est donné.
   const advanced = parsePatientSearchFilters(/** @type {Record<string, unknown>} */ (req.query));
   const advancedIds = advanced ? patientSearch.prefilter(advanced) : null;
@@ -12185,7 +12207,7 @@ app.get('/api/patients', authSessionOrToken, requireAnyPermission(['read-patient
     const fullName = decryptSensitiveField(row.cipher_full_name);
 
     // Short-circuit before additional expensive decryptions/parsing when searching.
-    if (query && !fullName.toLowerCase().includes(query)) {
+    if (query && !fold(fullName).includes(query)) {
       continue;
     }
 
@@ -14208,7 +14230,7 @@ app.post('/api/appointments', authSessionOrToken, requirePermission('create-appo
       }
     });
   } catch (ex) {
-    logger.error('Failed to create appointment:', ex);
+    console.error('Failed to create appointment:', ex);
     return res.status(500).json({ error: 'Failed to create appointment' });
   }
 });
@@ -15815,6 +15837,18 @@ app.post('/api/billing/invoices', authMiddleware, requirePermission('invoice-con
   return res.status(201).json({ invoiceId, invoiceNumber });
 });
 
+function invoiceHasDepositedPayment(/** @type {number} */ invoiceId) {
+  return Boolean(db.prepare(
+    `SELECT 1
+     FROM accounting_deposit_items di
+     INNER JOIN accounting_deposits d ON d.id = di.deposit_id
+     WHERE d.is_deleted = 0
+       AND ((di.source_type = 'invoice' AND di.source_id = ?)
+         OR (di.source_type = 'payment' AND di.source_id IN (SELECT id FROM invoice_payments WHERE invoice_id = ?)))
+     LIMIT 1`
+  ).get(invoiceId, invoiceId));
+}
+
 app.delete('/api/billing/invoices/:id', authMiddleware, requirePermission('cancel-invoice'), (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isInteger(id) || id <= 0) {
@@ -15835,6 +15869,12 @@ app.delete('/api/billing/invoices/:id', authMiddleware, requirePermission('cance
         return res.status(403).json({ message: 'Acces refuse - facture d\'un autre cabinet' });
       }
     }
+  }
+
+  // L'annulation efface les règlements : la remise garderait son montant sans la ligne du chèque,
+  // et le bordereau ne correspondrait plus à la banque.
+  if (invoiceHasDepositedPayment(id)) {
+    return res.status(409).json({ message: 'Un règlement de cette facture figure dans une remise en banque : retirez d\'abord ce règlement de la remise, puis annulez la facture.' });
   }
 
   // Annulation conservatrice : une facture émise ne se supprime pas (obligation
@@ -15897,16 +15937,7 @@ app.put('/api/billing/invoices/:id/payments', authMiddleware, requirePermission(
   }
   // Remplacer les règlements les recrée : un règlement déjà remis en banque perdrait sa remise et
   // pourrait être remis une seconde fois.
-  const deposited = db.prepare(
-    `SELECT 1
-     FROM accounting_deposit_items di
-     INNER JOIN accounting_deposits d ON d.id = di.deposit_id
-     WHERE d.is_deleted = 0
-       AND ((di.source_type = 'invoice' AND di.source_id = ?)
-         OR (di.source_type = 'payment' AND di.source_id IN (SELECT id FROM invoice_payments WHERE invoice_id = ?)))
-     LIMIT 1`
-  ).get(invoiceId, invoiceId);
-  if (deposited) {
+  if (invoiceHasDepositedPayment(invoiceId)) {
     return res.status(409).json({ message: 'Un règlement de cette facture figure dans une remise en banque : retirez-le d\'abord de la remise.' });
   }
 
