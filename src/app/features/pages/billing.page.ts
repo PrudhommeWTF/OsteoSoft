@@ -154,7 +154,6 @@ export class BillingPage implements OnDestroy {
 
   readonly depositOccurredAt = signal(this.defaultNowDateTimeLocal());
   readonly depositType = signal<'cheque' | 'especes'>('cheque');
-  readonly depositWizardStep = signal<1 | 2 | 3>(1);
   readonly depositTitle = signal('');
   readonly depositAmount = signal('');
   readonly depositNotes = signal('');
@@ -478,14 +477,6 @@ export class BillingPage implements OnDestroy {
 
   readonly hasIncompatibleSelectedDepositCandidates = computed(() => {
     return this.incompatibleSelectedDepositCandidates().length > 0;
-  });
-
-  readonly canProceedToDepositPointage = computed(() => {
-    return this.depositOccurredAt().trim().length > 0;
-  });
-
-  readonly canProceedToDepositRecap = computed(() => {
-    return this.selectedDepositCandidateCount() > 0 && Number(this.depositAmount()) > 0;
   });
 
   readonly isAllFilteredDepositCandidatesSelected = computed(() => {
@@ -1349,7 +1340,6 @@ export class BillingPage implements OnDestroy {
     const occurredAt = mode === 'edit' ? this.toDateTimeLocalValue(deposit?.occurredAt ?? '') || now : now;
     this.depositOccurredAt.set(occurredAt);
     this.depositType.set(type);
-    this.depositWizardStep.set(1);
     this.depositTitle.set(mode === 'edit' ? String(deposit?.title ?? '') : (type === 'especes' ? 'Remise d\'especes' : 'Remise de cheques'));
     if (mode === 'edit') {
       this.depositCode.set(String(deposit?.code ?? ''));
@@ -1406,51 +1396,12 @@ export class BillingPage implements OnDestroy {
 
     this.depositEditorBaseline = null;
     this.isDepositEditorModalOpen.set(false);
-    this.depositWizardStep.set(1);
   }
 
   async openDepositEditorById(depositId: number, depositType: 'cheque' | 'especes'): Promise<void> {
     this.depositModalType.set(depositType);
     const detail = await this.api.getBillingDepositDetail(depositId);
     await this.openDepositEditorModal('edit', detail.deposit);
-  }
-
-  goToDepositWizardStep(step: 1 | 2 | 3): void {
-    if (this.editingDepositId() != null) {
-      return;
-    }
-    if (step === 2 && !this.canProceedToDepositPointage()) {
-      this.errorMessage.set('Indiquez la date de la remise avant de continuer.');
-      return;
-    }
-    if (step === 3 && !this.canProceedToDepositRecap()) {
-      this.errorMessage.set('Cochez au moins un paiement à déposer avant de continuer.');
-      return;
-    }
-    this.depositWizardStep.set(step);
-    this.errorMessage.set('');
-  }
-
-  goToNextDepositWizardStep(): void {
-    const current = this.depositWizardStep();
-    if (current === 1) {
-      this.goToDepositWizardStep(2);
-      return;
-    }
-    if (current === 2) {
-      this.goToDepositWizardStep(3);
-    }
-  }
-
-  goToPreviousDepositWizardStep(): void {
-    const current = this.depositWizardStep();
-    if (current === 3) {
-      this.depositWizardStep.set(2);
-      return;
-    }
-    if (current === 2) {
-      this.depositWizardStep.set(1);
-    }
   }
 
   applyDepositTemplate(type: 'cheque' | 'especes'): void {
