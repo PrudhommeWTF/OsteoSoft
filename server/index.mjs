@@ -5037,7 +5037,10 @@ const createUserAccountSchema = userAccountFieldsSchema.extend({
   sendInvitation: z.boolean().optional().default(false)
 });
 
-const updateUserAccountSchema = userAccountFieldsSchema;
+const updateUserAccountSchema = userAccountFieldsSchema.extend({
+  // Exigé quand la personne change son propre mot de passe ou sa propre adresse e-mail.
+  currentPassword: z.string().max(256).optional().default('')
+});
 
 const updateMyProfileSchema = userAccountFieldsSchema.omit({
   isActive: true,
@@ -9747,9 +9750,21 @@ app.put('/api/users/:id', authMiddleware, adminOnlyMiddleware, async (req, res) 
   if (payload.password.trim() && !isStrongPassword(payload.password)) {
     return res.status(400).json({ message: WEAK_PASSWORD_MESSAGE });
   }
-  const targetUser = db.prepare('SELECT id, username, role FROM users WHERE id = ?').get(userId);
+  const targetUser = db.prepare('SELECT id, username, role, email FROM users WHERE id = ?').get(userId);
   if (!targetUser) {
     return res.status(404).json({ message: 'Utilisateur introuvable' });
+  }
+
+  // Sur son propre compte, comme dans « Mon profil » : une session laissée ouverte ne suffit pas pour
+  // changer de mot de passe ou d'adresse e-mail (qui reçoit les liens de réinitialisation).
+  const emailChanged = payload.email.trim().toLowerCase() !== String(targetUser.email ?? '').trim().toLowerCase();
+  if (userId === Number(req.user.sub) && (payload.password.trim() || emailChanged)
+    && !(await verifyOwnPassword(userId, payload.currentPassword))) {
+    writeAuthSecurityLog(req, 'profile_change_password_rejected', { userId, passwordChange: Boolean(payload.password.trim()), emailChange: emailChanged, source: 'users' });
+    return res.status(403).json({
+      message: 'Mot de passe actuel incorrect : il est demandé pour changer de mot de passe ou d\'adresse e-mail.',
+      code: 'CURRENT_PASSWORD_REQUIRED'
+    });
   }
 
   const username = payload.username.trim();

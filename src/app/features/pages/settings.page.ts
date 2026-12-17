@@ -4134,6 +4134,15 @@ export class SettingsPage implements OnDestroy {
       }
     }
 
+    // Son propre mot de passe ou sa propre adresse e-mail se changent dans « Mon profil », qui redemande
+    // le mot de passe actuel (le serveur l'exige aussi ici).
+    const editedUser = isCreate ? undefined : this.users().find((item) => item.id === userId);
+    if (editedUser && editedUser.username === this.auth.username()
+      && (password || payload.email.trim().toLowerCase() !== String(editedUser.email ?? '').trim().toLowerCase())) {
+      this.userProfileLinkError.set('Pour changer votre propre mot de passe ou votre adresse e-mail, passez par « Mon profil »\u00a0: votre mot de passe actuel y est demandé.');
+      return;
+    }
+
     if (isCreate) {
       this.isCreatingUserAccount.set(true);
     } else {
