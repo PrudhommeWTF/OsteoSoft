@@ -11643,6 +11643,13 @@ app.post('/api/patients', authSessionOrToken, requirePermission('create-patient-
 
   const payload = parsed.data;
 
+  // La consultation saisie avec la fiche peut nommer son cabinet : jamais un cabinet d'une autre personne.
+  let noteOfficeId = null;
+  try { noteOfficeId = Number(JSON.parse(String(payload.consultationNote ?? '')).officeId) || null; } catch { noteOfficeId = null; }
+  if (!isOfficeAccessible(req.userAccess, noteOfficeId)) {
+    return res.status(403).json({ message: 'Accès refusé - cabinet non autorisé' });
+  }
+
   let preValidatedDocuments = [];
   if (Array.isArray(payload.consultationDocuments) && payload.consultationDocuments.length > 0) {
     try {
@@ -12666,6 +12673,9 @@ app.post('/api/patients/:id/consultations', authMiddleware, requirePermission('c
   const officeId = Number.isInteger(payload.officeId) && Number(payload.officeId) > 0
     ? Number(payload.officeId)
     : null;
+  if (!isOfficeAccessible(req.userAccess, officeId)) {
+    return res.status(403).json({ message: 'Accès refusé - cabinet non autorisé' });
+  }
 
   const inserted = db.prepare(
     `INSERT INTO consultations
@@ -13347,9 +13357,21 @@ app.post('/api/patients/:id/anonymize', heavyOperationLimiter, authMiddleware, a
 
 
 
+/**
+ * Cabinet demandé par la requête (filtre ou cabinet d'écriture) : permis s'il n'y en a pas, au super
+ * administrateur, ou si c'est un cabinet de la personne.
+ * @param {any} access @param {number | null} officeId
+ */
+function isOfficeAccessible(access, officeId) {
+  return officeId === null || isApplicationSuperAdmin(access) || getAccessibleBillingOfficeIds(access).includes(officeId);
+}
+
 app.get('/api/appointments', authMiddleware, requirePermission('read-agenda'), (req, res) => {
   const requestedOfficeId = Number(req.query.officeId);
   const officeIdFilter = Number.isInteger(requestedOfficeId) && requestedOfficeId > 0 ? requestedOfficeId : null;
+  if (!isOfficeAccessible(req.userAccess, officeIdFilter)) {
+    return res.status(403).json({ message: 'Accès refusé - cabinet non autorisé' });
+  }
   const agendaConfig = readAgendaSettings(req.user.sub, officeIdFilter);
   const accessibleCalendarIds = new Set(getAccessibleCalendarIdsForUser(req.user.sub, officeIdFilter));
   const userOffices = getUserOfficeOptions(req.user.sub);
@@ -14249,6 +14271,15 @@ app.post('/api/appointments', authSessionOrToken, requirePermission('create-appo
 app.get('/api/dashboard', authMiddleware, requirePermission('read-dashboard'), (req, res) => {
   const requestedOfficeId = Number(req.query.officeId);
   const officeIdFilter = Number.isInteger(requestedOfficeId) && requestedOfficeId > 0 ? requestedOfficeId : null;
+  // Cloisonnement : seulement les cabinets de la personne, et rien du tout sans cabinet.
+  const isSuperAdmin = isApplicationSuperAdmin(req.userAccess);
+  const accessibleOfficeIds = getAccessibleBillingOfficeIds(req.userAccess);
+  if (!isSuperAdmin && accessibleOfficeIds.length === 0) {
+    return res.status(403).json({ message: 'Vous n\'êtes rattaché à aucun cabinet.' });
+  }
+  if (!isOfficeAccessible(req.userAccess, officeIdFilter)) {
+    return res.status(403).json({ message: 'Accès refusé - cabinet non autorisé' });
+  }
   const agendaConfig = readAgendaSettings(req.user.sub, officeIdFilter);
   const accessibleCalendarIds = new Set(getAccessibleCalendarIdsForUser(req.user.sub, officeIdFilter));
 
@@ -14408,13 +14439,24 @@ app.get('/api/dashboard', authMiddleware, requirePermission('read-dashboard'), (
     count: Number(monthlyCounters.get(slot.key) ?? 0)
   }));
 
+  const visiblePatients = accessiblePatientsCondition(req.userAccess);
   const patientRows = db
     .prepare(
       `SELECT id, cipher_full_name, cipher_phone, sex, birth_date, last_visit
        FROM patients
-       WHERE is_deleted = 0`
+       WHERE is_deleted = 0 AND ${visiblePatients.clause}`
     )
-    .all();
+    .all(...visiblePatients.params);
+  const visiblePatientIds = new Set(patientRows.map((row) => Number(row.id)));
+  // Une facture ou une consultation est montrée si son cabinet est accessible (celui demandé, s'il y en a
+  // un) ; sans cabinet, si son patient est visible.
+  /** @param {{ office_id: any, patient_id: any }} row */
+  const isRowVisible = (row) => {
+    if (isSuperAdmin) return true;
+    const rowOfficeId = row.office_id != null ? Number(row.office_id) : null;
+    if (officeIdFilter !== null) return rowOfficeId === officeIdFilter;
+    return rowOfficeId === null ? visiblePatientIds.has(Number(row.patient_id)) : accessibleOfficeIds.includes(rowOfficeId);
+  };
 
   const sexMap = new Map([
     ['Femme', 0],
@@ -14486,33 +14528,7 @@ app.get('/api/dashboard', authMiddleware, requirePermission('read-dashboard'), (
        ORDER BY i.due_at ASC`
     )
     .all()
-    .filter((row) => {
-      const rowOfficeId = row.office_id != null ? Number(row.office_id) : null;
-      
-      // Admins and super-admins see all invoices
-      if (req.userAccess?.role === 'admin' || req.userAccess?.profileId === SUPER_ADMIN_PROFILE_ID) {
-        return true;
-      }
-      
-      // If a specific office is requested, only show invoices from that office
-      if (officeIdFilter !== null) {
-        return rowOfficeId === officeIdFilter;
-      }
-
-      // Get user's accessible offices with defensive null checking
-      const userAccess = req.userAccess;
-      const accessibleOfficeIds = userAccess ? getAccessibleBillingOfficeIds(userAccess) : [];
-      
-      if (!Array.isArray(accessibleOfficeIds) || accessibleOfficeIds.length === 0) {
-        return true;
-      }
-
-      if (rowOfficeId === null) {
-        return true;
-      }
-
-      return accessibleOfficeIds.includes(rowOfficeId);
-    })
+    .filter(isRowVisible)
     .map((row) => ({
       invoiceNumber: row.invoice_number,
       patientId: Number(row.patient_id),
@@ -14539,33 +14555,7 @@ app.get('/api/dashboard', authMiddleware, requirePermission('read-dashboard'), (
        ORDER BY datetime(c.started_at) DESC`
     )
     .all()
-    .filter((row) => {
-      const rowOfficeId = row.office_id != null ? Number(row.office_id) : null;
-      
-      // Admins and super-admins see all consultations
-      if (req.userAccess?.role === 'admin' || req.userAccess?.profileId === SUPER_ADMIN_PROFILE_ID) {
-        return true;
-      }
-      
-      // If a specific office is requested, only show consultations from that office
-      if (officeIdFilter !== null) {
-        return rowOfficeId === officeIdFilter;
-      }
-
-      // Get user's accessible offices with defensive null checking
-      const userAccess = req.userAccess;
-      const accessibleOfficeIds = userAccess ? getAccessibleBillingOfficeIds(userAccess) : [];
-      
-      if (!Array.isArray(accessibleOfficeIds) || accessibleOfficeIds.length === 0) {
-        return true;
-      }
-
-      if (rowOfficeId === null) {
-        return true;
-      }
-
-      return accessibleOfficeIds.includes(rowOfficeId);
-    })
+    .filter(isRowVisible)
     .map((row) => ({
       invoiceNumber: `CONS-${Number(row.consultation_id)}`,
       patientId: Number(row.patient_id),
