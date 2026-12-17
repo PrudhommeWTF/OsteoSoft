@@ -2,6 +2,26 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [0.4.1-rc.39](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.38...v0.4.1-rc.39) (2026-12-17)
+
+
+### Corrections de bugs
+
+* **agenda:** la consultation d'un rendez-vous se crée sans erreur 500 0b2f0bb
+* **cloisonnement:** le tableau de bord et le cabinet demandé restent dans les cabinets de la personne ebe4706
+* **cloisonnement:** petites fuites entre cabinets (praticiens, personnes, agendas) 872688e
+* **comptes:** l'écran Utilisateurs redemande le mot de passe pour changer le sien ou son e-mail 4af8336
+* **comptes:** l'identifiant admin est réservé et plus aucun compte n'est promu au démarrage c79a671
+* **comptes:** le changement imposé à la première connexion redemande le mot de passe temporaire b0fc175
+* **doctolib:** les jetons de l'extension expirent, demandent le mot de passe et tombent avec les sessions 475547c
+* **doctolib:** un jeton limité à un cabinet n'agit que dans ce cabinet ed8a585
+* **droits:** les droits se calculent cabinet par cabinet 6bc63c7
+* **droits:** rôle relu en base, sessions fermées quand les droits changent 38ff352
+* **facturation:** une facture ne cite que la consultation de son patient 345d3d7
+* **import:** l'import WebOsteo ne touche que les comptes du cabinet cible 36ed561
+* **mobile:** paramètres en liste puis rubrique, et pages principales lisibles sur téléphone 36da216
+* **sauvegarde:** la clé de l'installation et les secrets des comptes restent au super administrateur 0fb9408
+
 ### [0.4.1-rc.38](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.37...v0.4.1-rc.38) (2026-12-17)
 
 
