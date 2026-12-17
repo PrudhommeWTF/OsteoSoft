@@ -2,6 +2,19 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [0.4.1-rc.38](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.37...v0.4.1-rc.38) (2026-12-17)
+
+
+### Corrections de bugs
+
+* **facturation:** annulation refusée tant qu'un règlement de la facture est dans une remise en banque 630da66
+* **patients:** la recherche rapide ignore les accents et les majuscules 274e39e
+* **sauvegardes:** vraie version du logiciel dans le manifeste, restauration d'une sauvegarde plus récente refusée 46b0365
+* **sauvegardes:** migrations de données rejouées après la restauration d'une sauvegarde ancienne 5bfbaa3
+* **import WebOsteo:** le mode « remplacer » n'échoue plus sur un patient vu dans un autre cabinet 7cd59f9
+* **interface:** vrais tests Karma, lancés dans la CI a147a14
+* suppression du script inutilisé server/scripts/fix-calendars.mjs 3b0ce21
+
 ### [0.4.1-rc.37](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.36...v0.4.1-rc.37) (2026-12-16)
 
 
