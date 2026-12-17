@@ -2487,6 +2487,14 @@ function isStrongPassword(password) {
   return /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9])\S{12,256}$/.test(normalized);
 }
 
+// « admin » est l'identifiant du compte d'amorçage : aucun autre compte ne peut le prendre, quelle que soit
+// la casse (sinon il hériterait des protections et du statut réservés à ce compte).
+const RESERVED_ADMIN_USERNAME_MESSAGE = 'L\'identifiant admin est réservé au compte administrateur d\'origine.';
+function takesReservedAdminUsername(nextUsername, currentUsername = '') {
+  return String(nextUsername ?? '').trim().toLowerCase() === 'admin'
+    && String(currentUsername ?? '').trim().toLowerCase() !== 'admin';
+}
+
 function deleteUsersByUsernames(usernames) {
   const normalized = Array.from(
     new Set(
@@ -4379,20 +4387,15 @@ async function ensureSeedData() {
       parallelism: 1
     });
 
-    db.prepare('INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)').run(
+    // Le compte admin reçoit le profil Super Administrateur à sa création, et seulement là : un compte
+    // existant n'est jamais promu au démarrage (un compte renommé « admin » deviendrait super administrateur).
+    db.prepare('INSERT INTO users (username, password_hash, role, profile_id, is_active) VALUES (?, ?, ?, ?, 1)').run(
       'admin',
       passwordHash,
-      'admin'
+      'admin',
+      superAdminProfileId
     );
   }
-
-  db.prepare(
-    `UPDATE users
-     SET profile_id = ?,
-         role = 'admin',
-         is_active = 1
-     WHERE username = ?`
-  ).run(superAdminProfileId, 'admin');
 
 
   // Premier démarrage : aucune donnée métier avant le premier cabinet. « Aucun cabinet » ne suffit
@@ -5799,6 +5802,9 @@ app.put('/api/profile/me', authMiddleware, async (req, res) => {
   const username = payload.username.trim();
   if (!username) {
     return res.status(400).json({ message: 'Le login est obligatoire' });
+  }
+  if (takesReservedAdminUsername(username, currentUser.username)) {
+    return res.status(403).json({ message: RESERVED_ADMIN_USERNAME_MESSAGE });
   }
 
   const usernameConflict = db
@@ -9617,6 +9623,9 @@ app.post('/api/users', authMiddleware, adminOnlyMiddleware, async (req, res) => 
   if (invite && (!payload.isActive || !payload.email.trim() || !passwordLinksAvailable())) {
     return res.status(400).json({ message: 'Invitation impossible : le compte doit être actif, avoir une adresse e-mail, et l\'envoi d\'e-mails doit être configuré.' });
   }
+  if (takesReservedAdminUsername(username)) {
+    return res.status(403).json({ message: RESERVED_ADMIN_USERNAME_MESSAGE });
+  }
 
   const existing = db.prepare('SELECT id FROM users WHERE lower(username) = lower(?)').get(username);
   if (existing) {
@@ -9749,6 +9758,9 @@ app.put('/api/users/:id', authMiddleware, adminOnlyMiddleware, async (req, res) 
   const profileId = payload.profileId.trim();
   if (!username || !profileId) {
     return res.status(400).json({ message: 'Champs requis manquants' });
+  }
+  if (takesReservedAdminUsername(username, targetUser.username)) {
+    return res.status(403).json({ message: RESERVED_ADMIN_USERNAME_MESSAGE });
   }
 
   const usernameConflict = db
