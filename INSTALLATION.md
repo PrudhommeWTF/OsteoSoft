@@ -386,6 +386,10 @@ certbot --nginx -d osteosoft.example.com
 
 Ajouter les labels Traefik à votre service dans `docker-compose.yml` et configurer l'[ACME resolver](https://doc.traefik.io/traefik/https/acme/).
 
+## Plusieurs cabinets dans une installation
+
+Un rendez-vous d'un patient dans un cabinet donne à ce cabinet l'accès à tout le dossier de ce patient, y compris aux séances faites dans les autres cabinets de l'installation.
+
 ## Rétention des données (RGPD)
 
 Durées configurables via variables d'environnement:

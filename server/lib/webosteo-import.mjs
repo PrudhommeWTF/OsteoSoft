@@ -406,8 +406,18 @@ export function createWebOsteoImport(db, {
          signature_text = CASE WHEN signature_text = '' THEN ? ELSE signature_text END,
          default_service = CASE WHEN default_service IN ('', 'Aucune prestation') AND ? <> '' THEN ? ELSE default_service END,
          country = CASE WHEN upper(country) = upper(?) THEN ? ELSE country END
-       WHERE username = ?`
+       WHERE id = ?`
     );
+    // Compte d'un identifiant WebOsteo, seulement s'il est rattaché au cabinet cible (ou créé par cet
+    // import, qui l'y rattache) : un fichier fabriqué ne doit rien écrire dans le compte, ni attribuer
+    // de remise ou de dépense, à une personne d'un autre cabinet.
+    const officeUserByLogin = db.prepare(
+      `SELECT id FROM users
+       WHERE username = ?
+         AND (id IN (SELECT user_id FROM user_offices WHERE office_id = ?)
+           OR id IN (SELECT user_id FROM office_user_delegations WHERE office_id = ?))`
+    );
+    const findOfficeUser = (/** @type {string} */ login) => (login ? officeUserByLogin.get(login, officeId, officeId) : null) ?? null;
     // Signature : image du dossier signature/ de l'archive, rangée comme OsteoSoft le fait (data URL).
     const signatureDataUrl = (/** @type {any} */ wu) => {
       const file = weoDocumentFiles?.get(`signature/${str(wu.signature_url).split('/').pop()}`);
@@ -420,7 +430,7 @@ export function createWebOsteoImport(db, {
         return str(row?.libelle).slice(0, 200);
       } catch { return ''; }
     };
-    const applyUserPreferences = (/** @type {any} */ wu) => fillUserPreferences.run(
+    const applyUserPreferences = (/** @type {any} */ wu, /** @type {number} */ userId) => fillUserPreferences.run(
       str(wu.rib_banque) ? encryptSensitiveField(str(wu.rib_banque)) : '',
       str(wu.rib_compte) ? encryptSensitiveField(str(wu.rib_compte)) : '',
       str(wu.footer),
@@ -428,7 +438,7 @@ export function createWebOsteoImport(db, {
       signatureDataUrl(wu),
       defaultServiceLabel(wu), defaultServiceLabel(wu),
       str(wu.pays), countryName(wu.pays),
-      str(wu.login)
+      userId
     );
     const agendaViews = { mois: 'Mois', semaine: 'Semaine', '3jours': '3 jours', jour: 'Jour' };
     /** @type {number[]} comptes créés par cet import : eux seuls reçoivent les réglages d'affichage de WebOsteo */
@@ -504,7 +514,11 @@ export function createWebOsteoImport(db, {
         if (!username) continue;
         const existing = db.prepare('SELECT id FROM users WHERE username = ?').get(username);
         if (existing) {
-          applyUserPreferences(wu);
+          if (findOfficeUser(username)) {
+            applyUserPreferences(wu, Number(existing.id));
+          } else {
+            errors.push({ entity: 'utilisateur', message: `Login ${username}: compte d'un autre cabinet, ses réglages (IBAN, signature, pied de lettre) ne sont pas repris.` });
+          }
           userLoginToUsername.set(username, username);
           continue;
         }
@@ -548,7 +562,7 @@ export function createWebOsteoImport(db, {
         ).run(officeId, newUserId);
 
         createdUserIds.push(newUserId);
-        applyUserPreferences(wu);
+        applyUserPreferences(wu, newUserId);
         // La vue de l'agenda n'est reprise qu'à la création du compte : ensuite, c'est le choix de l'utilisateur.
         const agendaView = agendaViews[/** @type {keyof typeof agendaViews} */ (str(wu.agenda_vue).toLowerCase())];
         if (agendaView) db.prepare('UPDATE users SET default_agenda_view = ? WHERE id = ?').run(agendaView, newUserId);
@@ -1586,9 +1600,7 @@ export function createWebOsteoImport(db, {
       const notes = str(wr.commentaire ?? wr.comment ?? wr.libelle ?? wr.notes ?? '');
       const title = type === 'especes' ? 'Remise d\'especes' : 'Remise de cheques';
       const createdByLogin = str(wr.createdby ?? wr.utilisateur ?? wr.login ?? '');
-      const ownerUser = createdByLogin
-        ? db.prepare('SELECT id FROM users WHERE username = ?').get(createdByLogin)
-        : null;
+      const ownerUser = findOfficeUser(createdByLogin);
       const ownerUserId = ownerUser ? ownerUser.id : null;
 
       // Mode « compléter » : la remise du même type, code et jour est déjà là.
@@ -1781,7 +1793,7 @@ export function createWebOsteoImport(db, {
         }
 
         const createdByLogin = str(op.createdby);
-        const ownerUser = createdByLogin ? db.prepare('SELECT id FROM users WHERE username = ?').get(createdByLogin) : null;
+        const ownerUser = findOfficeUser(createdByLogin);
         const ownerUserId = ownerUser ? ownerUser.id : null;
 
         db.prepare(

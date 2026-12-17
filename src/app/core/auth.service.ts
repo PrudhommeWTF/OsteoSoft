@@ -22,6 +22,7 @@ type SessionState = {
   officeIds: number[];
   activeOfficeId: number | null;
   permissions: Set<string>;
+  permissionsByOffice: Map<number, Set<string>>;
   checked: boolean;
   mustChangePassword: boolean;
 };
@@ -39,6 +40,7 @@ export class AuthService {
     officeIds: [],
     activeOfficeId: null,
     permissions: new Set<string>(),
+    permissionsByOffice: new Map<number, Set<string>>(),
     checked: false,
     mustChangePassword: false
   });
@@ -81,13 +83,29 @@ export class AuthService {
     this.persistActiveOfficeId(next);
   }
 
+  /**
+   * Droit dans le cabinet en cours (ses propres droits pour ce cabinet) ; dans la vue « tous les
+   * cabinets », droit dans au moins un cabinet. Le serveur contrôle de toute façon chaque cabinet.
+   */
   hasPermission(permissionId: string): boolean {
     const session = this.session();
     if (session.role === 'admin' || session.profileId === SUPER_ADMIN_PROFILE_ID) {
       return true;
     }
 
-    return session.permissions.has(permissionId);
+    const officePermissions = session.activeOfficeId !== null
+      ? session.permissionsByOffice.get(session.activeOfficeId)
+      : undefined;
+    return (officePermissions ?? session.permissions).has(permissionId);
+  }
+
+  /** Droit dans un cabinet précis (par exemple le cabinet ouvert dans les réglages). */
+  hasPermissionInOffice(permissionId: string, officeId: number): boolean {
+    const session = this.session();
+    if (session.role === 'admin' || session.profileId === SUPER_ADMIN_PROFILE_ID) {
+      return true;
+    }
+    return session.permissionsByOffice.get(Number(officeId))?.has(permissionId) ?? false;
   }
 
   async login(username: string, password: string, remember: boolean): Promise<LoginResult> {
@@ -168,19 +186,10 @@ export class AuthService {
   }
 
   private setSessionFromUser(user: AuthUser): void {
-    const permissions = new Set<string>();
-    const rights = user.rights ?? {};
-
-    for (const domainRights of Object.values(rights)) {
-      if (!domainRights || typeof domainRights !== 'object') {
-        continue;
-      }
-
-      for (const [permissionId, enabled] of Object.entries(domainRights)) {
-        if (enabled) {
-          permissions.add(permissionId);
-        }
-      }
+    const permissions = this.collectPermissions(user.rights);
+    const permissionsByOffice = new Map<number, Set<string>>();
+    for (const [officeId, rights] of Object.entries(user.rightsByOffice ?? {})) {
+      permissionsByOffice.set(Number(officeId), this.collectPermissions(rights));
     }
 
     const offices = this.normalizeOfficeOptions(user);
@@ -204,6 +213,7 @@ export class AuthService {
       officeIds,
       activeOfficeId,
       permissions,
+      permissionsByOffice,
       checked: true,
       mustChangePassword: user.mustChangePassword === true
     });
@@ -220,11 +230,27 @@ export class AuthService {
       officeIds: [],
       activeOfficeId: null,
       permissions: new Set<string>(),
+      permissionsByOffice: new Map<number, Set<string>>(),
       checked: true,
       mustChangePassword: false
     });
 
     this.persistActiveOfficeId(null);
+  }
+
+  private collectPermissions(rights: AuthUser['rights']): Set<string> {
+    const permissions = new Set<string>();
+    for (const domainRights of Object.values(rights ?? {})) {
+      if (!domainRights || typeof domainRights !== 'object') {
+        continue;
+      }
+      for (const [permissionId, enabled] of Object.entries(domainRights)) {
+        if (enabled) {
+          permissions.add(permissionId);
+        }
+      }
+    }
+    return permissions;
   }
 
   private normalizeOfficeOptions(user: AuthUser): OfficeOption[] {

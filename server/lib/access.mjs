@@ -195,6 +195,81 @@ export function getAccessibleBillingOfficeIds(access) {
 }
 
 /**
+ * Droits d'une personne dans un cabinet : ceux de sa délégation dans ce cabinet, à défaut ceux de
+ * son profil de base. Tous les droits pour le super administrateur global ; aucun hors de ses cabinets.
+ * @param {any} access
+ * @param {any} officeId
+ * @returns {AccessRights}
+ */
+export function getOfficeRights(access, officeId) {
+  if (isApplicationSuperAdmin(access)) {
+    return buildAccessRights(true);
+  }
+  const rights = access?.rightsByOffice?.[Number(officeId)];
+  return rights ? normalizeAccessRights(rights, false) : buildAccessRights(false);
+}
+
+/**
+ * Vrai si la personne a ce droit dans ce cabinet (cf. getOfficeRights).
+ * @param {any} access
+ * @param {any} officeId
+ * @param {string} permissionId
+ */
+export function hasOfficePermission(access, officeId, permissionId) {
+  return hasPermission(getOfficeRights(access, officeId), permissionId);
+}
+
+/**
+ * Contexte d'accès ramené aux cabinets où la personne a au moins un des droits demandés : une route
+ * protégée par un droit ne voit et ne touche que ces cabinets-là. Les droits restants (rights) sont
+ * ceux de ces cabinets. Sans cabinet, la personne garde son profil de base.
+ * @param {any} access
+ * @param {string[]} permissionIds
+ */
+export function restrictAccessToPermissions(access, permissionIds) {
+  if (!access || isApplicationSuperAdmin(access) || !access.rightsByOffice) {
+    return access;
+  }
+  const officeIds = (Array.isArray(access.officeIds) ? access.officeIds : [])
+    .filter((/** @type {number} */ officeId) => permissionIds.some((permissionId) => hasOfficePermission(access, officeId, permissionId)));
+  if ((access.officeIds ?? []).length === 0) {
+    return access;
+  }
+  return {
+    ...access,
+    officeIds,
+    offices: (access.offices ?? []).filter((/** @type {any} */ office) => officeIds.includes(Number(office.id))),
+    rights: mergeAccessRights(officeIds.map((/** @type {number} */ officeId) => access.rightsByOffice[officeId]))
+  };
+}
+
+/**
+ * Contexte d'accès d'un jeton d'intégration limité à un cabinet : la personne n'agit que dans ce
+ * cabinet, avec ses droits de ce cabinet, et sans passe-droit d'administrateur. Null si le cabinet
+ * n'est pas (ou plus) le sien.
+ * @param {any} access
+ * @param {number} officeId
+ */
+export function restrictAccessToOffice(access, officeId) {
+  const id = Number(officeId);
+  const office = (access?.offices ?? []).find((/** @type {any} */ item) => Number(item.id) === id);
+  if (!office) {
+    return null;
+  }
+  const rights = getOfficeRights(access, id);
+  return {
+    ...access,
+    role: 'user',
+    profileId: null,
+    officeIds: [id],
+    offices: [office],
+    rightsByOffice: { [id]: rights },
+    rights,
+    integrationOfficeId: id
+  };
+}
+
+/**
  * Restreint le périmètre de facturation au cabinet demandé s'il est accessible ;
  * sinon renvoie l'ensemble des cabinets accessibles (ou [] si le cabinet demandé
  * est hors périmètre).
@@ -320,22 +395,25 @@ export function createAccessControl(db, { writeAuthSecurityLog }) {
       parsedRights = {};
     }
 
-    const delegatedRightsRows = db
+    // Droits de chaque délégation, par cabinet.
+    const delegatedRightsByOffice = new Map(db
       .prepare(
-        `SELECT p.rights_json
+        `SELECT oud.office_id, p.rights_json
          FROM office_user_delegations oud
          INNER JOIN access_profiles p ON p.id = oud.profile_id
          WHERE oud.user_id = ?`
       )
-      .all(userId);
-
-    const delegatedRights = delegatedRightsRows.map((/** @type {any} */ delegation) => {
-      try {
-        return delegation.rights_json ? JSON.parse(delegation.rights_json) : {};
-      } catch {
-        return {};
-      }
-    });
+      .all(userId)
+      .map((/** @type {any} */ delegation) => {
+        let rights = {};
+        try {
+          rights = delegation.rights_json ? JSON.parse(delegation.rights_json) : {};
+        } catch {
+          rights = {};
+        }
+        return [Number(delegation.office_id), normalizeAccessRights(rights, false)];
+      }));
+    const baseRights = normalizeAccessRights(parsedRights, false);
 
     const hasGlobalOfficeAccess = row.role === 'admin' || row.profile_id === SUPER_ADMIN_PROFILE_ID;
     let offices = hasGlobalOfficeAccess
@@ -356,6 +434,17 @@ export function createAccessControl(db, { writeAuthSecurityLog }) {
     offices = offices.filter((/** @type {any} */ office) => Number.isInteger(office.id) && office.id > 0 && office.name.length > 0);
     const officeIds = offices.map((/** @type {any} */ office) => office.id);
 
+    // Dans chaque cabinet : les droits de la délégation de ce cabinet, à défaut le profil de base.
+    // Les droits « tous cabinets » (rights) sont leur union : ils décident seulement si une page ou
+    // une route peut servir quelque part ; chaque cabinet est ensuite contrôlé avec ses propres droits.
+    /** @type {Record<number, AccessRights>} */
+    const rightsByOffice = {};
+    for (const officeId of officeIds) {
+      rightsByOffice[officeId] = hasGlobalOfficeAccess
+        ? buildAccessRights(true)
+        : (delegatedRightsByOffice.get(officeId) ?? baseRights);
+    }
+
     return {
       id: row.id,
       username: row.username,
@@ -364,10 +453,25 @@ export function createAccessControl(db, { writeAuthSecurityLog }) {
       profileLabel: row.profile_label ?? null,
       officeIds,
       offices,
+      rightsByOffice,
       rights: hasGlobalOfficeAccess
         ? buildAccessRights(true)
-        : mergeAccessRights(delegatedRights.length > 0 ? delegatedRights : [parsedRights])
+        : (officeIds.length > 0 ? mergeAccessRights(Object.values(rightsByOffice)) : baseRights)
     };
+  }
+
+  /**
+   * Contexte d'accès de la requête. Avec un jeton d'intégration limité à un cabinet, la personne
+   * n'agit que dans ce cabinet, sans passe-droit d'administrateur (null si ce n'est plus son cabinet).
+   * @param {any} req
+   */
+  function getRequestAccessContext(req) {
+    const access = getUserAccessContext(req.user.sub);
+    const tokenOfficeId = req.user?.integration ? Number(req.user.officeId) : 0;
+    if (!access || !(Number.isInteger(tokenOfficeId) && tokenOfficeId > 0)) {
+      return access;
+    }
+    return restrictAccessToOffice(access, tokenOfficeId);
   }
 
   /**
@@ -396,7 +500,7 @@ export function createAccessControl(db, { writeAuthSecurityLog }) {
    */
   function requirePermission(permissionId) {
     return (/** @type {any} */ req, /** @type {any} */ res, /** @type {any} */ next) => {
-      const access = getUserAccessContext(req.user.sub);
+      const access = getRequestAccessContext(req);
       if (!access) {
         return res.status(401).json({ message: 'Session invalide' });
       }
@@ -417,7 +521,8 @@ export function createAccessControl(db, { writeAuthSecurityLog }) {
         return res.status(403).json({ message: 'Droit insuffisant' });
       }
 
-      req.userAccess = access;
+      // La route ne voit que les cabinets où la personne a ce droit.
+      req.userAccess = restrictAccessToPermissions(access, [permissionId]);
       return next();
     };
   }
@@ -432,7 +537,7 @@ export function createAccessControl(db, { writeAuthSecurityLog }) {
       : [];
 
     return (/** @type {any} */ req, /** @type {any} */ res, /** @type {any} */ next) => {
-      const access = getUserAccessContext(req.user.sub);
+      const access = getRequestAccessContext(req);
       if (!access) {
         return res.status(401).json({ message: 'Session invalide' });
       }
@@ -454,7 +559,7 @@ export function createAccessControl(db, { writeAuthSecurityLog }) {
         return res.status(403).json({ message: 'Droit insuffisant' });
       }
 
-      req.userAccess = access;
+      req.userAccess = restrictAccessToPermissions(access, normalizedPermissionIds);
       return next();
     };
   }

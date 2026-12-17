@@ -7,6 +7,8 @@ export type AuthUser = {
   officeIds?: number[];
   offices?: OfficeOption[];
   rights?: AccessRightsByDomain;
+  /** Droits dans chaque cabinet (délégation du cabinet, à défaut profil de base). */
+  rightsByOffice?: Record<string, AccessRightsByDomain>;
   mustChangePassword?: boolean;
 };
 

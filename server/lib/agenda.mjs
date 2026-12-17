@@ -241,8 +241,15 @@ export function createAgendaService(db, {
     return readUserAgendaPreferences(userId);
   }
 
-  function getAccessibleCalendarIdsForUser(/** @type {any} */ userId, officeIdFilter = null) {
+  /**
+   * @param {any} userId
+   * @param {any} [officeIdFilter]
+   * @param {number[] | null} [allowedOfficeIds] cabinets où la personne a le droit demandé par la route
+   *   (null : pas de restriction supplémentaire, pour le super administrateur)
+   */
+  function getAccessibleCalendarIdsForUser(userId, officeIdFilter = null, allowedOfficeIds = null) {
     const userOfficeIds = new Set(getUserOfficeIds(userId));
+    const allowedOffices = Array.isArray(allowedOfficeIds) ? new Set(allowedOfficeIds.map(Number)) : null;
     // Sans cabinet, seul le super administrateur global voit les agendas de tous les cabinets ;
     // pour les autres, aucun cabinet veut dire aucun agenda.
     const account = db.prepare('SELECT role, profile_id FROM users WHERE id = ?').get(userId);
@@ -277,6 +284,10 @@ export function createAgendaService(db, {
         continue;
       }
 
+      if (allowedOffices && !allowedOffices.has(Number(calendarOfficeId))) {
+        continue;
+      }
+
       const isVisibleToAll = Number(row.is_visible_to_all) === 1;
       const visibleUserIds = parseVisibleUserIds(row.visible_user_ids);
       const visibleToUser = isVisibleToAll || visibleUserIds.includes(userId);
@@ -295,8 +306,8 @@ export function createAgendaService(db, {
     return ids.length > 0 ? ids[0] : null;
   }
 
-  function getDefaultCalendarForUser(/** @type {any} */ userId, officeIdFilter = null) {
-    const accessibleCalendarIds = getAccessibleCalendarIdsForUser(userId, officeIdFilter);
+  function getDefaultCalendarForUser(/** @type {any} */ userId, officeIdFilter = null, /** @type {number[] | null} */ allowedOfficeIds = null) {
+    const accessibleCalendarIds = getAccessibleCalendarIdsForUser(userId, officeIdFilter, allowedOfficeIds);
     if (!accessibleCalendarIds.length) {
       return null;
     }
