@@ -281,11 +281,13 @@ export class ProfilePage {
 
     const raw = this.accountForm.getRawValue();
     const emailChanged = raw.email.trim().toLowerCase() !== this.loadedEmail.trim().toLowerCase();
-    const passwordChanged = raw.password.trim() !== '' && !this.authService.mustChangePassword();
+    const passwordChanged = raw.password.trim() !== '';
     if ((emailChanged || passwordChanged) && !raw.currentPassword) {
       this.error.set(emailChanged
         ? 'Pour changer d’adresse e-mail, saisissez votre mot de passe actuel dans la rubrique Sécurité.'
-        : 'Pour changer de mot de passe, saisissez d’abord votre mot de passe actuel.');
+        : this.authService.mustChangePassword()
+          ? 'Saisissez d’abord votre mot de passe temporaire, celui avec lequel vous venez de vous connecter.'
+          : 'Pour changer de mot de passe, saisissez d’abord votre mot de passe actuel.');
       this.focusField('securite', 'currentPassword');
       return;
     }

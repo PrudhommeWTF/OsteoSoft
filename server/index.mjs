@@ -196,7 +196,8 @@ const {
   auditLogRetentionDays: AUDIT_LOG_RETENTION_DAYS,
   draftRetentionDays: DRAFT_RETENTION_DAYS,
   patientRetentionYears: PATIENT_RETENTION_YEARS,
-  patientRetentionMinorUntilAge: PATIENT_RETENTION_MINOR_UNTIL_AGE
+  patientRetentionMinorUntilAge: PATIENT_RETENTION_MINOR_UNTIL_AGE,
+  doctolibTokenTtlDays
 } = loadServerConfig();
 
 // Options de retention des dossiers patients (parametrables, defauts 10 ans / 28
@@ -1157,7 +1158,20 @@ const {
 
 // Intégration Doctolib (extension navigateur) : jetons porteurs dédiés. La
 // factory crée sa propre table au besoin.
-const doctolibIntegration = createDoctolibIntegration(db);
+const doctolibIntegration = createDoctolibIntegration(db, { ttlDays: doctolibTokenTtlDays });
+runMigrations(db, [{
+  version: 7,
+  name: 'jetons Doctolib: durée de vie (expires_at)',
+  up: (database) => {
+    // Une base neuve a déjà la colonne (table créée par createDoctolibIntegration).
+    if (!database.prepare('PRAGMA table_info(doctolib_integration_tokens)').all().some((column) => column.name === 'expires_at')) {
+      database.exec('ALTER TABLE doctolib_integration_tokens ADD COLUMN expires_at TEXT');
+    }
+    // Jetons d'avant la durée de vie : échéance comptée à partir de la mise à jour, pour ne pas couper sans
+    // prévenir une extension en service.
+    database.prepare('UPDATE doctolib_integration_tokens SET expires_at = ? WHERE expires_at IS NULL').run(doctolibIntegration.nextExpiry());
+  }
+}], { log: (message) => console.log(message) });
 const microsoft365 = createMicrosoft365Integration(db, {
   encrypt: encryptSensitiveField,
   decrypt: decryptSensitiveField,
@@ -2485,6 +2499,14 @@ const WEAK_PASSWORD_MESSAGE = 'Le mot de passe doit contenir au moins 12 caract�
 function isStrongPassword(password) {
   const normalized = String(password ?? '').trim();
   return /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9])\S{12,256}$/.test(normalized);
+}
+
+// « admin » est l'identifiant du compte d'amorçage : aucun autre compte ne peut le prendre, quelle que soit
+// la casse (sinon il hériterait des protections et du statut réservés à ce compte).
+const RESERVED_ADMIN_USERNAME_MESSAGE = 'L\'identifiant admin est réservé au compte administrateur d\'origine.';
+function takesReservedAdminUsername(nextUsername, currentUsername = '') {
+  return String(nextUsername ?? '').trim().toLowerCase() === 'admin'
+    && String(currentUsername ?? '').trim().toLowerCase() !== 'admin';
 }
 
 function deleteUsersByUsernames(usernames) {
@@ -4379,20 +4401,15 @@ async function ensureSeedData() {
       parallelism: 1
     });
 
-    db.prepare('INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)').run(
+    // Le compte admin reçoit le profil Super Administrateur à sa création, et seulement là : un compte
+    // existant n'est jamais promu au démarrage (un compte renommé « admin » deviendrait super administrateur).
+    db.prepare('INSERT INTO users (username, password_hash, role, profile_id, is_active) VALUES (?, ?, ?, ?, 1)').run(
       'admin',
       passwordHash,
-      'admin'
+      'admin',
+      superAdminProfileId
     );
   }
-
-  db.prepare(
-    `UPDATE users
-     SET profile_id = ?,
-         role = 'admin',
-         is_active = 1
-     WHERE username = ?`
-  ).run(superAdminProfileId, 'admin');
 
 
   // Premier démarrage : aucune donnée métier avant le premier cabinet. « Aucun cabinet » ne suffit
@@ -5034,7 +5051,10 @@ const createUserAccountSchema = userAccountFieldsSchema.extend({
   sendInvitation: z.boolean().optional().default(false)
 });
 
-const updateUserAccountSchema = userAccountFieldsSchema;
+const updateUserAccountSchema = userAccountFieldsSchema.extend({
+  // Exigé quand la personne change son propre mot de passe ou sa propre adresse e-mail.
+  currentPassword: z.string().max(256).optional().default('')
+});
 
 const updateMyProfileSchema = userAccountFieldsSchema.omit({
   isActive: true,
@@ -5772,22 +5792,21 @@ app.put('/api/profile/me', authMiddleware, async (req, res) => {
   }
 
   const payload = parsed.data;
-  const currentUser = db.prepare('SELECT id, username, email, must_change_password FROM users WHERE id = ?').get(req.user.sub);
+  const currentUser = db.prepare('SELECT id, username, email FROM users WHERE id = ?').get(req.user.sub);
 
   if (!currentUser) {
     return res.status(404).json({ message: 'Utilisateur introuvable' });
   }
 
   // Une session laissée ouverte ne suffit pas pour changer de mot de passe ou d'adresse e-mail (qui
-  // reçoit les liens de réinitialisation) : le mot de passe actuel est redemandé. Seule exception, le
-  // changement imposé à la première connexion, qui vient de demander le mot de passe provisoire.
+  // reçoit les liens de réinitialisation) : le mot de passe actuel est redemandé, y compris pour le
+  // changement imposé à la première connexion (le mot de passe temporaire).
   const nextPassword = payload.password.trim();
   if (nextPassword && !isStrongPassword(nextPassword)) {
     return res.status(400).json({ message: WEAK_PASSWORD_MESSAGE });
   }
   const emailChanged = payload.email.trim().toLowerCase() !== String(currentUser.email ?? '').trim().toLowerCase();
-  const forcedPasswordChange = Number(currentUser.must_change_password) === 1 && !emailChanged;
-  if ((nextPassword || emailChanged) && !forcedPasswordChange
+  if ((nextPassword || emailChanged)
     && !(await verifyOwnPassword(Number(req.user.sub), payload.currentPassword))) {
     writeAuthSecurityLog(req, 'profile_change_password_rejected', { userId: req.user.sub, passwordChange: Boolean(nextPassword), emailChange: emailChanged });
     return res.status(403).json({
@@ -5799,6 +5818,9 @@ app.put('/api/profile/me', authMiddleware, async (req, res) => {
   const username = payload.username.trim();
   if (!username) {
     return res.status(400).json({ message: 'Le login est obligatoire' });
+  }
+  if (takesReservedAdminUsername(username, currentUser.username)) {
+    return res.status(403).json({ message: RESERVED_ADMIN_USERNAME_MESSAGE });
   }
 
   const usernameConflict = db
@@ -8044,16 +8066,14 @@ app.post('/api/data-management/backup/encrypted', heavyOperationLimiter, authMid
     return res.status(400).json({ message: 'Phrase de passe trop courte (au moins 12 caractères).' });
   }
 
-  const scopedOfficeIds = getDataManagementScopedOfficeIds(req.userAccess);
-  if (!isApplicationSuperAdmin(req.userAccess) && scopedOfficeIds.length === 0) {
-    writeAuthSecurityLog(req, 'authorization_denied', { userId: req.user.sub, permissionId: 'manage-data-backup-restore', reason: 'no_office' });
-    return res.status(403).json({ message: 'Vous n\'êtes rattaché à aucun cabinet : aucune donnée à sauvegarder.' });
+  // Cette sauvegarde contient la clé de chiffrement de toute l'installation (key.json) : elle est
+  // réservée au super administrateur. Un responsable de cabinet garde la sauvegarde .zip, limitée à ses cabinets.
+  if (!isApplicationSuperAdmin(req.userAccess)) {
+    writeAuthSecurityLog(req, 'authorization_denied', { userId: req.user.sub, permissionId: 'manage-data-backup-restore', reason: 'application_super_admin_required' });
+    return res.status(403).json({ message: 'La sauvegarde chiffrée contient la clé de toute l\'installation : elle est réservée au super administrateur. Utilisez « Télécharger la sauvegarde ».' });
   }
-  const snapshot = buildDataBackupSnapshot(
-    isApplicationSuperAdmin(req.userAccess) ? {} : { officeIds: scopedOfficeIds }
-  );
 
-  const encrypted = await buildEncryptedBackupArchive(snapshot, passphrase);
+  const encrypted = await buildEncryptedBackupArchive(buildDataBackupSnapshot({}), passphrase);
   markBackupDone();
   writeAuditLog(req.user.sub, 'BACKUP', 'data-management', null, { encrypted: true });
   return sendEncryptedBackup(res, encrypted, 'osteosoft-backup');
@@ -9617,6 +9637,9 @@ app.post('/api/users', authMiddleware, adminOnlyMiddleware, async (req, res) => 
   if (invite && (!payload.isActive || !payload.email.trim() || !passwordLinksAvailable())) {
     return res.status(400).json({ message: 'Invitation impossible : le compte doit être actif, avoir une adresse e-mail, et l\'envoi d\'e-mails doit être configuré.' });
   }
+  if (takesReservedAdminUsername(username)) {
+    return res.status(403).json({ message: RESERVED_ADMIN_USERNAME_MESSAGE });
+  }
 
   const existing = db.prepare('SELECT id FROM users WHERE lower(username) = lower(?)').get(username);
   if (existing) {
@@ -9740,15 +9763,30 @@ app.put('/api/users/:id', authMiddleware, adminOnlyMiddleware, async (req, res) 
   if (payload.password.trim() && !isStrongPassword(payload.password)) {
     return res.status(400).json({ message: WEAK_PASSWORD_MESSAGE });
   }
-  const targetUser = db.prepare('SELECT id, username, role FROM users WHERE id = ?').get(userId);
+  const targetUser = db.prepare('SELECT id, username, role, email FROM users WHERE id = ?').get(userId);
   if (!targetUser) {
     return res.status(404).json({ message: 'Utilisateur introuvable' });
+  }
+
+  // Sur son propre compte, comme dans « Mon profil » : une session laissée ouverte ne suffit pas pour
+  // changer de mot de passe ou d'adresse e-mail (qui reçoit les liens de réinitialisation).
+  const emailChanged = payload.email.trim().toLowerCase() !== String(targetUser.email ?? '').trim().toLowerCase();
+  if (userId === Number(req.user.sub) && (payload.password.trim() || emailChanged)
+    && !(await verifyOwnPassword(userId, payload.currentPassword))) {
+    writeAuthSecurityLog(req, 'profile_change_password_rejected', { userId, passwordChange: Boolean(payload.password.trim()), emailChange: emailChanged, source: 'users' });
+    return res.status(403).json({
+      message: 'Mot de passe actuel incorrect : il est demandé pour changer de mot de passe ou d\'adresse e-mail.',
+      code: 'CURRENT_PASSWORD_REQUIRED'
+    });
   }
 
   const username = payload.username.trim();
   const profileId = payload.profileId.trim();
   if (!username || !profileId) {
     return res.status(400).json({ message: 'Champs requis manquants' });
+  }
+  if (takesReservedAdminUsername(username, targetUser.username)) {
+    return res.status(403).json({ message: RESERVED_ADMIN_USERNAME_MESSAGE });
   }
 
   const usernameConflict = db
@@ -11003,7 +11041,9 @@ app.post('/api/auth/password-reset/confirm', passwordResetConfirmLimiter, async 
 // « Déconnecter mes autres sessions » (profil) : ferme toutes les sessions du compte sauf celle-ci.
 app.post('/api/auth/sessions/revoke-others', authMiddleware, (req, res) => {
   const revoked = sessions.revokeAllForUser(req.user.sub, req.user.sid);
-  writeAuditLog(req.user.sub, 'SECURITY', 'auth', String(req.user.sub), { event: 'other_sessions_revoked', revoked });
+  // Les jetons de l'extension Doctolib sont aussi des accès ouverts : ils tombent avec les autres sessions.
+  const doctolibTokensRevoked = doctolibIntegration.revokeAllForUser(Number(req.user.sub));
+  writeAuditLog(req.user.sub, 'SECURITY', 'auth', String(req.user.sub), { event: 'other_sessions_revoked', revoked, doctolibTokensRevoked });
   return res.json({ revoked });
 });
 
@@ -11632,6 +11672,13 @@ app.post('/api/patients', authSessionOrToken, requirePermission('create-patient-
   }
 
   const payload = parsed.data;
+
+  // La consultation saisie avec la fiche peut nommer son cabinet : jamais un cabinet d'une autre personne.
+  let noteOfficeId = null;
+  try { noteOfficeId = Number(JSON.parse(String(payload.consultationNote ?? '')).officeId) || null; } catch { noteOfficeId = null; }
+  if (!isOfficeAccessible(req.userAccess, noteOfficeId)) {
+    return res.status(403).json({ message: 'Accès refusé - cabinet non autorisé' });
+  }
 
   let preValidatedDocuments = [];
   if (Array.isArray(payload.consultationDocuments) && payload.consultationDocuments.length > 0) {
@@ -12656,6 +12703,9 @@ app.post('/api/patients/:id/consultations', authMiddleware, requirePermission('c
   const officeId = Number.isInteger(payload.officeId) && Number(payload.officeId) > 0
     ? Number(payload.officeId)
     : null;
+  if (!isOfficeAccessible(req.userAccess, officeId)) {
+    return res.status(403).json({ message: 'Accès refusé - cabinet non autorisé' });
+  }
 
   const inserted = db.prepare(
     `INSERT INTO consultations
@@ -13337,9 +13387,21 @@ app.post('/api/patients/:id/anonymize', heavyOperationLimiter, authMiddleware, a
 
 
 
+/**
+ * Cabinet demandé par la requête (filtre ou cabinet d'écriture) : permis s'il n'y en a pas, au super
+ * administrateur, ou si c'est un cabinet de la personne.
+ * @param {any} access @param {number | null} officeId
+ */
+function isOfficeAccessible(access, officeId) {
+  return officeId === null || isApplicationSuperAdmin(access) || getAccessibleBillingOfficeIds(access).includes(officeId);
+}
+
 app.get('/api/appointments', authMiddleware, requirePermission('read-agenda'), (req, res) => {
   const requestedOfficeId = Number(req.query.officeId);
   const officeIdFilter = Number.isInteger(requestedOfficeId) && requestedOfficeId > 0 ? requestedOfficeId : null;
+  if (!isOfficeAccessible(req.userAccess, officeIdFilter)) {
+    return res.status(403).json({ message: 'Accès refusé - cabinet non autorisé' });
+  }
   const agendaConfig = readAgendaSettings(req.user.sub, officeIdFilter);
   const accessibleCalendarIds = new Set(getAccessibleCalendarIdsForUser(req.user.sub, officeIdFilter));
   const userOffices = getUserOfficeOptions(req.user.sub);
@@ -13989,7 +14051,12 @@ app.post('/api/patients/:id/email', authMiddleware, requirePermission('read-pati
 // --- Intégration Doctolib : gestion des jetons (auth session classique) ---
 // Le praticien génère, liste et révoque ses jetons depuis les Réglages. Le
 // clair du jeton n'est renvoyé qu'à la création.
-app.post('/api/integrations/doctolib/tokens', authMiddleware, requirePermission('create-appointment'), (req, res) => {
+app.post('/api/integrations/doctolib/tokens', authMiddleware, requirePermission('create-appointment'), async (req, res) => {
+  // Un jeton ouvre un accès durable aux patients : une session laissée ouverte ne suffit pas pour en créer un.
+  if (!(await verifyOwnPassword(Number(req.user.sub), req.body?.password))) {
+    writeAuthSecurityLog(req, 'doctolib_token_password_rejected', { userId: req.user.sub });
+    return res.status(403).json({ message: 'Mot de passe incorrect.', code: 'CURRENT_PASSWORD_REQUIRED' });
+  }
   const label = String(req.body?.label ?? '').slice(0, 120);
   const rawOfficeId = Number(req.body?.officeId);
   const officeId = Number.isInteger(rawOfficeId) && rawOfficeId > 0 ? rawOfficeId : null;
@@ -14239,6 +14306,15 @@ app.post('/api/appointments', authSessionOrToken, requirePermission('create-appo
 app.get('/api/dashboard', authMiddleware, requirePermission('read-dashboard'), (req, res) => {
   const requestedOfficeId = Number(req.query.officeId);
   const officeIdFilter = Number.isInteger(requestedOfficeId) && requestedOfficeId > 0 ? requestedOfficeId : null;
+  // Cloisonnement : seulement les cabinets de la personne, et rien du tout sans cabinet.
+  const isSuperAdmin = isApplicationSuperAdmin(req.userAccess);
+  const accessibleOfficeIds = getAccessibleBillingOfficeIds(req.userAccess);
+  if (!isSuperAdmin && accessibleOfficeIds.length === 0) {
+    return res.status(403).json({ message: 'Vous n\'êtes rattaché à aucun cabinet.' });
+  }
+  if (!isOfficeAccessible(req.userAccess, officeIdFilter)) {
+    return res.status(403).json({ message: 'Accès refusé - cabinet non autorisé' });
+  }
   const agendaConfig = readAgendaSettings(req.user.sub, officeIdFilter);
   const accessibleCalendarIds = new Set(getAccessibleCalendarIdsForUser(req.user.sub, officeIdFilter));
 
@@ -14398,13 +14474,24 @@ app.get('/api/dashboard', authMiddleware, requirePermission('read-dashboard'), (
     count: Number(monthlyCounters.get(slot.key) ?? 0)
   }));
 
+  const visiblePatients = accessiblePatientsCondition(req.userAccess);
   const patientRows = db
     .prepare(
       `SELECT id, cipher_full_name, cipher_phone, sex, birth_date, last_visit
        FROM patients
-       WHERE is_deleted = 0`
+       WHERE is_deleted = 0 AND ${visiblePatients.clause}`
     )
-    .all();
+    .all(...visiblePatients.params);
+  const visiblePatientIds = new Set(patientRows.map((row) => Number(row.id)));
+  // Une facture ou une consultation est montrée si son cabinet est accessible (celui demandé, s'il y en a
+  // un) ; sans cabinet, si son patient est visible.
+  /** @param {{ office_id: any, patient_id: any }} row */
+  const isRowVisible = (row) => {
+    if (isSuperAdmin) return true;
+    const rowOfficeId = row.office_id != null ? Number(row.office_id) : null;
+    if (officeIdFilter !== null) return rowOfficeId === officeIdFilter;
+    return rowOfficeId === null ? visiblePatientIds.has(Number(row.patient_id)) : accessibleOfficeIds.includes(rowOfficeId);
+  };
 
   const sexMap = new Map([
     ['Femme', 0],
@@ -14476,33 +14563,7 @@ app.get('/api/dashboard', authMiddleware, requirePermission('read-dashboard'), (
        ORDER BY i.due_at ASC`
     )
     .all()
-    .filter((row) => {
-      const rowOfficeId = row.office_id != null ? Number(row.office_id) : null;
-      
-      // Admins and super-admins see all invoices
-      if (req.userAccess?.role === 'admin' || req.userAccess?.profileId === SUPER_ADMIN_PROFILE_ID) {
-        return true;
-      }
-      
-      // If a specific office is requested, only show invoices from that office
-      if (officeIdFilter !== null) {
-        return rowOfficeId === officeIdFilter;
-      }
-
-      // Get user's accessible offices with defensive null checking
-      const userAccess = req.userAccess;
-      const accessibleOfficeIds = userAccess ? getAccessibleBillingOfficeIds(userAccess) : [];
-      
-      if (!Array.isArray(accessibleOfficeIds) || accessibleOfficeIds.length === 0) {
-        return true;
-      }
-
-      if (rowOfficeId === null) {
-        return true;
-      }
-
-      return accessibleOfficeIds.includes(rowOfficeId);
-    })
+    .filter(isRowVisible)
     .map((row) => ({
       invoiceNumber: row.invoice_number,
       patientId: Number(row.patient_id),
@@ -14529,33 +14590,7 @@ app.get('/api/dashboard', authMiddleware, requirePermission('read-dashboard'), (
        ORDER BY datetime(c.started_at) DESC`
     )
     .all()
-    .filter((row) => {
-      const rowOfficeId = row.office_id != null ? Number(row.office_id) : null;
-      
-      // Admins and super-admins see all consultations
-      if (req.userAccess?.role === 'admin' || req.userAccess?.profileId === SUPER_ADMIN_PROFILE_ID) {
-        return true;
-      }
-      
-      // If a specific office is requested, only show consultations from that office
-      if (officeIdFilter !== null) {
-        return rowOfficeId === officeIdFilter;
-      }
-
-      // Get user's accessible offices with defensive null checking
-      const userAccess = req.userAccess;
-      const accessibleOfficeIds = userAccess ? getAccessibleBillingOfficeIds(userAccess) : [];
-      
-      if (!Array.isArray(accessibleOfficeIds) || accessibleOfficeIds.length === 0) {
-        return true;
-      }
-
-      if (rowOfficeId === null) {
-        return true;
-      }
-
-      return accessibleOfficeIds.includes(rowOfficeId);
-    })
+    .filter(isRowVisible)
     .map((row) => ({
       invoiceNumber: `CONS-${Number(row.consultation_id)}`,
       patientId: Number(row.patient_id),
@@ -14721,7 +14756,7 @@ app.patch('/api/appointments/:id/consultation-meta', authMiddleware, requirePerm
            eva_before, eva_after, profile
          ) VALUES (?, ?, ?, ?, ?, ?, 0, 0, 0, 'Adulte')`
       )
-      .run(appointment.patient_id, appointment.starts_at, appointmentOfficeId, practitioner, resolveUserIdFromPractitionerText(practitioner), encryptSensitiveField(title));
+      .run(appointment.patient_id, appointment.starts_at, appointment.office_id ?? null, practitioner, resolveUserIdFromPractitionerText(practitioner), encryptSensitiveField(title));
     consultationId = Number(created.lastInsertRowid);
   }
 

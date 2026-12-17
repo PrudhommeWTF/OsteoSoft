@@ -177,7 +177,9 @@ export function loadServerConfig(env = process.env, { cwd = process.cwd() } = {}
     patientRetentionYears: Number(env.PATIENT_RETENTION_YEARS ?? 10),
     // Age minimal jusqu'auquel un dossier de mineur est conserve (defaut 28 ans,
     // soit 10 ans apres la majorite).
-    patientRetentionMinorUntilAge: Number(env.PATIENT_RETENTION_MINOR_UNTIL_AGE ?? 28)
+    patientRetentionMinorUntilAge: Number(env.PATIENT_RETENTION_MINOR_UNTIL_AGE ?? 28),
+    // Durée de vie d'un jeton de l'extension Doctolib, en jours (défaut 90). Valeur absente ou invalide : 90.
+    doctolibTokenTtlDays: Math.floor(Number(env.DOCTOLIB_TOKEN_TTL_DAYS)) > 0 ? Math.floor(Number(env.DOCTOLIB_TOKEN_TTL_DAYS)) : 90
   };
 
   if (deployment === 'hosted') {

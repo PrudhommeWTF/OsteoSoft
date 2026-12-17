@@ -7,6 +7,8 @@
 // stockée en base (jamais le jeton en clair). Le jeton n'ouvre l'accès qu'aux
 // rares routes qui montent le middleware d'auth alternatif (liste/création
 // patient, création de rendez-vous) ; partout ailleurs il est sans effet.
+// Il expire (DOCTOLIB_TOKEN_TTL_DAYS, 90 jours par défaut) et il est révoqué par
+// « Déconnecter mes autres sessions » et par toute restauration de sauvegarde.
 import crypto from 'node:crypto';
 
 const TOKEN_PREFIX = 'osteo_dl_';
@@ -17,8 +19,8 @@ function hashToken(plaintext) {
   return crypto.createHash('sha256').update(plaintext).digest('hex');
 }
 
-/** @param {any} db */
-export function createDoctolibIntegration(db) {
+/** @param {any} db @param {{ ttlDays?: number }} [options] */
+export function createDoctolibIntegration(db, { ttlDays = 90 } = {}) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS doctolib_integration_tokens (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -28,9 +30,12 @@ export function createDoctolibIntegration(db) {
       token_sha256 TEXT NOT NULL UNIQUE,
       created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
       last_used_at TEXT,
-      revoked_at TEXT
+      revoked_at TEXT,
+      expires_at TEXT
     );
   `);
+  /** Échéance d'un jeton créé maintenant (ISO). */
+  const nextExpiry = () => new Date(Date.now() + ttlDays * 24 * 60 * 60 * 1000).toISOString();
 
   /**
    * Délivre un jeton. Le clair n'est retourné qu'ici, une seule fois.
@@ -40,19 +45,20 @@ export function createDoctolibIntegration(db) {
     const token = TOKEN_PREFIX + crypto.randomBytes(TOKEN_BYTES).toString('hex');
     const info = db
       .prepare(
-        `INSERT INTO doctolib_integration_tokens (user_id, office_id, label, token_sha256)
-         VALUES (?, ?, ?, ?)`
+        `INSERT INTO doctolib_integration_tokens (user_id, office_id, label, token_sha256, expires_at)
+         VALUES (?, ?, ?, ?, ?)`
       )
-      .run(userId, officeId ?? null, String(label).slice(0, 120), hashToken(token));
+      .run(userId, officeId ?? null, String(label).slice(0, 120), hashToken(token), nextExpiry());
     const row = db
-      .prepare('SELECT created_at FROM doctolib_integration_tokens WHERE id = ?')
+      .prepare('SELECT created_at, expires_at FROM doctolib_integration_tokens WHERE id = ?')
       .get(Number(info.lastInsertRowid));
     return {
       id: Number(info.lastInsertRowid),
       token,
       label: String(label).slice(0, 120),
       officeId: officeId ?? null,
-      createdAt: row?.created_at ?? null
+      createdAt: row?.created_at ?? null,
+      expiresAt: row?.expires_at ?? null
     };
   }
 
@@ -64,7 +70,8 @@ export function createDoctolibIntegration(db) {
     return db
       .prepare(
         `SELECT id, office_id AS officeId, label, created_at AS createdAt,
-                last_used_at AS lastUsedAt, revoked_at AS revokedAt
+                last_used_at AS lastUsedAt, revoked_at AS revokedAt, expires_at AS expiresAt,
+                datetime(expires_at) <= datetime('now') AS expired
          FROM doctolib_integration_tokens
          WHERE user_id = ?
          ORDER BY id DESC`
@@ -76,6 +83,8 @@ export function createDoctolibIntegration(db) {
         label: r.label ?? '',
         createdAt: r.createdAt ?? null,
         lastUsedAt: r.lastUsedAt ?? null,
+        expiresAt: r.expiresAt ?? null,
+        expired: Boolean(r.expired),
         revoked: Boolean(r.revokedAt)
       }));
   }
@@ -98,7 +107,7 @@ export function createDoctolibIntegration(db) {
 
   /**
    * Vérifie un jeton porteur. Renvoie le contexte (utilisateur, cabinet) si le
-   * jeton est valide et non révoqué, sinon null. Met à jour last_used_at.
+   * jeton est valide, non révoqué et non expiré, sinon null. Met à jour last_used_at.
    * @param {unknown} plaintext
    * @returns {{ tokenId: number, userId: number, officeId: number | null } | null}
    */
@@ -110,7 +119,7 @@ export function createDoctolibIntegration(db) {
       .prepare(
         `SELECT id, user_id AS userId, office_id AS officeId
          FROM doctolib_integration_tokens
-         WHERE token_sha256 = ? AND revoked_at IS NULL`
+         WHERE token_sha256 = ? AND revoked_at IS NULL AND datetime(expires_at) > datetime('now')`
       )
       .get(hashToken(plaintext));
     if (!row) {
@@ -136,5 +145,5 @@ export function createDoctolibIntegration(db) {
       .run(new Date().toISOString(), userId).changes;
   }
 
-  return { issueToken, listTokens, revokeToken, revokeAllForUser, verifyToken };
+  return { issueToken, listTokens, revokeToken, revokeAllForUser, verifyToken, nextExpiry };
 }

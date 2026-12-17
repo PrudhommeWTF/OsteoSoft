@@ -1,7 +1,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { startTestServer, setupCleanInstance } from './helpers/harness.mjs';
+import { startTestServer, setupCleanInstance, DEFAULT_ADMIN_PASSWORD } from './helpers/harness.mjs';
 
 /** @type {any} */
 let server;
@@ -32,7 +32,7 @@ before(async () => {
   const s = await setupCleanInstance(server.baseUrl);
   admin = s.client;
   officeId = s.officeId;
-  const r = await admin.post('/api/integrations/doctolib/tokens', { label: 'Extension', officeId });
+  const r = await admin.post('/api/integrations/doctolib/tokens', { label: 'Extension', officeId, password: s.adminPassword });
   assert.equal(r.status, 201, r.raw?.slice(0, 300));
   assert.ok(r.body.token?.startsWith('osteo_dl_'), 'jeton en clair renvoyé une fois');
   token = r.body.token;
@@ -117,7 +117,7 @@ describe('Routes intégration Doctolib (auth par jeton)', () => {
   });
 
   test('un jeton révoqué est refusé (401)', async () => {
-    const issued = await admin.post('/api/integrations/doctolib/tokens', { label: 'jetable' });
+    const issued = await admin.post('/api/integrations/doctolib/tokens', { label: 'jetable', password: DEFAULT_ADMIN_PASSWORD });
     const tmp = issued.body.token;
     const del = await admin.del(`/api/integrations/doctolib/tokens/${issued.body.id}`);
     assert.equal(del.status, 200);

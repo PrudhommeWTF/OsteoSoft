@@ -187,6 +187,7 @@
                   @if (isDownloadingBackup()) { <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Télécharger la sauvegarde… } @else { <i class="fa-solid fa-download me-1" aria-hidden="true"></i>Télécharger la sauvegarde }
                 </button>
 
+                @if (isApplicationSuperAdmin()) {
                 <hr class="my-3" />
                 <p class="settings-card-status mb-1">Sauvegarde chiffrée (protégée par une phrase de passe)</p>
                 <p class="small text-secondary mb-2">Le chiffrement rend le fichier illisible sans votre phrase de passe&nbsp;: à choisir si la sauvegarde quitte le cabinet (clé USB, stockage en ligne). Notez la phrase de passe en lieu sûr, séparément du fichier&nbsp;: sans elle, la restauration est impossible.</p>
@@ -213,6 +214,7 @@
                     <i class="fa-solid fa-lock me-1" aria-hidden="true"></i>Télécharger une sauvegarde chiffrée
                   </button>
                 </form>
+                }
 
                 @if (canDownloadOffice()) {
                   <hr class="my-3" />
@@ -4023,6 +4025,11 @@
               </ol>
 
               <h4 class="h6">3. Jetons d'accès</h4>
+              <p class="small text-body-secondary">
+                Un jeton expire à la date de la colonne «&nbsp;Expire le&nbsp;» (90&nbsp;jours après sa création, sauf réglage de l'installation). Tous vos jetons sont aussi
+                révoqués par «&nbsp;Déconnecter mes autres sessions&nbsp;», et ceux de tout le monde après une restauration de sauvegarde&nbsp;:
+                générez alors un nouveau jeton et collez-le dans l'extension.
+              </p>
 
               @if (doctolibError()) {
                 <div class="alert alert-danger" role="alert">{{ doctolibError() }}</div>
@@ -4047,13 +4054,13 @@
               }
 
               <div class="row g-2 align-items-end mb-4">
-                <div class="col-sm-5">
+                <div class="col-md-6">
                   <label class="form-label" for="doctolib-token-label">Nom du jeton (facultatif)</label>
                   <input id="doctolib-token-label" type="text" class="form-control" maxlength="120"
                     placeholder="Ex : Poste du cabinet" [value]="doctolibTokenLabel()"
                     (input)="doctolibTokenLabel.set($any($event.target).value)" />
                 </div>
-                <div class="col-sm-4">
+                <div class="col-md-6">
                   <label class="form-label" for="doctolib-token-office">Cabinet (facultatif)</label>
                   <select id="doctolib-token-office" class="form-select" [value]="doctolibTokenOfficeId() ?? ''"
                     (change)="doctolibTokenOfficeId.set($any($event.target).value ? +$any($event.target).value : null)">
@@ -4063,7 +4070,12 @@
                     }
                   </select>
                 </div>
-                <div class="col-sm-3">
+                <div class="col-md-6">
+                  <label class="form-label" for="doctolib-token-password">Votre mot de passe</label>
+                  <input id="doctolib-token-password" type="password" class="form-control" autocomplete="current-password"
+                    [value]="doctolibTokenPassword()" (input)="doctolibTokenPassword.set($any($event.target).value)" />
+                </div>
+                <div class="col-md-6">
                   <button type="button" class="btn btn-primary w-100" [disabled]="isCreatingDoctolibToken()"
                     (click)="createDoctolibToken()">
                     @if (isCreatingDoctolibToken()) {
@@ -4091,6 +4103,7 @@
                         <th scope="col">Cabinet</th>
                         <th scope="col">Créé le</th>
                         <th scope="col">Dernière utilisation</th>
+                        <th scope="col">Expire le</th>
                         <th scope="col" class="text-end">Action</th>
                       </tr>
                     </thead>
@@ -4100,10 +4113,12 @@
                           <td>
                             {{ token.label || '—' }}
                             @if (token.revoked) { <span class="badge text-bg-secondary ms-1">révoqué</span> }
+                            @else if (token.expired) { <span class="badge text-bg-secondary ms-1">expiré</span> }
                           </td>
                           <td>{{ doctolibOfficeName(token.officeId) }}</td>
                           <td>{{ formatDoctolibDate(token.createdAt) }}</td>
                           <td>{{ formatDoctolibDate(token.lastUsedAt, true) }}</td>
+                          <td>{{ formatDoctolibDate(token.expiresAt) }}</td>
                           <td class="text-end">
                             @if (!token.revoked) {
                               <button type="button" class="btn btn-sm btn-outline-danger"

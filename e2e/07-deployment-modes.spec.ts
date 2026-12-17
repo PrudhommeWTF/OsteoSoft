@@ -127,6 +127,7 @@ test('hosted : ni assistant ni clé ni mises à jour ; le cabinet vient du scrip
     // Première connexion : le mot de passe temporaire doit être changé.
     await loginAs(page, instance.baseUrl, 'camille@example.fr', temporary);
     await page.waitForURL(/\/mon-profil/);
+    await page.locator('#profile-current-password').fill(temporary);
     await page.locator('#profile-password').fill(ADMIN_PASSWORD);
     await page.locator('#profile-password-confirmation').fill(ADMIN_PASSWORD);
     await page.getByRole('button', { name: 'Enregistrer mon profil' }).click();

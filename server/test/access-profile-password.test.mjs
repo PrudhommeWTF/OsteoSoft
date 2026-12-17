@@ -39,7 +39,7 @@ test('profil : mot de passe actuel exigé pour changer de mot de passe ou d\'adr
   }
 });
 
-test('mot de passe imposé à la première connexion : pas de mot de passe actuel demandé ; mots de passe faibles refusés', async () => {
+test('mot de passe imposé à la première connexion : le mot de passe temporaire est redemandé ; mots de passe faibles refusés', async () => {
   const server = await startTestServer();
   try {
     const { admin, userA } = await twoOffices(server, ['read-patient-list']);
@@ -56,7 +56,7 @@ test('mot de passe imposé à la première connexion : pas de mot de passe actue
     assert.equal((await user.login('resp-a', reset.body.tempPassword)).status, 200);
     const current = (await user.get('/api/profile/me')).body.profile;
     assert.equal((await user.put('/api/profile/me', { ...current, password: 'faible' })).status, 400);
-    assert.equal((await user.put('/api/profile/me', { ...current, password: NEW_PASSWORD })).status, 204);
+    assert.equal((await user.put('/api/profile/me', { ...current, password: NEW_PASSWORD, currentPassword: reset.body.tempPassword })).status, 204);
     assert.equal((await createClient(server.baseUrl).login('resp-a', NEW_PASSWORD)).status, 200);
   } finally {
     await server.stop();
