@@ -6068,6 +6068,7 @@ app.post('/api/offices', authMiddleware, requirePermission('create-office'), (re
     const createdOfficeId = Number(result.lastInsertRowid);
     replaceOfficeBusinessSettings(createdOfficeId, serviceTypes, paymentMethods);
     replaceOfficeUserDelegations(createdOfficeId, officeUserDelegations);
+    closeSessionsAfterAccessChange(req, officeDelegationsByUser(createdOfficeId).keys());
 
     createLocalCalendarFromOffice(createdOfficeId, name);
 
@@ -6222,7 +6223,9 @@ app.put('/api/offices/:id', authMiddleware, requirePermission('update-office-set
 
     replaceOfficeBusinessSettings(officeId, serviceTypes, paymentMethods);
     if (updatesDelegations) {
+      const delegationsBefore = officeDelegationsByUser(officeId);
       replaceOfficeUserDelegations(officeId, officeUserDelegations);
+      closeSessionsAfterAccessChange(req, changedDelegationUserIds(delegationsBefore, officeDelegationsByUser(officeId)));
     }
 
     writeAuditLog(req.user.sub, 'UPDATE', 'office', officeId, { name, city, defaultSessionDurationMinutes: normalizedDefaultSessionDurationMinutes });
@@ -6422,6 +6425,28 @@ app.post('/api/offices/reorder', authMiddleware, requirePermission('reorder-offi
 
 // ---- Delegation CRUD routes ----
 
+/**
+ * Rôle, profil ou délégation changés : les sessions de ces personnes sont fermées, pour qu'aucune ne
+ * garde les droits d'avant (la session en cours de la personne qui agit reste ouverte).
+ * @param {any} req @param {Iterable<number>} userIds
+ */
+function closeSessionsAfterAccessChange(req, userIds) {
+  for (const userId of new Set([...userIds].map(Number))) {
+    sessions.revokeAllForUser(userId, userId === Number(req.user.sub) ? req.user.sid : undefined);
+  }
+}
+
+/** Délégations d'un cabinet, par personne. @param {number} officeId @returns {Map<number, string>} */
+function officeDelegationsByUser(officeId) {
+  return new Map(db.prepare('SELECT user_id, profile_id FROM office_user_delegations WHERE office_id = ?').all(officeId)
+    .map((row) => [Number(row.user_id), String(row.profile_id)]));
+}
+
+/** Personnes dont la délégation a été ajoutée, changée ou retirée. @param {Map<number, string>} before @param {Map<number, string>} after */
+function changedDelegationUserIds(before, after) {
+  return [...new Set([...before.keys(), ...after.keys()])].filter((userId) => before.get(userId) !== after.get(userId));
+}
+
 function checkOfficeScopeOrRespond(req, res, officeId, permissionId) {
   const isGlobalOfficeAdmin = req.userAccess?.role === 'admin' || req.userAccess?.profileId === SUPER_ADMIN_PROFILE_ID;
   if (isGlobalOfficeAdmin) {
@@ -6595,6 +6620,7 @@ app.post('/api/offices/:id/delegations', authMiddleware, requirePermission('upda
     db.prepare(
       'INSERT INTO office_user_delegations (office_id, user_id, profile_id) VALUES (?, ?, ?)'
     ).run(officeId, userId, profileId);
+    closeSessionsAfterAccessChange(req, [userId]);
 
     writeAuditLog(req.user.sub, 'CREATE', 'office_user_delegations', officeId, { userId, profileId });
 
@@ -6645,6 +6671,7 @@ app.put('/api/offices/:id/delegations/:userId', authMiddleware, requirePermissio
     db.prepare(
       'UPDATE office_user_delegations SET profile_id = ? WHERE office_id = ? AND user_id = ?'
     ).run(profileId, officeId, userId);
+    closeSessionsAfterAccessChange(req, [userId]);
 
     writeAuditLog(req.user.sub, 'UPDATE', 'office_user_delegations', officeId, { userId, profileId });
 
@@ -6681,6 +6708,7 @@ app.delete('/api/offices/:id/delegations/:userId', authMiddleware, requirePermis
 
   try {
     db.prepare('DELETE FROM office_user_delegations WHERE office_id = ? AND user_id = ?').run(officeId, userId);
+    closeSessionsAfterAccessChange(req, [userId]);
 
     writeAuditLog(req.user.sub, 'DELETE', 'office_user_delegations', officeId, { userId });
 
@@ -9402,7 +9430,7 @@ app.get('/api/patients/:id/antecedents', authMiddleware, requirePermission('read
 });
 
 app.get('/api/consultation-context', authMiddleware, requirePermission('create-consultation'), (req, res) => {
-  const isAdmin = req.user.role === 'admin';
+  const isAdmin = req.userAccess?.role === 'admin';
   const scopedOffices = getScopedOfficeOptions(req.userAccess, isAdmin);
   const scopedOfficeIds = new Set(
     scopedOffices
@@ -9817,7 +9845,7 @@ app.put('/api/users/:id', authMiddleware, adminOnlyMiddleware, async (req, res) 
   if (payload.password.trim() && !isStrongPassword(payload.password)) {
     return res.status(400).json({ message: WEAK_PASSWORD_MESSAGE });
   }
-  const targetUser = db.prepare('SELECT id, username, role, email FROM users WHERE id = ?').get(userId);
+  const targetUser = db.prepare('SELECT id, username, role, profile_id, email FROM users WHERE id = ?').get(userId);
   if (!targetUser) {
     return res.status(404).json({ message: 'Utilisateur introuvable' });
   }
@@ -9967,6 +9995,8 @@ app.put('/api/users/:id', authMiddleware, adminOnlyMiddleware, async (req, res) 
   if (nextPassword || !payload.isActive) {
     sessions.revokeAllForUser(userId, userId === req.user.sub ? req.user.sid : undefined);
     doctolibIntegration.revokeAllForUser(userId);
+  } else if (role !== targetUser.role || profileId !== targetUser.profile_id) {
+    closeSessionsAfterAccessChange(req, [userId]);
   }
 
   writeAuditLog(req.user.sub, 'UPDATE', 'users', String(userId), {
@@ -10068,7 +10098,7 @@ app.put('/api/users/:id/access-profile', authMiddleware, adminOnlyMiddleware, (r
   }
 
   const targetUser = db
-    .prepare('SELECT id, username FROM users WHERE id = ?')
+    .prepare('SELECT id, username, profile_id FROM users WHERE id = ?')
     .get(userId);
   if (!targetUser) {
     return res.status(404).json({ message: 'Utilisateur introuvable' });
@@ -10086,6 +10116,9 @@ app.put('/api/users/:id/access-profile', authMiddleware, adminOnlyMiddleware, (r
   }
 
   db.prepare('UPDATE users SET profile_id = ? WHERE id = ?').run(profile.id, userId);
+  if (profile.id !== targetUser.profile_id) {
+    closeSessionsAfterAccessChange(req, [userId]);
+  }
   writeAuditLog(req.user.sub, 'UPDATE', 'users', String(userId), {
     field: 'profile_id',
     profileId: profile.id,
@@ -10225,6 +10258,7 @@ app.put('/api/auth/me/access-profile', authMiddleware, adminOnlyMiddleware, (req
   }
 
   db.prepare('UPDATE users SET profile_id = ? WHERE id = ?').run(profile.id, req.user.sub);
+  closeSessionsAfterAccessChange(req, [Number(req.user.sub)]);
   writeAuditLog(req.user.sub, 'UPDATE', 'users', String(req.user.sub), {
     field: 'profile_id',
     profileId: profile.id
@@ -11126,7 +11160,7 @@ app.get('/api/auth/me', authMiddleware, (req, res) => {
 });
 
 app.get('/api/directory/contacts', authMiddleware, requirePermission('read-directory'), (req, res) => {
-  const isAdmin = req.user.role === 'admin';
+  const isAdmin = req.userAccess?.role === 'admin';
   const offices = getScopedOfficeOptions(req.userAccess, isAdmin);
   const allowedOfficeIds = new Set(offices.map((office) => Number(office.id)).filter((id) => Number.isInteger(id) && id > 0));
 
@@ -11212,7 +11246,7 @@ app.get('/api/directory/contacts', authMiddleware, requirePermission('read-direc
 });
 
 app.get('/api/directory/contacts/count', authMiddleware, requirePermission('read-directory'), (req, res) => {
-  const isAdmin = req.user.role === 'admin';
+  const isAdmin = req.userAccess?.role === 'admin';
   const offices = getScopedOfficeOptions(req.userAccess, isAdmin);
   const allowedOfficeIds = offices
     .map((office) => Number(office.id))
@@ -11264,7 +11298,7 @@ app.post('/api/directory/contacts', authMiddleware, requirePermission('create-di
     return res.status(400).json({ message: 'Payload invalide' });
   }
 
-  const isAdmin = req.user.role === 'admin';
+  const isAdmin = req.userAccess?.role === 'admin';
   const offices = getScopedOfficeOptions(req.userAccess, isAdmin);
   const allowedOfficeIds = new Set(offices.map((office) => Number(office.id)).filter((id) => Number.isInteger(id) && id > 0));
 
@@ -11366,7 +11400,7 @@ app.put('/api/directory/contacts/:id', authMiddleware, requirePermission('edit-d
     return res.status(404).json({ message: 'Contact introuvable' });
   }
 
-  const isAdmin = req.user.role === 'admin';
+  const isAdmin = req.userAccess?.role === 'admin';
   const offices = getScopedOfficeOptions(req.userAccess, isAdmin);
   const allowedOfficeIds = new Set(offices.map((office) => Number(office.id)).filter((id) => Number.isInteger(id) && id > 0));
 
@@ -11437,7 +11471,7 @@ app.delete('/api/directory/contacts/:id', authMiddleware, requirePermission('del
     return res.status(404).json({ message: 'Contact introuvable' });
   }
 
-  const isAdmin = req.user.role === 'admin';
+  const isAdmin = req.userAccess?.role === 'admin';
   const offices = getScopedOfficeOptions(req.userAccess, isAdmin);
   const allowedOfficeIds = new Set(offices.map((office) => Number(office.id)).filter((id) => Number.isInteger(id) && id > 0));
   if (!allowedOfficeIds.has(Number(existing.office_id))) {
@@ -11450,7 +11484,7 @@ app.delete('/api/directory/contacts/:id', authMiddleware, requirePermission('del
 });
 
 app.get('/api/directory/contacts/export', authMiddleware, requirePermission('export-directory'), (req, res) => {
-  const isAdmin = req.user.role === 'admin';
+  const isAdmin = req.userAccess?.role === 'admin';
   const offices = getScopedOfficeOptions(req.userAccess, isAdmin);
   const allowedOfficeIds = new Set(offices.map((office) => Number(office.id)).filter((id) => Number.isInteger(id) && id > 0));
 
@@ -11545,7 +11579,7 @@ app.get('/api/people/search', authMiddleware, requirePermission('create-patient-
     return res.json({ contacts: [] });
   }
 
-  const isAdmin = req.user.role === 'admin' || req.userAccess?.profileId === SUPER_ADMIN_PROFILE_ID;
+  const isAdmin = req.userAccess?.role === 'admin' || req.userAccess?.profileId === SUPER_ADMIN_PROFILE_ID;
 
   const userRows = db
     .prepare(
@@ -12047,7 +12081,7 @@ app.post('/api/patients/:id/documents', authMiddleware, requirePermission('creat
     return res.status(415).json({ message: err.message || 'Type de fichier non autorisé' });
   }
 
-  const isAdmin = req.user.role === 'admin' || req.userAccess?.profileId === SUPER_ADMIN_PROFILE_ID;
+  const isAdmin = req.userAccess?.role === 'admin' || req.userAccess?.profileId === SUPER_ADMIN_PROFILE_ID;
   if (requestedOfficeId !== null) {
     const scopedOffices = getScopedOfficeOptions(req.userAccess, isAdmin);
     const allowedOfficeIds = scopedOffices.map((o) => Number(o.id));
