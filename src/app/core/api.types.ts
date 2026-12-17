@@ -1420,6 +1420,8 @@ export type DoctolibToken = {
   label: string;
   createdAt: string | null;
   lastUsedAt: string | null;
+  expiresAt: string | null;
+  expired: boolean;
   revoked: boolean;
 };
 
@@ -1429,6 +1431,7 @@ export type DoctolibTokenCreated = {
   label: string;
   officeId: number | null;
   createdAt: string | null;
+  expiresAt: string | null;
 };
 
 export type UpdatePatientPayload = {

@@ -61,7 +61,7 @@ test('pré-vérification Doctolib : refusée pour un patient du cabinet B et pou
     }
 
     // Même chose avec le jeton de l'extension du cabinet A.
-    const token = (await a.post('/api/integrations/doctolib/tokens', { label: 'Extension' })).body.token;
+    const token = (await a.post('/api/integrations/doctolib/tokens', { label: 'Extension', password: PASSWORD_A })).body.token;
     const viaToken = await createClient(server.baseUrl).get(
       `/api/integrations/doctolib/appointment-exists?patientId=${patientB}&startsAt=${encodeURIComponent(startsAt)}`,
       { headers: { Authorization: `Bearer ${token}` } }

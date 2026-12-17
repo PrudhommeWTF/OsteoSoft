@@ -1259,7 +1259,7 @@ export class ApiService {
     return response.tokens ?? [];
   }
 
-  async createDoctolibToken(payload: { label?: string; officeId?: number | null }): Promise<DoctolibTokenCreated> {
+  async createDoctolibToken(payload: { label?: string; officeId?: number | null; password: string }): Promise<DoctolibTokenCreated> {
     return firstValueFrom(
       this.http.post<DoctolibTokenCreated>(`${this.baseUrl}/integrations/doctolib/tokens`, payload)
     );

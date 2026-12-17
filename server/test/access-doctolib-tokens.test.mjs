@@ -15,7 +15,7 @@ test('jetons Doctolib révoqués : mot de passe changé ou réinitialisé, doubl
   try {
     const { admin, adminPassword, a, userA, officeA } = await twoOffices(server, RIGHTS);
     const issue = async (client) => {
-      const created = await client.post('/api/integrations/doctolib/tokens', { label: 'Extension', officeId: officeA });
+      const created = await client.post('/api/integrations/doctolib/tokens', { label: 'Extension', officeId: officeA, password });
       assert.equal(created.status, 201, created.raw);
       return created.body.token;
     };

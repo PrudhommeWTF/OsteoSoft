@@ -612,6 +612,8 @@ export class SettingsPage implements OnDestroy {
   readonly isCreatingDoctolibToken = signal(false);
   readonly doctolibTokenLabel = signal('');
   readonly doctolibTokenOfficeId = signal<number | null>(null);
+  // Mot de passe redemandé à la création : un jeton ouvre un accès durable aux patients.
+  readonly doctolibTokenPassword = signal('');
   // Clair affiché une seule fois, juste après la création.
   readonly doctolibCreatedToken = signal<string | null>(null);
   readonly doctolibCopied = signal(false);
@@ -2144,13 +2146,17 @@ export class SettingsPage implements OnDestroy {
     try {
       const created = await this.api.createDoctolibToken({
         label: this.doctolibTokenLabel().trim(),
-        officeId: this.doctolibTokenOfficeId()
+        officeId: this.doctolibTokenOfficeId(),
+        password: this.doctolibTokenPassword()
       });
       this.doctolibCreatedToken.set(created.token);
       this.doctolibTokenLabel.set('');
+      this.doctolibTokenPassword.set('');
       await this.loadDoctolibTokens();
-    } catch {
-      this.doctolibError.set('La génération du jeton a échoué.');
+    } catch (error) {
+      this.doctolibError.set(error instanceof HttpErrorResponse && error.status === 403
+        ? 'Mot de passe incorrect : saisissez votre mot de passe de connexion pour générer un jeton.'
+        : 'La génération du jeton a échoué.');
     } finally {
       this.isCreatingDoctolibToken.set(false);
     }

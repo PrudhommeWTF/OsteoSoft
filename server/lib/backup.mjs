@@ -873,6 +873,11 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex,
           db.prepare(`DELETE FROM ${table}`).run();
         }
       }
+      // Les jetons de l'extension Doctolib ne reviennent jamais avec une sauvegarde : un jeton révoqué
+      // depuis serait sinon rouvert. L'extension se reconnecte avec un nouveau jeton.
+      if (tableColumns('doctolib_integration_tokens').length > 0) {
+        db.prepare('UPDATE doctolib_integration_tokens SET revoked_at = ? WHERE revoked_at IS NULL').run(new Date().toISOString());
+      }
       if (!Array.isArray(backup.offices)) {
         createMissingOffices(backup);
       }

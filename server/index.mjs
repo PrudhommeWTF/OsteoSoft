@@ -196,7 +196,8 @@ const {
   auditLogRetentionDays: AUDIT_LOG_RETENTION_DAYS,
   draftRetentionDays: DRAFT_RETENTION_DAYS,
   patientRetentionYears: PATIENT_RETENTION_YEARS,
-  patientRetentionMinorUntilAge: PATIENT_RETENTION_MINOR_UNTIL_AGE
+  patientRetentionMinorUntilAge: PATIENT_RETENTION_MINOR_UNTIL_AGE,
+  doctolibTokenTtlDays
 } = loadServerConfig();
 
 // Options de retention des dossiers patients (parametrables, defauts 10 ans / 28
@@ -1157,7 +1158,20 @@ const {
 
 // Intégration Doctolib (extension navigateur) : jetons porteurs dédiés. La
 // factory crée sa propre table au besoin.
-const doctolibIntegration = createDoctolibIntegration(db);
+const doctolibIntegration = createDoctolibIntegration(db, { ttlDays: doctolibTokenTtlDays });
+runMigrations(db, [{
+  version: 7,
+  name: 'jetons Doctolib: durée de vie (expires_at)',
+  up: (database) => {
+    // Une base neuve a déjà la colonne (table créée par createDoctolibIntegration).
+    if (!database.prepare('PRAGMA table_info(doctolib_integration_tokens)').all().some((column) => column.name === 'expires_at')) {
+      database.exec('ALTER TABLE doctolib_integration_tokens ADD COLUMN expires_at TEXT');
+    }
+    // Jetons d'avant la durée de vie : échéance comptée à partir de la mise à jour, pour ne pas couper sans
+    // prévenir une extension en service.
+    database.prepare('UPDATE doctolib_integration_tokens SET expires_at = ? WHERE expires_at IS NULL').run(doctolibIntegration.nextExpiry());
+  }
+}], { log: (message) => console.log(message) });
 const microsoft365 = createMicrosoft365Integration(db, {
   encrypt: encryptSensitiveField,
   decrypt: decryptSensitiveField,
@@ -11027,7 +11041,9 @@ app.post('/api/auth/password-reset/confirm', passwordResetConfirmLimiter, async 
 // « Déconnecter mes autres sessions » (profil) : ferme toutes les sessions du compte sauf celle-ci.
 app.post('/api/auth/sessions/revoke-others', authMiddleware, (req, res) => {
   const revoked = sessions.revokeAllForUser(req.user.sub, req.user.sid);
-  writeAuditLog(req.user.sub, 'SECURITY', 'auth', String(req.user.sub), { event: 'other_sessions_revoked', revoked });
+  // Les jetons de l'extension Doctolib sont aussi des accès ouverts : ils tombent avec les autres sessions.
+  const doctolibTokensRevoked = doctolibIntegration.revokeAllForUser(Number(req.user.sub));
+  writeAuditLog(req.user.sub, 'SECURITY', 'auth', String(req.user.sub), { event: 'other_sessions_revoked', revoked, doctolibTokensRevoked });
   return res.json({ revoked });
 });
 
@@ -14035,7 +14051,12 @@ app.post('/api/patients/:id/email', authMiddleware, requirePermission('read-pati
 // --- Intégration Doctolib : gestion des jetons (auth session classique) ---
 // Le praticien génère, liste et révoque ses jetons depuis les Réglages. Le
 // clair du jeton n'est renvoyé qu'à la création.
-app.post('/api/integrations/doctolib/tokens', authMiddleware, requirePermission('create-appointment'), (req, res) => {
+app.post('/api/integrations/doctolib/tokens', authMiddleware, requirePermission('create-appointment'), async (req, res) => {
+  // Un jeton ouvre un accès durable aux patients : une session laissée ouverte ne suffit pas pour en créer un.
+  if (!(await verifyOwnPassword(Number(req.user.sub), req.body?.password))) {
+    writeAuthSecurityLog(req, 'doctolib_token_password_rejected', { userId: req.user.sub });
+    return res.status(403).json({ message: 'Mot de passe incorrect.', code: 'CURRENT_PASSWORD_REQUIRED' });
+  }
   const label = String(req.body?.label ?? '').slice(0, 120);
   const rawOfficeId = Number(req.body?.officeId);
   const officeId = Number.isInteger(rawOfficeId) && rawOfficeId > 0 ? rawOfficeId : null;
