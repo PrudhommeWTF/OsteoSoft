@@ -67,7 +67,7 @@ async function firstLogin(baseUrl, username, temporaryPassword, recoveryCode) {
   const step1 = await client.login(username, temporaryPassword);
   const step2 = await client.post('/api/auth/mfa/verify', { pendingToken: step1.body?.pendingToken, method: 'recovery', code: recoveryCode });
   if (step2.status !== 200) throw new Error(`connexion après restauration : ${step2.status} ${step2.raw?.slice(0, 200)}`);
-  await changeTemporaryPassword(client, NEW_PASSWORD);
+  await changeTemporaryPassword(client, temporaryPassword, NEW_PASSWORD);
   return client;
 }
 

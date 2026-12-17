@@ -49,6 +49,7 @@ test('nouvelle instance → restauration d\'une sauvegarde chiffrée → connexi
     await page.locator('#mfa-code').fill(totp(start.secret, 1));
     await page.getByRole('button', { name: 'Valider' }).click();
     await page.waitForURL(/\/mon-profil/);
+    await page.locator('#profile-current-password').fill(temporary);
     await page.locator('#profile-password').fill(ADMIN_PASSWORD);
     await page.locator('#profile-password-confirmation').fill(ADMIN_PASSWORD);
     await page.getByRole('button', { name: 'Enregistrer mon profil' }).click();

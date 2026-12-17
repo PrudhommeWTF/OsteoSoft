@@ -5778,22 +5778,21 @@ app.put('/api/profile/me', authMiddleware, async (req, res) => {
   }
 
   const payload = parsed.data;
-  const currentUser = db.prepare('SELECT id, username, email, must_change_password FROM users WHERE id = ?').get(req.user.sub);
+  const currentUser = db.prepare('SELECT id, username, email FROM users WHERE id = ?').get(req.user.sub);
 
   if (!currentUser) {
     return res.status(404).json({ message: 'Utilisateur introuvable' });
   }
 
   // Une session laissée ouverte ne suffit pas pour changer de mot de passe ou d'adresse e-mail (qui
-  // reçoit les liens de réinitialisation) : le mot de passe actuel est redemandé. Seule exception, le
-  // changement imposé à la première connexion, qui vient de demander le mot de passe provisoire.
+  // reçoit les liens de réinitialisation) : le mot de passe actuel est redemandé, y compris pour le
+  // changement imposé à la première connexion (le mot de passe temporaire).
   const nextPassword = payload.password.trim();
   if (nextPassword && !isStrongPassword(nextPassword)) {
     return res.status(400).json({ message: WEAK_PASSWORD_MESSAGE });
   }
   const emailChanged = payload.email.trim().toLowerCase() !== String(currentUser.email ?? '').trim().toLowerCase();
-  const forcedPasswordChange = Number(currentUser.must_change_password) === 1 && !emailChanged;
-  if ((nextPassword || emailChanged) && !forcedPasswordChange
+  if ((nextPassword || emailChanged)
     && !(await verifyOwnPassword(Number(req.user.sub), payload.currentPassword))) {
     writeAuthSecurityLog(req, 'profile_change_password_rejected', { userId: req.user.sub, passwordChange: Boolean(nextPassword), emailChange: emailChanged });
     return res.status(403).json({

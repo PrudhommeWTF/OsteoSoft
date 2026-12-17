@@ -7,7 +7,7 @@
   @if (authService.mustChangePassword()) {
     <div class="alert alert-warning d-flex align-items-center gap-2 mb-4" role="alert">
       <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
-      <span>Votre mot de passe est temporaire. Choisissez-en un nouveau dans la rubrique <strong>Mot de passe</strong> ci-dessous, puis cliquez sur «&nbsp;Enregistrer mon profil&nbsp;».</span>
+      <span>Votre mot de passe est temporaire. Dans la rubrique <strong>Mot de passe</strong> ci-dessous, saisissez-le puis choisissez-en un nouveau, et cliquez sur «&nbsp;Enregistrer mon profil&nbsp;».</span>
     </div>
   }
 
@@ -51,19 +51,17 @@
                 <!-- Aide les gestionnaires de mots de passe à rattacher le nouveau mot de passe au bon compte -->
                 <input type="text" class="visually-hidden" name="username" autocomplete="username" [value]="accountForm.controls.username.value" readonly tabindex="-1" aria-hidden="true" />
                 <div class="row g-3">
-                  @if (!authService.mustChangePassword()) {
-                    <div class="col-12 profile-horizontal-field">
-                      <label class="form-label" for="profile-current-password">Mot de passe actuel</label>
-                      <input
-                        id="profile-current-password"
-                        type="password"
-                        class="form-control"
-                        formControlName="currentPassword"
-                        name="current-password"
-                        autocomplete="current-password"
-                      />
-                    </div>
-                  }
+                  <div class="col-12 profile-horizontal-field">
+                    <label class="form-label" for="profile-current-password">{{ authService.mustChangePassword() ? 'Mot de passe temporaire' : 'Mot de passe actuel' }}</label>
+                    <input
+                      id="profile-current-password"
+                      type="password"
+                      class="form-control"
+                      formControlName="currentPassword"
+                      name="current-password"
+                      autocomplete="current-password"
+                    />
+                  </div>
                   <!-- Password -->
                   <div class="col-12 profile-horizontal-field">
                     <label class="form-label" for="profile-password">Nouveau mot de passe</label>

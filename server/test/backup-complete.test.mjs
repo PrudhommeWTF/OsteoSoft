@@ -80,7 +80,7 @@ describe('Sauvegarde complète', () => {
       const temp = restore.body.tempPasswords.find((entry) => entry.username === 'admin').tempPassword;
       const login = await targetClient.login('admin', temp);
       assert.equal(login.status, 200, login.raw);
-      await changeTemporaryPassword(targetClient, 'Nouv3au!MotDePasse');
+      await changeTemporaryPassword(targetClient, temp, 'Nouv3au!MotDePasse');
       assert.equal((await targetClient.login('admin', 'Nouv3au!MotDePasse')).status, 200);
       const next = await targetClient.post('/api/billing/invoices', {
         patientId: patient.body.patient.id, invoiceNumber: 'X', amountCents: 5000, status: 'payee', issuedAt: '2026-06-12', currency: 'EUR',
