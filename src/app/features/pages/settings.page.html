@@ -1,9 +1,9 @@
-<div class="set-page-header">
+<div class="set-page-header" [class.set-mobile-hidden]="mobilePanelOpen()">
   <p class="set-page-subtitle">{{ pageDescription() }}</p>
 </div>
 
 @if (showSecondAdminHint()) {
-  <div class="alert alert-info d-flex align-items-start gap-2 py-2 small" role="note">
+  <div class="alert alert-info d-flex align-items-start gap-2 py-2 small" role="note" [class.set-mobile-hidden]="mobilePanelOpen()">
     <i class="fa-solid fa-user-shield mt-1" aria-hidden="true"></i>
     <p class="mb-0 flex-grow-1">
       Votre cabinet n’a qu’un seul administrateur. Ajoutez-en un second : il pourra vous dépanner si vous perdez votre accès ou si vous êtes absent.
@@ -13,7 +13,7 @@
   </div>
 }
 
-<div class="set-layout" aria-label="Configuration de l'application">
+<div class="set-layout" [class.is-panel-open]="mobilePanelOpen()" aria-label="Configuration de l'application">
 
   <!-- Menu rangé par sujet -->
   <nav class="set-rail-nav" aria-label="Rubriques des paramètres">
@@ -60,6 +60,10 @@
 
   <!-- Content panel -->
   <article class="set-panel" [attr.aria-label]="activeNavItem().label">
+    <button type="button" class="set-mobile-back" (click)="backToMobileMenu()">
+      <i class="fa-solid fa-chevron-left" aria-hidden="true"></i>
+      Toutes les rubriques
+    </button>
     @if (activeSection().id !== 'account') {
       <div class="set-panel-header">
         <span class="set-panel-icon" aria-hidden="true"><i [class]="activeNavItem().icon"></i></span>
@@ -2280,7 +2284,7 @@
                                       </button>
                                     </div>
                                     <div class="table-responsive">
-                                      <table class="table table-sm align-middle mb-0 settings-general-table">
+                                      <table class="table table-sm align-middle mb-0 settings-general-table settings-stack-table">
                                         <thead>
                                           <tr>
                                             <th scope="col">Nom de la prestation</th>
@@ -2295,10 +2299,10 @@
                                               <td>
                                                 <input type="text" autocomplete="off" class="form-control form-control-sm" aria-label="Nom de la prestation" [value]="serviceType.label" (input)="updateServiceTypeLabel(serviceType.tempKey, $any($event.target).value || '')" />
                                               </td>
-                                              <td>
+                                              <td data-label="Montant HT">
                                                 <input type="number" autocomplete="off" inputmode="decimal" class="form-control form-control-sm" step="0.01" min="0" aria-label="Montant hors taxes" [value]="serviceType.amountHt" (input)="updateServiceTypeAmount(serviceType.tempKey, $any($event.target).value || '0')" />
                                               </td>
-                                              <td>
+                                              <td data-label="Tarif enfant">
                                                 <input type="checkbox" class="form-check-input" [attr.aria-label]="'Tarif enfant : ' + serviceType.label" [checked]="serviceType.isChild === true" (change)="setChildServiceType(serviceType.tempKey, $any($event.target).checked)" />
                                               </td>
                                               <td class="text-end">
@@ -2337,7 +2341,7 @@
                                       </button>
                                     </div>
                                     <div class="table-responsive">
-                                      <table class="table table-sm align-middle mb-0 settings-general-table">
+                                      <table class="table table-sm align-middle mb-0 settings-general-table settings-stack-table">
                                         <thead>
                                           <tr>
                                             <th scope="col">Moyen de paiement</th>
@@ -2351,7 +2355,7 @@
                                               <td>
                                                 <input type="text" autocomplete="off" class="form-control form-control-sm" aria-label="Nom du moyen de paiement" [value]="paymentMethod.label" [readonly]="paymentMethod.isSystem" (input)="updatePaymentMethodLabel(paymentMethod.tempKey, $any($event.target).value || '')" />
                                               </td>
-                                              <td>
+                                              <td data-label="Proposé">
                                                 <input type="checkbox" class="form-check-input" [attr.aria-label]="'Proposer le moyen de paiement ' + paymentMethod.label" [checked]="paymentMethod.isActive" (change)="togglePaymentMethodActive(paymentMethod.tempKey)" />
                                               </td>
                                               <td class="text-end">
@@ -2803,7 +2807,7 @@
                                   </div>
 
                                   <div class="table-responsive">
-                                    <table class="table table-sm align-middle settings-general-table mb-0">
+                                    <table class="table table-sm align-middle settings-general-table settings-stack-table mb-0">
                                       <thead>
                                         <tr>
                                           <th scope="col">Nom de la prestation</th>
@@ -2819,17 +2823,17 @@
                                             <td>
                                               <input type="text" autocomplete="off" class="form-control form-control-sm" aria-label="Nom de la prestation" [value]="serviceType.label" (input)="updateServiceTypeLabel(serviceType.tempKey, $any($event.target).value || '')" />
                                             </td>
-                                            <td>
+                                            <td data-label="Montant HT">
                                               <input type="number" autocomplete="off" inputmode="decimal" class="form-control form-control-sm" step="0.01" min="0" aria-label="Montant hors taxes" [value]="serviceType.amountHt" (input)="updateServiceTypeAmount(serviceType.tempKey, $any($event.target).value || '0')" />
                                             </td>
-                                            <td>
+                                            <td data-label="TVA">
                                               <select class="form-select form-select-sm" aria-label="Taux de TVA" [value]="serviceType.vatRate" (change)="updateServiceTypeVat(serviceType.tempKey, $any($event.target).value || '0')">
                                                 @for (rate of vatRateOptions; track rate) {
                                                   <option [value]="rate">{{ rate }}&nbsp;%</option>
                                                 }
                                               </select>
                                             </td>
-                                            <td>
+                                            <td data-label="Tarif enfant">
                                               <input type="checkbox" class="form-check-input" [attr.aria-label]="'Tarif enfant : ' + serviceType.label" [checked]="serviceType.isChild === true" (change)="setChildServiceType(serviceType.tempKey, $any($event.target).checked)" />
                                             </td>
                                             <td class="text-end">
@@ -2874,7 +2878,7 @@
                                   </div>
 
                                   <div class="table-responsive">
-                                    <table class="table table-sm align-middle settings-general-table mb-0">
+                                    <table class="table table-sm align-middle settings-general-table settings-stack-table mb-0">
                                       <thead>
                                         <tr>
                                           <th scope="col">Moyen de paiement</th>
@@ -2888,7 +2892,7 @@
                                             <td>
                                               <input type="text" autocomplete="off" class="form-control form-control-sm" aria-label="Nom du moyen de paiement" [value]="paymentMethod.label" [readonly]="paymentMethod.isSystem" (input)="updatePaymentMethodLabel(paymentMethod.tempKey, $any($event.target).value || '')" />
                                             </td>
-                                            <td>
+                                            <td data-label="Proposé">
                                               <div class="form-check form-switch mb-0">
                                                 <input type="checkbox" class="form-check-input" [attr.aria-label]="'Proposer le moyen de paiement ' + paymentMethod.label" [checked]="paymentMethod.isActive" (change)="togglePaymentMethodActive(paymentMethod.tempKey)" />
                                               </div>

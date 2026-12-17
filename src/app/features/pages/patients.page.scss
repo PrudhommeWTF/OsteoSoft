@@ -788,9 +788,16 @@ $pat-cols: 2.4fr 1fr 1.4fr 1.3fr 1.1fr 34px;
     flex-wrap: wrap;
   }
 
+  /* Le nom prend toute la place restante : la date n'a besoin que de « 07/04/2025 » */
   .pat-table-head,
   .pat-row {
-    grid-template-columns: 1fr 1.1fr 28px;
+    grid-template-columns: minmax(0, 1fr) 5.75rem 16px;
+    column-gap: 10px;
+  }
+
+  .pat-table-head .pat-col-visit {
+    white-space: normal;
+    line-height: 1.2;
   }
 
   .pat-col-age,

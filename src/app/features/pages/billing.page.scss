@@ -260,9 +260,19 @@
   .fac-header-right {
     width: 100%;
 
-    > .fac-btn-primary,
-    > .dropdown {
+    > .fac-btn-primary {
       flex: 1 1 100%;
+    }
+
+    /* Les menus secondaires se partagent une ligne sous l'action principale */
+    > .dropdown {
+      flex: 1 1 0;
+      min-width: 0;
+      display: flex;
+
+      > .fac-btn-outline {
+        height: 100%;
+      }
     }
 
     .fac-btn-primary,

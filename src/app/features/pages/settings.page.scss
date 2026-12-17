@@ -122,6 +122,27 @@
 	box-shadow: var(--shadow);
 }
 
+/* Retour au menu des rubriques : seulement quand menu et rubrique ne tiennent pas côte à côte */
+.set-mobile-back {
+	display: none;
+	align-items: center;
+	gap: 8px;
+	min-height: 44px;
+	padding: 0 16px;
+	border: 0;
+	border-bottom: 1px solid var(--border);
+	width: 100%;
+	background: none;
+	color: var(--bs-primary);
+	font-weight: 500;
+	text-align: start;
+
+	&:focus-visible {
+		outline: 2px solid var(--bs-primary);
+		outline-offset: -2px;
+	}
+}
+
 .set-panel-header {
 	display: flex;
 	align-items: center;
@@ -626,6 +647,17 @@
 		grid-template-columns: minmax(0, 1fr);
 	}
 
+	/* Menu OU rubrique : jamais la rubrique cachée sous un long menu */
+	.set-layout:not(.is-panel-open) .set-panel,
+	.set-layout.is-panel-open .set-rail-nav,
+	.set-mobile-hidden {
+		display: none !important;
+	}
+
+	.set-mobile-back {
+		display: inline-flex;
+	}
+
 	.set-rail-nav {
 		position: static;
 		max-height: none;
@@ -682,6 +714,96 @@
 		width: 36px;
 		height: 36px;
 		font-size: 15px;
+	}
+
+	/* Le nom du cabinet passe sous le titre au lieu de l'écraser en colonne */
+	.set-panel-header {
+		flex-wrap: wrap;
+
+		> div {
+			flex: 1 1 200px;
+			min-width: 0;
+		}
+	}
+
+	.set-panel-office {
+		margin-left: 0;
+		max-width: 100%;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	/* Prestations, moyens de paiement : une fiche par ligne au lieu d'un tableau à faire défiler.
+	   Le nom sur toute la largeur, les petits réglages dessous avec leur intitulé, puis les boutons. */
+	.settings-stack-table {
+		thead {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			overflow: hidden;
+			clip-path: inset(50%);
+		}
+
+		tbody,
+		tr {
+			display: block;
+		}
+
+		tr {
+			display: flex;
+			flex-wrap: wrap;
+			align-items: flex-end;
+			gap: 8px 12px;
+			padding: 12px 0;
+			border-bottom: 1px solid var(--border);
+		}
+
+		td {
+			display: block;
+			padding: 0;
+			border: 0;
+		}
+
+		td:first-child {
+			flex: 1 1 100%;
+		}
+
+		td[data-label] {
+			flex: 1 1 0;
+			min-width: 5.5rem;
+
+			&::before {
+				content: attr(data-label);
+				display: block;
+				margin-bottom: 4px;
+				font-size: 12px;
+				color: var(--text-soft);
+			}
+		}
+
+		td:last-child {
+			margin-left: auto;
+		}
+	}
+
+	/* Barre d'enregistrement : deux boutons côte à côte, une seule ligne de hauteur */
+	.set-office-editor .modal-footer {
+		flex-wrap: wrap;
+		padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+
+		> .btn {
+			flex: 1 1 0;
+			min-width: 0;
+			margin: 0;
+			white-space: normal;
+			line-height: 1.2;
+		}
+
+		> [role='status'],
+		> .alert,
+		> p {
+			flex: 1 1 100%;
+		}
 	}
 
 	.set-panel-body {
