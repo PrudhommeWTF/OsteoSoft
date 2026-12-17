@@ -9552,7 +9552,35 @@ app.get('/api/consultation-context', authMiddleware, requirePermission('create-c
   });
 });
 
-app.get('/api/practitioners', authMiddleware, requirePermission('read-dashboard'), (_req, res) => {
+/**
+ * Comptes qu'une personne peut voir dans les listes de praticiens : les siens, ceux qui partagent l'un
+ * de ses cabinets, et ceux qui ne sont rattachés à aucun cabinet ; tous pour le super administrateur.
+ * Dans une installation à un seul cabinet, la liste est donc inchangée.
+ * @param {any} access @param {string} alias alias SQL de la table users
+ */
+function colleaguesCondition(access, alias) {
+  if (isApplicationSuperAdmin(access)) {
+    return { clause: '1 = 1', params: [] };
+  }
+  const officeIds = getAccessibleBillingOfficeIds(access);
+  const placeholders = officeIds.map(() => '?').join(', ') || 'NULL';
+  return {
+    clause: `(${alias}.id = ?
+      OR (${alias}.office_id IS NULL
+        AND NOT EXISTS (SELECT 1 FROM user_offices uo WHERE uo.user_id = ${alias}.id)
+        AND NOT EXISTS (SELECT 1 FROM office_user_delegations d WHERE d.user_id = ${alias}.id))
+      OR ${alias}.office_id IN (${placeholders})
+      OR EXISTS (SELECT 1 FROM user_offices uo WHERE uo.user_id = ${alias}.id AND uo.office_id IN (${placeholders}))
+      OR EXISTS (SELECT 1 FROM office_user_delegations d WHERE d.user_id = ${alias}.id AND d.office_id IN (${placeholders})))`,
+    params: [Number(access?.id), ...officeIds, ...officeIds, ...officeIds]
+  };
+}
+
+app.get('/api/practitioners', authMiddleware, requirePermission('read-dashboard'), (req, res) => {
+  // Seulement les praticiens de ses cabinets ; le taux de rétrocession n'est donné que pour soi
+  // (l'administrateur le voit dans l'écran des utilisateurs).
+  const visible = colleaguesCondition(req.userAccess, 'u');
+  const isSuperAdmin = isApplicationSuperAdmin(req.userAccess);
   const rows = db
     .prepare(
       `SELECT u.id, u.username, u.first_name, u.last_name, u.role, u.retrocession_percent,
@@ -9565,9 +9593,10 @@ app.get('/api/practitioners', authMiddleware, requirePermission('read-dashboard'
               o.name AS office_name
        FROM users u
        LEFT JOIN offices o ON o.id = u.office_id
+       WHERE ${visible.clause}
        ORDER BY lower(u.username) ASC`
     )
-    .all();
+    .all(...visible.params);
 
   return res.json({
     practitioners: rows.map((row) => {
@@ -9582,7 +9611,7 @@ app.get('/api/practitioners', authMiddleware, requirePermission('read-dashboard'
         displayName,
         role: row.role,
         cabinetName: row.office_names ?? row.office_name ?? '',
-        retrocessionPercent: Number(row.retrocession_percent ?? 0)
+        retrocessionPercent: isSuperAdmin || Number(row.id) === Number(req.user.sub) ? Number(row.retrocession_percent ?? 0) : 0
       };
     })
   });
@@ -11581,14 +11610,16 @@ app.get('/api/people/search', authMiddleware, requirePermission('create-patient-
 
   const isAdmin = req.userAccess?.role === 'admin' || req.userAccess?.profileId === SUPER_ADMIN_PROFILE_ID;
 
+  // Seulement les comptes de ses cabinets (comme /api/practitioners).
+  const visibleUsers = colleaguesCondition(req.userAccess, 'users');
   const userRows = db
     .prepare(
       `SELECT id, username, role, first_name, last_name
        FROM users
-       WHERE is_active = 1
+       WHERE is_active = 1 AND ${visibleUsers.clause}
        ORDER BY lower(last_name) ASC, lower(first_name) ASC, lower(username) ASC`
     )
-    .all();
+    .all(...visibleUsers.params);
 
   const userContacts = userRows
     .map((row) => {
@@ -13497,6 +13528,16 @@ function routeOfficeScope(access) {
   return isApplicationSuperAdmin(access) ? null : getAccessibleBillingOfficeIds(access);
 }
 
+/**
+ * Agendas montrés à la personne : ceux de ses cabinets (et ceux sans cabinet). Les agendas des autres
+ * cabinets, leurs noms et les personnes qui les voient restent hors de sa vue.
+ * @param {any} access @param {Array<{ officeId: number | null }>} calendars
+ */
+function visibleLocalCalendars(access, calendars) {
+  const officeIds = routeOfficeScope(access);
+  return officeIds === null ? calendars : calendars.filter((calendar) => calendar.officeId == null || officeIds.includes(Number(calendar.officeId)));
+}
+
 app.get('/api/appointments', authMiddleware, requirePermission('read-agenda'), (req, res) => {
   const requestedOfficeId = Number(req.query.officeId);
   const officeIdFilter = Number.isInteger(requestedOfficeId) && requestedOfficeId > 0 ? requestedOfficeId : null;
@@ -13787,7 +13828,7 @@ app.get('/api/appointments', authMiddleware, requirePermission('read-agenda'), (
     appointments,
     stats,
     agendaSettings: agendaConfig.settings,
-    localCalendars: agendaConfig.localCalendars,
+    localCalendars: visibleLocalCalendars(req.userAccess, agendaConfig.localCalendars),
     practitionerColor,
     offices: userOffices,
     selectedOfficeId: officeIdFilter
@@ -14722,7 +14763,7 @@ app.get('/api/dashboard', authMiddleware, requirePermission('read-dashboard'), (
     recentPatients,
     pendingPayments: allPendingPayments,
     agendaSettings: agendaConfig.settings,
-    localCalendars: agendaConfig.localCalendars,
+    localCalendars: visibleLocalCalendars(req.userAccess, agendaConfig.localCalendars),
     officeOpeningHoursById,
     lastBackupAt: getConfigValue('settings_last_backup_at', '') || null,
     backupReminderFrequency: getConfigValue('settings_backup_reminder_frequency', 'Tous les mois')
