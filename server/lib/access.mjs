@@ -461,6 +461,20 @@ export function createAccessControl(db, { writeAuthSecurityLog }) {
   }
 
   /**
+   * Contexte d'accès de la requête. Avec un jeton d'intégration limité à un cabinet, la personne
+   * n'agit que dans ce cabinet, sans passe-droit d'administrateur (null si ce n'est plus son cabinet).
+   * @param {any} req
+   */
+  function getRequestAccessContext(req) {
+    const access = getUserAccessContext(req.user.sub);
+    const tokenOfficeId = req.user?.integration ? Number(req.user.officeId) : 0;
+    if (!access || !(Number.isInteger(tokenOfficeId) && tokenOfficeId > 0)) {
+      return access;
+    }
+    return restrictAccessToOffice(access, tokenOfficeId);
+  }
+
+  /**
    * Middleware : réserve la route aux administrateurs / super-admins. Le rôle est
    * relu en base (pas depuis le JWT) pour qu'une rétrogradation prenne effet
    * immédiatement.
@@ -486,7 +500,7 @@ export function createAccessControl(db, { writeAuthSecurityLog }) {
    */
   function requirePermission(permissionId) {
     return (/** @type {any} */ req, /** @type {any} */ res, /** @type {any} */ next) => {
-      const access = getUserAccessContext(req.user.sub);
+      const access = getRequestAccessContext(req);
       if (!access) {
         return res.status(401).json({ message: 'Session invalide' });
       }
@@ -523,7 +537,7 @@ export function createAccessControl(db, { writeAuthSecurityLog }) {
       : [];
 
     return (/** @type {any} */ req, /** @type {any} */ res, /** @type {any} */ next) => {
-      const access = getUserAccessContext(req.user.sub);
+      const access = getRequestAccessContext(req);
       if (!access) {
         return res.status(401).json({ message: 'Session invalide' });
       }

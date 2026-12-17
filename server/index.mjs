@@ -4777,7 +4777,8 @@ function authSessionOrToken(req, res, next) {
   if (match) {
     const resolved = doctolibIntegration.verifyToken(match[1].trim());
     if (resolved) {
-      req.user = { sub: resolved.userId, integration: true };
+      // Le cabinet du jeton (s'il en a un) limite ensuite les droits à ce seul cabinet (getRequestAccessContext).
+      req.user = { sub: resolved.userId, integration: true, officeId: resolved.officeId };
       return next();
     }
   }
