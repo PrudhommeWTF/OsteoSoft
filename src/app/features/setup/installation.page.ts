@@ -17,7 +17,7 @@ import {
 } from '../../core/api.types';
 
 type OfficeCreateStep = 1 | 2 | 3 | 4 | 5 | 6;
-type SetupFlowMode = 'welcome' | 'create' | 'restore';
+type SetupFlowMode = 'welcome' | 'create' | 'restore' | 'webosteo-done';
 
 type EditableServiceType = ServiceTypeSetting & { tempKey: string };
 type EditablePaymentMethod = PaymentMethodSetting & { tempKey: string };
@@ -104,6 +104,9 @@ export class InstallationPage {
   readonly isRestoring = signal(false);
   readonly restoreDragOver = signal(false);
   readonly restoreTempPasswords = signal<BackupRestoreTempPassword[]>([]);
+  /** Comptes repris de WebOsteo et leur mot de passe temporaire, affichés une seule fois. */
+  readonly webosteoTempPasswords = signal<Array<{ username: string; tempPassword: string }>>([]);
+  private webosteoNextUrl = '/';
   readonly restoreDone = signal(false);
   readonly error = signal('');
   readonly encryptionKeyCopied = signal(false);
@@ -186,7 +189,16 @@ export class InstallationPage {
         ...(listing ? { listingBase64: await this.readFileAsBase64(listing), listingFileName: listing.name } : {})
       });
       // Des noms de famille n'ont pas pu être déchiffrés : direction l'écran où les saisir.
-      await this.router.navigateByUrl(result.undecipheredPatients || result.orphanGroups ? '/parametres?section=data-management&onglet=import' : '/');
+      const nextUrl = result.undecipheredPatients || result.orphanGroups ? '/parametres?section=data-management&onglet=import' : '/';
+      const passwords = Object.entries(result.tempPasswords ?? {}).map(([username, tempPassword]) => ({ username, tempPassword }));
+      if (passwords.length > 0) {
+        // Comme après une restauration : les mots de passe temporaires sont montrés avant de partir.
+        this.webosteoTempPasswords.set(passwords);
+        this.webosteoNextUrl = nextUrl;
+        this.flowMode.set('webosteo-done');
+        return;
+      }
+      await this.router.navigateByUrl(nextUrl);
     } catch (err) {
       this.error.set(this.webosteoOfficeId === null
         ? this.serverErrorMessage(err, 'Erreur lors de la création du cabinet')
@@ -270,6 +282,11 @@ export class InstallationPage {
     } finally {
       this.isRestoring.set(false);
     }
+  }
+
+  async continueAfterWebOsteo(): Promise<void> {
+    this.webosteoTempPasswords.set([]);
+    await this.router.navigateByUrl(this.webosteoNextUrl);
   }
 
   async goToLogin(): Promise<void> {
