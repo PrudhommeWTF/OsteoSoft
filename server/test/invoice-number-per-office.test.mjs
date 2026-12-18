@@ -5,13 +5,16 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
-import { startTestServer, openTestDb, createClient } from './helpers/harness.mjs';
+import { startTestServer, openTestDb, createClient, createOffice, createUser } from './helpers/harness.mjs';
 import { twoOffices, PASSWORD_B } from './helpers/two-offices.mjs';
 import { installDemoMarkerGuards } from '../lib/demo-instance.mjs';
+import { buildAccessRightsForPermissions } from '../lib/access.mjs';
+import { createAuditLog } from '../lib/audit.mjs';
 
 const RIGHTS = ['read-patient-record', 'create-patient-record', 'invoice-consultation', 'read-billing-kpis', 'read-patient-list'];
 
@@ -29,8 +32,12 @@ async function invoiceForNewPatient(_server, client, officeId, lastName) {
   return String(invoice.body.invoiceNumber);
 }
 
-/** Copie la base arrêtée et lui remet l'ancien schéma : numéro UNIQUE sur toute l'installation. */
-async function copyWithLegacySchema(server) {
+/**
+ * Copie la base arrêtée et lui remet l'ancien schéma : numéro UNIQUE sur toute l'installation.
+ * Les doublons, impossibles dans l'ancien schéma, sont retirés ; avec renumber, ils sont gardés sous un
+ * numéro préfixé, comme un second cabinet qui aurait eu son propre format de numéro.
+ */
+async function copyWithLegacySchema(server, { renumber = false } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'osteosoft-e2e-'));
   mkdirSync(join(dir, 'server', 'data'), { recursive: true });
   const target = join(dir, 'server', 'data', 'osteo.db');
@@ -46,6 +53,10 @@ async function copyWithLegacySchema(server) {
     const duplicates = db.prepare('SELECT id, office_id FROM invoices WHERE id NOT IN (SELECT min(id) FROM invoices GROUP BY invoice_number)').all();
     removed = duplicates.length;
     for (const { id, office_id: officeId } of duplicates) {
+      if (renumber) {
+        db.prepare("UPDATE invoices SET invoice_number = 'B-' || invoice_number WHERE id = ?").run(id);
+        continue;
+      }
       db.prepare('DELETE FROM invoice_line_items WHERE invoice_id = ?').run(id);
       db.prepare('DELETE FROM invoices WHERE id = ?').run(id);
       db.prepare('DELETE FROM invoice_number_sequences WHERE office_id = ?').run(officeId);
@@ -98,4 +109,105 @@ test('numéro de facture : unique par cabinet, deux cabinets ont chacun leur 000
   } finally {
     await server.stop();
   }
+});
+
+// ── Migration sur des bases de démonstration (générateur seed-demo, jamais une vraie base) ─────────
+
+/** Génère une démo dans la base de test du serveur, comme `npm run seed:demo`. */
+function seedDemo(server) {
+  const run = spawnSync(process.execPath, [join(import.meta.dirname, '..', 'scripts', 'seed-demo.mjs'), '--patients', '12'], {
+    cwd: server.dir,
+    encoding: 'utf8',
+    env: { ...process.env, NODE_ENV: 'development', OSTEOSOFT_DATA_KEY: server.dataKey, OSTEOSOFT_DEMO: '1' }
+  });
+  assert.equal(run.status, 0, run.stderr);
+  const [, username, password] = /identifiant : (\S+)\n\s+mot de passe : (\S+)/.exec(run.stdout) ?? [];
+  assert.equal(username, 'admin');
+  return password;
+}
+
+/** Factures, lignes, règlements et journal d'audit (et sa vérification), tels qu'ils sont en base. */
+function invoiceSnapshot(dbPath, dataKey) {
+  const db = new Database(dbPath, { readonly: true });
+  try {
+    return {
+      auditCheck: createAuditLog(db, () => Buffer.from(dataKey, 'base64')).verifyAuditLogChain(),
+      invoices: db.prepare(`SELECT id, invoice_number, office_id, patient_id, consultation_id, amount_cents, status, issued_at
+                            FROM invoices ORDER BY id`).all(),
+      lines: db.prepare('SELECT * FROM invoice_line_items ORDER BY id').all(),
+      payments: db.prepare('SELECT * FROM invoice_payments ORDER BY id').all(),
+      audit: db.prepare('SELECT id, action, entity, entity_id, created_at, integrity_hash FROM audit_logs ORDER BY id').all()
+    };
+  } finally {
+    db.close();
+  }
+}
+
+/** Démarre sur la copie à l'ancien schéma et vérifie que la migration n'a rien perdu ni changé. */
+async function migrateAndCompare(legacyDir, dataKey, adminPassword) {
+  const legacyPath = join(legacyDir, 'server', 'data', 'osteo.db');
+  const before = invoiceSnapshot(legacyPath, dataKey);
+  assert.ok(before.invoices.length > 0, 'la démo contient des factures');
+  const server = await startTestServer({ dir: legacyDir, dataKey });
+  try {
+    const after = invoiceSnapshot(server.dbPath, dataKey);
+    assert.equal(after.invoices.length, before.invoices.length, 'même nombre de factures');
+    assert.deepEqual(after.invoices, before.invoices, 'mêmes numéros, mêmes montants, mêmes liens');
+    assert.deepEqual(after.lines, before.lines, 'lignes de facture intactes');
+    assert.deepEqual(after.payments, before.payments, 'règlements intacts');
+    assert.deepEqual(after.audit.slice(0, before.audit.length), before.audit, 'journal d\'audit inchangé');
+    const db = openTestDb(server);
+    try {
+      assert.doesNotMatch(String(db.prepare("SELECT sql FROM sqlite_master WHERE name = 'invoices'").get().sql), /UNIQUE/);
+      assert.deepEqual(db.pragma('foreign_key_check'), [], 'aucun lien cassé');
+    } finally {
+      db.close();
+    }
+    const admin = createClient(server.baseUrl);
+    assert.equal((await admin.login('admin', adminPassword)).status, 200);
+    // La migration ne touche pas au journal : sa vérification donne le même résultat qu'avant. (Dans
+    // une démo, des maillons peuvent déjà être rompus : le générateur écrit pendant que le serveur tourne.)
+    const integrity = await admin.get('/api/audit-logs/integrity');
+    assert.equal(integrity.status, 200, integrity.raw);
+    assert.deepEqual(integrity.body.brokenLinks, before.auditCheck.brokenLinks, 'intégrité du journal identique avant et après');
+  } finally {
+    await server.stop();
+  }
+}
+
+test('migration des factures : démo à 1 cabinet, rien ne change', async () => {
+  const server = await startTestServer();
+  const password = seedDemo(server);
+  const legacy = await copyWithLegacySchema(server);
+  assert.equal(legacy.removed, 0, 'un seul cabinet : aucun doublon');
+  await migrateAndCompare(legacy.dir, server.dataKey, password);
+});
+
+test('migration des factures : démo à 2 cabinets, factures des deux cabinets gardées', async () => {
+  const server = await startTestServer();
+  const password = seedDemo(server);
+  const admin = createClient(server.baseUrl);
+  assert.equal((await admin.login('admin', password)).status, 200);
+  // Second cabinet et sa responsable, qui y facture : son numéro reprend celui du premier cabinet.
+  const officeB = await createOffice(admin, 'Cabinet B (démo)');
+  const profile = await admin.post('/api/access-profiles', { label: 'Facturation B' });
+  assert.equal(profile.status, 201, profile.raw);
+  const profileId = profile.body.profile.id;
+  assert.equal((await admin.put(`/api/access-profiles/${profileId}/rights`, { rights: buildAccessRightsForPermissions(RIGHTS) })).status, 204);
+  await createUser(admin, { username: 'resp-b', password: PASSWORD_B, profileId, officeIds: [officeB] });
+  const b = createClient(server.baseUrl);
+  assert.equal((await b.login('resp-b', PASSWORD_B)).status, 200);
+  await invoiceForNewPatient(server, b, officeB, 'Patiente-B1');
+  await invoiceForNewPatient(server, b, officeB, 'Patiente-B2');
+
+  // L'ancien schéma ne pouvait pas garder deux fois le même numéro : B avait son propre préfixe.
+  const legacy = await copyWithLegacySchema(server, { renumber: true });
+  const db = new Database(join(legacy.dir, 'server', 'data', 'osteo.db'), { readonly: true });
+  try {
+    assert.equal(db.prepare('SELECT COUNT(*) n FROM invoices WHERE office_id = ?').get(officeB).n, 2, 'les factures de B sont gardées');
+    assert.equal(db.prepare('SELECT COUNT(DISTINCT office_id) n FROM invoices').get().n, 2);
+  } finally {
+    db.close();
+  }
+  await migrateAndCompare(legacy.dir, server.dataKey, password);
 });

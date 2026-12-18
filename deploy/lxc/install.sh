@@ -177,6 +177,11 @@ if [[ "$SELF_UPDATE" =~ ^(1|true|yes|on)$ ]]; then
   install -m 0755 -o root -g root "$SCRIPT_DIR/self-update.sh" /usr/local/sbin/osteosoft-self-update.sh
   install -d -m 0750 -o root -g root /var/log/osteosoft
   install -d -m 0700 -o root -g root /var/backups/osteosoft
+  # Dépôt et jeton GitHub de la mise à jour : fichier root (/etc/osteosoft/update.conf), créé une
+  # fois avec les valeurs actuelles du .env. Le service ne peut plus les changer.
+  install -d -m 0700 -o root -g root /etc/osteosoft
+  APP_DIR="$APP_DIR" /usr/local/sbin/osteosoft-self-update.sh --migrate-conf \
+    || warn "Réglages de mise à jour non créés (/etc/osteosoft/update.conf) : la mise à jour les créera."
   cat > /etc/systemd/system/osteosoft-update.service <<EOF
 [Unit]
 Description=OsteoSoft : mise à jour depuis l'interface

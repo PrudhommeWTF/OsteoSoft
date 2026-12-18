@@ -22,7 +22,9 @@
 export const SUPER_ADMIN_PROFILE_ID = 'super-admin';
 
 // Catalogue des permissions, groupées par domaine fonctionnel. Source unique de
-// vérité pour construire et normaliser les grilles de droits.
+// vérité pour construire et normaliser les grilles de droits. Un droit retiré du
+// catalogue (ex. read-protected-patient-record, protect-patient-record, qui ne
+// faisaient rien) est ignoré sans erreur s'il est encore enregistré en base.
 export const ACCESS_DOMAIN_DEFINITIONS = {
   'patient-record': [
     'read-patient-record',
@@ -32,8 +34,6 @@ export const ACCESS_DOMAIN_DEFINITIONS = {
     'create-consultation',
     'read-consultation-detail',
     'choose-consultation-author',
-    'read-protected-patient-record',
-    'protect-patient-record',
     'invoice-consultation',
     'cancel-invoice'
   ],

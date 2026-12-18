@@ -7,7 +7,8 @@
 // script root actualise), retour arriere automatique si la nouvelle version ne
 // repond pas (code ET base restaures, migration annulee), tag piege refuse,
 // retour en arriere de version refuse, archive incoherente, .env malveillant
-// jamais execute.
+// jamais execute, depot et jeton lus dans le fichier root update.conf (cree une
+// fois depuis le .env, puis seul pris en compte).
 
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -109,7 +110,7 @@ function sandbox(opts = {}) {
   // Service « en marche » en 0.3.0 au depart.
   fs.writeFileSync(path.join(state, 'running-version'), '0.3.0');
 
-  return { root, appDir, state, bin, helper, tarball, backups: path.join(root, 'backups'), logDir: path.join(root, 'log') };
+  return { root, appDir, state, bin, helper, tarball, backups: path.join(root, 'backups'), logDir: path.join(root, 'log'), conf: path.join(root, 'etc', 'osteosoft', 'update.conf') };
 }
 
 /** @param {ReturnType<typeof sandbox>} sb @param {string} trigger @param {Record<string,string>} [env] */
@@ -127,6 +128,7 @@ function run(sb, trigger, env = {}) {
       WORK_ROOT: sb.root,
       LOCK_FILE: path.join(sb.root, 'update.lock'),
       HELPER_PATH: sb.helper,
+      CONF_FILE: sb.conf,
       HEALTH_TIMEOUT: '6',
       MIN_FREE_MB: '1',
       FAKE_STATE: sb.state,
@@ -206,6 +208,46 @@ describe('self-update.sh (bac a sable)', () => {
     assert.match(r.status?.message ?? '', /pas plus récente/);
     assert.equal(r.systemctl, '');
     assert.equal(fs.existsSync(path.join(sb.state, 'curl-urls.log')), false, 'rien telecharge');
+  });
+
+  test('migration : update.conf cree une fois depuis le .env (0600), puis seul pris en compte', () => {
+    const sb = sandbox({ envExtra: 'OSTEOSOFT_GITHUB_REPO=Fourche/OsteoSoft\nOSTEOSOFT_GITHUB_TOKEN=ghp_jeton123\n' });
+    const r = run(sb, 'tag=v0.4.0\n');
+    assert.equal(r.code, 0, r.log);
+    assert.equal(r.status?.state, 'done', r.log);
+    const conf = fs.readFileSync(sb.conf, 'utf8');
+    assert.match(conf, /^OSTEOSOFT_GITHUB_REPO=Fourche\/OsteoSoft$/m);
+    assert.match(conf, /^OSTEOSOFT_GITHUB_TOKEN=ghp_jeton123$/m);
+    assert.equal(fs.statSync(sb.conf).mode & 0o777, 0o600, 'lisible par root seulement');
+    // La mise à jour en cours a utilisé les valeurs reprises (jeton : API GitHub du dépôt).
+    assert.match(fs.readFileSync(path.join(sb.state, 'curl-urls.log'), 'utf8'), /repos\/Fourche\/OsteoSoft\/tarball\/v0\.4\.0/);
+    assert.doesNotMatch(r.log, /ghp_jeton123/, 'jeton jamais journalisé');
+  });
+
+  test('apres migration : le .env modifie par le service ne change plus le depot', () => {
+    const sb = sandbox({ envExtra: 'OSTEOSOFT_GITHUB_REPO=Pirate/Depot\nOSTEOSOFT_GITHUB_TOKEN=ghp_pirate\n' });
+    write(sb.conf, 'OSTEOSOFT_GITHUB_REPO=PrudhommeWTF/OsteoSoft\nOSTEOSOFT_GITHUB_TOKEN=\n', 0o600);
+    const r = run(sb, 'tag=v0.4.0\n');
+    assert.equal(r.code, 0, r.log);
+    const urls = fs.readFileSync(path.join(sb.state, 'curl-urls.log'), 'utf8');
+    assert.match(urls, /codeload\.github\.com\/PrudhommeWTF\/OsteoSoft\//);
+    assert.doesNotMatch(urls, /Pirate/);
+    assert.doesNotMatch(fs.readFileSync(sb.conf, 'utf8'), /Pirate/, 'update.conf inchangé');
+  });
+
+  test('--migrate-conf (install.sh) : cree update.conf sans lancer de mise a jour', () => {
+    const sb = sandbox({ envExtra: 'OSTEOSOFT_GITHUB_REPO=Fourche/OsteoSoft\n' });
+    const res = spawnSync('bash', [SCRIPT, '--migrate-conf'], {
+      encoding: 'utf8',
+      env: { ...process.env, PATH: `${sb.bin}:${process.env.PATH}`, APP_DIR: sb.appDir, CONF_FILE: sb.conf, FAKE_STATE: sb.state }
+    });
+    assert.equal(res.status, 0, res.stdout + res.stderr);
+    assert.match(fs.readFileSync(sb.conf, 'utf8'), /^OSTEOSOFT_GITHUB_REPO=Fourche\/OsteoSoft$/m);
+    assert.equal(fs.existsSync(path.join(sb.state, 'systemctl.log')), false, 'aucune action sur le service');
+    // Deuxième passage : le fichier existant n'est pas réécrit.
+    write(path.join(sb.appDir, '.env'), 'OSTEOSOFT_GITHUB_REPO=Autre/Depot\n');
+    spawnSync('bash', [SCRIPT, '--migrate-conf'], { env: { ...process.env, APP_DIR: sb.appDir, CONF_FILE: sb.conf } });
+    assert.match(fs.readFileSync(sb.conf, 'utf8'), /Fourche\/OsteoSoft/);
   });
 
   test('archive incoherente (version differente du tag) : refus avant tout arret', () => {
