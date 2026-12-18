@@ -431,7 +431,7 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS invoices (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     patient_id INTEGER NOT NULL,
-    invoice_number TEXT NOT NULL UNIQUE,
+    invoice_number TEXT NOT NULL,
     amount_cents INTEGER NOT NULL,
     status TEXT NOT NULL,
     issued_at TEXT NOT NULL,
@@ -3756,6 +3756,38 @@ function migrateUsersOfficeForeignKey() {
   }
 }
 
+// Le numéro de facture est unique par cabinet, pas sur toute l'installation : chaque cabinet
+// numérote de son côté (invoice_number_sequences), deux cabinets ont donc tous deux une 2026-000001.
+function migrateInvoiceNumberUniquePerOffice() {
+  const createSql = String(db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'invoices'").get()?.sql ?? '');
+  const globalUnique = /invoice_number\s+TEXT\s+NOT\s+NULL\s+UNIQUE/i;
+  if (globalUnique.test(createSql)) {
+    const columns = db.prepare('PRAGMA table_info(invoices)').all().map((/** @type {any} */ c) => `"${c.name}"`).join(', ');
+    const migration = db.transaction(() => {
+      // Ce déclencheur cite la table invoices : il bloquerait le renommage, il est reposé juste après.
+      db.exec('DROP TRIGGER IF EXISTS demo_marker_only_on_empty_instance');
+      db.exec(createSql.replace(globalUnique, 'invoice_number TEXT NOT NULL').replace(/CREATE TABLE\s+(IF NOT EXISTS\s+)?"?invoices"?/i, 'CREATE TABLE invoices_new'));
+      db.exec(`INSERT INTO invoices_new (${columns}) SELECT ${columns} FROM invoices`);
+      db.exec('DROP TABLE invoices');
+      db.exec('ALTER TABLE invoices_new RENAME TO invoices');
+      db.exec(`
+        CREATE INDEX IF NOT EXISTS idx_invoices_patient_status ON invoices(patient_id, status);
+        CREATE INDEX IF NOT EXISTS idx_invoices_status_due_at ON invoices(status, due_at);
+        CREATE INDEX IF NOT EXISTS idx_invoices_office_id ON invoices(office_id);
+        CREATE INDEX IF NOT EXISTS idx_invoices_consultation_id ON invoices(consultation_id);
+      `);
+      installDemoMarkerGuards(db);
+    });
+    db.pragma('foreign_keys = OFF');
+    try {
+      migration();
+    } finally {
+      db.pragma('foreign_keys = ON');
+    }
+  }
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_invoices_office_number ON invoices(ifnull(office_id, 0), invoice_number)');
+}
+
 function ensureUserOfficeLinks() {
   const users = db.prepare('SELECT id, office_id FROM users').all();
 
@@ -4158,6 +4190,7 @@ async function ensureSeedData() {
       END
   `).run();
   migrateUsersOfficeForeignKey();
+  migrateInvoiceNumberUniquePerOffice();
   ensureUserOfficeLinks();
   ensureColumn('patients', 'sex', "sex TEXT NOT NULL DEFAULT 'Non renseigne'");
   ensureColumn('patients', 'birth_date', 'birth_date TEXT');
