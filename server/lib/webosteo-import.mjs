@@ -1249,8 +1249,8 @@ export function createWebOsteoImport(db, {
       paiementsByFacture.get(key).push(pf);
     }
 
-    // Numéros déjà pris (toutes origines) : WebOsteo contient de vrais doublons de numéro.
-    const usedInvoiceNumbers = new Set(db.prepare('SELECT invoice_number FROM invoices').all().map((/** @type {any} */ r) => String(r.invoice_number)));
+    // Numéros déjà pris dans ce cabinet (le numéro est unique par cabinet) : WebOsteo contient de vrais doublons de numéro.
+    const usedInvoiceNumbers = new Set(db.prepare('SELECT invoice_number FROM invoices WHERE ifnull(office_id, 0) = ?').all(officeId).map((/** @type {any} */ r) => String(r.invoice_number)));
 
     const userDisplayName = db.prepare("SELECT trim(first_name || ' ' || last_name) AS name FROM users WHERE username = ?");
     /** @type {Map<string, { id: number, number: string, base: string, notes: string[], isNew: boolean }>} */
