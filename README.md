@@ -64,7 +64,6 @@ Toutes facultatives, elles se règlent dans *Paramètres → Système → Intég
 - **Doctolib.** Une extension pour Chrome, Edge, Firefox et Safari ajoute un menu « OsteoSoft » sur vos rendez-vous Doctolib Pro : elle indique si le patient existe déjà et crée le patient, le rendez-vous ou la consultation sans ressaisie. Aucun identifiant Doctolib n'est stocké par OsteoSoft.
 - **Microsoft 365.** Envoyez une facture, un compte rendu ou un document au patient depuis votre propre adresse : l'e-mail part de votre boîte et se retrouve dans vos éléments envoyés. Le cabinet déclare sa propre application Microsoft Entra, puis chaque praticien connecte son compte. OsteoSoft peut envoyer en votre nom, pas lire votre boîte.
 - **Envoi d'e-mail (SMTP).** Sans Microsoft 365, chaque praticien peut envoyer depuis sa propre boîte (Gmail, iCloud, Yahoo, OVHcloud, Orange…) en saisissant les réglages SMTP de son fournisseur, vérifiés avant d'être enregistrés. Gmail, Yahoo et iCloud demandent un mot de passe d'application ; les adresses Outlook.com et Hotmail ne sont pas acceptées par Microsoft. Le mot de passe est chiffré en base.
-- **Fiche Google du cabinet.** Publiez les horaires d'ouverture du cabinet sur sa fiche Google Business (recherche et Maps). OsteoSoft montre d'abord, jour par jour, ce qui va changer ; rien ne part sans votre clic. Google exige que le cabinet fasse approuver l'accès de son projet Google Cloud à l'API Business Profile, et que l'application soit ouverte en HTTPS.
 
 ## Sécurité et confidentialité
 
