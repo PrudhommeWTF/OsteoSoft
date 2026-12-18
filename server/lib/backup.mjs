@@ -106,7 +106,6 @@ export const BACKUP_WHOLE_TABLES = [
   { key: 'smtpAccounts', table: 'smtp_accounts' },
   { key: 'microsoft365Settings', table: 'microsoft365_settings' },
   { key: 'microsoft365Accounts', table: 'microsoft365_accounts' },
-  { key: 'googleBusinessConnections', table: 'google_business_connections' },
   { key: 'doctolibIntegrationTokens', table: 'doctolib_integration_tokens' },
   { key: 'patientRelations', table: 'patient_relations' }
 ];
@@ -175,7 +174,6 @@ export const BACKUP_COLLECTION_LIMITS = {
   smtpAccounts: envLimit('MAX_BACKUP_USERS', 500),
   microsoft365Settings: envLimit('MAX_BACKUP_OFFICES', 500),
   microsoft365Accounts: envLimit('MAX_BACKUP_USERS', 500),
-  googleBusinessConnections: envLimit('MAX_BACKUP_OFFICES', 500),
   doctolibIntegrationTokens: envLimit('MAX_BACKUP_DOCTOLIB_TOKENS', 20000),
   patientRelations: envLimit('MAX_BACKUP_PATIENT_RELATIONS', 300000)
 };
@@ -448,7 +446,6 @@ function filterWholeTablesByOffices(data, officeIds, userIds, patientIds) {
     ...pick('smtpAccounts', never),
     ...pick('microsoft365Settings', never),
     ...pick('microsoft365Accounts', never),
-    ...pick('googleBusinessConnections', never),
     ...pick('doctolibIntegrationTokens', (row) => inOffice(row) || ofUser(row)),
     ...pick('patientRelations', (row) => patientIds.has(Number(row.patient_id)) && patientIds.has(Number(row.related_patient_id)))
   };

@@ -152,11 +152,6 @@ export function loadServerConfig(env = process.env, { cwd = process.cwd() } = {}
     microsoftGraphBase: String(env.OSTEOSOFT_MS_GRAPH_API ?? '').trim() || 'https://graph.microsoft.com/v1.0',
     // Integration SMTP : en test seulement, accepte un faux serveur local sans chiffrement.
     smtpAllowInsecure: env.OSTEOSOFT_SMTP_ALLOW_INSECURE === '1' && env.NODE_ENV !== 'production',
-    // Integration Google Business Profile (horaires du cabinet) : adresses surchargeables en test.
-    googleAuthUrl: String(env.OSTEOSOFT_GOOGLE_AUTH_URL ?? '').trim(),
-    googleTokenUrl: String(env.OSTEOSOFT_GOOGLE_TOKEN_URL ?? '').trim(),
-    googleAccountsBase: String(env.OSTEOSOFT_GOOGLE_ACCOUNTS_API ?? '').trim(),
-    googleBusinessBase: String(env.OSTEOSOFT_GOOGLE_BUSINESS_API ?? '').trim(),
     // Mise a jour en un clic : interrupteur d'arret (une valeur fausse coupe le
     // bouton) et emplacement du script root (surcharge en test).
     selfUpdateRefusal: String(env.OSTEOSOFT_SELF_UPDATE ?? '').trim(),
