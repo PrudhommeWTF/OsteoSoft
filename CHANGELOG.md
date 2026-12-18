@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [0.4.1-rc.40](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.39...v0.4.1-rc.40) (2026-12-18)
+
+
+### Corrections de bugs
+
+* numéro de facture unique par cabinet et non plus sur toute l'installation b4b8362
+* **securite:** lot S3, robustesse et finitions de la revue du 17/12 f067fec
+
 ### [0.4.1-rc.39](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.38...v0.4.1-rc.39) (2026-12-17)
 
 
