@@ -862,15 +862,8 @@ export class InstallationPage {
   }
 
   private isValidEncryptionKey(key: string): boolean {
-    if (!key || key.trim().length === 0) {
-      return false;
-    }
-    try {
-      const decoded = atob(key.trim());
-      return decoded.length === 32;
-    } catch {
-      return false;
-    }
+    // Même règle que le serveur : 32 octets en base64, soit 44 caractères finissant par « = ».
+    return /^[A-Za-z0-9+/]{43}=$/.test(String(key ?? '').trim());
   }
 
   private toOfficeConsultationProfiles(): OfficeConsultationProfile[] {

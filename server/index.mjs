@@ -44,7 +44,15 @@ import {
   loadServerConfig,
   assertConfigUsable
 } from './lib/config.mjs';
-import { BACKUP_MANIFEST_FORMAT, BACKUP_WHOLE_TABLES, createBackupService, isPartialBackup, encryptBackupArchive, decryptBackupArchive, isEncryptedBackupArchive } from './lib/backup.mjs';
+import { BACKUP_MANIFEST_FORMAT, BACKUP_WHOLE_TABLES, MAX_BACKUP_RESTORE_PAYLOAD_BYTES, createBackupService, isPartialBackup, encryptBackupArchive, decryptBackupArchive, isEncryptedBackupArchive } from './lib/backup.mjs';
+import {
+  ArchiveTooLargeError,
+  MAX_ARCHIVE_UNCOMPRESSED_BYTES,
+  assertDeclaredZipSize,
+  assertZipExtractsWithinLimit,
+  createExtractionBudget,
+  extractZipEntryLimited
+} from './lib/zip-limits.mjs';
 import { rekeyBackupData, isBackupFromAnotherKey } from './lib/backup-rekey.mjs';
 import { createWebOsteoImport } from './lib/webosteo-import.mjs';
 import { installDemoMarkerGuards, isDemoInstance, markDemoInstance, isDemoBackupData } from './lib/demo-instance.mjs';
@@ -431,7 +439,7 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS invoices (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     patient_id INTEGER NOT NULL,
-    invoice_number TEXT NOT NULL UNIQUE,
+    invoice_number TEXT NOT NULL,
     amount_cents INTEGER NOT NULL,
     status TEXT NOT NULL,
     issued_at TEXT NOT NULL,
@@ -3532,9 +3540,46 @@ const {
   restoreDataBackupSnapshot
 } = createBackupService(db, { restoreCipherField, normalizeColorHex, appVersion: APP_VERSION });
 
+/**
+ * L'assistant de premier démarrage ne s'ouvre que sur une base réellement vide : aucun cabinet,
+ * aucune donnée de patient (isInstanceEmpty), et aucun compte, sauf le compte « admin » d'amorçage
+ * créé au démarrage, rattaché à aucun cabinet. Une base pleine qui a perdu ses cabinets ne le
+ * rouvre jamais : il redonnerait un mot de passe au compte admin.
+ */
+function isDatabaseBlankForSetup() {
+  if (!isInstanceEmpty()) return false;
+  /** @type {any[]} */
+  const users = db.prepare('SELECT id, username, office_id FROM users LIMIT 2').all();
+  if (users.length === 0) return true;
+  if (users.length > 1) return false;
+  const [user] = users;
+  const links = Number(db.prepare('SELECT COUNT(*) AS n FROM user_offices WHERE user_id = ?').get(user.id)?.n ?? 0);
+  return String(user.username).toLowerCase() === 'admin' && !user.office_id && links === 0;
+}
+
+/**
+ * Juste avant que l'assistant ne fixe le mot de passe du compte admin d'amorçage : ce compte doit
+ * avoir encore son mot de passe d'origine. Sinon quelqu'un l'a déjà pris en main, et l'assistant ne
+ * lui redonne pas de mot de passe.
+ * @returns {Promise<boolean>}
+ */
+async function isBootstrapAdminUntouched() {
+  /** @type {any} */
+  const admin = db.prepare("SELECT password_hash FROM users WHERE lower(username) = 'admin'").get();
+  if (!admin) return true;
+  try {
+    return await argon2.verify(admin.password_hash, 'admin');
+  } catch {
+    return false;
+  }
+}
+
+const SETUP_ADMIN_TAKEN_MESSAGE = 'Le compte admin de cette installation est déjà utilisé : l\'assistant ne peut pas changer son mot de passe. '
+  + 'Connectez-vous avec ce compte.';
+
 function getSetupStatusSnapshot() {
   const offices = Number(db.prepare('SELECT COUNT(*) AS count FROM offices').get()?.count ?? 0);
-  const requiresSetup = offices === 0;
+  const requiresSetup = offices === 0 && isDatabaseBlankForSetup();
 
   return {
     requiresSetup,
@@ -3754,6 +3799,38 @@ function migrateUsersOfficeForeignKey() {
   } finally {
     db.pragma('foreign_keys = ON');
   }
+}
+
+// Le numéro de facture est unique par cabinet, pas sur toute l'installation : chaque cabinet
+// numérote de son côté (invoice_number_sequences), deux cabinets ont donc tous deux une 2026-000001.
+function migrateInvoiceNumberUniquePerOffice() {
+  const createSql = String(db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'invoices'").get()?.sql ?? '');
+  const globalUnique = /invoice_number\s+TEXT\s+NOT\s+NULL\s+UNIQUE/i;
+  if (globalUnique.test(createSql)) {
+    const columns = db.prepare('PRAGMA table_info(invoices)').all().map((/** @type {any} */ c) => `"${c.name}"`).join(', ');
+    const migration = db.transaction(() => {
+      // Ce déclencheur cite la table invoices : il bloquerait le renommage, il est reposé juste après.
+      db.exec('DROP TRIGGER IF EXISTS demo_marker_only_on_empty_instance');
+      db.exec(createSql.replace(globalUnique, 'invoice_number TEXT NOT NULL').replace(/CREATE TABLE\s+(IF NOT EXISTS\s+)?"?invoices"?/i, 'CREATE TABLE invoices_new'));
+      db.exec(`INSERT INTO invoices_new (${columns}) SELECT ${columns} FROM invoices`);
+      db.exec('DROP TABLE invoices');
+      db.exec('ALTER TABLE invoices_new RENAME TO invoices');
+      db.exec(`
+        CREATE INDEX IF NOT EXISTS idx_invoices_patient_status ON invoices(patient_id, status);
+        CREATE INDEX IF NOT EXISTS idx_invoices_status_due_at ON invoices(status, due_at);
+        CREATE INDEX IF NOT EXISTS idx_invoices_office_id ON invoices(office_id);
+        CREATE INDEX IF NOT EXISTS idx_invoices_consultation_id ON invoices(consultation_id);
+      `);
+      installDemoMarkerGuards(db);
+    });
+    db.pragma('foreign_keys = OFF');
+    try {
+      migration();
+    } finally {
+      db.pragma('foreign_keys = ON');
+    }
+  }
+  db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_invoices_office_number ON invoices(ifnull(office_id, 0), invoice_number)');
 }
 
 function ensureUserOfficeLinks() {
@@ -4158,6 +4235,7 @@ async function ensureSeedData() {
       END
   `).run();
   migrateUsersOfficeForeignKey();
+  migrateInvoiceNumberUniquePerOffice();
   ensureUserOfficeLinks();
   ensureColumn('patients', 'sex', "sex TEXT NOT NULL DEFAULT 'Non renseigne'");
   ensureColumn('patients', 'birth_date', 'birth_date TEXT');
@@ -5243,30 +5321,80 @@ const LARGE_BODY_ROUTE_PATTERNS = [
   /^\/api\/setup\/restore$/,
 ];
 
-function resolveBodyLimit(path) {
-  return LARGE_BODY_ROUTE_PATTERNS.some((pattern) => pattern.test(path))
-    ? largeRequestBodyLimit
-    : requestBodyLimit;
+// Corps de requête lu avant toute connexion : petite limite. La limite ordinaire (API_BODY_LIMIT)
+// ne vaut qu'avec une session valide, et la grande (API_LARGE_BODY_LIMIT) n'est lue que par les
+// routes de LARGE_BODY_ROUTE_PATTERNS, après leur contrôle d'accès (parseLargeBody).
+const PUBLIC_BODY_LIMIT = '256kb';
+const PUBLIC_BODY_LIMIT_BYTES = 256 * 1024;
+
+/** Envoi de fichier (POST ou PUT) sur une route de LARGE_BODY_ROUTE_PATTERNS ; les autres méthodes y gardent le corps ordinaire. */
+function isLargeBodyRoute(req) {
+  return (req.method === 'POST' || req.method === 'PUT') && LARGE_BODY_ROUTE_PATTERNS.some((pattern) => pattern.test(req.path));
 }
 
-// Pre-create parser instances once at startup; selected per-request based on route
+/** Session valide (même contrôle que authMiddleware, sans rien répondre). */
+function hasValidSessionCookie(req) {
+  const token = req.cookies?.[SESSION_COOKIE_NAME];
+  if (!token) return false;
+  try {
+    const payload = jwt.verify(token, jwtSecret, { algorithms: ['HS256'] });
+    return sessions.isValid(payload.sid, payload.sub);
+  } catch {
+    return false;
+  }
+}
+
+// Pre-create parser instances once at startup; selected per-request
+const jsonParserPublic = express.json({ limit: PUBLIC_BODY_LIMIT });
 const jsonParserDefault = express.json({ limit: requestBodyLimit });
 const jsonParserLarge = express.json({ limit: largeRequestBodyLimit });
+const urlencodedParserPublic = express.urlencoded({ limit: PUBLIC_BODY_LIMIT, extended: true });
 const urlencodedParserDefault = express.urlencoded({ limit: requestBodyLimit, extended: true });
 const urlencodedParserLarge = express.urlencoded({ limit: largeRequestBodyLimit, extended: true });
 
-app.use((req, res, next) => {
-  const isLargeRoute = LARGE_BODY_ROUTE_PATTERNS.some((pattern) => pattern.test(req.path));
-  const jsonParser = isLargeRoute ? jsonParserLarge : jsonParserDefault;
-  const urlencodedParser = isLargeRoute ? urlencodedParserLarge : urlencodedParserDefault;
+function runBodyParsers(jsonParser, urlencodedParser, req, res, next) {
   jsonParser(req, res, (jsonErr) => {
     if (jsonErr) {
       return next(jsonErr);
     }
     urlencodedParser(req, res, next);
   });
-});
+}
+
 app.use(cookieParser());
+app.use((req, res, next) => {
+  if (isLargeBodyRoute(req)) {
+    // Corps laissé de côté : lu par la route après son contrôle d'accès. Si elle refuse avant de le
+    // lire, la connexion est fermée avec la réponse au lieu de recevoir le reste du fichier.
+    res.setHeader('Connection', 'close');
+    return next();
+  }
+  const authenticated = hasValidSessionCookie(req);
+  req.bodyLimit = authenticated ? requestBodyLimit : PUBLIC_BODY_LIMIT;
+  if (!authenticated) {
+    // Refus sur l'en-tête, avant toute lecture : le lecteur de corps lirait sinon tout l'envoi
+    // (pour le jeter) avant de répondre. Sans longueur annoncée, pas de corps accepté sans session.
+    const declaredLength = Number(req.headers['content-length']);
+    if (req.headers['transfer-encoding'] && !req.headers['content-length']) {
+      res.setHeader('Connection', 'close');
+      return res.status(411).json({ message: 'Longueur de la requête requise.' });
+    }
+    if (Number.isFinite(declaredLength) && declaredLength > PUBLIC_BODY_LIMIT_BYTES) {
+      res.setHeader('Connection', 'close');
+      return res.status(413).json({ message: `Payload trop volumineux (limite avant connexion : ${PUBLIC_BODY_LIMIT}).` });
+    }
+  }
+  return authenticated
+    ? runBodyParsers(jsonParserDefault, urlencodedParserDefault, req, res, next)
+    : runBodyParsers(jsonParserPublic, urlencodedParserPublic, req, res, next);
+});
+
+/** Lit le grand corps d'une route de LARGE_BODY_ROUTE_PATTERNS : à monter après son contrôle d'accès. */
+function parseLargeBody(req, res, next) {
+  res.removeHeader('Connection');
+  req.bodyLimit = largeRequestBodyLimit;
+  return runBodyParsers(jsonParserLarge, urlencodedParserLarge, req, res, next);
+}
 
 const loginLimiter = rateLimit({
   windowMs: 10 * 60 * 1000,
@@ -5979,7 +6107,7 @@ app.get('/api/offices', authMiddleware, requirePermission('read-office-settings'
   });
 });
 
-app.post('/api/offices', authMiddleware, requirePermission('create-office'), (req, res) => {
+app.post('/api/offices', authMiddleware, requirePermission('create-office'), parseLargeBody, (req, res) => {
   if (!isApplicationSuperAdmin(req.userAccess)) {
     writeAuthSecurityLog(req, 'authorization_denied', {
       userId: req.user.sub,
@@ -6106,7 +6234,7 @@ app.post('/api/offices', authMiddleware, requirePermission('create-office'), (re
   }
 });
 
-app.put('/api/offices/:id', authMiddleware, requirePermission('update-office-settings'), (req, res) => {
+app.put('/api/offices/:id', authMiddleware, requirePermission('update-office-settings'), parseLargeBody, (req, res) => {
   const officeId = Number(req.params.id);
 
   if (!Number.isInteger(officeId) || officeId <= 0) {
@@ -6982,6 +7110,8 @@ async function parseDataImportWorkbook(buffer, format) {
     const text = csvText.startsWith('\uFEFF') ? csvText.slice(1) : csvText;
     await workbook.csv.read(Readable.from([text]), { parserOptions: { delimiter: detectCsvDelimiter(text) } });
   } else {
+    // Contrôle les tailles décompressées (annoncées puis réelles) avant que exceljs ne décompresse tout.
+    await assertZipExtractsWithinLimit(JSZip, buffer, { label: 'Fichier Excel' });
     await workbook.xlsx.load(buffer);
   }
   return workbook;
@@ -7663,7 +7793,7 @@ app.get('/api/data-management/import-template', publicEndpointLimiter, authMiddl
   return res.status(200).send(workbookBuffer);
 });
 
-app.post('/api/data-management/import', heavyOperationLimiter, authMiddleware, requirePermission('manage-data-import'), async (req, res) => {
+app.post('/api/data-management/import', heavyOperationLimiter, authMiddleware, requirePermission('manage-data-import'), parseLargeBody, async (req, res) => {
   const parsed = dataImportPayloadSchema.safeParse(req.body);
   if (!parsed.success) {
     return res.status(400).json({ message: 'Payload d\'import invalide' });
@@ -8233,19 +8363,40 @@ async function readBackupArchive(buffer, passphrase) {
       throw new BackupRestoreError(400, error instanceof Error ? error.message : 'Impossible de déchiffrer la sauvegarde.');
     }
   }
+  // Archive piégée : data.json ne dépasse jamais la taille de sauvegarde acceptée, contrôlée sur
+  // l'en-tête puis pendant la décompression, avant d'être chargé en mémoire.
+  const label = 'Sauvegarde';
+  const maxTotal = Math.max(MAX_ARCHIVE_UNCOMPRESSED_BYTES, MAX_BACKUP_RESTORE_PAYLOAD_BYTES + 4 * 1024 * 1024);
+  const dataTooLarge = `Sauvegarde trop volumineuse pour cette installation (plus de ${Math.ceil(MAX_BACKUP_RESTORE_PAYLOAD_BYTES / (1024 * 1024))} Mo une fois décompressée). `
+    + 'Rien n\'a été modifié. Relevez MAX_BACKUP_RESTORE_PAYLOAD_BYTES (voir INSTALLATION.md, « Taille des sauvegardes »).';
   let zip;
   try {
+    assertDeclaredZipSize(zipBuffer, { label, maxTotal });
     zip = await JSZip.loadAsync(zipBuffer);
-  } catch {
+  } catch (error) {
+    if (error instanceof ArchiveTooLargeError) throw new BackupRestoreError(413, error.message);
     throw new BackupRestoreError(400, 'Fichier non reconnu : choisissez une sauvegarde OsteoSoft (.zip ou .osteobackup).');
   }
-  const dataText = await zip.file('data.json')?.async('string');
+  const budget = createExtractionBudget({ label, maxTotal });
+  const readText = async (/** @type {string} */ name, /** @type {number} */ maxEntry, /** @type {string} */ tooLargeMessage) => {
+    const entry = zip.file(name);
+    if (!entry) return null;
+    try {
+      return (await extractZipEntryLimited(entry, { budget, label, maxEntry, tooLargeMessage })).toString('utf8');
+    } catch (error) {
+      // data.json au-delà de la taille de sauvegarde acceptée : même réponse que le contrôle de taille qui suit.
+      if (error instanceof ArchiveTooLargeError) throw new BackupRestoreError(error.message === dataTooLarge ? 400 : 413, error.message);
+      throw new BackupRestoreError(400, 'Archive invalide : contenu illisible.');
+    }
+  };
+  const smallFileTooLarge = 'Archive invalide : fichier de description trop volumineux. Rien n\'a été modifié.';
+  const dataText = await readText('data.json', MAX_BACKUP_RESTORE_PAYLOAD_BYTES, dataTooLarge);
   if (!dataText) {
     throw new BackupRestoreError(400, 'Archive invalide : data.json introuvable.');
   }
-  const manifestText = await zip.file('manifest.json')?.async('string');
-  const metaText = await zip.file('meta.json')?.async('string');
-  const keyText = encrypted ? await zip.file('key.json')?.async('string') : null;
+  const manifestText = await readText('manifest.json', 1024 * 1024, smallFileTooLarge);
+  const metaText = await readText('meta.json', 1024 * 1024, smallFileTooLarge);
+  const keyText = encrypted ? await readText('key.json', 64 * 1024, smallFileTooLarge) : null;
   // L'archive n'est plus utile une fois lue : libérable pendant la suite de la restauration.
   zip = null;
   zipBuffer = buffer = Buffer.alloc(0);
@@ -8297,6 +8448,15 @@ async function restoreBackupPayload(rawPayload, { sourceKeyBase64 = null, before
   } catch (error) {
     throw new BackupRestoreError(400, error instanceof Error ? error.message : 'Sauvegarde invalide');
   }
+  // Des dossiers sans aucun cabinet : la base restaurée n'aurait plus de cabinet et ses données ne
+  // seraient rattachées à rien.
+  const restoredData = /** @type {any} */ (parsed.data).data ?? {};
+  const hasRecords = ['patients', 'consultations', 'appointments', 'invoices', 'patientDocuments']
+    .some((key) => Array.isArray(restoredData[key]) && restoredData[key].length > 0);
+  if (Array.isArray(restoredData.offices) && restoredData.offices.length === 0 && hasRecords) {
+    throw new BackupRestoreError(400, 'Cette sauvegarde contient des dossiers mais aucun cabinet : elle ne peut pas être restaurée. Rien n\'a été modifié.');
+  }
+
   // Une sauvegarde d'un seul cabinet remplacerait toute la base et effacerait les autres cabinets et
   // les réglages : elle ne se restaure que sur une installation encore vide.
   if (isPartialBackup(rawPayload) && !isInstanceEmpty()) {
@@ -8376,7 +8536,7 @@ async function restoreBackupPayload(rawPayload, { sourceKeyBase64 = null, before
 // Restauration d'une sauvegarde chiffrée : déchiffre l'archive avec la phrase de passe puis
 // restaure. Si la sauvegarde vient d'une instance qui a une autre clé, ses données sont
 // rechiffrées avec la clé de cette instance (voir restoreBackupPayload).
-app.post('/api/data-management/restore/encrypted', heavyOperationLimiter, authMiddleware, requirePermission('manage-data-backup-restore'), async (req, res) => {
+app.post('/api/data-management/restore/encrypted', heavyOperationLimiter, authMiddleware, requirePermission('manage-data-backup-restore'), parseLargeBody, async (req, res) => {
   if (!isApplicationSuperAdmin(req.userAccess)) {
     return res.status(403).json({ message: 'Restauration globale reservee au super administrateur application.' });
   }
@@ -8640,7 +8800,7 @@ export function listenForScript() {
   });
 }
 
-app.post('/api/setup/office', setupLimiter, setupBootstrapGuard, async (req, res) => {
+app.post('/api/setup/office', setupLimiter, setupBootstrapGuard, parseLargeBody, async (req, res) => {
 
   const { name, adminPassword, encryptionKey } = req.body;
 
@@ -8659,16 +8819,21 @@ app.post('/api/setup/office', setupLimiter, setupBootstrapGuard, async (req, res
     });
   }
 
+  if (!(await isBootstrapAdminUntouched())) {
+    writeSetupSecurityLog(req, 'setup_guard_blocked', { reason: 'bootstrap_admin_already_used' });
+    return res.status(403).json({ message: SETUP_ADMIN_TAKEN_MESSAGE });
+  }
+
   if (!rawDataKey) {
     if (!encryptionKey || typeof encryptionKey !== 'string' || !encryptionKey.trim()) {
       return res.status(400).json({ message: 'La cle de chiffrement est obligatoire.' });
     }
-    let keyBuffer;
-    try {
-      keyBuffer = Buffer.from(encryptionKey.trim(), 'base64');
-    } catch {
-      return res.status(400).json({ message: 'La cle de chiffrement doit etre encodee en base64.' });
+    // Forme exacte d'une clé de 32 octets en base64 (44 caractères, finissant par « = ») : la clé est
+    // écrite dans .env, aucun autre caractère (retour à la ligne compris) ne doit pouvoir y entrer.
+    if (!/^[A-Za-z0-9+/]{43}=$/.test(encryptionKey.trim())) {
+      return res.status(400).json({ message: 'La cle de chiffrement doit etre la cle de 32 octets en base64 (44 caracteres finissant par « = »).' });
     }
+    const keyBuffer = Buffer.from(encryptionKey.trim(), 'base64');
     if (keyBuffer.length !== 32) {
       return res.status(400).json({ message: 'La cle de chiffrement doit decoder en exactement 32 octets (base64 de 32 bytes).' });
     }
@@ -8705,7 +8870,7 @@ const INSTANCE_NOT_EMPTY_MESSAGE = 'Cette installation contient déjà des donn�
 // avec sa phrase de passe) au lieu de créer un cabinet. Même protection que l'assistant
 // (setupBootstrapGuard), et uniquement sur une instance vide. Une sauvegarde faite avec une autre
 // clé est rechiffrée avec la clé de cette installation (restoreBackupPayload).
-app.post('/api/setup/restore', setupLimiter, setupBootstrapGuard, async (req, res) => {
+app.post('/api/setup/restore', setupLimiter, setupBootstrapGuard, parseLargeBody, async (req, res) => {
   // Offre hébergée : l'assistant reste fermé, l'hébergeur restaure avec server/scripts/import-backup.mjs.
   if (deployment === 'hosted') {
     writeSetupSecurityLog(req, 'setup_restore_blocked', { reason: 'hosted' });
@@ -8785,6 +8950,10 @@ app.post('/api/setup/demo', setupLimiter, setupBootstrapGuard, async (_req, res)
   if (deployment === 'hosted') {
     return res.status(403).json({ message: 'Démonstration indisponible dans l\'offre hébergée.' });
   }
+  if (!(await isBootstrapAdminUntouched())) {
+    writeSetupSecurityLog(_req, 'setup_guard_blocked', { reason: 'bootstrap_admin_already_used' });
+    return res.status(403).json({ message: SETUP_ADMIN_TAKEN_MESSAGE });
+  }
 
   try {
     const result = await installDemoInstanceData();
@@ -8813,7 +8982,7 @@ app.post('/api/data-management/reset-demo', authMiddleware, adminOnlyMiddleware,
   }
 });
 
-app.post('/api/data-management/restore', heavyOperationLimiter, authMiddleware, requirePermission('manage-data-backup-restore'), async (req, res) => {
+app.post('/api/data-management/restore', heavyOperationLimiter, authMiddleware, requirePermission('manage-data-backup-restore'), parseLargeBody, async (req, res) => {
   if (!isApplicationSuperAdmin(req.userAccess)) {
     return res.status(403).json({
       message: 'Restauration globale reservee au super administrateur application. Utilisez un compte super administrateur application pour restaurer une sauvegarde complete.'
@@ -8904,7 +9073,7 @@ app.post('/api/data-management/webosteo-reconciliation', authMiddleware, require
   return res.json(result);
 });
 
-app.post('/api/data-management/webosteo-import', heavyOperationLimiter, authMiddleware, requirePermission('manage-data-import'), async (req, res) => {
+app.post('/api/data-management/webosteo-import', heavyOperationLimiter, authMiddleware, requirePermission('manage-data-import'), parseLargeBody, async (req, res) => {
   const parsedBody = z.object({
     officeId: z.number().int().positive(),
     contentBase64: z.string().min(1),
@@ -8972,12 +9141,17 @@ app.post('/api/data-management/webosteo-import', heavyOperationLimiter, authMidd
     // filename -> { base64, mimeType, sizeBytes } for patient document files found in the zip
     const weoDocumentFiles = new Map();
     if (lowerFileName.endsWith('.bck')) {
+      // Archive piégée : tailles annoncées contrôlées avant d'extraire, puis recomptées pendant l'extraction.
+      const label = 'Archive WebOsteo';
+      const isDocument = (/** @type {string} */ name) => /^(patients|signature|remises-cheques)\//.test(name);
+      assertDeclaredZipSize(fileBuffer, { label, maxEntry: MAX_PATIENT_DOCUMENT_BYTES, entryFilter: isDocument });
+      const budget = createExtractionBudget({ label });
       const zip = await JSZip.loadAsync(fileBuffer);
       const sqliteEntry = zip.file('webosteo.data') || zip.file(/\.data$/i)[0] || zip.file(/\.sqlite$/i)[0] || zip.file(/\.db$/i)[0];
       if (!sqliteEntry) {
         return res.status(400).json({ message: 'Archive .bck invalide: fichier de base de donnees WebOsteo introuvable dans l\'archive' });
       }
-      sqliteBuffer = await sqliteEntry.async('nodebuffer');
+      sqliteBuffer = await extractZipEntryLimited(sqliteEntry, { budget, label });
 
       // Fichiers de l'archive : documents des patients (courrier_entrant, clé = nom du fichier),
       // signatures des praticiens et bordereaux de remise (clé = dossier/nom du fichier).
@@ -8989,7 +9163,7 @@ app.post('/api/data-management/webosteo-import', heavyOperationLimiter, authMidd
       }
       for (const { key, entry } of patientFileEntries) {
         try {
-          const buf = await entry.async('nodebuffer');
+          const buf = await extractZipEntryLimited(entry, { budget, label, maxEntry: MAX_PATIENT_DOCUMENT_BYTES });
           const detected = await fileTypeFromBuffer(buf);
           const mimeType = detected?.mime ?? 'application/octet-stream';
           weoDocumentFiles.set(key, {
@@ -8997,7 +9171,10 @@ app.post('/api/data-management/webosteo-import', heavyOperationLimiter, authMidd
             mimeType,
             sizeBytes: buf.length
           });
-        } catch { /* ignore individual file errors */ }
+        } catch (error) {
+          // Un document illisible est ignoré ; une archive trop volumineuse arrête tout l'import.
+          if (error instanceof ArchiveTooLargeError) throw error;
+        }
       }
     }
 
@@ -9015,8 +9192,10 @@ app.post('/api/data-management/webosteo-import', heavyOperationLimiter, authMidd
       const listingBuffer = Buffer.from(listingRaw, 'base64');
       let records = [];
       try {
+        await assertZipExtractsWithinLimit(JSZip, listingBuffer, { label: 'Export « liste patients »' });
         records = await parseListingWorkbook(listingBuffer);
-      } catch {
+      } catch (error) {
+        if (error instanceof ArchiveTooLargeError) throw error;
         return res.status(400).json({ message: 'Export « liste patients » illisible. Utilisez l\'export Excel de WebOsteo.' });
       }
       if (records.length === 0) {
@@ -9074,6 +9253,9 @@ app.post('/api/data-management/webosteo-import', heavyOperationLimiter, authMidd
   } catch (error) {
     // Log the detail server-side; return a generic message so internal/SQLite
     // error text is never surfaced to the client.
+    if (error instanceof ArchiveTooLargeError) {
+      return res.status(413).json({ message: error.message });
+    }
     console.error('WebOsteo import failed:', error);
     return res.status(400).json({ message: 'Echec de l\'import WebOsteo. Vérifiez le fichier fourni.' });
   } finally {
@@ -9303,7 +9485,7 @@ app.get('/api/patients/:id/consultation-drafts/new-consultation', authMiddleware
   });
 });
 
-app.put('/api/patients/:id/consultation-drafts/new-consultation', authMiddleware, requirePermission('create-consultation'), (req, res) => {
+app.put('/api/patients/:id/consultation-drafts/new-consultation', authMiddleware, requirePermission('create-consultation'), parseLargeBody, (req, res) => {
   const patientId = Number(req.params.id);
   if (!Number.isInteger(patientId) || patientId <= 0) {
     return res.status(400).json({ message: 'ID patient invalide' });
@@ -10310,6 +10492,42 @@ async function verifyLoginPassword(hash, password) {
   }
 }
 
+// Blocage d'un compte après des échecs de mot de passe (connexion ou mot de passe actuel redemandé).
+const LOGIN_LOCK_THRESHOLD = 10;
+const LOGIN_LOCK_DURATION_MINUTES = 15;
+
+/**
+ * locked_until vient de datetime('now') : heure UTC sans fuseau, à ne pas lire comme une heure
+ * locale (sinon, sur un serveur à l'heure de Paris, le blocage expirait dès sa pose).
+ * @param {unknown} lockedUntilValue
+ */
+function isLoginLocked(lockedUntilValue) {
+  const lockedUntil = String(lockedUntilValue ?? '');
+  const lockedUntilUtc = /(z|[+-]\d{2}:?\d{2})$/i.test(lockedUntil) ? lockedUntil : `${lockedUntil.replace(' ', 'T')}Z`;
+  return Boolean(lockedUntil && new Date(lockedUntilUtc) > new Date());
+}
+
+/** Un échec de plus ; au LOGIN_LOCK_THRESHOLD-ième, le compte est bloqué. @param {number} userId */
+function recordFailedPassword(userId) {
+  db.prepare(
+    `UPDATE users SET
+       failed_login_attempts = failed_login_attempts + 1,
+       locked_until = CASE
+         WHEN failed_login_attempts + 1 >= ? THEN datetime('now', ?)
+         ELSE locked_until
+       END
+     WHERE id = ?`
+  ).run(LOGIN_LOCK_THRESHOLD, `+${LOGIN_LOCK_DURATION_MINUTES} minutes`, userId);
+}
+
+/** Mot de passe actuel essayé trop de fois : réponse 429 par le gestionnaire d'erreurs. */
+class OwnPasswordLockedError extends Error {
+  constructor() {
+    super(`Trop d'essais de mot de passe : votre compte est bloqué ${LOGIN_LOCK_DURATION_MINUTES} minutes. Réessayez plus tard.`);
+    this.statusCode = 429;
+  }
+}
+
 app.post('/api/auth/login', loginLimiter, async (req, res) => {
   const parsed = loginSchema.safeParse(req.body);
   if (!parsed.success) {
@@ -10323,10 +10541,6 @@ app.post('/api/auth/login', loginLimiter, async (req, res) => {
   }
 
   const attemptedUsername = parsed.data.username.trim().slice(0, 120);
-
-  const LOCK_THRESHOLD = 10;
-  const LOCK_DURATION_MINUTES = 15;
-  const lockDurationModifier = `+${LOCK_DURATION_MINUTES} minutes`;
 
   const user = db
     .prepare(
@@ -10342,11 +10556,7 @@ app.post('/api/auth/login', loginLimiter, async (req, res) => {
   // Rien ne doit distinguer un compte inconnu, bloqué ou désactivé d'un mauvais mot de passe :
   // même réponse, et un mot de passe vérifié dans tous les cas (même durée de réponse).
   // Pendant un blocage, le mot de passe n'est pas jugé : la réponse ne peut pas servir à le deviner.
-  // locked_until vient de datetime('now') : heure UTC sans fuseau, à ne pas lire comme une heure
-  // locale (sinon, sur un serveur à l'heure de Paris, le blocage expirait dès sa pose).
-  const lockedUntil = String(user?.locked_until ?? '');
-  const lockedUntilUtc = /(z|[+-]\d{2}:?\d{2})$/i.test(lockedUntil) ? lockedUntil : `${lockedUntil.replace(' ', 'T')}Z`;
-  const isLocked = Boolean(lockedUntil && new Date(lockedUntilUtc) > new Date());
+  const isLocked = isLoginLocked(user?.locked_until);
   const validPassword = await verifyLoginPassword(user && !isLocked ? user.password_hash : null, parsed.data.password);
 
   if (!user) {
@@ -10380,15 +10590,7 @@ app.post('/api/auth/login', loginLimiter, async (req, res) => {
   }
 
   if (!validPassword) {
-    db.prepare(
-      `UPDATE users SET
-         failed_login_attempts = failed_login_attempts + 1,
-         locked_until = CASE
-           WHEN failed_login_attempts + 1 >= ? THEN datetime('now', ?)
-           ELSE locked_until
-         END
-       WHERE id = ?`
-    ).run(LOCK_THRESHOLD, lockDurationModifier, user.id);
+    recordFailedPassword(user.id);
 
     writeAuthSecurityLog(req, 'login_attempt_failed', {
       reason: 'invalid_password',
@@ -10525,16 +10727,33 @@ function loadActiveLoginUser(userId) {
   return user && user.is_active ? user : null;
 }
 
-/** @param {number} userId @param {unknown} password */
+/**
+ * Mot de passe actuel redemandé dans une session ouverte (profil, double authentification, jetons…).
+ * Ses échecs comptent comme des échecs de connexion : au 10e, le compte est bloqué 15 minutes, pour
+ * ces vérifications comme pour la connexion. Pendant le blocage, lève OwnPasswordLockedError (429).
+ * @param {number} userId @param {unknown} password
+ */
 async function verifyOwnPassword(userId, password) {
   /** @type {any} */
-  const row = db.prepare('SELECT password_hash FROM users WHERE id = ?').get(userId);
-  if (!row || typeof password !== 'string' || !password || password.length > 256) return false;
-  try {
-    return await argon2.verify(row.password_hash, password);
-  } catch {
-    return false;
+  const row = db.prepare('SELECT password_hash, locked_until FROM users WHERE id = ?').get(userId);
+  if (!row) return false;
+  if (isLoginLocked(row.locked_until)) throw new OwnPasswordLockedError();
+  // Aucun mot de passe saisi : refusé, sans compter d'essai.
+  if (typeof password !== 'string' || !password) return false;
+  let valid = false;
+  if (password.length <= 256) {
+    try {
+      valid = await argon2.verify(row.password_hash, password);
+    } catch {
+      valid = false;
+    }
   }
+  if (valid) {
+    db.prepare('UPDATE users SET failed_login_attempts = 0, locked_until = NULL WHERE id = ?').run(userId);
+  } else {
+    recordFailedPassword(userId);
+  }
+  return valid;
 }
 
 const mfaLimiter = rateLimit({
@@ -12049,7 +12268,7 @@ app.get('/api/patient-documents/:documentRef', authMiddleware, requirePermission
   });
 });
 
-app.post('/api/patients/:id/documents', authMiddleware, requirePermission('create-patient-record'), async (req, res) => {
+app.post('/api/patients/:id/documents', authMiddleware, requirePermission('create-patient-record'), parseLargeBody, async (req, res) => {
   const patientId = Number(req.params.id);
   if (!Number.isInteger(patientId) || patientId <= 0) {
     return res.status(400).json({ message: 'Identifiant patient invalide' });
@@ -12785,7 +13004,7 @@ app.patch('/api/consultations/:id', authMiddleware, requirePermission('create-co
   });
 });
 
-app.post('/api/patients/:id/consultations', authMiddleware, requirePermission('create-consultation'), async (req, res) => {
+app.post('/api/patients/:id/consultations', authMiddleware, requirePermission('create-consultation'), parseLargeBody, async (req, res) => {
   const patientId = Number(req.params.id);
   if (!Number.isInteger(patientId) || patientId <= 0) {
     return res.status(400).json({ message: 'ID patient invalide' });
@@ -13538,6 +13757,38 @@ function visibleLocalCalendars(access, calendars) {
   return officeIds === null ? calendars : calendars.filter((calendar) => calendar.officeId == null || officeIds.includes(Number(calendar.officeId)));
 }
 
+/**
+ * Premier agenda de chaque cabinet (même ordre que l'écran des agendas), et le cabinet unique de
+ * l'installation s'il n'y en a qu'un.
+ * @returns {{ byOffice: Map<number, number>, soleOfficeId: number | null }}
+ */
+function firstCalendarIdByOffice() {
+  /** @type {Map<number, number>} */
+  const byOffice = new Map();
+  for (const row of db.prepare('SELECT id, office_id FROM local_calendars WHERE office_id IS NOT NULL ORDER BY display_order ASC, id ASC').all()) {
+    if (!byOffice.has(Number(row.office_id))) byOffice.set(Number(row.office_id), Number(row.id));
+  }
+  /** @type {any[]} */
+  const offices = db.prepare('SELECT id FROM offices LIMIT 2').all();
+  return { byOffice, soleOfficeId: offices.length === 1 ? Number(offices[0].id) : null };
+}
+
+/**
+ * Agenda d'un rendez-vous. Sans agenda enregistré : le premier agenda du cabinet du rendez-vous (à
+ * défaut, celui de son patient), jamais celui d'un autre cabinet. Un ancien rendez-vous sans cabinet
+ * ni patient rattaché va dans l'unique cabinet s'il n'y en a qu'un ; sinon il n'a pas d'agenda.
+ * @param {{ local_calendar_id?: unknown, office_id?: unknown, patient_office_id?: unknown }} row
+ * @param {ReturnType<typeof firstCalendarIdByOffice>} calendars
+ * @returns {number | null}
+ */
+function resolveAppointmentCalendarId(row, calendars) {
+  if (row.local_calendar_id != null) return Number(row.local_calendar_id);
+  const officeId = row.office_id != null ? Number(row.office_id)
+    : row.patient_office_id != null ? Number(row.patient_office_id)
+      : calendars.soleOfficeId;
+  return officeId !== null ? (calendars.byOffice.get(officeId) ?? null) : null;
+}
+
 app.get('/api/appointments', authMiddleware, requirePermission('read-agenda'), (req, res) => {
   const requestedOfficeId = Number(req.query.officeId);
   const officeIdFilter = Number.isInteger(requestedOfficeId) && requestedOfficeId > 0 ? requestedOfficeId : null;
@@ -13547,12 +13798,12 @@ app.get('/api/appointments', authMiddleware, requirePermission('read-agenda'), (
   const agendaConfig = readAgendaSettings(req.user.sub, officeIdFilter);
   const accessibleCalendarIds = new Set(getAccessibleCalendarIdsForUser(req.user.sub, officeIdFilter, routeOfficeScope(req.userAccess)));
   const userOffices = getUserOfficeOptions(req.user.sub);
-  const fallbackCalendar = agendaConfig.localCalendars[0] ?? null;
+  const firstCalendarByOffice = firstCalendarIdByOffice();
 
   const rows = db
     .prepare(
       // Même règle que le tableau de bord : « À confirmer » devient « Terminé » dès qu'une consultation existe.
-      `SELECT a.id, a.starts_at, a.reason_cipher, a.local_calendar_id,
+      `SELECT a.id, a.starts_at, a.reason_cipher, a.local_calendar_id, a.office_id, p.office_id AS patient_office_id,
               CASE WHEN a.status = 'A confirmer' AND (a.consultation_id IS NOT NULL OR EXISTS (
                 SELECT 1 FROM consultations c WHERE c.patient_id = a.patient_id AND date(c.started_at) = date(a.starts_at)
               )) THEN 'Termine' ELSE a.status END AS status,
@@ -13570,8 +13821,7 @@ app.get('/api/appointments', authMiddleware, requirePermission('read-agenda'), (
 
   const appointments = rows
     .filter((row) => {
-      const rowCalendarId = row.local_calendar_id != null ? Number(row.local_calendar_id) : null;
-      const effectiveCalendarId = rowCalendarId ?? (fallbackCalendar?.id ?? null);
+      const effectiveCalendarId = resolveAppointmentCalendarId(row, firstCalendarByOffice);
       if (effectiveCalendarId == null) {
         return false;
       }
@@ -13605,8 +13855,7 @@ app.get('/api/appointments', authMiddleware, requirePermission('read-agenda'), (
 
   const consultationsToday = rows
     .filter((row) => {
-      const rowCalendarId = row.local_calendar_id != null ? Number(row.local_calendar_id) : null;
-      const effectiveCalendarId = rowCalendarId ?? (fallbackCalendar?.id ?? null);
+      const effectiveCalendarId = resolveAppointmentCalendarId(row, firstCalendarByOffice);
       if (effectiveCalendarId == null || !accessibleCalendarIds.has(effectiveCalendarId)) {
         return false;
       }
@@ -13756,8 +14005,7 @@ app.get('/api/appointments', authMiddleware, requirePermission('read-agenda'), (
 
   let consultationsRollingMonth = 0;
   for (const row of rows) {
-    const rowCalendarId = row.local_calendar_id != null ? Number(row.local_calendar_id) : null;
-    const effectiveCalendarId = rowCalendarId ?? (fallbackCalendar?.id ?? null);
+    const effectiveCalendarId = resolveAppointmentCalendarId(row, firstCalendarByOffice);
     if (effectiveCalendarId == null || !accessibleCalendarIds.has(effectiveCalendarId)) {
       continue;
     }
@@ -14121,7 +14369,7 @@ app.post('/api/integrations/google-business/hours/publish', ...googleBusinessGua
 
 // Envoi d'un ou plusieurs documents du dossier au patient, depuis la boîte du praticien connecté.
 // Le PDF est fourni par le navigateur (factures et comptes rendus y sont générés).
-app.post('/api/patients/:id/email', authMiddleware, requirePermission('read-patient-record'), async (req, res) => {
+app.post('/api/patients/:id/email', authMiddleware, requirePermission('read-patient-record'), parseLargeBody, async (req, res) => {
   const patientId = Number(req.params.id);
   if (!Number.isInteger(patientId) || patientId <= 0) {
     return res.status(400).json({ message: 'Identifiant patient invalide' });
@@ -14334,12 +14582,27 @@ app.post('/api/appointments', authSessionOrToken, requirePermission('create-appo
       effectiveOfficeId = calendarOfficeId;
     }
   } else {
-    const fallbackCalendar = getDefaultCalendarForUser(req.user.sub, effectiveOfficeId, routeOfficeScope(req.userAccess));
-    if (fallbackCalendar) {
-      effectiveCalendarId = fallbackCalendar.id;
-      if (fallbackCalendar.officeId != null) {
-        effectiveOfficeId = Number(fallbackCalendar.officeId);
+    // Sans agenda choisi : le premier agenda du cabinet du rendez-vous (cabinet demandé, sinon celui
+    // du patient choisi s'il est un cabinet de la personne), jamais celui d'un autre cabinet. Aucun
+    // agenda : refus. (Patient d'un cabinet hors de portée : refusé plus bas, comme avant.)
+    if (effectiveOfficeId === null && !isPrivateAppointment && Number.isInteger(Number(patientId)) && Number(patientId) > 0) {
+      /** @type {any} */
+      const patientOffice = db.prepare('SELECT office_id FROM patients WHERE id = ? AND is_deleted = 0').get(Number(patientId));
+      const patientOfficeId = patientOffice?.office_id != null ? Number(patientOffice.office_id) : null;
+      if (patientOfficeId !== null && (isApplicationSuperAdmin(req.userAccess) || userOfficeIds.has(patientOfficeId))) {
+        effectiveOfficeId = patientOfficeId;
       }
+    }
+    const fallbackCalendar = getDefaultCalendarForUser(req.user.sub, effectiveOfficeId, routeOfficeScope(req.userAccess));
+    if (!fallbackCalendar) {
+      return res.status(400).json({
+        error: 'No calendar for office',
+        message: 'Aucun agenda disponible pour ce cabinet : créez un agenda (Paramètres, Agenda) ou choisissez-en un avant de prendre le rendez-vous.'
+      });
+    }
+    effectiveCalendarId = fallbackCalendar.id;
+    if (fallbackCalendar.officeId != null) {
+      effectiveOfficeId = Number(fallbackCalendar.officeId);
     }
   }
 
@@ -14487,7 +14750,7 @@ app.get('/api/dashboard', authMiddleware, requirePermission('read-dashboard'), (
   const appointmentRows = db
     .prepare(
       // Un RDV « À confirmer » qui a sa consultation (liée, ou du même jour) est affiché « Terminé ».
-      `SELECT a.id, a.starts_at, a.reason_cipher, a.local_calendar_id,
+      `SELECT a.id, a.starts_at, a.reason_cipher, a.local_calendar_id, a.office_id, p.office_id AS patient_office_id,
               CASE WHEN c.id IS NOT NULL AND a.status = 'A confirmer' THEN 'Termine' ELSE a.status END AS status,
               a.is_private, a.private_label_cipher, a.practitioner,
               a.patient_id,
@@ -14513,10 +14776,9 @@ app.get('/api/dashboard', authMiddleware, requirePermission('read-dashboard'), (
   const currentUser = db.prepare('SELECT id, color_hex FROM users WHERE id = ?').get(req.user.sub);
   const practitionerColor = normalizeColorHex(currentUser?.color_hex, '#4d92d1');
   const calendarById = new Map(agendaConfig.localCalendars.map((calendar) => [Number(calendar.id), calendar]));
-  const fallbackCalendar = agendaConfig.localCalendars[0] ?? null;
+  const firstCalendarByOffice = firstCalendarIdByOffice();
   const filteredAppointmentRows = appointmentRows.filter((row) => {
-    const rowCalendarId = row.local_calendar_id != null ? Number(row.local_calendar_id) : null;
-    const effectiveCalendarId = rowCalendarId ?? (fallbackCalendar?.id ?? null);
+    const effectiveCalendarId = resolveAppointmentCalendarId(row, firstCalendarByOffice);
     if (effectiveCalendarId == null) {
       return false;
     }
@@ -14551,9 +14813,8 @@ app.get('/api/dashboard', authMiddleware, requirePermission('read-dashboard'), (
       const patientLandlinePhone = String(notes.landlinePhone ?? '').trim();
       const patientRemarks = String(notes.generalRemarks ?? '').trim();
       const consultationType = agendaConfig.settings.autoConsultationType ? inferConsultationType(reason) : '';
-      const rowCalendarId = row.local_calendar_id != null ? Number(row.local_calendar_id) : null;
-      const calendar = rowCalendarId != null ? (calendarById.get(rowCalendarId) ?? fallbackCalendar) : fallbackCalendar;
-      const effectiveCalendarId = calendar?.id ?? null;
+      const effectiveCalendarId = resolveAppointmentCalendarId(row, firstCalendarByOffice);
+      const calendar = effectiveCalendarId != null ? (calendarById.get(effectiveCalendarId) ?? null) : null;
       const patientId = Number(row.patient_id);
       const isNewPatient = !isPrivate
         && Number.isInteger(patientId)
@@ -17222,9 +17483,16 @@ if (fs.existsSync(path.join(staticDir, 'index.html'))) {
 }
 
 app.use((err, req, res, _next) => {
+  if (err instanceof OwnPasswordLockedError) {
+    writeAuthSecurityLog(req, 'own_password_locked', { reason: 'account_locked', statusCode: 429, userId: req.user?.sub ?? null });
+    return res.status(429).json({ message: err.message, code: 'ACCOUNT_LOCKED' });
+  }
+
   if (err?.type === 'entity.too.large') {
+    // Le reste du corps n'est pas reçu : la connexion est fermée avec la réponse.
+    res.setHeader('Connection', 'close');
     return res.status(413).json({
-      message: `Payload trop volumineux. Reduisez la taille des pieces jointes (limite API: ${resolveBodyLimit(req.path)}).`
+      message: `Payload trop volumineux. Reduisez la taille des pieces jointes (limite API: ${req.bodyLimit ?? requestBodyLimit}).`
     });
   }
 

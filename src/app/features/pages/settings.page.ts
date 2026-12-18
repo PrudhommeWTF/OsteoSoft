@@ -233,8 +233,6 @@ export class SettingsPage implements OnDestroy {
         { id: 'create-consultation', label: 'Créer une nouvelle consultation' },
         { id: 'read-consultation-detail', label: 'Afficher le détail d\'une consultation existante' },
         { id: 'choose-consultation-author', label: 'Choisir le créateur d\'une consultation' },
-        { id: 'read-protected-patient-record', label: 'Accéder aux fiches patients protégées' },
-        { id: 'protect-patient-record', label: 'Protéger l\'accès à une fiche patient' },
         { id: 'invoice-consultation', label: 'Facturer une consultation' },
         { id: 'cancel-invoice', label: 'Annuler une facture' }
       ],

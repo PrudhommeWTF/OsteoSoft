@@ -53,10 +53,15 @@ test('une base sans cabinet mais avec des dossiers n\'est jamais vidée au redé
     assert.equal(count(second, 'offices'), 0);
     assert.equal(count(second, 'patients'), 1, 'le patient est toujours là après le redémarrage');
 
-    // L'assistant rouvert crée un cabinet sans rien effacer.
-    const setup = await createClient(second.baseUrl).post('/api/setup/office', { name: 'Cabinet recréé', adminPassword: 'Str0ng!Passw0rd' });
-    assert.ok([200, 201].includes(setup.status), setup.raw);
-    assert.equal(count(second, 'patients'), 1, 'le patient est toujours là après l\'assistant');
+    // L'assistant ne se rouvre pas sur une base qui contient des dossiers (il redonnerait un mot de
+    // passe au compte admin) : l'administrateur se connecte et recrée un cabinet, rien n'est effacé.
+    const setup = await createClient(second.baseUrl).post('/api/setup/office', { name: 'Cabinet recréé', adminPassword: 'Autre!Passw0rd2026' });
+    assert.equal(setup.status, 403, setup.raw);
+    const admin = createClient(second.baseUrl);
+    assert.equal((await admin.login('admin', 'Str0ng!Passw0rd')).status, 200, 'mot de passe d\'origine gardé');
+    const office = await admin.post('/api/offices', { name: 'Cabinet recréé' });
+    assert.ok([200, 201].includes(office.status), office.raw);
+    assert.equal(count(second, 'patients'), 1, 'le patient est toujours là après la recréation du cabinet');
   } finally {
     await first.stop();
     await second?.stop();

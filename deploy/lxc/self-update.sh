@@ -23,7 +23,16 @@
 #   - toute ecriture dans server/data se fait avec les droits du service
 #     (runuser), pour qu'un lien symbolique n'y detourne pas une ecriture root ;
 #   - le journal est dans /var/log/osteosoft, les sauvegardes dans
-#     /var/backups/osteosoft (dossiers root, 0700).
+#     /var/backups/osteosoft (dossiers root, 0700) ;
+#   - le depot GitHub et le jeton viennent de /etc/osteosoft/update.conf
+#     (root:root, 0600), jamais du .env que le service peut modifier : sinon le
+#     service pourrait faire installer en root le code d'un autre depot.
+#
+# Migration des installations existantes : la premiere fois que cette version du
+# script tourne, update.conf n'existe pas encore ; il est cree avec les valeurs
+# actuelles du .env (lues en texte), puis seul update.conf compte. install.sh fait
+# de meme (option --migrate-conf). Si update.conf ne peut pas etre cree, la mise
+# a jour en cours continue avec les valeurs du .env, comme avant.
 # ============================================================================
 set -uo pipefail
 
@@ -38,6 +47,8 @@ HELPER_PATH="${HELPER_PATH:-/usr/local/sbin/osteosoft-self-update.sh}"
 KEEP_BACKUPS="${KEEP_BACKUPS:-2}"
 HEALTH_TIMEOUT="${HEALTH_TIMEOUT:-120}"
 MIN_FREE_MB="${MIN_FREE_MB:-1500}"
+CONF_FILE="${CONF_FILE:-/etc/osteosoft/update.conf}"
+DEFAULT_REPO="PrudhommeWTF/OsteoSoft"
 
 ENV_FILE="${APP_DIR}/.env"
 DATA_DIR="${APP_DIR}/server/data"
@@ -98,6 +109,50 @@ read_env() {
   value="$(grep -E "^${key}=" "$ENV_FILE" 2>/dev/null | tail -n1 | cut -d= -f2- | tr -d '\r')"
   value="${value%\"}"; value="${value#\"}"
   printf '%s' "${value:-$default}"
+}
+
+valid_repo() { [[ "$1" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; }
+valid_token() { [[ "$1" =~ ^[A-Za-z0-9_]+$ ]]; }
+
+# Lit UNE variable de update.conf (fichier root), en texte. Rien si le fichier
+# manque, est un lien symbolique ou n'appartient pas a l'utilisateur qui lance
+# le script (root en service).
+read_conf() {
+  local key="$1" value
+  { [ -f "$CONF_FILE" ] && [ ! -L "$CONF_FILE" ] && [ -O "$CONF_FILE" ]; } || return 0
+  value="$(grep -E "^${key}=" "$CONF_FILE" 2>/dev/null | tail -n1 | cut -d= -f2- | tr -d '\r')"
+  value="${value%\"}"; value="${value#\"}"
+  printf '%s' "$value"
+}
+
+# Cree update.conf une seule fois, avec le depot et le jeton actuels du .env.
+# Code de sortie 1 si le fichier n'existe pas et n'a pas pu etre cree.
+migrate_update_conf() {
+  if [ -e "$CONF_FILE" ] || [ -L "$CONF_FILE" ]; then
+    return 0
+  fi
+  local repo token dir tmp
+  repo="$(read_env OSTEOSOFT_GITHUB_REPO '')"
+  valid_repo "$repo" || repo="$DEFAULT_REPO"
+  token="$(read_env OSTEOSOFT_GITHUB_TOKEN '')"
+  valid_token "$token" || token=""
+  dir="$(dirname "$CONF_FILE")"
+  if ( umask 077 \
+       && mkdir -p "$dir" \
+       && tmp="$(mktemp "$dir/.update.conf.XXXXXX")" \
+       && printf '%s\n' \
+            "# OsteoSoft : depot et jeton GitHub de la mise a jour en un clic (root seulement)." \
+            "# Modifiable uniquement en root. Les valeurs OSTEOSOFT_GITHUB_* du .env ne servent plus" \
+            "# qu'a l'affichage des versions disponibles dans l'application." \
+            "OSTEOSOFT_GITHUB_REPO=${repo}" \
+            "OSTEOSOFT_GITHUB_TOKEN=${token}" > "$tmp" \
+       && chmod 0600 "$tmp" \
+       && mv -f "$tmp" "$CONF_FILE" ); then
+    echo "Réglages de mise à jour (dépôt ${repo}${token:+, jeton}) enregistrés dans ${CONF_FILE}."
+    return 0
+  fi
+  echo "Avertissement : ${CONF_FILE} n'a pas pu être créé ; cette mise à jour utilise encore le .env."
+  return 1
 }
 
 # Version d'un package.json, lue en JSON (aucun code du fichier n'est execute).
@@ -255,10 +310,16 @@ main() {
   echo "Version en service : ${CURRENT} ; version demandée : ${TAG}"
 
   local repo token
-  repo="$(read_env OSTEOSOFT_GITHUB_REPO PrudhommeWTF/OsteoSoft)"
-  [[ "$repo" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]] || repo="PrudhommeWTF/OsteoSoft"
-  token="$(read_env OSTEOSOFT_GITHUB_TOKEN '')"
-  [[ -z "$token" || "$token" =~ ^[A-Za-z0-9_]+$ ]] || token=""
+  if migrate_update_conf; then
+    repo="$(read_conf OSTEOSOFT_GITHUB_REPO)"
+    token="$(read_conf OSTEOSOFT_GITHUB_TOKEN)"
+  else
+    # update.conf impossible à créer : la mise à jour continue comme avant, avec le .env.
+    repo="$(read_env OSTEOSOFT_GITHUB_REPO '')"
+    token="$(read_env OSTEOSOFT_GITHUB_TOKEN '')"
+  fi
+  valid_repo "$repo" || repo="$DEFAULT_REPO"
+  valid_token "$token" || token=""
 
   # 2. Telechargement dans un dossier root (jamais dans le dossier du service).
   local free_mb
@@ -343,5 +404,11 @@ main() {
   echo "[$(date '+%F %T')] Mise à jour terminée : ${CURRENT} -> ${TAG}"
   cleanup
 }
+
+# install.sh : creer update.conf sans lancer de mise a jour.
+if [ "${1:-}" = "--migrate-conf" ]; then
+  migrate_update_conf
+  exit $?
+fi
 
 main "$@"

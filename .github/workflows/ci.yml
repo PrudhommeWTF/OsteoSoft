@@ -106,11 +106,11 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci
-      # Bloque la construction sur toute vulnérabilité CRITIQUE d'une dépendance
-      # de production (le runtime servant les données de santé). Seuil à resserrer
-      # vers "high" une fois les vulnérabilités hautes transitives triées.
-      - name: Audit production (bloque sur critique)
-        run: npm audit --omit=dev --audit-level=critical
+      # Bloque la construction sur toute vulnérabilité HAUTE ou critique d'une
+      # dépendance de production (le code qui tourne chez les cabinets et sert les
+      # données de santé). Les outils de développement sont vus à l'étape suivante.
+      - name: Audit production (bloque sur haute)
+        run: npm audit --omit=dev --audit-level=high
       # Vue complète, informative, ne bloque pas (bruit de l'outillage de dev).
       - name: Audit complet (informatif)
         run: npm audit || true

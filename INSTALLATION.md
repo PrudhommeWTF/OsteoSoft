@@ -350,7 +350,7 @@ server {
     ssl_certificate     /etc/letsencrypt/live/osteosoft.example.com/fullchain.pem;
     ssl_certificate_key /etc/letsencrypt/live/osteosoft.example.com/privkey.pem;
 
-    client_max_body_size 60m;
+    client_max_body_size 200m;   # = API_LARGE_BODY_LIMIT
 
     # Tout (frontend + /api) est servi par l'API Node.
     location / {
