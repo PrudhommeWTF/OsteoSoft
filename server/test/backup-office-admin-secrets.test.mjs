@@ -33,8 +33,6 @@ test('responsable de cabinet : ni clé de l\'installation, ni secrets des collè
         .run(colleagueId, 'smtp.example.fr', 'starttls', 'collegue', 'mot-de-passe-smtp', 'collegue@example.fr');
       writable.prepare('INSERT INTO microsoft365_accounts (user_id, client_id, tenant_id, refresh_token_cipher) VALUES (?, ?, ?, ?)')
         .run(colleagueId, 'client', 'tenant', 'jeton-microsoft');
-      writable.prepare('INSERT INTO google_business_connections (office_id, client_id, client_secret_cipher) VALUES (?, ?, ?)')
-        .run(officeA, 'client', 'secret-google');
     } finally {
       writable.close();
     }
@@ -56,9 +54,8 @@ test('responsable de cabinet : ni clé de l\'installation, ni secrets des collè
     assert.deepEqual(data.smtpAccounts, []);
     assert.deepEqual(data.microsoft365Accounts, []);
     assert.deepEqual(data.microsoft365Settings, []);
-    assert.deepEqual(data.googleBusinessConnections, []);
     const raw = JSON.stringify(data);
-    for (const secret of ['graine-secrete', 'code-hash', 'mot-de-passe-smtp', 'jeton-microsoft', 'secret-google']) {
+    for (const secret of ['graine-secrete', 'code-hash', 'mot-de-passe-smtp', 'jeton-microsoft']) {
       assert.ok(!raw.includes(secret), `${secret} absent de la sauvegarde`);
     }
 
