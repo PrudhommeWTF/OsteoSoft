@@ -28,6 +28,32 @@ suppression au milieu de la chaine) est detectable et infalsifiable sans la cle.
 est l'octet NUL. `verifyAuditLogChain` recalcule la chaine et signale les liens
 rompus.
 
+### Auteur des actions (`actor_name`)
+
+Chaque entree garde le nom de son auteur au moment de l'action : identifiant,
+puis prenom et nom s'ils sont renseignes, avec « via l'integration Doctolib »
+pour une action faite par un jeton de l'extension. Le journal l'affiche, et
+ajoute « (compte supprime) » quand le compte n'existe plus. Un compte renomme
+garde son ancien nom sur ses anciennes entrees.
+
+- Entrees ecrites depuis l'ajout de la colonne : hash prefixe `v2:`, qui couvre
+  aussi l'auteur. Retirer ou ajouter le prefixe change le hash que l'entree
+  suivante a enchaine : la rupture se voit.
+- Entrees plus anciennes : auteur rempli une fois par la migration, depuis les
+  comptes existants (nom actuel du compte a ce moment-la). Leur hash reste
+  calcule sans l'auteur et se verifie comme avant. Les entrees deja sans compte
+  restent « system ».
+- Sauvegardes : la colonne est sauvegardee et restauree. Une sauvegarde d'une
+  version anterieure la remplit depuis les comptes restaures.
+
+**RGPD (registre des traitements, journal d'audit).** A la suppression d'un
+compte, le lien vers le compte (`user_id`) est efface, mais le nom de la personne
+reste dans les entrees du journal qu'elle a ecrites, pendant toute la duree de
+conservation du journal (`AUDIT_LOG_RETENTION_DAYS`, 10 ans par defaut). Base :
+tracabilite des acces et des modifications des dossiers de sante (securite du
+traitement, art. 32 RGPD) ; ces entrees ne sont ni modifiables ni effacables
+individuellement sans rompre la chaine d'integrite.
+
 ## Cloisonnement par cabinet
 
 Module : `server/lib/access.mjs`.

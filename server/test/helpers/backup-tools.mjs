@@ -8,7 +8,7 @@ import { openTestDb } from './harness.mjs';
 import { computeBackupDataSha256, decryptBackupArchive, encryptBackupArchive } from '../../lib/backup.mjs';
 import { mapBackupCiphers } from '../../lib/backup-rekey.mjs';
 import { createFieldCrypto } from '../../lib/crypto.mjs';
-import { auditIntegrityHash } from '../../lib/audit.mjs';
+import { auditRowIntegrityHash } from '../../lib/audit.mjs';
 
 /** Toutes les lignes de toutes les tables, pour vérifier qu'une base n'a pas bougé. @param {any} server */
 export function dumpDatabase(server) {
@@ -73,7 +73,7 @@ export function brokenAuditLinks(auditLogs, keyBase64) {
   const broken = [];
   for (let index = 1; index < rows.length; index += 1) {
     const row = rows[index];
-    if (auditIntegrityHash(key, rows[index - 1].integrity_hash, row.action, row.entity, row.entity_id ?? null, row.created_at) !== row.integrity_hash) {
+    if (auditRowIntegrityHash(key, rows[index - 1].integrity_hash, row) !== row.integrity_hash) {
       broken.push(row.id);
     }
   }

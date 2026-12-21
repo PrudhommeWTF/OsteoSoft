@@ -21,7 +21,7 @@ import { z } from 'zod';
 import { createFieldCrypto } from './lib/crypto.mjs';
 import { markBaselineIfEmpty, migrationsToReplayAfterRestore, runMigrations } from './lib/migrations.mjs';
 import { createDoctolibIntegration } from './lib/doctolib-integration.mjs';
-import { mapAuditLogRow, createAuditLog } from './lib/audit.mjs';
+import { mapAuditLogRow, createAuditLog, auditRequestContext, backfillAuditActorNames, AUDIT_AUTHOR_SQL } from './lib/audit.mjs';
 import {
   SUPER_ADMIN_PROFILE_ID,
   buildAccessRights,
@@ -580,6 +580,7 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS audit_logs (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     user_id INTEGER,
+    actor_name TEXT,
     action TEXT NOT NULL,
     entity TEXT NOT NULL,
     entity_id TEXT,
@@ -1093,6 +1094,33 @@ function clearCsrfCookie(res, secure) {
 // server/lib/access.mjs (fonctions pures importées ci-dessus, primitives liées à
 // la base instanciées via createAccessControl après le journal d'audit).
 
+// Migration: add tamper-evidence hash chain column to audit_logs (RGPD Art. 30).
+try {
+  const cols = db.prepare('PRAGMA table_info(audit_logs)').all().map((c) => c.name);
+  if (cols.length > 0 && !cols.includes('integrity_hash')) {
+    db.exec('ALTER TABLE audit_logs ADD COLUMN integrity_hash TEXT');
+    console.log('✓ Added integrity_hash column to audit_logs');
+  }
+} catch (err) {
+  console.warn('audit_logs integrity_hash migration failed:', err.message);
+}
+
+// Migration : auteur de chaque ligne gardé au moment de l'action (actor_name). Une seule fois, à
+// l'ajout de la colonne : rempli depuis les comptes actuels, avant toute suppression future ; les
+// lignes déjà sans compte restent « system ». Hors du hash de ces lignes anciennes (lib/audit.mjs).
+try {
+  const cols = db.prepare('PRAGMA table_info(audit_logs)').all().map((c) => c.name);
+  if (cols.length > 0 && !cols.includes('actor_name')) {
+    db.transaction(() => {
+      db.exec('ALTER TABLE audit_logs ADD COLUMN actor_name TEXT');
+      const filled = backfillAuditActorNames(db);
+      console.log(`✓ Added actor_name column to audit_logs (${filled} row(s) filled)`);
+    })();
+  }
+} catch (err) {
+  console.warn('audit_logs actor_name migration failed:', err.message);
+}
+
 // Tamper-evidence chain (RGPD Art. 30): each audit row carries an HMAC over its
 // IMMUTABLE fields (action/entity/entity_id/created_at) plus the previous row's
 // hash. Signed with the server key, so tampering (editing a row, deleting a row
@@ -1481,17 +1509,6 @@ try {
   }
 } catch (err) {
   console.warn('Appointment reason repair failed:', err.message);
-}
-
-// Migration: add tamper-evidence hash chain column to audit_logs (RGPD Art. 30).
-try {
-  const cols = db.prepare('PRAGMA table_info(audit_logs)').all().map((c) => c.name);
-  if (cols.length > 0 && !cols.includes('integrity_hash')) {
-    db.exec('ALTER TABLE audit_logs ADD COLUMN integrity_hash TEXT');
-    console.log('✓ Added integrity_hash column to audit_logs');
-  }
-} catch (err) {
-  console.warn('audit_logs integrity_hash migration failed:', err.message);
 }
 
 // Migration: backfill patients.office_id from the earliest clinical activity so
@@ -4847,7 +4864,8 @@ function authSessionOrToken(req, res, next) {
     if (resolved) {
       // Le cabinet du jeton (s'il en a un) limite ensuite les droits à ce seul cabinet (getRequestAccessContext).
       req.user = { sub: resolved.userId, integration: true, officeId: resolved.officeId };
-      return next();
+      // Le journal d'audit précise que ces actions viennent de l'intégration.
+      return auditRequestContext.run({ integration: 'Doctolib' }, next);
     }
   }
   writeAuthSecurityLog(req, 'unauthenticated_request_blocked', {
@@ -9262,7 +9280,7 @@ app.get('/api/audit-logs', authMiddleware, adminOnlyMiddleware, (req, res) => {
 
   const rows = db
     .prepare(
-      `SELECT l.id, l.created_at, l.action, l.entity, l.entity_id, l.metadata, u.username
+      `SELECT l.id, l.created_at, l.action, l.entity, l.entity_id, l.metadata, ${AUDIT_AUTHOR_SQL}
        FROM audit_logs l
        LEFT JOIN users u ON u.id = l.user_id
        ORDER BY datetime(l.created_at) DESC, l.id DESC
@@ -9290,7 +9308,7 @@ app.get('/api/audit-logs/security/setup', authMiddleware, adminOnlyMiddleware, (
 
   const rows = db
     .prepare(
-      `SELECT l.id, l.created_at, l.action, l.entity, l.entity_id, l.metadata, u.username
+      `SELECT l.id, l.created_at, l.action, l.entity, l.entity_id, l.metadata, ${AUDIT_AUTHOR_SQL}
        FROM audit_logs l
        LEFT JOIN users u ON u.id = l.user_id
        WHERE l.action = 'SECURITY' AND l.entity = 'setup'
@@ -10230,6 +10248,7 @@ app.delete('/api/users/:id', authMiddleware, adminOnlyMiddleware, (req, res) => 
   }
 
   const removeUser = db.transaction(() => {
+    // Le lien au compte disparaît, son nom reste dans le journal (actor_name) : « (compte supprimé) ».
     db.prepare('UPDATE audit_logs SET user_id = NULL WHERE user_id = ?').run(userId);
     db.prepare('DELETE FROM draft WHERE user_id = ?').run(userId);
     db.prepare('DELETE FROM users WHERE id = ?').run(userId);
@@ -13120,7 +13139,7 @@ app.get('/api/patients/:id/audit-logs', authMiddleware, requirePermission('read-
 
   const rows = db
     .prepare(
-      `SELECT l.id, l.created_at, l.metadata, u.username
+      `SELECT l.id, l.created_at, l.metadata, ${AUDIT_AUTHOR_SQL}
        FROM audit_logs l
        LEFT JOIN users u ON u.id = l.user_id
        WHERE l.entity = 'patients' AND l.entity_id = ? AND l.action = 'UPDATE'
@@ -13464,7 +13483,7 @@ app.get('/api/patients/:id/export', authMiddleware, requireAnyPermission(['expor
 
   const auditRows = db
     .prepare(
-      `SELECT l.id, l.created_at, l.action, l.metadata, u.username
+      `SELECT l.id, l.created_at, l.action, l.metadata, ${AUDIT_AUTHOR_SQL}
        FROM audit_logs l
        LEFT JOIN users u ON u.id = l.user_id
        WHERE l.entity = 'patients' AND l.entity_id = ?
@@ -13527,7 +13546,9 @@ app.get('/api/patients/:id/export', authMiddleware, requireAnyPermission(['expor
   }));
 
   const invoiceRows = db
-    .prepare('SELECT * FROM invoices WHERE patient_id = ? AND is_deleted = 0')
+    // Toutes les factures du patient, annulées comprises (leur statut le dit) : la table n'a pas de
+    // colonne is_deleted, dont l'ancien filtre faisait échouer tout l'export.
+    .prepare('SELECT * FROM invoices WHERE patient_id = ?')
     .all(id);
 
   const invoices = invoiceRows.map((invoice) => {
@@ -13552,13 +13573,23 @@ app.get('/api/patients/:id/export', authMiddleware, requireAnyPermission(['expor
     };
   });
 
+  // Colonnes réelles de patient_documents (titre et commentaire chiffrés) ; le contenu du fichier n'est pas exporté ici.
   const documentRows = db
     .prepare(
-      `SELECT id, title, document_type, comment, created_at
+      `SELECT id, file_name, mime_type, size_bytes, title_cipher, comment_cipher, created_at
        FROM patient_documents
-       WHERE patient_id = ? AND is_deleted = 0`
+       WHERE patient_id = ?`
     )
-    .all(id);
+    .all(id)
+    .map((document) => ({
+      id: document.id,
+      title: safeDecryptField(document.title_cipher ?? ''),
+      fileName: document.file_name,
+      mimeType: document.mime_type,
+      sizeBytes: document.size_bytes,
+      comment: safeDecryptField(document.comment_cipher ?? ''),
+      createdAt: document.created_at
+    }));
 
   const rgpdPayload = {
     meta: {

@@ -10,7 +10,7 @@
 // Fonctions pures : aucun accès à la base, aucune clé ni valeur journalisée.
 
 import { createFieldCrypto } from './crypto.mjs';
-import { auditIntegrityHash } from './audit.mjs';
+import { auditRowIntegrityHash } from './audit.mjs';
 
 /**
  * Champs chiffrés de chaque collection de la sauvegarde.
@@ -105,9 +105,9 @@ function resignAuditChain(rows, sourceKey, targetKey) {
   let previousOld = '';
   let previousNew = '';
   for (const row of signed) {
-    const fields = /** @type {const} */ ([row.action, row.entity, row.entity_id ?? null, row.created_at]);
-    const valid = auditIntegrityHash(sourceKey, previousOld, ...fields) === row.integrity_hash;
-    const next = valid ? auditIntegrityHash(targetKey, previousNew, ...fields) : String(row.integrity_hash);
+    // Même format de maillon que la ligne d'origine (« v2: » : auteur compris).
+    const valid = auditRowIntegrityHash(sourceKey, previousOld, row) === row.integrity_hash;
+    const next = valid ? auditRowIntegrityHash(targetKey, previousNew, row) : String(row.integrity_hash);
     newHashes.set(row.id, next);
     previousOld = row.integrity_hash;
     previousNew = next;
