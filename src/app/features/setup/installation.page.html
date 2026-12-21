@@ -106,6 +106,21 @@
           }
         }
 
+        <!-- ── WEBOSTEO DONE: comptes repris et mots de passe temporaires ── -->
+        @if (flowMode() === 'webosteo-done') {
+          <h2 class="setup-section-title">Sauvegarde WebOsteo reprise</h2>
+          <p class="setup-section-desc">Chaque compte repris de WebOsteo a reçu un mot de passe temporaire, à remplacer à la première connexion. Communiquez-le à la personne concernée.</p>
+          <div class="setup-alert setup-alert-warning" role="status">Notez ces mots de passe maintenant&nbsp;: ils ne seront plus jamais affichés.</div>
+          <table class="table table-sm mt-2" aria-label="Mots de passe temporaires">
+            <thead><tr><th scope="col">Identifiant</th><th scope="col">Mot de passe temporaire</th></tr></thead>
+            <tbody>
+              @for (entry of webosteoTempPasswords(); track entry.username) {
+                <tr><td>{{ entry.username }}</td><td><code>{{ entry.tempPassword }}</code></td></tr>
+              }
+            </tbody>
+          </table>
+        }
+
         <!-- ── CREATE: multi-step wizard ── -->
         @if (flowMode() === 'create') {
 
@@ -701,6 +716,13 @@
               Aller à la connexion<i class="fa-solid fa-arrow-right ms-1" aria-hidden="true"></i>
             </button>
           }
+        }
+
+        @if (flowMode() === 'webosteo-done') {
+          <span></span>
+          <button type="button" class="setup-footer-cta" (click)="continueAfterWebOsteo()">
+            Continuer<i class="fa-solid fa-arrow-right ms-1" aria-hidden="true"></i>
+          </button>
         }
 
         @if (flowMode() === 'create') {
