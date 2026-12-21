@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [0.4.1-rc.41](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.40...v0.4.1-rc.41) (2026-12-21)
+
+
+### Corrections de bugs
+
+* afficher les mots de passe temporaires après une installation depuis WebOsteo ([9a3e8dc](https://github.com/PrudhommeWTF/OsteoSoft/commit/9a3e8dc0f105a2a3e30089916c67ab05ffb3861e))
+
 ### [0.4.1-rc.40](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.39...v0.4.1-rc.40) (2026-12-18)
 
 
