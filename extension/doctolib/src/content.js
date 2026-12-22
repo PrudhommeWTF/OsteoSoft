@@ -5,6 +5,10 @@
 //
 // Nos éléments restent hors du DOM de Doctolib (React le réécrit) : un conteneur fixe,
 // simplement positionné à gauche du bouton « Annuler » de la fiche (voir place()).
+//
+// Durcissement : un script de la page pro.doctolib.fr peut forger le message d'injected.js et
+// cliquer par programme. Le menu vit donc dans une racine fantôme fermée (la page ne voit pas si la
+// personne est patiente du cabinet, ni le lien de sa fiche), et ses actions n'acceptent que les clics réels (isTrusted).
 
 (function injectPageScript() {
   const s = document.createElement('script');
@@ -17,33 +21,35 @@ const ROOT = 'osteosoft-doctolib-root';
 const host = document.createElement('div');
 host.id = ROOT;
 document.documentElement.appendChild(host);
+// En style en ligne : une règle de la page sur les div l'emporterait sur :host.
+host.style.cssText = 'position: fixed; right: 16px; bottom: 76px; z-index: 2147483647; display: flex;'
+  + 'flex-direction: column; align-items: flex-end; gap: 8px;'
+  + 'font: 600 15px/1.3 system-ui, sans-serif; letter-spacing: normal; text-transform: none;';
+const shadow = host.attachShadow({ mode: 'closed' });
 
-// Styles préfixés par l'id : rien ne déborde sur Doctolib, et ses styles globaux
-// (boutons, liens) sont neutralisés sur nos éléments.
+// Styles dans la racine fantôme : rien ne déborde sur Doctolib, et ses styles globaux
+// (boutons, liens) ne touchent pas nos éléments.
 const style = document.createElement('style');
 style.textContent = `
-#${ROOT} { position: fixed; right: 16px; bottom: 76px; z-index: 2147483647; display: flex;
-  flex-direction: column; align-items: flex-end; gap: 8px;
-  font: 600 15px/1.3 system-ui, sans-serif; letter-spacing: normal; text-transform: none; }
-#${ROOT} * { box-sizing: border-box; font: inherit; letter-spacing: inherit; text-transform: inherit; }
-#${ROOT} .osd-toggle { display: flex; align-items: center; gap: 8px; padding: 9px 14px;
+* { box-sizing: border-box; font: inherit; letter-spacing: inherit; text-transform: inherit; }
+.osd-toggle { display: flex; align-items: center; gap: 8px; padding: 9px 14px;
   border: 1px solid #b8c6d8; border-radius: 8px; color: #14304f; background: #fff; cursor: pointer;
   font-weight: 700; box-shadow: 0 2px 6px rgba(20,48,79,.1); }
-#${ROOT} .osd-toggle:hover { background: #e8f0f9; }
-#${ROOT} .osd-logo { display: grid; place-items: center; width: 20px; height: 20px; flex: none;
+.osd-toggle:hover { background: #e8f0f9; }
+.osd-logo { display: grid; place-items: center; width: 20px; height: 20px; flex: none;
   border-radius: 5px; background: #3a68a8; color: #fff; }
-#${ROOT} .osd-logo svg { width: 12px; height: 11px; }
-#${ROOT} .osd-sep { height: 1px; margin: 6px 0; background: #d5e0ec; }
-#${ROOT} .osd-menu { min-width: 280px; margin: 0; padding: 6px; background: #fff; color: #1d2a3a;
+.osd-logo svg { width: 12px; height: 11px; }
+.osd-sep { height: 1px; margin: 6px 0; background: #d5e0ec; }
+.osd-menu { min-width: 280px; margin: 0; padding: 6px; background: #fff; color: #1d2a3a;
   border: 1px solid #b8c6d8; border-radius: 10px; box-shadow: 0 26px 50px -24px rgba(20,48,79,.5); }
-#${ROOT} .osd-item { display: block; width: 100%; padding: 11px 12px; border: 0; border-radius: 6px;
+.osd-item { display: block; width: 100%; padding: 11px 12px; border: 0; border-radius: 6px;
   background: none; color: inherit; text-align: left; text-decoration: none; cursor: pointer; }
-#${ROOT} .osd-item:first-child, #${ROOT} .osd-item:hover, #${ROOT} .osd-item:focus-visible {
+.osd-item:first-child, .osd-item:hover, .osd-item:focus-visible {
   background: #e8f0f9; color: #2b5290; outline: none; }
-#${ROOT} .osd-item:focus-visible, #${ROOT} .osd-toggle:focus-visible { outline: 2px solid #3a68a8; outline-offset: 2px; }
-#${ROOT} .osd-item[disabled] { cursor: progress; opacity: .6; }
-#${ROOT} .osd-note { padding: 11px 12px; color: #55657a; font-weight: 500; }
-#${ROOT} .osd-notice { max-width: 280px; padding: 9px 12px; border-radius: 8px; color: #fff; font-size: 13px; }
+.osd-item:focus-visible, .osd-toggle:focus-visible { outline: 2px solid #3a68a8; outline-offset: 2px; }
+.osd-item[disabled] { cursor: progress; opacity: .6; }
+.osd-note { padding: 11px 12px; color: #55657a; font-weight: 500; }
+.osd-notice { max-width: 280px; padding: 9px 12px; border-radius: 8px; color: #fff; font-size: 13px; }
 `;
 
 // Affiche ou masque le conteneur, puis le colle à gauche du bouton « Annuler », bas aligné sur lui. Si Doctolib
@@ -52,7 +58,7 @@ function place() {
   // Visible uniquement sur la page du RDV capté (/pages/appointments/<id>) : Doctolib est
   // une SPA, sans ce test le menu resterait affiché, avec l'ancien patient, sur l'agenda etc.
   const visible = Boolean(state) && window.location.pathname.includes(String(state.appt.id));
-  host.style.display = visible ? '' : 'none';
+  host.style.display = visible ? 'flex' : 'none';
   if (!visible) {
     if (menuOpen) {
       menuOpen = false;
@@ -112,7 +118,7 @@ function actionItem(label, run) {
   item.type = 'button';
   item.setAttribute('role', 'menuitem');
   item.disabled = Boolean(state.busy);
-  item.addEventListener('click', run);
+  item.addEventListener('click', (event) => { if (event.isTrusted) run(); });
   return item;
 }
 
@@ -123,6 +129,10 @@ function linkItem(label, url) {
   item.rel = 'noopener';
   item.setAttribute('role', 'menuitem');
   item.addEventListener('click', (event) => {
+    if (!event.isTrusted) {
+      event.preventDefault();
+      return;
+    }
     // Clic simple : réutilise l'onglet OsteoSoft déjà ouvert. Avec Cmd/Ctrl/Maj (ou si
     // l'extension ne répond pas), le lien s'ouvre normalement dans un nouvel onglet.
     if (!event.metaKey && !event.ctrlKey && !event.shiftKey) {
@@ -184,21 +194,21 @@ function menuItems() {
 }
 
 function render() {
-  host.replaceChildren(style);
+  shadow.replaceChildren(style);
   if (!state) return;
 
   if (notice) {
     const n = el('div', 'osd-notice', notice.message);
     n.setAttribute('role', 'status');
     n.style.background = notice.ok ? '#2f7d5b' : '#b02a37';
-    host.appendChild(n);
+    shadow.appendChild(n);
   }
   if (menuOpen) {
     const menu = el('div', 'osd-menu', '');
     menu.setAttribute('role', 'menu');
     menu.setAttribute('aria-label', 'Actions OsteoSoft');
     menu.append(...menuItems());
-    host.appendChild(menu);
+    shadow.appendChild(menu);
   }
   const toggle = el('button', 'osd-toggle', '');
   const logo = el('span', 'osd-logo', '');
@@ -207,12 +217,13 @@ function render() {
   toggle.type = 'button';
   toggle.setAttribute('aria-haspopup', 'menu');
   toggle.setAttribute('aria-expanded', String(menuOpen));
-  toggle.addEventListener('click', () => {
+  toggle.addEventListener('click', (event) => {
+    if (!event.isTrusted) return;
     menuOpen = !menuOpen;
     render();
-    (menuOpen ? host.querySelector('[role="menuitem"]') : host.querySelector('.osd-toggle'))?.focus();
+    (menuOpen ? shadow.querySelector('[role="menuitem"]') : shadow.querySelector('.osd-toggle'))?.focus();
   });
-  host.appendChild(toggle);
+  shadow.appendChild(toggle);
   place();
 }
 
@@ -222,11 +233,11 @@ host.addEventListener('keydown', (event) => {
   if (event.key === 'Escape') {
     menuOpen = false;
     render();
-    host.querySelector('.osd-toggle')?.focus();
+    shadow.querySelector('.osd-toggle')?.focus();
   } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
     event.preventDefault();
-    const items = [...host.querySelectorAll('[role="menuitem"]')];
-    const next = items.indexOf(document.activeElement) + (event.key === 'ArrowDown' ? 1 : -1);
+    const items = [...shadow.querySelectorAll('[role="menuitem"]')];
+    const next = items.indexOf(shadow.activeElement) + (event.key === 'ArrowDown' ? 1 : -1);
     items[(next + items.length) % items.length]?.focus();
   }
 });
@@ -260,7 +271,7 @@ async function load(appt) {
 }
 
 window.addEventListener('message', (event) => {
-  if (event.source !== window) return;
+  if (event.source !== window || event.origin !== window.location.origin) return;
   const msg = event.data;
   if (!msg || msg.source !== 'osteosoft-doctolib' || msg.kind !== 'appointment') return;
   void load(msg.data);

@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "OsteoSoft Integrations",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Ajoute un bouton « Créer dans OsteoSoft » sur vos rendez-vous Doctolib Pro.",
   "permissions": ["storage"],
   "host_permissions": ["https://pro.doctolib.fr/*"],

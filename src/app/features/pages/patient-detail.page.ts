@@ -48,6 +48,7 @@ import { ConsultationCanvasComponent } from '../consultation-canvas/consultation
 import { DatePickerComponent } from '../../shared/date-picker/date-picker.component';
 import { PatientEmailService } from '../../core/patient-email.service';
 import { patientInitials } from '../../core/patient-name';
+import { canOpenInBrowser } from '../../core/document-open';
 import { RelatedPatient, RelatedPatientLink, relatedPatientLinks, relatedPatientsOf, unlinkedRelatedText } from '../../core/related-people';
 
 declare const bootstrap: any;
@@ -1509,7 +1510,7 @@ export class PatientDetailPage implements OnInit, OnDestroy {
       const blob = this.base64ToBlob(detail.contentBase64, detail.mimeType || 'application/octet-stream');
       const url = URL.createObjectURL(blob);
       const preferDownload = forceDownload || this.preferences()?.pdfDisplayMode === 'download';
-      const shouldOpenInBrowser = !preferDownload && this.canOpenInBrowser(detail.mimeType);
+      const shouldOpenInBrowser = !preferDownload && canOpenInBrowser(detail.mimeType);
 
       if (shouldOpenInBrowser) {
         window.open(url, '_blank', 'noopener,noreferrer');
@@ -4207,11 +4208,6 @@ export class PatientDetailPage implements OnInit, OnDestroy {
     if (element) {
       element.innerHTML = this.htmlSanitizer.sanitize(html || '');
     }
-  }
-
-  private canOpenInBrowser(mimeType: string): boolean {
-    const normalized = String(mimeType ?? '').toLowerCase();
-    return normalized.startsWith('image/') || normalized === 'application/pdf' || normalized.startsWith('text/');
   }
 
   private base64ToBlob(contentBase64: string, mimeType: string): Blob {
