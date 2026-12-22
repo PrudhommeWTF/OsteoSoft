@@ -21,6 +21,11 @@ name: Release
 # Le job « packages » joint a la release les paquets de l'extension Doctolib
 # (Chrome / Edge, Firefox et Safari) enregistres dans public/downloads/ au commit publie.
 #
+# Le job « image » publie l'image Docker du meme numero sur ghcr.io/prudhommewtf/osteosoft. Il passe
+# apres la release et a part : son echec ne bloque ni la release ni la mise a jour des installations.
+# Pour rattraper une image manquante : « Run workflow », avec le numero de version si ce n'est pas la
+# version courante de main. Une image deja publiee n'est jamais remplacee.
+#
 # Idempotent : si la release existe deja, elle n'est pas recreee, mais ses
 # paquets sont joints a nouveau et remplaces. Relancable a la main
 # (workflow_dispatch) si une publication a echoue.
@@ -32,18 +37,23 @@ on:
       - package.json
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      version:
+        description: "Image Docker manquante d'une version déjà publiée (ex. 0.4.1-rc.43). Vide : version courante."
+        required: false
 
 permissions:
   contents: write
 
-concurrency:
-  group: release
-  cancel-in-progress: false
-
+# Un verrou par job, et non pour tout le workflow : la construction d'une image (plusieurs minutes)
+# ne fait pas attendre la release suivante.
 jobs:
   release:
     name: Publication de la release
     runs-on: ubuntu-latest
+    concurrency:
+      group: release
+      cancel-in-progress: false
     outputs:
       version: ${{ steps.version.outputs.version }}
       tag: ${{ steps.version.outputs.tag }}
@@ -52,8 +62,11 @@ jobs:
 
       - name: Version de package.json
         id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
-          version="$(node -p "require('./package.json').version")"
+          version="${INPUT_VERSION#v}"
+          [ -n "$version" ] || version="$(node -p "require('./package.json').version")"
           if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'; then
             echo "Version invalide : $version" >&2
             exit 1
@@ -70,10 +83,15 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.version.outputs.tag }}
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
           if gh release view "$TAG" >/dev/null 2>&1; then
             echo "La release $TAG existe deja : rien a faire."
             echo "skip=true" >> "$GITHUB_OUTPUT"
+          elif [ -n "$INPUT_VERSION" ]; then
+            # Version saisie a la main : on rattrape son image, on ne cree jamais sa release.
+            echo "La release $TAG n'existe pas (ou n'a pas pu etre lue)." >&2
+            exit 1
           else
             echo "skip=false" >> "$GITHUB_OUTPUT"
           fi
@@ -120,6 +138,11 @@ jobs:
   packages:
     name: Paquets de l'extension Doctolib
     needs: release
+    # Pas pour une version saisie a la main : les paquets de main ne sont pas ceux de cette version.
+    if: ${{ !inputs.version }}
+    concurrency:
+      group: release-packages-${{ needs.release.outputs.tag }}
+      cancel-in-progress: false
     # Joint les paquets enregistres dans public/downloads/ (ceux que sert OsteoSoft), sans les reconstruire :
     # l'Xcode des machines GitHub ne lit pas le projet Safari. Le test extension-packages verifie que
     # les zips Chrome / Edge et Firefox correspondent aux sources ; l'app Safari se reconstruit sur un Mac
@@ -143,3 +166,68 @@ jobs:
           cat ./*.sha256
           gh release upload "$TAG" ./* --clobber
 
+  image:
+    name: Image Docker (ghcr.io)
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    # Une seule publication a la fois pour une meme version : pas de course entre « deja publiee ? » et l'envoi.
+    concurrency:
+      group: release-image-${{ needs.release.outputs.tag }}
+      cancel-in-progress: false
+    env:
+      IMAGE: ghcr.io/prudhommewtf/osteosoft
+      VERSION: ${{ needs.release.outputs.version }}
+    steps:
+      # Les scripts viennent du workflow, les sources du tag : une ancienne version peut etre
+      # anterieure a ces scripts.
+      - name: Scripts de publication
+        uses: actions/checkout@v4
+        with:
+          path: outils
+          persist-credentials: false
+
+      - name: Image deja publiee ?
+        id: registre
+        env:
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          published="$(node outils/.github/scripts/image-registry.mjs published "$VERSION")"
+          echo "published=$published" >> "$GITHUB_OUTPUT"
+          if [ "$published" = true ]; then echo "::notice::$IMAGE:$VERSION est déjà publiée : rien à faire."; fi
+
+      - name: Sources du tag publie
+        if: steps.registre.outputs.published == 'false'
+        uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ needs.release.outputs.tag }}
+          path: sources
+          persist-credentials: false
+
+      - name: Construction
+        if: steps.registre.outputs.published == 'false'
+        run: outils/.github/scripts/image-build.sh sources osteosoft:release
+
+      - name: Contenu, informations et demarrage
+        if: steps.registre.outputs.published == 'false'
+        run: outils/.github/scripts/image-test.sh osteosoft:release "$VERSION" "$(git -C sources rev-parse HEAD)"
+
+      # L'image eprouvee ci-dessus, simplement renommee : aucune reconstruction. Les etiquettes sont
+      # calculees ici, au dernier moment, pour tenir compte d'une version stable sortie entre-temps.
+      - name: Publication
+        if: steps.registre.outputs.published == 'false'
+        env:
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          tags="$(node outils/.github/scripts/image-registry.mjs tags "$VERSION")"
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
+          for tag in $tags; do
+            docker tag osteosoft:release "$IMAGE:$tag"
+            docker push "$IMAGE:$tag"
+          done
+          docker logout ghcr.io

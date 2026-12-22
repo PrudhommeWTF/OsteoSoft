@@ -2,7 +2,7 @@
 
 Ce document décrit les options d'installation d'OsteoSoft:
 - Installation locale Node.js
-- Installation avec Docker Compose
+- Installation avec Docker Compose (image publiée, ou image construite sur place)
 
 ## Prérequis
 
@@ -163,6 +163,8 @@ docker run -d --name osteosoft-demo -p 4299:4199 \
 docker exec -e OSTEOSOFT_DEMO=1 osteosoft-demo npm run seed:demo
 ```
 
+Avec l'image publiée (`linux/amd64`), sautez `docker build` et remplacez la dernière ligne de `docker run`, `osteosoft`, par `ghcr.io/prudhommewtf/osteosoft:0.4.1-rc.43` (le numéro voulu).
+
 Ouvrez ensuite http://localhost:4299/ et connectez-vous avec les identifiants affichés à la fin, notamment `admin` (super administrateur). Ils ne sont affichés qu'une fois.
 
 Pour supprimer la démo : `docker rm -f osteosoft-demo && docker volume rm osteosoft_demo`.
@@ -278,7 +280,40 @@ Le script demande la phrase de passe (elle ne s'affiche pas), montre un résumé
 Image **unique** : un seul conteneur, l'API Node servant à la fois le frontend
 Angular compilé et `/api` (aucun conteneur web séparé).
 
-### 1) Démarrage
+Deux méthodes, avec les mêmes réglages et le même volume de données :
+
+| Méthode | Fichier | Pour qui |
+|---|---|---|
+| **Image publiée** (rien à construire) | `docker-compose.ghcr.yml` | PC, serveur ou NAS à processeur Intel ou AMD (`linux/amd64`) |
+| **Image construite sur place** | `docker-compose.yml` | toute machine, y compris ARM (Raspberry Pi, Mac récent) |
+
+### 1) Démarrage avec l'image publiée
+
+Chaque version publiée depuis la 0.4.1-rc.43 a son image : `ghcr.io/prudhommewtf/osteosoft:<numéro>`, sans « v ». Les numéros sont sur la [page des versions](https://github.com/PrudhommeWTF/OsteoSoft/releases). L'image existe en **`linux/amd64` seulement** : sur ARM, construisez-la sur place (étape 1 bis).
+
+```bash
+mkdir osteosoft && cd osteosoft
+VERSION=0.4.1-rc.43   # le numéro voulu
+curl -fsSLO "https://raw.githubusercontent.com/PrudhommeWTF/OsteoSoft/v$VERSION/docker-compose.ghcr.yml"
+curl -fsSL "https://raw.githubusercontent.com/PrudhommeWTF/OsteoSoft/v$VERSION/.env.example" -o .env
+```
+
+Dans `.env`, renseignez `OSTEOSOFT_DATA_KEY` et `JWT_SECRET`, puis ajoutez ces deux lignes :
+
+```
+COMPOSE_FILE=docker-compose.ghcr.yml
+OSTEOSOFT_IMAGE_VERSION=0.4.1-rc.43
+```
+
+La première évite de répéter le nom du fichier : toutes les commandes `docker compose` de ce guide marchent alors telles quelles. Démarrez :
+
+```bash
+docker compose up -d
+```
+
+Indiquez toujours un **numéro précis**. L'étiquette `latest` désigne la dernière version stable, jamais une préversion ; avec elle, vous ne choisissez pas le moment où la version change.
+
+### 1 bis) Démarrage avec l'image construite sur place
 
 Depuis la racine du projet:
 
@@ -292,13 +327,34 @@ docker compose up -d --build
 - Application (frontend + API): http://localhost:4199/
 - Santé API: http://localhost:4199/api/config
 
-### 3) Arrêt
+### 3) Mise à jour
+
+1. **Faites une sauvegarde** : Paramètres → Sauvegardes, puis copiez le fichier hors de la machine. Au démarrage, une nouvelle version peut adapter la base de données : on ne revient pas en arrière en remettant l'ancien numéro, il faut restaurer la sauvegarde.
+2. Mettez à jour, **depuis le même dossier** :
+   - image publiée : changez `OSTEOSOFT_IMAGE_VERSION` dans `.env`, puis
+
+     ```bash
+     docker compose pull
+     docker compose up -d
+     ```
+
+   - image construite sur place :
+
+     ```bash
+     git pull
+     docker compose up -d --build
+     ```
+3. Vérifiez que vos patients et votre agenda sont là.
+
+**Passer de l'image construite à l'image publiée.** Une installation existante garde son volume, donc ses données. Faites une sauvegarde, puis `git pull` dans le dossier actuel, ajoutez à `.env` les deux lignes `COMPOSE_FILE` et `OSTEOSOFT_IMAGE_VERSION` ci-dessus, et lancez `docker compose up -d`. Gardez le même `.env` (donc la même clé) et le **même dossier** : Docker tire le nom du volume du nom du dossier, un autre dossier démarrerait sur une base vide. Choisissez une version au moins aussi récente que la vôtre. Si vous avez modifié `docker-compose.yml` (adresse, port, Traefik), reportez vos changements dans `docker-compose.ghcr.yml`. Pour revenir à la construction sur place, retirez la ligne `COMPOSE_FILE`.
+
+### 4) Arrêt
 
 ```
 docker compose down
 ```
 
-### 4) Arrêt avec suppression des données persistantes
+### 5) Arrêt avec suppression des données persistantes
 
 Attention: supprime la base SQLite et les données du volume Docker.
 
