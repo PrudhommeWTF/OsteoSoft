@@ -126,7 +126,7 @@ Le guide complet (variables d'environnement, clé de chiffrement, sauvegardes, d
 | Stable | `vX.Y.Z` | `v0.4.0` |
 | Préversion | `vX.Y.Z-rc.N` | `v0.4.1-rc.4` |
 
-Chaque [release](https://github.com/PrudhommeWTF/OsteoSoft/releases) est accompagnée de ses notes, des paquets de l'extension Doctolib et d'une image Docker du même numéro (sans le « v »). L'historique complet est dans [CHANGELOG.md](CHANGELOG.md).
+Chaque [release](https://github.com/PrudhommeWTF/OsteoSoft/releases) est accompagnée de ses notes, des paquets de l'extension Doctolib et, depuis la 0.4.1-rc.43, d'une image Docker du même numéro (sans le « v »). L'historique complet est dans [CHANGELOG.md](CHANGELOG.md).
 
 ## Développement
 
