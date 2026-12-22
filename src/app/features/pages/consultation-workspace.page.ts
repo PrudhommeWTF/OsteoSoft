@@ -46,6 +46,7 @@ import { ConsultationCanvasComponent } from '../consultation-canvas/consultation
 import { DatePickerComponent } from '../../shared/date-picker/date-picker.component';
 import { PatientEmailService } from '../../core/patient-email.service';
 import { patientInitials } from '../../core/patient-name';
+import { canOpenInBrowser } from '../../core/document-open';
 
 type ConsultationEditorSection = 'motifMainHtml' | 'testsHtml' | 'schemaHtml' | 'treatmentsHtml' | 'remarksHtml';
 type WorkspaceTab = 'consultation' | 'documents' | 'courriers' | 'paiement';
@@ -902,6 +903,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
   }
 
   async openDocument(doc: PatientDocumentSummary): Promise<void> {
+    if (!canOpenInBrowser(doc.mimeType)) return this.downloadDocument(doc);
     try {
       const detail = await this.api.getPatientDocument(doc.documentRef);
       const byteChars = atob(detail.contentBase64);

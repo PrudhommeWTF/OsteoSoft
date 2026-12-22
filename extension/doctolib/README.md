@@ -72,6 +72,8 @@ RDV → `POST /api/appointments` : `start_date` → `startsAt`, `status` → `'A
 - Permissions minimales : `pro.doctolib.fr` (contenu) + l'origine OsteoSoft
   (demandée à la configuration). Aucun accès large par défaut.
 - Le jeton est révocable à tout moment depuis OsteoSoft.
+- Un script de la page Doctolib ne peut ni lire le menu OsteoSoft (racine fantôme fermée : si la personne est
+  patiente du cabinet, lien de sa fiche), ni déclencher ses actions : seuls les clics réels de la personne sont acceptés.
 - ⚠️ L'accès automatisé à Doctolib peut contrevenir à ses CGU (risque de suspension
   de compte). L'action reste manuelle, un RDV à la fois.
 

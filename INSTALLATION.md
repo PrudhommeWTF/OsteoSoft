@@ -52,6 +52,7 @@ node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
   - `FORCE_HTTPS` et `TRUST_PROXY` actifs ;
   - `ALLOW_REMOTE_SETUP` ignoré : l'assistant de premier démarrage reste fermé à distance ;
   - `OSTEOSOFT_DATA_KEY` fournie par l'environnement, sinon refus de démarrer ; rien n'est écrit dans `.env`.
+    **Chaque client a sa propre clé**, générée à la création de son instance (`openssl rand -base64 32`) et jamais réutilisée pour un autre client : « Télécharger mon cabinet » remet cette clé à l'administrateur du client, qui pourrait sinon lire les données des autres.
   - l'interface masque la rubrique Mises à jour, la cloche de nouvelle version, l'assistant de premier démarrage et la saisie de la clé ; le serveur refuse les requêtes correspondantes ;
   - aucun compte `admin`/`admin` n'est créé : le cabinet est créé par le script décrit dans « Offre hébergée : création d'un cabinet ».
 
@@ -375,6 +376,8 @@ Après avoir configuré le reverse proxy, activer la détection du proxy dans `.
 TRUST_PROXY=true
 CLIENT_ORIGIN=https://osteosoft.example.com
 ```
+
+Le port de l'application (`4199` par défaut) doit alors être fermé à tout le monde sauf au reverse proxy (pare-feu, ou proxy sur la même machine). Sinon, en passant à côté du proxy, on peut se faire passer pour une autre adresse IP et contourner la limite d'essais de connexion par adresse. Le blocage du compte après 10 échecs, lui, tient toujours.
 
 ### Certificats TLS gratuits avec Let's Encrypt
 

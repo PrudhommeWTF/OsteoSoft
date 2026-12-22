@@ -489,15 +489,18 @@ export function createWebOsteoImport(db, {
       db.prepare('DELETE FROM invoices WHERE office_id = ?').run(officeId);
       db.prepare('DELETE FROM patient_payment_credits WHERE office_id = ?').run(officeId);
       db.prepare('DELETE FROM consultations WHERE office_id = ?').run(officeId);
-      // Une fiche qui porte aussi une séance, un rendez-vous ou une facture d'un autre cabinet est gardée :
-      // l'effacer échouait (clé étrangère) et aurait détruit les données de ce cabinet. Elle est retrouvée
-      // plus bas par son numéro WebOsteo et reçoit à nouveau les séances de ce cabinet.
+      // Une fiche qui porte aussi une séance, un rendez-vous, une facture, un document ou un avoir d'un autre
+      // cabinet est gardée : l'effacer échouait (clé étrangère) ou emportait en cascade les documents et avoirs
+      // de cet autre cabinet. Elle est retrouvée plus bas par son numéro WebOsteo et reçoit à nouveau les
+      // séances de ce cabinet ; ses documents WebOsteo ne sont pas doublés (document_ref unique).
       db.prepare(
         `DELETE FROM patients WHERE office_id = ? AND id NOT IN (
            SELECT patient_id FROM consultations WHERE office_id IS NOT ?
            UNION SELECT patient_id FROM appointments WHERE office_id IS NOT ?
-           UNION SELECT patient_id FROM invoices WHERE office_id IS NOT ?)`
-      ).run(officeId, officeId, officeId, officeId);
+           UNION SELECT patient_id FROM invoices WHERE office_id IS NOT ?
+           UNION SELECT patient_id FROM patient_documents WHERE office_id <> ?
+           UNION SELECT patient_id FROM patient_payment_credits WHERE office_id <> ?)`
+      ).run(officeId, officeId, officeId, officeId, officeId, officeId);
       db.prepare('DELETE FROM directory_contacts WHERE office_id = ?').run(officeId);
       // Les remises bancaires du cabinet sont aussi remplacées, sinon un second
       // import créerait des doublons (elles n'ont ni identifiant source ni upsert).
