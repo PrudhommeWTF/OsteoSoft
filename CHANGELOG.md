@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [0.4.1-rc.43](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.42...v0.4.1-rc.43) (2026-12-22)
+
+
+### Nouvelles fonctionnalités
+
+* **docker:** image publiée sur ghcr.io à chaque version ([dcf3b75](https://github.com/PrudhommeWTF/OsteoSoft/commit/dcf3b75e0231de58743de9cc6cb45f296ca69393))
+
 ### [0.4.1-rc.42](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.41...v0.4.1-rc.42) (2026-12-22)
 
 
