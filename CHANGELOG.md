@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [0.4.1-rc.42](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.41...v0.4.1-rc.42) (2026-12-22)
+
+
+### Nouvelles fonctionnalités
+
+* **audit:** le journal garde le nom de l'auteur après la suppression de son compte ([6afed58](https://github.com/PrudhommeWTF/OsteoSoft/commit/6afed58eddefd08e223c5f7bd87113efc865b9cb))
+
+
+### Corrections de bugs
+
+* **sécurité:** suites de la revue du 17/12 (documents, import « remplacer », extension Doctolib) ([da3cb61](https://github.com/PrudhommeWTF/OsteoSoft/commit/da3cb61101403ed486f51cd5c45309cc80381b97))
+
 ### [0.4.1-rc.41](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.40...v0.4.1-rc.41) (2026-12-21)
 
 
