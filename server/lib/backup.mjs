@@ -16,6 +16,7 @@
 
 import crypto from 'node:crypto';
 import { DEMO_MARKER_KEY } from './demo-instance.mjs';
+import { backfillAuditActorNames } from './audit.mjs';
 import { semverCmp } from './releases.mjs';
 import { getAppliedVersions } from './migrations.mjs';
 
@@ -763,7 +764,7 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex,
          FROM user_recovery_codes ORDER BY id ASC`
       ).all(),
       auditLogs: db.prepare(
-        `SELECT id, user_id, action, entity, entity_id, metadata, created_at, integrity_hash
+        `SELECT id, user_id, actor_name, action, entity, entity_id, metadata, created_at, integrity_hash
          FROM audit_logs
          ORDER BY id ASC`
       ).all(),
@@ -1016,8 +1017,8 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex,
          VALUES (?, ?, ?, ?, ?)`
       );
       const insertAuditLog = db.prepare(
-        `INSERT INTO audit_logs (id, user_id, action, entity, entity_id, metadata, created_at, integrity_hash)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO audit_logs (id, user_id, actor_name, action, entity, entity_id, metadata, created_at, integrity_hash)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
       );
 
       for (const row of Array.isArray(backup.accessProfiles) ? backup.accessProfiles : []) {
@@ -1451,6 +1452,7 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex,
         insertAuditLog.run(
           Number(row.id),
           row.user_id != null ? Number(row.user_id) : null,
+          typeof row.actor_name === 'string' ? row.actor_name : null,
           row.action,
           row.entity,
           row.entity_id ?? null,
@@ -1459,6 +1461,8 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex,
           row.integrity_hash ?? null
         );
       }
+      // Sauvegarde d'une version antérieure, sans auteur enregistré : repris des comptes restaurés.
+      backfillAuditActorNames(db);
 
       afterRestore?.();
     });
