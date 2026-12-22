@@ -93,11 +93,19 @@ L'application se met ensuite à jour depuis son propre écran *Paramètres → S
 
 ### Docker
 
-```bash
-git clone https://github.com/PrudhommeWTF/OsteoSoft.git
-cd OsteoSoft
-docker compose up -d --build
-```
+Deux méthodes, détaillées dans [INSTALLATION.md](INSTALLATION.md#option-b---installation-docker-compose) :
+
+- **Avec l'image publiée**, sans rien construire : `ghcr.io/prudhommewtf/osteosoft:0.4.1-rc.43` (mettez le numéro de version voulu), à lancer avec [`docker-compose.ghcr.yml`](docker-compose.ghcr.yml). Processeurs Intel et AMD (`linux/amd64`) seulement.
+- **En construisant l'image** sur la machine, y compris sur ARM (Raspberry Pi, Mac récent) :
+
+  ```bash
+  git clone https://github.com/PrudhommeWTF/OsteoSoft.git
+  cd OsteoSoft
+  cp .env.example .env   # renseigner OSTEOSOFT_DATA_KEY et JWT_SECRET
+  docker compose up -d --build
+  ```
+
+Avant chaque mise à jour, faites une sauvegarde (Paramètres → Sauvegardes). Une installation existante garde son volume de données.
 
 ### Premier démarrage
 
@@ -118,7 +126,7 @@ Le guide complet (variables d'environnement, clé de chiffrement, sauvegardes, d
 | Stable | `vX.Y.Z` | `v0.4.0` |
 | Préversion | `vX.Y.Z-rc.N` | `v0.4.1-rc.4` |
 
-Chaque [release](https://github.com/PrudhommeWTF/OsteoSoft/releases) est accompagnée de ses notes et des paquets de l'extension Doctolib. L'historique complet est dans [CHANGELOG.md](CHANGELOG.md).
+Chaque [release](https://github.com/PrudhommeWTF/OsteoSoft/releases) est accompagnée de ses notes, des paquets de l'extension Doctolib et d'une image Docker du même numéro (sans le « v »). L'historique complet est dans [CHANGELOG.md](CHANGELOG.md).
 
 ## Développement
 

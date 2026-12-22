@@ -8,3 +8,24 @@ tmp
 server/data
 npm-debug.log
 yarn-error.log
+
+# Rien de prive ni de sauvegarde dans l'image (controle : .github/scripts/image-content.sh).
+# server/test contient des sauvegardes de test, inutiles pour faire tourner l'application.
+server/test
+**/.env
+**/.env.*
+**/*.db
+**/*.db-*
+**/*.sqlite
+**/*.sqlite3
+**/*.sqlite-*
+**/*.osteobackup
+**/*.bak
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+**/id_rsa*
+**/id_ed25519*
+**/*.zip
+!public/downloads/osteosoft-doctolib-*.zip

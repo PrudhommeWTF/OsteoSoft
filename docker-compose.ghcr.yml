@@ -1,0 +1,27 @@
+# OsteoSoft — comme docker-compose.yml, mais avec l'image déjà construite et publiée (linux/amd64).
+# Dans .env : OSTEOSOFT_IMAGE_VERSION=0.4.1-rc.43 (le numéro voulu, sans « v »). Voir INSTALLATION.md.
+# Usage :  docker compose -f docker-compose.ghcr.yml up -d  →  http://localhost:4199
+#
+# Même service, même conteneur et même volume que docker-compose.yml : lancé depuis le même dossier,
+# il reprend les données d'une installation existante.
+services:
+  osteosoft:
+    image: ghcr.io/prudhommewtf/osteosoft:${OSTEOSOFT_IMAGE_VERSION:?indiquez la version dans .env, par exemple OSTEOSOFT_IMAGE_VERSION=0.4.1-rc.43}
+    container_name: osteosoft
+    env_file:
+      - .env
+    environment:
+      # Imposé ici : prime sur env_file, donc un .env resté en 'development'
+      # ne fait pas démarrer le conteneur avec les clés de dev publiques.
+      NODE_ENV: production
+      API_PORT: 4199
+      # Même origine → CORS peu sollicité ; adaptez au domaine public si besoin.
+      CLIENT_ORIGIN: http://localhost:4199
+    ports:
+      - "4199:4199"
+    volumes:
+      - osteosoft_data:/app/server/data
+    restart: unless-stopped
+
+volumes:
+  osteosoft_data:
