@@ -286,6 +286,10 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     this.editForm.controls.weightKg.valueChanges,
     { initialValue: this.editForm.controls.weightKg.value }
   );
+  private readonly billingValue = toSignal(
+    this.billingForm.valueChanges,
+    { initialValue: this.billingForm.value }
+  );
 
   // Computed
   readonly canCreateConsultation = computed(() => this.authService.hasPermission('create-consultation'));
@@ -371,9 +375,10 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
   });
 
   readonly billingTotalTtc = computed(() => {
-    const quantity = Math.max(0, Number(this.billingForm.controls.quantity.value) || 0);
-    const amountHt = Math.max(0, Number(this.billingForm.controls.amountHt.value) || 0);
-    const tvaRate = Math.max(0, Number(this.billingForm.controls.tvaRate.value) || 0);
+    const billing = this.billingValue();
+    const quantity = Math.max(0, Number(billing.quantity) || 0);
+    const amountHt = Math.max(0, Number(billing.amountHt) || 0);
+    const tvaRate = Math.max(0, Number(billing.tvaRate) || 0);
     const total = quantity * amountHt * (1 + tvaRate / 100);
     return Number.isFinite(total) ? Number(total.toFixed(2)) : 0;
   });

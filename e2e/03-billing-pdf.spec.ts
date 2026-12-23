@@ -32,8 +32,24 @@ test.describe.serial('Facturation et PDF', () => {
 
     // Montant de la prestation, puis generation (la consultation est sauvegardee
     // automatiquement pour obtenir un identifiant, cf. generateInvoice).
+    // Le total et le restant suivent chaque changement : c'est ce total qui est enregistre.
+    const total = page.locator('.cw-billing-total');
     await page.locator('input[formcontrolname="amountHt"]').fill('60');
+    await expect(total).toContainText('60,00');
+    await page.locator('input[formcontrolname="tvaRate"]').fill('20');
+    await expect(total).toContainText('72,00');
+    await page.locator('input[formcontrolname="tvaRate"]').fill('0');
+    await page.locator('input[formcontrolname="amountHt"]').fill('50');
+    await expect(total).toContainText('50,00');
+    await page.getByLabel('Moyen de paiement du règlement 1').selectOption({ index: 1 });
+    await page.getByLabel('Montant en euros du règlement 1').fill('50');
+    await expect(page.getByText('Soldé')).toBeVisible();
+
+    const invoiceRequest = page.waitForRequest((r) => r.method() === 'POST' && r.url().endsWith('/api/billing/invoices'));
     await page.getByRole('button', { name: 'Générer la facture acquittée' }).click();
+    const invoice = (await invoiceRequest).postDataJSON();
+    expect(invoice.amountCents).toBe(5000);
+    expect(invoice.status).toBe('payee');
 
     // La facture est generee : un numero est attribue et le PDF est disponible.
     await expect(page.getByText(/Facture n°/)).toBeVisible();
