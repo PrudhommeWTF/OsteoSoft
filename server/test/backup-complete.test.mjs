@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import JSZip from 'jszip';
 
-import { startTestServer, setupCleanInstance, createClient, downloadBackup, openTestDb, decryptField } from './helpers/harness.mjs';
+import { startTestServer, setupCleanInstance, createClient, downloadBackup, openTestDb, decryptField, hostedExclusion, ADMIN_USERNAME } from './helpers/harness.mjs';
 import { BACKUP_WHOLE_TABLES, computeBackupDataSha256 } from '../lib/backup.mjs';
 import { SEED_PATIENT, changeTemporaryPassword } from './helpers/backup-seed.mjs';
 import { legacyFixture } from './helpers/backup-tools.mjs';
@@ -77,11 +77,11 @@ describe('Sauvegarde complète', () => {
       db.close();
 
       // La numérotation continue : pas de doublon de numéro de facture après le déménagement.
-      const temp = restore.body.tempPasswords.find((entry) => entry.username === 'admin').tempPassword;
-      const login = await targetClient.login('admin', temp);
+      const temp = restore.body.tempPasswords.find((entry) => entry.username === ADMIN_USERNAME).tempPassword;
+      const login = await targetClient.login(ADMIN_USERNAME, temp);
       assert.equal(login.status, 200, login.raw);
       await changeTemporaryPassword(targetClient, temp, 'Nouv3au!MotDePasse');
-      assert.equal((await targetClient.login('admin', 'Nouv3au!MotDePasse')).status, 200);
+      assert.equal((await targetClient.login(ADMIN_USERNAME, 'Nouv3au!MotDePasse')).status, 200);
       const next = await targetClient.post('/api/billing/invoices', {
         patientId: patient.body.patient.id, invoiceNumber: 'X', amountCents: 5000, status: 'payee', issuedAt: '2026-06-12', currency: 'EUR',
         paymentMethod: 'Espèces', lineItems: [{ label: 'Séance', quantity: 1, unitAmountHtCents: 5000, vatRate: 0, displayOrder: 0 }],
@@ -183,7 +183,7 @@ describe('Taille des sauvegardes', () => {
     assert.equal(computeBackupDataSha256(data), manifest.dataSha256, 'les sauvegardes existantes gardent leur empreinte');
   });
 
-  test('sauvegarde au-delà de la limite : refus qui nomme le réglage, rien de modifié', async () => {
+  test('sauvegarde au-delà de la limite : refus qui nomme le réglage, rien de modifié', { skip: hostedExclusion('restauration-assistant-limite') }, async () => {
     const { info, zip } = legacyFixture();
     const server = await startTestServer({ dataKey: info.dataKey, env: { MAX_BACKUP_RESTORE_PAYLOAD_BYTES: '1000' } });
     try {

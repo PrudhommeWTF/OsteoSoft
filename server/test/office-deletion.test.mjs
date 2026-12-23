@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
-import { startTestServer, createClient, setupCleanInstance } from './helpers/harness.mjs';
+import { startTestServer, createClient, setupCleanInstance, ADMIN_USERNAME } from './helpers/harness.mjs';
 
 const count = (server, table) => {
   const db = new Database(server.dbPath, { readonly: true });
@@ -58,7 +58,7 @@ test('une base sans cabinet mais avec des dossiers n\'est jamais vidée au redé
     const setup = await createClient(second.baseUrl).post('/api/setup/office', { name: 'Cabinet recréé', adminPassword: 'Autre!Passw0rd2026' });
     assert.equal(setup.status, 403, setup.raw);
     const admin = createClient(second.baseUrl);
-    assert.equal((await admin.login('admin', 'Str0ng!Passw0rd')).status, 200, 'mot de passe d\'origine gardé');
+    assert.equal((await admin.login(ADMIN_USERNAME, 'Str0ng!Passw0rd')).status, 200, 'mot de passe d\'origine gardé');
     const office = await admin.post('/api/offices', { name: 'Cabinet recréé' });
     assert.ok([200, 201].includes(office.status), office.raw);
     assert.equal(count(second, 'patients'), 1, 'le patient est toujours là après la recréation du cabinet');

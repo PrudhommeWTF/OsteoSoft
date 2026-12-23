@@ -5,9 +5,11 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import Database from 'better-sqlite3';
-import { startTestServer, createClient, setupCleanInstance, createOffice, createUser, downloadBackup } from './helpers/harness.mjs';
-import { dumpDatabase, assertDatabaseUnchanged } from './helpers/backup-tools.mjs';
+import { startTestServer, createClient, setupCleanInstance, createOffice, createUser, downloadBackup, TEST_HOSTED } from './helpers/harness.mjs';
+import { dumpDatabase, assertDatabaseUnchanged, runImport } from './helpers/backup-tools.mjs';
 
 test('sauvegarde partielle (un cabinet) : refusée en restauration globale, acceptée sur une installation vide', async () => {
   const server = await startTestServer();
@@ -41,8 +43,16 @@ test('sauvegarde partielle (un cabinet) : refusée en restauration globale, acce
     // Sur une installation neuve et vide, rien ne peut être effacé : elle est acceptée.
     const archive = await officeAdmin.getBinary('/api/data-management/backup');
     assert.equal(archive.status, 200);
-    const accepted = await createClient(blank.baseUrl).post('/api/setup/restore', { archiveBase64: archive.buffer.toString('base64') });
-    assert.equal(accepted.status, 200, accepted.raw);
+    if (TEST_HOSTED) {
+      // Offre hébergée : pas d'assistant, l'hébergeur restaure avec import-backup.mjs.
+      const file = join(blank.dir, 'cabinet.zip');
+      writeFileSync(file, archive.buffer);
+      const run = runImport(blank, file, 'RESTAURER\n');
+      assert.equal(run.status, 0, run.stderr);
+    } else {
+      const accepted = await createClient(blank.baseUrl).post('/api/setup/restore', { archiveBase64: archive.buffer.toString('base64') });
+      assert.equal(accepted.status, 200, accepted.raw);
+    }
   } finally {
     await server.stop();
     await blank.stop();

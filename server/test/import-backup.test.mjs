@@ -2,27 +2,15 @@
 
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { startTestServer, setupCleanInstance, createClient, DEFAULT_ADMIN_PASSWORD } from './helpers/harness.mjs';
+import { startTestServer, setupCleanInstance, createClient, ADMIN_USERNAME, DEFAULT_ADMIN_PASSWORD } from './helpers/harness.mjs';
 import { seedBackupData, SEED_PATIENT } from './helpers/backup-seed.mjs';
 import { totp } from './helpers/mfa.mjs';
-import { dumpDatabase, assertDatabaseUnchanged, plainBackupData } from './helpers/backup-tools.mjs';
+import { dumpDatabase, assertDatabaseUnchanged, plainBackupData, runImport } from './helpers/backup-tools.mjs';
 
-const SCRIPT = join(import.meta.dirname, '..', 'scripts', 'import-backup.mjs');
 const PASSPHRASE = 'phrase-de-passe-hebergement';
-
-/** Lance le script dans le dossier et avec la clé du serveur, comme dans le conteneur. */
-export function runImport(server, file, input) {
-  return spawnSync(process.execPath, [SCRIPT, '--fichier', file], {
-    cwd: server.dir,
-    encoding: 'utf8',
-    input,
-    env: { ...process.env, NODE_ENV: 'development', OSTEOSOFT_DATA_KEY: server.dataKey, OSTEOSOFT_DEPLOYMENT: 'hosted' }
-  });
-}
 
 describe('import-backup.mjs', () => {
   let source;
@@ -52,9 +40,9 @@ describe('import-backup.mjs', () => {
       const plain = plainBackupData({ patients: dumpDatabase(target).patients }, target.dataKey);
       assert.ok(plain.patients.some((row) => row.cipher_full_name.includes(SEED_PATIENT.lastName)));
 
-      const temporary = run.stdout.match(/^ {2}admin : (\S+)$/m)?.[1] ?? '';
+      const temporary = run.stdout.match(new RegExp(`^ {2}${ADMIN_USERNAME} : (\\S+)$`, 'm'))?.[1] ?? '';
       const client = createClient(target.baseUrl);
-      const step1 = await client.login('admin', temporary);
+      const step1 = await client.login(ADMIN_USERNAME, temporary);
       assert.equal(step1.body?.mfaRequired, true, step1.raw);
       const step2 = await client.post('/api/auth/mfa/verify', { pendingToken: step1.body.pendingToken, method: 'totp', code: totp(seed.totpSecret, 1) });
       assert.equal(step2.status, 200, step2.raw);

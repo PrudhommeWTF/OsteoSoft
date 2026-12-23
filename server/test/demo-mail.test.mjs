@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { join } from 'node:path';
-import { startTestServer, createClient, openTestDb } from './helpers/harness.mjs';
+import { startTestServer, createClient, openTestDb, prepareDemoInstance } from './helpers/harness.mjs';
 import { createFakeSmtp } from './helpers/fake-smtp.mjs';
 
 const SCRIPTS = join(import.meta.dirname, '..', 'scripts');
@@ -17,8 +17,9 @@ test('démo : aucun e-mail ne part, l\'envoi est simulé et journalisé', async 
   const port = await fake.listen();
   const server = await startTestServer({ env: { OSTEOSOFT_SMTP_ALLOW_INSECURE: '1' } });
   try {
+    await prepareDemoInstance(server);
     const run = await promisify(execFile)(process.execPath, [join(SCRIPTS, 'seed-demo.mjs'), '--patients', '10'], {
-      cwd: server.dir, encoding: 'utf8', env: { ...process.env, NODE_ENV: 'development', OSTEOSOFT_DATA_KEY: server.dataKey, OSTEOSOFT_DEMO: '1' }
+      cwd: server.dir, encoding: 'utf8', env: { ...process.env, NODE_ENV: 'development', OSTEOSOFT_DATA_KEY: server.dataKey, OSTEOSOFT_DEMO: '1', ...server.modeEnv }
     });
     const [[username, password]] = accounts(run.stdout);
     const admin = createClient(server.baseUrl);

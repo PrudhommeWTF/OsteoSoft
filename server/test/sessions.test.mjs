@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import Database from 'better-sqlite3';
 import jwt from 'jsonwebtoken';
-import { startTestServer, setupCleanInstance, createClient, createUser, DEFAULT_ADMIN_PASSWORD } from './helpers/harness.mjs';
+import { startTestServer, setupCleanInstance, createClient, createUser, ADMIN_USERNAME, DEFAULT_ADMIN_PASSWORD } from './helpers/harness.mjs';
 
 const PASSWORD = 'Aut1e!MotDePasse';
 
@@ -26,7 +26,7 @@ test('déconnexion, autres sessions, mot de passe changé, compte désactivé ou
 
     // Déconnexion : le cookie copié avant ne sert plus.
     const a = createClient(server.baseUrl);
-    assert.equal((await a.login('admin', DEFAULT_ADMIN_PASSWORD)).status, 200);
+    assert.equal((await a.login(ADMIN_USERNAME, DEFAULT_ADMIN_PASSWORD)).status, 200);
     const stolen = new Map(a.cookies);
     assert.equal(await meWith(server.baseUrl, stolen), 200);
     assert.equal((await a.post('/api/auth/logout', {})).status, 204);
@@ -34,7 +34,7 @@ test('déconnexion, autres sessions, mot de passe changé, compte désactivé ou
 
     // « Déconnecter mes autres sessions » : seule la session en cours reste ouverte.
     const other = createClient(server.baseUrl);
-    await other.login('admin', DEFAULT_ADMIN_PASSWORD);
+    await other.login(ADMIN_USERNAME, DEFAULT_ADMIN_PASSWORD);
     const revoked = await admin.post('/api/auth/sessions/revoke-others', {});
     assert.equal(revoked.status, 200);
     assert.ok(revoked.body.revoked >= 1);

@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { startTestServer, setupCleanInstance, createClient, openTestDb, DEFAULT_ADMIN_PASSWORD } from './helpers/harness.mjs';
+import { startTestServer, setupCleanInstance, createClient, openTestDb, hostedExclusion, DEFAULT_ADMIN_PASSWORD } from './helpers/harness.mjs';
 import { seedBackupData, SEED_PATIENT } from './helpers/backup-seed.mjs';
 import { dumpDatabase, plainBackupData } from './helpers/backup-tools.mjs';
 
@@ -12,7 +12,7 @@ const OTHER_PASSWORD = 'Aut1e!MotDePasse';
 
 test('Télécharger mon cabinet : administrateur, mot de passe, journal d\'audit, puis restauration chez soi', async () => {
   const hosted = await startTestServer({ env: { OSTEOSOFT_DEPLOYMENT: 'hosted' } });
-  const home = await startTestServer(); // installation chez soi, autre clé
+  const home = await startTestServer({ env: { OSTEOSOFT_DEPLOYMENT: 'selfhosted' } }); // installation chez soi, autre clé
   try {
     const { client } = await setupCleanInstance(hosted.baseUrl);
     await seedBackupData(client, DEFAULT_ADMIN_PASSWORD);
@@ -58,7 +58,7 @@ test('Télécharger mon cabinet : administrateur, mot de passe, journal d\'audit
   }
 });
 
-test('Télécharger mon cabinet : réservé à l\'offre hébergée', async () => {
+test('Télécharger mon cabinet : réservé à l\'offre hébergée', { skip: hostedExclusion('telechargement-chez-soi') }, async () => {
   const server = await startTestServer();
   try {
     const { client } = await setupCleanInstance(server.baseUrl);

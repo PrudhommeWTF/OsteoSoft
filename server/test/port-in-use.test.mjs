@@ -10,6 +10,7 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { randomBytes } from 'node:crypto';
+import { deploymentEnv } from './helpers/deployment.mjs';
 
 const SERVER_ENTRY = join(import.meta.dirname, '..', 'index.mjs');
 
@@ -27,7 +28,8 @@ test('port déjà utilisé : arrêt avec un message clair et le code 1, jamais �
         NODE_ENV: 'development',
         OSTEOSOFT_DATA_KEY: randomBytes(32).toString('base64'),
         JWT_SECRET: randomBytes(48).toString('base64'),
-        API_PORT: String(port)
+        API_PORT: String(port),
+        ...deploymentEnv('https://cabinet-test.example.fr')
       }
     });
     let output = '';

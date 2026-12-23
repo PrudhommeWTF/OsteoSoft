@@ -1,7 +1,7 @@
 import { test, expect, request as playwrightRequest } from '@playwright/test';
 import * as OTPAuth from 'otpauth';
 
-import { ADMIN_PASSWORD } from './helpers/app';
+import { ADMIN_PASSWORD, skipWhenHosted } from './helpers/app';
 import { startInstance } from './helpers/instance';
 
 // Parcours 10 : une installation neuve reprend la sauvegarde chiffrée d'une autre installation
@@ -13,6 +13,7 @@ const totp = (secret: string, steps = 0) =>
   new OTPAuth.TOTP({ secret: OTPAuth.Secret.fromBase32(secret) }).generate({ timestamp: Date.now() + steps * 30_000 });
 
 test('nouvelle instance → restauration d\'une sauvegarde chiffrée → connexion', async ({ page }) => {
+  skipWhenHosted('navigateur-assistant-restauration');
   const source = await startInstance();
   const target = await startInstance();
   try {

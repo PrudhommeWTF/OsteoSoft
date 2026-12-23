@@ -4,7 +4,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { startTestServer, createClient, openTestDb, decryptField } from './helpers/harness.mjs';
+import { startTestServer, setupFilledDemo, openTestDb, decryptField } from './helpers/harness.mjs';
 import { seedBackupData } from './helpers/backup-seed.mjs';
 import { openArchive } from './helpers/backup-tools.mjs';
 import { BACKUP_CIPHER_FIELDS } from '../lib/backup-rekey.mjs';
@@ -29,10 +29,8 @@ describe('sauvegarde : toutes les données chiffrées sont déclarées pour le r
 
   before(async () => {
     server = await startTestServer();
-    const client = createClient(server.baseUrl);
-    assert.equal((await client.post('/api/setup/demo', {})).status, 201);
-    assert.equal((await client.login('admin', 'admin')).status, 200);
-    await seedBackupData(client, 'admin');
+    const { client, password } = await setupFilledDemo(server.baseUrl);
+    await seedBackupData(client, password);
     const response = await client.postBinary('/api/data-management/backup/encrypted', { passphrase: PASSPHRASE });
     assert.equal(response.status, 200);
     ({ data } = await openArchive(response.buffer, PASSPHRASE));

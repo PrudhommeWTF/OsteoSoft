@@ -1,10 +1,10 @@
 import { test, expect, type Page } from '@playwright/test';
 import { spawnSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 
-import { ADMIN_PASSWORD } from './helpers/app';
-import { REPO_ROOT, startInstance } from './helpers/instance';
+import { DEMO_ADMIN_USERNAME, TEST_HOSTED } from '../server/test/helpers/deployment.mjs';
+import { ADMIN_PASSWORD, ADMIN_USERNAME } from './helpers/app';
+import { REPO_ROOT, createOffice, startInstance } from './helpers/instance';
 
 // Parcours 11 : le bandeau « Instance de démonstration » est affiché sur une démo, à chaque écran,
 // connexion comprise, sans bouton pour le fermer ; il est absent d'une instance normale.
@@ -20,23 +20,25 @@ async function login(page: Page, baseUrl: string, username: string, password: st
 }
 
 test('démo générée : bandeau permanent, sur la connexion et dans l\'application', async ({ page }) => {
-  const dataKey = randomBytes(32).toString('base64');
-  const instance = await startInstance({ OSTEOSOFT_DATA_KEY: dataKey });
+  const instance = await startInstance();
   try {
+    // Mode hébergé : seule une instance créée avec --demo accepte le générateur.
+    if (TEST_HOSTED) await createOffice(instance, 'Cabinet Démo', { demo: true });
     const seed = spawnSync(process.execPath, [join(REPO_ROOT, 'server', 'scripts', 'seed-demo.mjs'), '--patients', '10'], {
       cwd: instance.dir,
       encoding: 'utf8',
-      env: { ...process.env, NODE_ENV: 'development', OSTEOSOFT_DATA_KEY: dataKey, OSTEOSOFT_DEMO: '1' }
+      env: { ...instance.env, OSTEOSOFT_DEMO: '1' }
     });
     expect(seed.status, seed.stderr).toBe(0);
-    const password = seed.stdout.match(/identifiant : admin\n\s+mot de passe : (\S+)/)?.[1] ?? '';
+    const [, username, password] = seed.stdout.match(/identifiant : (\S+)\n\s+mot de passe : (\S+)/) ?? [];
+    expect(username).toBe(DEMO_ADMIN_USERNAME);
 
     await page.goto(`${instance.baseUrl}/login`);
     const banner = page.getByTestId('demo-banner');
     await expect(banner).toHaveText(BANNER);
     await expect(banner.getByRole('button')).toHaveCount(0);
 
-    await login(page, instance.baseUrl, 'admin', password);
+    await login(page, instance.baseUrl, username, password);
     await expect(banner).toBeVisible();
     await page.goto(`${instance.baseUrl}/patients`);
     await expect(banner).toBeVisible();
@@ -53,13 +55,12 @@ test('démo générée : bandeau permanent, sur la connexion et dans l\'applicat
 test('instance normale : aucun bandeau', async ({ page }) => {
   const instance = await startInstance();
   try {
-    const setup = await page.request.post(`${instance.baseUrl}/api/setup/office`, { data: { name: 'Cabinet réel', adminPassword: ADMIN_PASSWORD } });
-    expect(setup.status()).toBe(201);
+    await createOffice(instance, 'Cabinet réel');
     await page.goto(`${instance.baseUrl}/login`);
     await expect(page.locator('#username')).toBeVisible();
     await page.waitForLoadState('networkidle');
     await expect(page.getByTestId('demo-banner')).toHaveCount(0);
-    await login(page, instance.baseUrl, 'admin', ADMIN_PASSWORD);
+    await login(page, instance.baseUrl, ADMIN_USERNAME, ADMIN_PASSWORD);
     await expect(page.getByText('Instance de démonstration')).toHaveCount(0);
   } finally {
     instance.stop();

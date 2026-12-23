@@ -9,6 +9,7 @@ import {
   setupCleanInstance,
   openTestDb,
   decryptField,
+  ADMIN_USERNAME,
   DEFAULT_ADMIN_PASSWORD
 } from './helpers/harness.mjs';
 
@@ -34,7 +35,7 @@ describe('Authentification et protection CSRF', () => {
 
   test('le login admin réussit et pose les cookies session et CSRF', async () => {
     const c = createClient(server.baseUrl);
-    const r = await c.login('admin', DEFAULT_ADMIN_PASSWORD);
+    const r = await c.login(ADMIN_USERNAME, DEFAULT_ADMIN_PASSWORD);
     assert.equal(r.status, 200);
     assert.ok(c.cookies.has('os_session'), 'cookie de session attendu');
     assert.ok(c.cookies.has('os_csrf'), 'cookie CSRF attendu');
@@ -42,13 +43,13 @@ describe('Authentification et protection CSRF', () => {
 
   test('le mauvais mot de passe est refusé', async () => {
     const c = createClient(server.baseUrl);
-    const r = await c.login('admin', 'mauvais-mot-de-passe');
+    const r = await c.login(ADMIN_USERNAME, 'mauvais-mot-de-passe');
     assert.equal(r.status, 401);
   });
 
   test('une écriture sans jeton CSRF valide est rejetée (403)', async () => {
     const c = createClient(server.baseUrl);
-    await c.login('admin', DEFAULT_ADMIN_PASSWORD);
+    await c.login(ADMIN_USERNAME, DEFAULT_ADMIN_PASSWORD);
     // en-tête CSRF explicitement vide : ne correspond pas au cookie os_csrf
     const r = await c.request('POST', '/api/patients', {
       body: { sex: 'Homme', lastName: 'Csrf', firstName: 'Test', consentSigned: true },

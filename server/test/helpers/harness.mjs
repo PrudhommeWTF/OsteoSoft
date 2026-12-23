@@ -6,19 +6,28 @@
 // avec un cwd temporaire : la base est créée dans ce dossier jetable, supprimé
 // à l'arrêt. Aucune modification du code applicatif n'est nécessaire.
 
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'node:net';
+import { promisify } from 'node:util';
 import { randomBytes, createDecipheriv } from 'node:crypto';
 import Database from 'better-sqlite3';
 import JSZip from 'jszip';
 
+import { HOSTED_ADMIN, assertDeployment, deploymentEnv } from './deployment.mjs';
+import { changeTemporaryPassword } from './temporary-password.mjs';
+
+export { ADMIN_USERNAME, DEMO_ADMIN_USERNAME, TEST_HOSTED, HOSTED_ADMIN, hostedExclusion } from './deployment.mjs';
+
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(HERE, '..', '..', '..');
 const SERVER_ENTRY = join(REPO_ROOT, 'server', 'index.mjs');
+
+/** Serveurs démarrés par ce processus : dossier et environnement, pour y lancer provision-office.mjs. */
+const servers = new Map();
 
 function getFreePort() {
   return new Promise((res, rej) => {
@@ -44,16 +53,19 @@ export async function startTestServer(options = {}) {
   // pris entre-temps. Le serveur s'arrête alors (code 1) ; on recommence sur un autre port.
   let port = 0;
   let proc;
+  let env;
   let logs = '';
   for (let attempt = 1; ; attempt += 1) {
     port = await getFreePort();
-    const env = {
+    env = {
       ...process.env,
       NODE_ENV: 'development',
       OSTEOSOFT_DATA_KEY: dataKey,
       JWT_SECRET: jwtSecret,
       API_PORT: String(port),
       ALLOW_REMOTE_SETUP: 'false',
+      // Mode de la suite (OSTEOSOFT_TEST_DEPLOYMENT), sauf si le test impose le sien.
+      ...('OSTEOSOFT_DEPLOYMENT' in (options.env ?? {}) ? {} : deploymentEnv('https://cabinet-test.example.fr')),
       // Surcharges d'environnement pour un test (ex. NODE_ENV=production, FORCE_HTTPS).
       ...(options.env ?? {})
     };
@@ -81,10 +93,18 @@ export async function startTestServer(options = {}) {
     if (started) break;
   }
 
+  const baseUrl = `http://127.0.0.1:${port}`;
+  const hosted = env.OSTEOSOFT_DEPLOYMENT === 'hosted';
+  servers.set(baseUrl, { dir, env, hosted });
+  await assertDeployment(baseUrl, hosted ? 'hosted' : 'selfhosted');
+
   return {
-    baseUrl: `http://127.0.0.1:${port}`,
+    baseUrl,
     dir,
     dataKey,
+    // À ajouter à l'environnement d'un script lancé par un test : sans le mode du serveur, il
+    // travaillerait en mode classique sur la base d'une instance hébergée.
+    modeEnv: hosted ? { OSTEOSOFT_DEPLOYMENT: 'hosted', OSTEOSOFT_PUBLIC_URL: env.OSTEOSOFT_PUBLIC_URL ?? '' } : {},
     dbPath: join(dir, 'server', 'data', 'osteo.db'),
     // Journal du serveur depuis son démarrage (sortie standard et erreurs).
     logs: () => logs,
@@ -167,12 +187,18 @@ export function createClient(baseUrl) {
 
 export const DEFAULT_ADMIN_PASSWORD = 'Str0ng!Passw0rd';
 
-// Amorce une instance propre (un cabinet, un admin) et renvoie un client admin authentifié.
+// Amorce une instance propre (un cabinet, un administrateur) et renvoie un client administrateur
+// authentifié. Mode classique : assistant d'installation, compte « admin ». Mode hébergé : le vrai
+// chemin de l'hébergeur (provision-office.mjs), puis le mot de passe temporaire est changé.
 export async function setupCleanInstance(baseUrl, opts = {}) {
   const officeName = opts.officeName ?? 'Cabinet Test';
   const adminPassword = opts.adminPassword ?? DEFAULT_ADMIN_PASSWORD;
-  const client = createClient(baseUrl);
+  const server = servers.get(baseUrl);
+  if (server?.hosted) {
+    return setupHostedOffice({ baseUrl, dir: server.dir, env: server.env, officeName, adminPassword, demo: opts.demo });
+  }
 
+  const client = createClient(baseUrl);
   const setup = await client.post('/api/setup/office', { name: officeName, adminPassword });
   if (setup.status !== 200 && setup.status !== 201) {
     throw new Error(`setup/office a échoué (${setup.status}): ${setup.raw?.slice(0, 300)}`);
@@ -181,7 +207,58 @@ export async function setupCleanInstance(baseUrl, opts = {}) {
   if (login.status !== 200) {
     throw new Error(`login admin a échoué (${login.status}): ${login.raw?.slice(0, 300)}`);
   }
-  return { client, officeId: setup.body?.officeId ?? null, adminPassword };
+  return { client, officeId: setup.body?.officeId ?? null, adminPassword, adminUsername: 'admin' };
+}
+
+// À appeler avant seed-demo.mjs sur une base vide. Mode classique : rien à faire. Mode hébergé : seule
+// une instance créée par provision-office.mjs --demo accepte le générateur.
+export async function prepareDemoInstance(server) {
+  const { dir, env, hosted } = servers.get(server.baseUrl);
+  if (hosted) await provisionOffice({ dir, env, officeName: 'Cabinet Démo', demo: true });
+}
+
+// Cabinet de démonstration rempli, avec son administrateur connecté. Mode classique : démonstration de
+// l'assistant. Mode hébergé : provision-office.mjs --demo, puis le générateur seed-demo.mjs.
+export async function setupFilledDemo(baseUrl) {
+  const { dir, env, hosted } = servers.get(baseUrl);
+  if (hosted) {
+    const { client, adminPassword } = await setupCleanInstance(baseUrl, { demo: true });
+    await promisify(execFile)(process.execPath, [join(REPO_ROOT, 'server', 'scripts', 'seed-demo.mjs'), '--patients', '12'], { cwd: dir, env: { ...env, OSTEOSOFT_DEMO: '1' } });
+    return { client, password: adminPassword };
+  }
+  const client = createClient(baseUrl);
+  const demo = await client.post('/api/setup/demo', {});
+  if (demo.status !== 201) throw new Error(`setup/demo a échoué (${demo.status}): ${demo.raw?.slice(0, 200)}`);
+  const login = await client.login('admin', 'admin');
+  if (login.status !== 200) throw new Error(`login admin a échoué (${login.status}): ${login.raw?.slice(0, 200)}`);
+  return { client, password: 'admin' };
+}
+
+/**
+ * Crée le cabinet comme l'hébergeur : provision-office.mjs, dans le dossier et avec l'environnement
+ * du serveur. Renvoie l'identifiant et le mot de passe temporaire affiché par le script.
+ * @param {{ dir: string, env: NodeJS.ProcessEnv, officeName: string, demo?: boolean }} options
+ */
+export async function provisionOffice({ dir, env, officeName, demo = false }) {
+  const { stdout } = await promisify(execFile)(process.execPath, [
+    join(REPO_ROOT, 'server', 'scripts', 'provision-office.mjs'), '--cabinet', officeName, '--prenom', HOSTED_ADMIN.firstName, '--nom', HOSTED_ADMIN.lastName,
+    '--email', HOSTED_ADMIN.email, ...(demo ? ['--demo'] : [])
+  ], { cwd: dir, env });
+  const temporaryPassword = stdout.match(/Mot de passe temporaire \(affiché une seule fois\) : (\S+)/)?.[1];
+  if (!temporaryPassword) throw new Error('provision-office.mjs n\'a pas affiché de mot de passe temporaire.');
+  return { username: HOSTED_ADMIN.email, temporaryPassword };
+}
+
+// Crée le cabinet d'une instance hébergée comme l'hébergeur, change le mot de passe temporaire et laisse
+// l'administrateur nommé connecté. Aussi utilisé par les tests navigateur (e2e/).
+export async function setupHostedOffice({ baseUrl, dir, env, officeName = 'Cabinet Test', adminPassword = DEFAULT_ADMIN_PASSWORD, demo = false }) {
+  const { username, temporaryPassword } = await provisionOffice({ dir, env, officeName, demo });
+  const client = createClient(baseUrl);
+  const first = await client.login(username, temporaryPassword);
+  if (first.status !== 200) throw new Error(`première connexion refusée (${first.status}): ${first.raw?.slice(0, 300)}`);
+  await changeTemporaryPassword(client, temporaryPassword, adminPassword);
+  const { offices } = (await client.get('/api/offices')).body;
+  return { client, officeId: offices[0].id, adminPassword, adminUsername: username };
 }
 
 // Crée un cabinet (nécessite un client admin super-admin) et renvoie son id.

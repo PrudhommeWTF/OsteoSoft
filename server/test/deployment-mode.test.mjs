@@ -9,7 +9,7 @@ import Database from 'better-sqlite3';
 import { join, resolve } from 'node:path';
 import { loadServerConfig } from '../lib/config.mjs';
 import { randomBytes } from 'node:crypto';
-import { startTestServer, setupCleanInstance, downloadBackup, createClient, DEFAULT_ADMIN_PASSWORD } from './helpers/harness.mjs';
+import { startTestServer, setupCleanInstance, downloadBackup, openTestDb, createClient, hostedExclusion, HOSTED_ADMIN, DEFAULT_ADMIN_PASSWORD } from './helpers/harness.mjs';
 
 describe('OSTEOSOFT_DEPLOYMENT', () => {
   test('absent ou vide : selfhosted', () => {
@@ -36,7 +36,7 @@ describe('OSTEOSOFT_DEPLOYMENT', () => {
     );
   });
 
-  test('le serveur journalise le mode actif au démarrage', async () => {
+  test('le serveur journalise le mode actif au démarrage', { skip: hostedExclusion('mode-defaut-journal') }, async () => {
     const server = await startTestServer();
     try {
       assert.match(server.logs(), /Mode de déploiement : selfhosted/);
@@ -94,7 +94,14 @@ describe('mode hosted : réglages d exploitation imposés', () => {
       const csp = (await fetch(`${server.baseUrl}/api/health`)).headers.get('content-security-policy') ?? '';
       assert.match(csp, /upgrade-insecure-requests/);
 
-      const { client } = await setupCleanInstance(server.baseUrl);
+      const { client, adminUsername } = await setupCleanInstance(server.baseUrl);
+      const login = await fetch(`${server.baseUrl}/api/auth/login`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ username: adminUsername, password: DEFAULT_ADMIN_PASSWORD })
+      });
+      assert.equal(login.status, 200);
+      for (const cookie of login.headers.getSetCookie()) assert.match(cookie, /;\s*Secure/i, 'cookies réservés au HTTPS');
+      assert.match(login.headers.getSetCookie().join(), /os_session=/);
+
       const update = await client.get('/api/system/update');
       assert.equal(update.status, 200, JSON.stringify(update.body));
       assert.equal(update.body.checkEnabled, false);
@@ -178,7 +185,7 @@ describe('mode de déploiement exposé à l interface', () => {
     });
   }
 
-  test('/api/config sans réglage : selfhosted', async () => {
+  test('/api/config sans réglage : selfhosted', { skip: hostedExclusion('mode-defaut-config') }, async () => {
     const server = await startTestServer();
     try {
       assert.equal((await (await fetch(`${server.baseUrl}/api/config`)).json()).deployment, 'selfhosted');
@@ -214,7 +221,29 @@ describe('mode hosted : mises à jour et clé refusées par le serveur', () => {
     }
   });
 
-  test('selfhosted : rien ne change (assistant proposé, canal et suivi accessibles)', async () => {
+  test('hosted : création du cabinet par l assistant refusée, même depuis la machine ; provision-office reste le seul chemin', async () => {
+    const server = await startTestServer({ env: { OSTEOSOFT_DEPLOYMENT: 'hosted' } });
+    const counts = () => {
+      const db = openTestDb(server);
+      try { return db.prepare('SELECT (SELECT COUNT(*) FROM offices) AS offices, (SELECT COUNT(*) FROM users) AS users').get(); } finally { db.close(); }
+    };
+    try {
+      // Base vide et requête locale : le seul cas qui passait avant.
+      const refused = await createClient(server.baseUrl).post('/api/setup/office', { name: 'Cabinet', adminPassword: DEFAULT_ADMIN_PASSWORD });
+      assert.equal(refused.status, 403, refused.raw);
+      assert.match(refused.body.message, /gérée par l'hébergeur/);
+      assert.deepEqual({ ...counts() }, { offices: 0, users: 0 }, 'ni cabinet ni compte « admin »');
+
+      const { client, adminUsername } = await setupCleanInstance(server.baseUrl);
+      assert.equal(adminUsername, HOSTED_ADMIN.email);
+      assert.equal((await client.get('/api/patients')).status, 200);
+      assert.deepEqual({ ...counts() }, { offices: 1, users: 1 });
+    } finally {
+      await server.stop();
+    }
+  });
+
+  test('selfhosted : rien ne change (assistant proposé, canal et suivi accessibles)', { skip: hostedExclusion('mode-defaut-assistant') }, async () => {
     const server = await startTestServer();
     try {
       assert.deepEqual(await (await fetch(`${server.baseUrl}/api/setup/status`)).json(), { requiresSetup: true, hasEncryptionKey: true });
@@ -246,7 +275,7 @@ describe('compte admin/admin', () => {
     }
   });
 
-  test('selfhosted : toujours créé avant l installation, comme aujourd hui', async () => {
+  test('selfhosted : toujours créé avant l installation, comme aujourd hui', { skip: hostedExclusion('mode-defaut-compte-admin') }, async () => {
     const server = await startTestServer();
     try {
       assert.equal(adminCount(server.dir), 1);

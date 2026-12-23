@@ -1,14 +1,23 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
+
+import { ADMIN_USERNAME, hostedExclusion } from '../../server/test/helpers/deployment.mjs';
 
 // Constantes et helpers reutilisables par les scenarios end-to-end.
 // L'instance de test est amorcee sans cle de chiffrement a saisir (le serveur
 // de test fournit OSTEOSOFT_DATA_KEY), donc l'etape de cle est masquee.
 
-export const ADMIN_USERNAME = 'admin';
+// Identifiant de l'administrateur : « admin », ou l'e-mail de l'administrateur nommé en mode heberge.
+export { ADMIN_USERNAME };
 // Mot de passe conforme au motif exige (minuscule, majuscule, chiffre, special,
 // 12 caracteres minimum).
 export const ADMIN_PASSWORD = 'Str0ng!Passw0rd';
 export const OFFICE_NAME = 'Cabinet de test E2E';
+
+/** Exclut le test en mode heberge, avec la raison donnee dans server/test/hosted-exclusions.mjs. */
+export function skipWhenHosted(id: string): void {
+  const reason = hostedExclusion(id);
+  test.skip(Boolean(reason), reason || undefined);
+}
 
 /**
  * Deroule l'assistant d'installation initiale depuis une instance vierge

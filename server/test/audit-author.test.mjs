@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import JSZip from 'jszip';
 import Database from 'better-sqlite3';
-import { startTestServer, setupCleanInstance, createClient, openTestDb } from './helpers/harness.mjs';
+import { startTestServer, setupCleanInstance, createClient, openTestDb, prepareDemoInstance, DEMO_ADMIN_USERNAME } from './helpers/harness.mjs';
 import { twoOffices, PASSWORD_A } from './helpers/two-offices.mjs';
 import { legacyFixture } from './helpers/backup-tools.mjs';
 import { auditIntegrityHash, createAuditLog } from '../lib/audit.mjs';
@@ -101,11 +101,12 @@ test('le nom enregistré est couvert par la chaîne d\'intégrité des nouvelles
 
 // ── Base d'avant le changement : démo générée (jamais une vraie base), ramenée à l'ancien schéma ──
 
-function seedDemo(server) {
+async function seedDemo(server) {
+  await prepareDemoInstance(server);
   const run = spawnSync(process.execPath, [join(import.meta.dirname, '..', 'scripts', 'seed-demo.mjs'), '--patients', '12'], {
     cwd: server.dir,
     encoding: 'utf8',
-    env: { ...process.env, NODE_ENV: 'development', OSTEOSOFT_DATA_KEY: server.dataKey, OSTEOSOFT_DEMO: '1' }
+    env: { ...process.env, NODE_ENV: 'development', OSTEOSOFT_DATA_KEY: server.dataKey, OSTEOSOFT_DEMO: '1', ...server.modeEnv }
   });
   assert.equal(run.status, 0, run.stderr);
   const [, , password] = /identifiant : (\S+)\n\s+mot de passe : (\S+)/.exec(run.stdout) ?? [];
@@ -138,7 +139,7 @@ async function copyAsLegacy(server) {
 
 test('migration d\'une démo d\'avant le changement : chaque ligne a son auteur, la chaîne reste intacte', async () => {
   const seeded = await startTestServer();
-  const password = seedDemo(seeded);
+  const password = await seedDemo(seeded);
   const dir = await copyAsLegacy(seeded);
   const legacy = new Database(join(dir, 'server', 'data', 'osteo.db'), { readonly: true });
   const before = {
@@ -161,7 +162,7 @@ test('migration d\'une démo d\'avant le changement : chaque ligne a son auteur,
       db.close();
     }
     const admin = createClient(server.baseUrl);
-    assert.equal((await admin.login('admin', password)).status, 200);
+    assert.equal((await admin.login(DEMO_ADMIN_USERNAME, password)).status, 200);
     const integrity = await admin.get('/api/audit-logs/integrity');
     assert.equal(integrity.body.intact, true, JSON.stringify(integrity.body.brokenLinks));
     const logs = await admin.get('/api/audit-logs?limit=500');

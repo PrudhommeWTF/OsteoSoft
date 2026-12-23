@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { writeFileSync } from 'node:fs';
 import Database from 'better-sqlite3';
-import { startTestServer, createClient, setupCleanInstance, downloadBackup } from './helpers/harness.mjs';
+import { startTestServer, createClient, setupCleanInstance, downloadBackup, TEST_HOSTED } from './helpers/harness.mjs';
 
 const PROVISION = join(import.meta.dirname, '..', 'scripts', 'provision-office.mjs');
 
@@ -17,9 +17,10 @@ function openWritable(server) {
   return new Database(server.dbPath);
 }
 
-/** @returns {Promise<{ server: any, client: any }>} démo créée par l'assistant de premier démarrage */
+/** @returns {Promise<{ server: any, client: any }>} démo créée par l'assistant de premier démarrage (mode hébergé : par provision-office.mjs --demo) */
 async function startSetupDemo() {
   const server = await startTestServer();
+  if (TEST_HOSTED) return { server, client: (await setupCleanInstance(server.baseUrl, { demo: true })).client };
   const client = createClient(server.baseUrl);
   assert.equal((await client.post('/api/setup/demo', {})).status, 201);
   assert.equal((await client.login('admin', 'admin')).status, 200);
@@ -40,8 +41,8 @@ test('démo de l\'assistant : marqueur posé, ni modifiable ni retirable', async
     } finally {
       db.close();
     }
-    // La réinitialisation de démonstration garde le marqueur.
-    assert.equal((await client.post('/api/data-management/reset-demo', {})).status, 201);
+    // La réinitialisation de démonstration garde le marqueur (fermée en mode hébergé).
+    assert.equal((await client.post('/api/data-management/reset-demo', {})).status, TEST_HOSTED ? 403 : 201);
     assert.equal((await createClient(server.baseUrl).get('/api/setup/status')).body.demoInstance, true);
   } finally {
     await server.stop();
@@ -67,7 +68,7 @@ test('instance réelle : marqueur impossible à ajouter, réinitialisation de d�
 
     const reset = await client.post('/api/data-management/reset-demo', {});
     assert.equal(reset.status, 403);
-    assert.match(reset.body.message, /réservée aux instances de démonstration/);
+    assert.match(reset.body.message, TEST_HOSTED ? /seed:demo --reset/ : /réservée aux instances de démonstration/);
     const after = await client.get('/api/patients');
     assert.equal(after.status, 200);
     assert.equal(JSON.stringify(after.body).includes('Réelle'), true, 'le patient est toujours là');
