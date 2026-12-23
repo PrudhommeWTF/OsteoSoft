@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [0.4.1-rc.44](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.43...v0.4.1-rc.44) (2026-12-23)
+
+
+### Corrections de bugs
+
+* **facturation:** le total suit la prestation, le montant et la TVA ([cb91e18](https://github.com/PrudhommeWTF/OsteoSoft/commit/cb91e1872a32ff01aa5cefe8d5775e2282931379))
+
 ### [0.4.1-rc.43](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.42...v0.4.1-rc.43) (2026-12-22)
 
 
