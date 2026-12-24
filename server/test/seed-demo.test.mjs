@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
-import { startTestServer, createClient, setupCleanInstance, downloadBackup, openTestDb, decryptField } from './helpers/harness.mjs';
+import { startTestServer, createClient, setupCleanInstance, downloadBackup, openTestDb, decryptField, prepareDemoInstance, hostedExclusion } from './helpers/harness.mjs';
 
 const SCRIPTS = join(import.meta.dirname, '..', 'scripts');
 
@@ -15,7 +15,7 @@ function seed(server, args = [], env = {}) {
   return spawnSync(process.execPath, [join(SCRIPTS, 'seed-demo.mjs'), '--patients', '12', ...args], {
     cwd: server.dir,
     encoding: 'utf8',
-    env: { ...process.env, NODE_ENV: 'development', OSTEOSOFT_DATA_KEY: server.dataKey, OSTEOSOFT_DEMO: '1', ...env }
+    env: { ...process.env, NODE_ENV: 'development', OSTEOSOFT_DATA_KEY: server.dataKey, OSTEOSOFT_DEMO: '1', ...server.modeEnv, ...env }
   });
 }
 
@@ -60,7 +60,7 @@ test('refusé sans OSTEOSOFT_DEMO=1 : rien n\'est écrit', async () => {
   }
 });
 
-test('auto-hébergé : refusé sur une base qui contient des données sans marqueur, --reset aussi', async () => {
+test('auto-hébergé : refusé sur une base qui contient des données sans marqueur, --reset aussi', { skip: hostedExclusion('demo-base-reelle') }, async () => {
   const server = await startTestServer();
   try {
     const { client } = await setupCleanInstance(server.baseUrl);
@@ -102,7 +102,7 @@ test('auto-hébergé : --reset refusé sur une base vide sans marqueur', async (
   }
 });
 
-test('auto-hébergé : base vide → démo ; seconde génération refusée sans --reset, régénérée avec', async () => {
+test('auto-hébergé : base vide → démo ; seconde génération refusée sans --reset, régénérée avec', { skip: hostedExclusion('demo-base-vide') }, async () => {
   const server = await startTestServer();
   try {
     const first = seed(server);
@@ -149,6 +149,7 @@ test('auto-hébergé : base vide → démo ; seconde génération refusée sans 
 test('même graine = même jeu de données ; autre graine = autre jeu', async () => {
   const servers = await Promise.all([startTestServer(), startTestServer(), startTestServer()]);
   try {
+    await Promise.all(servers.map(prepareDemoInstance));
     const runs = [seed(servers[0], ['--seed', 'essai']), seed(servers[1], ['--seed', 'essai']), seed(servers[2], ['--seed', 'autre'])];
     for (const run of runs) assert.equal(run.status, 0, run.stderr);
     const fingerprint = (run) => run.stdout.match(/empreinte ([0-9a-f]{16})/)[1];
@@ -229,6 +230,7 @@ test('offre hébergée : génération sur une instance --demo, refus sur une ins
 test('sauvegarde puis restauration d\'une démo générée : rien ne se perd', async () => {
   const server = await startTestServer();
   try {
+    await prepareDemoInstance(server);
     const run = seed(server);
     assert.equal(run.status, 0, run.stderr);
     const [[username, password]] = accounts(run.stdout);
@@ -240,6 +242,7 @@ test('sauvegarde puis restauration d\'une démo générée : rien ne se perd', a
     // Une autre démo, avec la même clé, reçoit la sauvegarde.
     const target = await startTestServer({ dataKey: server.dataKey });
     try {
+      await prepareDemoInstance(target);
       const other = seed(target, ['--seed', 'autre']);
       assert.equal(other.status, 0, other.stderr);
       const [[targetUser, targetPassword]] = accounts(other.stdout);
@@ -264,6 +267,7 @@ test('sauvegarde puis restauration d\'une démo générée : rien ne se perd', a
 test('aucun secret dans les journaux : mots de passe et clé TOTP seulement dans le compte rendu final', async () => {
   const server = await startTestServer();
   try {
+    await prepareDemoInstance(server);
     const run = seed(server);
     assert.equal(run.status, 0, run.stderr);
     const secrets = [...accounts(run.stdout).map(([, password]) => password), run.stdout.match(/clé TOTP[^:]*: (\S+)/)[1]];

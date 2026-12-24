@@ -80,7 +80,7 @@ async function loginAs(page: Page, baseUrl: string, username: string, password: 
 
 test('selfhosted : assistant, saisie de la clé et rubrique Mises à jour sont présents', async ({ page }) => {
   // Sans clé fournie (développement) : l'assistant demande la clé, comme aujourd'hui.
-  const instance = await startInstance({ OSTEOSOFT_DATA_KEY: '' });
+  const instance = await startInstance({ OSTEOSOFT_DEPLOYMENT: 'selfhosted', OSTEOSOFT_DATA_KEY: '' });
   try {
     await page.goto(`${instance.baseUrl}/`);
     await page.waitForURL(/\/installation$/);

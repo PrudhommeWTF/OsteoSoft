@@ -10,7 +10,7 @@ import { mkdirSync, mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
-import { startTestServer, createClient, setupCleanInstance, DEFAULT_ADMIN_PASSWORD } from './helpers/harness.mjs';
+import { startTestServer, createClient, setupCleanInstance, hostedExclusion, DEFAULT_ADMIN_PASSWORD } from './helpers/harness.mjs';
 
 const PROVISION = join(import.meta.dirname, '..', 'scripts', 'provision-office.mjs');
 const OWNER = 'camille.dupont@example.fr';
@@ -92,15 +92,15 @@ test('offre hébergée : un compte ne peut ni prendre le nom admin, ni devenir s
 test('installation existante : le compte admin reste super administrateur après un redémarrage', async () => {
   let server = await startTestServer();
   try {
-    const { client } = await setupCleanInstance(server.baseUrl);
+    const { client, adminUsername } = await setupCleanInstance(server.baseUrl);
     const me = (await client.get('/api/profile/me')).body.profile;
     assert.equal(me.profileId, 'super-admin');
     // Le compte admin garde son propre identifiant.
-    assert.equal((await client.put('/api/profile/me', { ...me, username: 'admin' })).status, 204);
+    assert.equal((await client.put('/api/profile/me', { ...me, username: adminUsername })).status, 204);
 
     server = await restart(server);
     const again = createClient(server.baseUrl);
-    assert.equal((await again.login('admin', DEFAULT_ADMIN_PASSWORD)).status, 200);
+    assert.equal((await again.login(adminUsername, DEFAULT_ADMIN_PASSWORD)).status, 200);
     const profile = (await again.get('/api/profile/me')).body.profile;
     assert.equal(profile.profileId, 'super-admin');
     assert.equal(profile.role, 'admin');
@@ -109,7 +109,7 @@ test('installation existante : le compte admin reste super administrateur après
   }
 });
 
-test('première installation : le compte admin est créé super administrateur', async () => {
+test('première installation : le compte admin est créé super administrateur', { skip: hostedExclusion('compte-admin-amorcage') }, async () => {
   const server = await startTestServer();
   try {
     const db = new Database(server.dbPath, { readonly: true });

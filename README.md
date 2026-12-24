@@ -169,11 +169,31 @@ npm run start:full
 | `npm run start:api` | API seule |
 | `npm run build` | Compilation de l'interface |
 | `npm run test:api` | Tests de l'API |
+| `npm run e2e:scenarios` | Parcours complets sans interface |
 | `npm run test:e2e` | Tests navigateur (Playwright) |
+| `OSTEOSOFT_TEST_DEPLOYMENT=hosted npm run …` | La même suite en mode hébergé (voir ci-dessous) |
 | `npm run typecheck` | Contrôle de types du serveur |
 | `OSTEOSOFT_DEMO=1 npm run seed:demo` | Instance de démonstration remplie de données fictives (voir INSTALLATION.md) |
 | `npm run package:extension` | Paquets de l'extension Doctolib |
 | `npm run release` | Nouvelle version et changelog |
+
+</details>
+
+<details>
+<summary>Tests : mode classique et mode hébergé</summary>
+
+Les trois suites (`test:api`, `e2e:scenarios`, `test:e2e`) tournent dans les deux modes, à chaque pull request et sur `main`. Toujours sur des bases jetables.
+
+```bash
+npm run test:api                                     # mode classique
+OSTEOSOFT_TEST_DEPLOYMENT=hosted npm run test:api    # mode hébergé
+```
+
+**Règle : toute nouvelle fonction est testée dans les deux modes.**
+
+- Créez le cabinet avec `setupCleanInstance` et connectez-vous avec `ADMIN_USERNAME`, jamais avec « admin » écrit en dur : en mode hébergé, le cabinet vient de `provision-office.mjs` et son administrateur se connecte avec son e-mail.
+- Ajoutez `...server.modeEnv` à l'environnement d'un script lancé par un test.
+- Une fonction volontairement fermée en mode hébergé : ajoutez le test à `server/test/hosted-exclusions.mjs`, avec la raison et le test qui prouve ce que fait l'offre hébergée à la place. On n'y met jamais un test qui échoue à cause d'un défaut.
 
 </details>
 

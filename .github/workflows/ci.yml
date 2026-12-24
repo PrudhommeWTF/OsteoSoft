@@ -96,6 +96,65 @@ jobs:
           path: playwright-report/
           retention-days: 7
 
+  # Les trois suites en mode hébergé (OSTEOSOFT_DEPLOYMENT=hosted), en parallèle des jobs ci-dessus.
+  # Tests sans objet dans ce mode : server/test/hosted-exclusions.mjs.
+  api-tests-hosted:
+    name: Tests d'API (mode hébergé)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      OSTEOSOFT_TEST_DEPLOYMENT: hosted
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Suite d'API
+        run: npm run test:api
+
+  e2e-scenarios-hosted:
+    name: Scenarios end-to-end HTTP (mode hébergé)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      OSTEOSOFT_TEST_DEPLOYMENT: hosted
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Scenarios HTTP
+        run: npm run e2e:scenarios
+
+  e2e-hosted:
+    name: Tests end-to-end navigateur (mode hébergé)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      OSTEOSOFT_TEST_DEPLOYMENT: hosted
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Installer le navigateur Playwright
+        run: npx playwright install --with-deps chromium
+      - name: Scenarios end-to-end
+        run: npm run test:e2e
+      - name: Publier le rapport en cas d'echec
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-heberge
+          path: playwright-report/
+          retention-days: 7
+
   audit:
     name: Audit des dépendances
     runs-on: ubuntu-latest

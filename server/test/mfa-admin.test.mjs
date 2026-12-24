@@ -6,7 +6,7 @@ import { execFile } from 'node:child_process';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
 
-import { createClient, DEFAULT_ADMIN_PASSWORD } from './helpers/harness.mjs';
+import { createClient, ADMIN_USERNAME, DEFAULT_ADMIN_PASSWORD } from './helpers/harness.mjs';
 import { createFakeSmtp } from './helpers/fake-smtp.mjs';
 import { waitForMessages, decodeMessage } from './helpers/mail-link.mjs';
 import { USER_PASSWORD, totp, enableTotp, instance } from './helpers/mfa.mjs';
@@ -45,9 +45,9 @@ test('réinitialisation par un administrateur, puis script de dernier recours', 
     await enableTotp(admin, DEFAULT_ADMIN_PASSWORD);
     const script = join(import.meta.dirname, '..', 'scripts', 'reset-admin-access.mjs');
     const run = (input) => new Promise((resolve) => {
-      const child = execFile(process.execPath, [script, '--identifiant', 'admin'], {
+      const child = execFile(process.execPath, [script, '--identifiant', ADMIN_USERNAME], {
         cwd: server.dir, encoding: 'utf8',
-        env: { ...process.env, NODE_ENV: 'development', OSTEOSOFT_DATA_KEY: server.dataKey, OSTEOSOFT_SMTP_ALLOW_INSECURE: '1' }
+        env: { ...process.env, NODE_ENV: 'development', OSTEOSOFT_DATA_KEY: server.dataKey, OSTEOSOFT_SMTP_ALLOW_INSECURE: '1', ...server.modeEnv }
       }, (error, stdout, stderr) => resolve({ code: error ? error.code : 0, stdout, stderr }));
       child.stdin.end(input);
     });
@@ -56,14 +56,14 @@ test('réinitialisation par un administrateur, puis script de dernier recours', 
     assert.match(refused.stderr, /rien n'a été modifié/);
     assert.equal((await admin.get('/api/auth/me')).status, 200, 'sans confirmation, rien ne change');
 
-    const done = await run('admin\n');
+    const done = await run(`${ADMIN_USERNAME}\n`);
     assert.equal(done.code, 0, done.stderr);
     const temporary = done.stdout.match(/Mot de passe temporaire \(affiché une seule fois\) : (\S+)/)?.[1] ?? '';
     assert.match(temporary, /^\S{20}$/);
     assert.match(done.stdout, /alerte a été envoyée/);
     assert.equal((await admin.get('/api/auth/me')).status, 401, 'sessions fermées');
     const back = createClient(server.baseUrl);
-    const login = await back.login('admin', temporary);
+    const login = await back.login(ADMIN_USERNAME, temporary);
     assert.equal(login.status, 200);
     assert.equal(login.body.user.mustChangePassword, true, 'mot de passe à changer, plus de second facteur');
     await waitForMessages(fake, 2);

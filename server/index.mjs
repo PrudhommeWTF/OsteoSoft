@@ -8809,16 +8809,17 @@ export function listenForScript() {
 }
 
 app.post('/api/setup/office', setupLimiter, setupBootstrapGuard, parseLargeBody, async (req, res) => {
+  // Offre hébergée : cabinet créé par server/scripts/provision-office.mjs, jamais par une requête,
+  // même depuis la machine elle-même (elle ouvrirait un compte « admin »).
+  if (deployment === 'hosted') {
+    writeSetupSecurityLog(req, 'setup_office_blocked', { reason: 'hosted' });
+    return res.status(403).json({ message: 'Dans l\'offre hébergée, la création du cabinet est gérée par l\'hébergeur.' });
+  }
 
   const { name, adminPassword, encryptionKey } = req.body;
 
   if (!name || typeof name !== 'string' || !name.trim()) {
     return res.status(400).json({ message: 'Le nom du cabinet est obligatoire' });
-  }
-
-  // Offre hébergée : la clé de chiffrement vient de l'hébergeur, jamais d'une requête.
-  if (deployment === 'hosted' && encryptionKey !== undefined) {
-    return res.status(403).json({ message: 'La clé de chiffrement est gérée par l\'hébergeur.' });
   }
 
   if (!isStrongPassword(adminPassword)) {

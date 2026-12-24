@@ -8,7 +8,7 @@
 
 import { test, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { startTestServer, setupCleanInstance, DEFAULT_ADMIN_PASSWORD } from './helpers/harness.mjs';
+import { startTestServer, setupCleanInstance, hostedExclusion, ADMIN_USERNAME, DEFAULT_ADMIN_PASSWORD } from './helpers/harness.mjs';
 
 const servers = [];
 async function bootProd(extraEnv = {}) {
@@ -28,12 +28,12 @@ after(async () => {
 });
 
 describe('Attribut Secure des cookies', () => {
-  test('production + HTTP direct : cookies NON Secure (sinon connexion impossible)', async () => {
+  test('production + HTTP direct : cookies NON Secure (sinon connexion impossible)', { skip: hostedExclusion('cookies-http-direct') }, async () => {
     const server = await bootProd();
     const res = await fetch(`${server.baseUrl}/api/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: 'admin', password: DEFAULT_ADMIN_PASSWORD })
+      body: JSON.stringify({ username: ADMIN_USERNAME, password: DEFAULT_ADMIN_PASSWORD })
     });
     assert.equal(res.status, 200, 'connexion attendue 200');
     const cookies = setCookieHeader(res);
@@ -46,7 +46,7 @@ describe('Attribut Secure des cookies', () => {
     const res = await fetch(`${server.baseUrl}/api/auth/login`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ username: 'admin', password: DEFAULT_ADMIN_PASSWORD })
+      body: JSON.stringify({ username: ADMIN_USERNAME, password: DEFAULT_ADMIN_PASSWORD })
     });
     assert.equal(res.status, 200);
     const cookies = setCookieHeader(res);

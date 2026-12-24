@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { request } from 'node:http';
 import Database from 'better-sqlite3';
-import { startTestServer, setupCleanInstance, DEFAULT_ADMIN_PASSWORD } from './helpers/harness.mjs';
+import { startTestServer, setupCleanInstance, ADMIN_USERNAME, DEFAULT_ADMIN_PASSWORD } from './helpers/harness.mjs';
 import { enableTotp, totp } from './helpers/mfa.mjs';
 
 /** Connexion envoyée avec un en-tête Host choisi (comme le ferait un attaquant). */
@@ -43,13 +43,13 @@ test('adresse des liens : jamais retenue avant le second facteur', async () => {
     assert.match(origin, /^http:\/\/127\.0\.0\.1:\d+$/);
 
     // Bon mot de passe, mais le second facteur n'est pas donné : l'adresse ne change pas.
-    const half = await loginWithHost(server.baseUrl, 'piege.example', { username: 'admin', password: DEFAULT_ADMIN_PASSWORD });
+    const half = await loginWithHost(server.baseUrl, 'piege.example', { username: ADMIN_USERNAME, password: DEFAULT_ADMIN_PASSWORD });
     assert.equal(half.status, 200);
     assert.ok(half.body.pendingToken, `second facteur demandé : ${JSON.stringify(half.body)}`);
     assert.equal(storedOrigin(server), origin);
 
     // Connexion complète (second facteur donné) : l'adresse réelle de l'administrateur est retenue.
-    const full = await loginWithHost(server.baseUrl, 'cabinet.example', { username: 'admin', password: DEFAULT_ADMIN_PASSWORD });
+    const full = await loginWithHost(server.baseUrl, 'cabinet.example', { username: ADMIN_USERNAME, password: DEFAULT_ADMIN_PASSWORD });
     const pendingToken = full.body.pendingToken;
     assert.ok(pendingToken, JSON.stringify(full.body));
     const url = new URL('/api/auth/mfa/verify', server.baseUrl);

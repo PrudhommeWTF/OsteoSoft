@@ -27,6 +27,9 @@ import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes } from 'node:crypto';
 
+import { TEST_HOSTED, assertDeployment, deploymentEnv } from '../server/test/helpers/deployment.mjs';
+import { setupHostedOffice } from '../server/test/helpers/harness.mjs';
+
 const HERE = dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = resolve(HERE, '..');
 const SERVER_ENTRY = join(REPO_ROOT, 'server', 'index.mjs');
@@ -105,25 +108,27 @@ const fakeMicrosoftBase = `http://127.0.0.1:${/** @type {import('node:net').Addr
 const { createFakeSmtp } = await import('../server/test/helpers/fake-smtp.mjs');
 await createFakeSmtp({ password: 'mot-de-passe-e2e' }).listen(2525);
 
+const serverEnv = {
+  ...process.env,
+  NODE_ENV: 'development',
+  OSTEOSOFT_DATA_KEY: randomBytes(32).toString('base64'),
+  JWT_SECRET: randomBytes(48).toString('base64'),
+  API_PORT: String(PORT),
+  OSTEOSOFT_STATIC_DIR: STATIC_DIR,
+  ALLOW_REMOTE_SETUP: 'false',
+  OSTEOSOFT_GITHUB_API: `http://127.0.0.1:${fakeGithubAddress.port}`,
+  OSTEOSOFT_GITHUB_TOKEN: '',
+  OSTEOSOFT_MS_LOGIN_API: `${fakeMicrosoftBase}/login`,
+  OSTEOSOFT_MS_GRAPH_API: `${fakeMicrosoftBase}/graph`,
+  OSTEOSOFT_SMTP_ALLOW_INSECURE: '1',
+  UPDATE_CHECK: 'true',
+  OSTEOSOFT_SELF_UPDATE: '',
+  OSTEOSOFT_SELF_UPDATE_HELPER: helperPath,
+  ...deploymentEnv(`http://localhost:${PORT}`)
+};
 const child = spawn(process.execPath, [SERVER_ENTRY], {
   cwd: dataDir,
-  env: {
-    ...process.env,
-    NODE_ENV: 'development',
-    OSTEOSOFT_DATA_KEY: randomBytes(32).toString('base64'),
-    JWT_SECRET: randomBytes(48).toString('base64'),
-    API_PORT: String(PORT),
-    OSTEOSOFT_STATIC_DIR: STATIC_DIR,
-    ALLOW_REMOTE_SETUP: 'false',
-    OSTEOSOFT_GITHUB_API: `http://127.0.0.1:${fakeGithubAddress.port}`,
-    OSTEOSOFT_GITHUB_TOKEN: '',
-    OSTEOSOFT_MS_LOGIN_API: `${fakeMicrosoftBase}/login`,
-    OSTEOSOFT_MS_GRAPH_API: `${fakeMicrosoftBase}/graph`,
-    OSTEOSOFT_SMTP_ALLOW_INSECURE: '1',
-    UPDATE_CHECK: 'true',
-    OSTEOSOFT_SELF_UPDATE: '',
-    OSTEOSOFT_SELF_UPDATE_HELPER: helperPath
-  },
+  env: serverEnv,
   stdio: ['ignore', 'inherit', 'inherit']
 });
 
@@ -150,3 +155,17 @@ child.on('exit', (code) => {
   cleanup();
   process.exit(code ?? 0);
 });
+
+// Mode heberge (OSTEOSOFT_TEST_DEPLOYMENT=hosted) : pas d'assistant, le cabinet partage est cree ici comme
+// le fait l'hebergeur. Playwright attend E2E_READY_PORT, ouvert seulement quand le cabinet est pret et que
+// le serveur annonce bien « hosted ». Toute erreur arrete ce lanceur, donc la suite.
+if (TEST_HOSTED) {
+  const baseUrl = `http://localhost:${PORT}`;
+  for (let attempt = 0; attempt < 150; attempt += 1) {
+    if (await fetch(`${baseUrl}/api/config`).then((r) => r.ok, () => false)) break;
+    await new Promise((done) => setTimeout(done, 200));
+  }
+  await assertDeployment(baseUrl, 'hosted');
+  await setupHostedOffice({ baseUrl, dir: dataDir, env: serverEnv, officeName: 'Cabinet de test E2E' });
+  http.createServer((_req, res) => res.end('pret')).listen(Number(process.env.E2E_READY_PORT ?? 4198), '127.0.0.1');
+}

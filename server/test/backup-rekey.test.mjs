@@ -5,7 +5,7 @@ import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 
-import { startTestServer, setupCleanInstance, createClient, DEFAULT_ADMIN_PASSWORD } from './helpers/harness.mjs';
+import { startTestServer, setupCleanInstance, createClient, ADMIN_USERNAME, DEFAULT_ADMIN_PASSWORD } from './helpers/harness.mjs';
 import { seedBackupData, SEED_PATIENT } from './helpers/backup-seed.mjs';
 import { totp } from './helpers/mfa.mjs';
 import { dumpDatabase, assertDatabaseUnchanged, openArchive, buildEncryptedArchive, plainBackupData, brokenAuditLinks, plainFingerprint } from './helpers/backup-tools.mjs';
@@ -68,9 +68,9 @@ describe('Rechiffrement d\'une sauvegarde vers une autre clé', () => {
       assert.equal(relations.length, 2, 'le lien de parenté est restauré dans les deux sens');
       assert.deepEqual(relations.map((row) => row.relation_cipher).filter(Boolean), ['mère'], 'le lien se lit avec la clé de l\'instance');
 
-      const temp = restore.body.tempPasswords.find((entry) => entry.username === 'admin').tempPassword;
+      const temp = restore.body.tempPasswords.find((entry) => entry.username === ADMIN_USERNAME).tempPassword;
       const login = createClient(target.baseUrl);
-      const step1 = await login.login('admin', temp);
+      const step1 = await login.login(ADMIN_USERNAME, temp);
       assert.equal(step1.body?.mfaRequired, true, 'le second facteur est toujours demandé');
       const step2 = await login.post('/api/auth/mfa/verify', { pendingToken: step1.body.pendingToken, method: 'totp', code: totp(seed.totpSecret, 1) });
       assert.equal(step2.status, 200, step2.raw);

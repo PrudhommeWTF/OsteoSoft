@@ -1,8 +1,8 @@
 import { test, expect } from '@playwright/test';
 import { join } from 'node:path';
 
-import { ADMIN_PASSWORD } from './helpers/app';
-import { REPO_ROOT, linkTokenFrom, startInstance } from './helpers/instance';
+import { ADMIN_PASSWORD, ADMIN_USERNAME } from './helpers/app';
+import { REPO_ROOT, createOffice, linkTokenFrom, startInstance } from './helpers/instance';
 
 // Parcours 8 : « mot de passe oublié » de bout en bout, sur une instance isolée dont la boîte
 // d'envoi de l'administrateur est branchée sur un faux serveur SMTP local.
@@ -16,8 +16,8 @@ test('mot de passe oublié : demande, e-mail, nouveau mot de passe, connexion', 
   const instance = await startInstance({ OSTEOSOFT_SMTP_ALLOW_INSECURE: '1' });
   try {
     const base = instance.baseUrl;
-    expect((await page.request.post(`${base}/api/setup/office`, { data: { name: 'Cabinet E2E', adminPassword: ADMIN_PASSWORD } })).status()).toBe(201);
-    expect((await page.request.post(`${base}/api/auth/login`, { data: { username: 'admin', password: ADMIN_PASSWORD } })).status()).toBe(200);
+    await createOffice(instance, 'Cabinet E2E');
+    expect((await page.request.post(`${base}/api/auth/login`, { data: { username: ADMIN_USERNAME, password: ADMIN_PASSWORD } })).status()).toBe(200);
     const csrf = (await page.context().cookies(base)).find((c) => c.name === 'os_csrf')?.value ?? '';
     const headers = { 'x-csrf-token': csrf };
     const smtp = await page.request.put(`${base}/api/integrations/smtp`, {
@@ -34,7 +34,7 @@ test('mot de passe oublié : demande, e-mail, nouveau mot de passe, connexion', 
     await page.goto(`${base}/login`);
     await page.getByRole('link', { name: 'Mot de passe oublié ?' }).click();
     await page.waitForURL(/\/mot-de-passe-oublie$/);
-    await page.locator('#identifier').fill('admin');
+    await page.locator('#identifier').fill(ADMIN_USERNAME);
     await page.getByRole('button', { name: 'Recevoir un lien' }).click();
     await expect(page.getByText('Si un compte correspond', { exact: false })).toBeVisible();
 
@@ -55,7 +55,7 @@ test('mot de passe oublié : demande, e-mail, nouveau mot de passe, connexion', 
     // E-mail de confirmation, puis connexion avec le nouveau mot de passe.
     await expect.poll(() => fake.state.messages.length, { timeout: 10_000 }).toBe(2);
     await page.getByRole('link', { name: 'Se connecter' }).click();
-    await page.locator('#username').fill('admin');
+    await page.locator('#username').fill(ADMIN_USERNAME);
     await page.locator('#password').fill(NEW_PASSWORD);
     await page.getByRole('button', { name: 'Se connecter' }).click();
     await page.waitForURL(/\/accueil$/);

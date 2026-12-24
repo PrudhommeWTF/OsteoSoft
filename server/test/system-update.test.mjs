@@ -18,7 +18,8 @@ import {
   startTestServer,
   setupCleanInstance,
   createClient,
-  DEFAULT_ADMIN_PASSWORD
+  DEFAULT_ADMIN_PASSWORD,
+  hostedExclusion
 } from './helpers/harness.mjs';
 
 const require = createRequire(import.meta.url);
@@ -96,7 +97,7 @@ describe('Mise a jour : verification et declenchement', () => {
     assert.equal((await anon.post('/api/system/update', { password: 'x' })).status, 401);
   });
 
-  test('canal stable : version disponible signalee', async () => {
+  test('canal stable : version disponible signalee', { skip: hostedExclusion('maj-canal-stable') }, async () => {
     const r = await ctx.admin.get('/api/system/update');
     assert.equal(r.status, 200);
     assert.equal(r.body.current, APP_VERSION);
@@ -108,7 +109,7 @@ describe('Mise a jour : verification et declenchement', () => {
     assert.ok(!Number.isNaN(Date.parse(r.body.checkedAt)), 'date de verification fournie');
   });
 
-  test('verification gardee en cache (notification a chaque ouverture), refresh=1 la force', async () => {
+  test('verification gardee en cache (notification a chaque ouverture), refresh=1 la force', { skip: hostedExclusion('maj-cache') }, async () => {
     const before = fakeGithub.requests;
     const cached = await ctx.admin.get('/api/system/update');
     assert.equal(cached.body.latestTag, 'v9.9.9');
@@ -119,7 +120,7 @@ describe('Mise a jour : verification et declenchement', () => {
     assert.equal(fakeGithub.requests, before + 1, 'refresh=1 interroge GitHub');
   });
 
-  test('canal preversions : la preversion la plus haute est proposee', async () => {
+  test('canal preversions : la preversion la plus haute est proposee', { skip: hostedExclusion('maj-canal-preversions') }, async () => {
     const put = await ctx.admin.put('/api/system/update/channel', { channel: 'prerelease' });
     assert.equal(put.status, 200);
     assert.equal(put.body.channel, 'prerelease');
@@ -132,14 +133,14 @@ describe('Mise a jour : verification et declenchement', () => {
     assert.equal((await ctx.admin.put('/api/system/update/channel', { channel: 'latest' })).status, 200);
   });
 
-  test('mot de passe requis, puis refuse s il est faux (aucun declencheur)', async () => {
+  test('mot de passe requis, puis refuse s il est faux (aucun declencheur)', { skip: hostedExclusion('maj-mot-de-passe') }, async () => {
     assert.equal((await ctx.admin.post('/api/system/update', {})).status, 400);
     const wrong = await ctx.admin.post('/api/system/update', { password: 'MauvaisMotDePasse!9' });
     assert.equal(wrong.status, 403);
     assert.equal(fs.existsSync(path.join(ctx.dataDir, '.update-trigger')), false);
   });
 
-  test('bon mot de passe : declencheur depose avec le tag, statut running', async () => {
+  test('bon mot de passe : declencheur depose avec le tag, statut running', { skip: hostedExclusion('maj-declenchement') }, async () => {
     const r = await ctx.admin.post('/api/system/update', { password: DEFAULT_ADMIN_PASSWORD, tag: 'v9.9.9' });
     assert.equal(r.status, 202, r.raw);
     assert.equal(r.body.tag, 'v9.9.9');
@@ -151,7 +152,7 @@ describe('Mise a jour : verification et declenchement', () => {
     assert.equal(status.body.current, APP_VERSION);
   });
 
-  test('une mise a jour deja en cours : refus', async () => {
+  test('une mise a jour deja en cours : refus', { skip: hostedExclusion('maj-en-cours') }, async () => {
     const r = await ctx.admin.post('/api/system/update', { password: DEFAULT_ADMIN_PASSWORD });
     assert.equal(r.status, 409);
   });
@@ -169,7 +170,7 @@ describe('Mise a jour : garde-fous', () => {
     fakeGithub.latest = { tag_name: 'v9.9.9', name: 'v9.9.9', body: '', html_url: '', prerelease: false };
   });
 
-  test('jamais de retour en arriere : release anterieure refusee', async () => {
+  test('jamais de retour en arriere : release anterieure refusee', { skip: hostedExclusion('maj-retour-arriere') }, async () => {
     fakeGithub.latest = { tag_name: 'v0.0.1', name: 'v0.0.1', body: '', html_url: '', prerelease: false };
     const check = await ctx.admin.get('/api/system/update');
     assert.equal(check.body.updateAvailable, false);
@@ -180,7 +181,7 @@ describe('Mise a jour : garde-fous', () => {
     assert.equal(fs.existsSync(path.join(ctx.dataDir, '.update-trigger')), false);
   });
 
-  test('version annoncee depassee : rien n est installe, le cache est rafraichi', async () => {
+  test('version annoncee depassee : rien n est installe, le cache est rafraichi', { skip: hostedExclusion('maj-version-depassee') }, async () => {
     fakeGithub.latest = { tag_name: 'v9.9.9', name: 'v9.9.9', body: '', html_url: '', prerelease: false };
     // L'ecran affichait encore une version plus ancienne (verification en cache).
     const r = await ctx.admin.post('/api/system/update', { password: DEFAULT_ADMIN_PASSWORD, tag: 'v9.9.8' });
@@ -193,7 +194,7 @@ describe('Mise a jour : garde-fous', () => {
     assert.equal(check.body.latestTag, 'v9.9.9', 'l ecran recoit la nouvelle version sans refresh');
   });
 
-  test('script root absent : bouton refuse, consigne de mise a jour manuelle', async () => {
+  test('script root absent : bouton refuse, consigne de mise a jour manuelle', { skip: hostedExclusion('maj-script-absent') }, async () => {
     fakeGithub.latest = { tag_name: 'v9.9.9', name: 'v9.9.9', body: '', html_url: '', prerelease: false };
     fs.renameSync(helperPath, `${helperPath}.off`);
     try {

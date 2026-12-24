@@ -12,7 +12,7 @@ import http from 'node:http';
 import argon2 from 'argon2';
 import Database from 'better-sqlite3';
 import JSZip from 'jszip';
-import { startTestServer, createClient, setupCleanInstance, downloadBackup, openTestDb, DEFAULT_ADMIN_PASSWORD } from './helpers/harness.mjs';
+import { startTestServer, createClient, setupCleanInstance, downloadBackup, openTestDb, DEFAULT_ADMIN_PASSWORD, hostedExclusion, ADMIN_USERNAME } from './helpers/harness.mjs';
 import { twoOffices, PASSWORD_A } from './helpers/two-offices.mjs';
 import { computeBackupDataSha256 } from '../lib/backup.mjs';
 import {
@@ -157,7 +157,7 @@ describe('archives piégées', () => {
     }
   });
 
-  test('restauration au premier démarrage : data.json limité pendant la décompression', async () => {
+  test('restauration au premier démarrage : data.json limité pendant la décompression', { skip: hostedExclusion('assistant-restauration-decompression') }, async () => {
     const server = await startTestServer({ env: { MAX_BACKUP_RESTORE_PAYLOAD_BYTES: String(MIB), ALLOW_REMOTE_SETUP: 'true' } });
     try {
       const archive = await zipWith({ 'data.json': `{"x":"${' '.repeat(3 * MIB)}"}`, 'manifest.json': '{}' });
@@ -237,14 +237,14 @@ describe('assistant de premier démarrage', () => {
       assert.equal((await anonymous.get('/api/setup/status')).body.requiresSetup, false);
       const setup = await anonymous.post('/api/setup/office', { name: 'Repris', adminPassword: 'Pirate!Passw0rd2026' });
       assert.equal(setup.status, 403, setup.raw);
-      assert.equal((await createClient(server.baseUrl).login('admin', 'Pirate!Passw0rd2026')).status, 401);
-      assert.equal((await createClient(server.baseUrl).login('admin', DEFAULT_ADMIN_PASSWORD)).status, 200, 'mot de passe d\'origine gardé');
+      assert.equal((await createClient(server.baseUrl).login(ADMIN_USERNAME, 'Pirate!Passw0rd2026')).status, 401);
+      assert.equal((await createClient(server.baseUrl).login(ADMIN_USERNAME, DEFAULT_ADMIN_PASSWORD)).status, 200, 'mot de passe d\'origine gardé');
     } finally {
       await server.stop();
     }
   });
 
-  test('compte admin d\'amorçage déjà pris en main : l\'assistant ne change pas son mot de passe', async () => {
+  test('compte admin d\'amorçage déjà pris en main : l\'assistant ne change pas son mot de passe', { skip: hostedExclusion('assistant-compte-admin') }, async () => {
     const server = await startTestServer({ env: { ALLOW_REMOTE_SETUP: 'true' } });
     try {
       const db = new Database(server.dbPath);
@@ -263,7 +263,7 @@ describe('assistant de premier démarrage', () => {
     }
   });
 
-  test('clé de chiffrement : seule la forme exacte d\'une clé de 32 octets est acceptée', async () => {
+  test('clé de chiffrement : seule la forme exacte d\'une clé de 32 octets est acceptée', { skip: hostedExclusion('assistant-saisie-cle') }, async () => {
     const server = await startTestServer({ dataKey: '', env: { ALLOW_REMOTE_SETUP: 'true', OSTEOSOFT_DATA_KEY: '' } });
     try {
       const status = (await createClient(server.baseUrl).get('/api/setup/status')).body;

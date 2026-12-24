@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { installFreshInstance, login, ADMIN_PASSWORD, OFFICE_NAME } from './helpers/app';
+import { installFreshInstance, login, skipWhenHosted, ADMIN_PASSWORD, ADMIN_USERNAME, OFFICE_NAME } from './helpers/app';
 
 // Parcours 1 : installation initiale puis connexion.
 //
@@ -10,6 +10,7 @@ import { installFreshInstance, login, ADMIN_PASSWORD, OFFICE_NAME } from './help
 
 test.describe.serial('Installation initiale et connexion', () => {
   test('l installation initiale cree le cabinet et redirige vers la connexion', async ({ page }) => {
+    skipWhenHosted('navigateur-assistant');
     // Instance vierge : la racine doit renvoyer vers l'installation.
     await page.goto('/');
     await expect(page).toHaveURL(/\/installation$/);
@@ -40,7 +41,7 @@ test.describe.serial('Installation initiale et connexion', () => {
 
   test('un mot de passe errone refuse la connexion', async ({ page }) => {
     await page.goto('/login');
-    await page.locator('#username').fill('admin');
+    await page.locator('#username').fill(ADMIN_USERNAME);
     await page.locator('#password').fill('MauvaisMotDePasse!9');
     await page.getByRole('button', { name: 'Se connecter' }).click();
 

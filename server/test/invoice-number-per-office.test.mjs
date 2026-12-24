@@ -10,7 +10,7 @@ import { mkdtempSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import Database from 'better-sqlite3';
-import { startTestServer, openTestDb, createClient, createOffice, createUser } from './helpers/harness.mjs';
+import { startTestServer, openTestDb, createClient, createOffice, createUser, prepareDemoInstance, DEMO_ADMIN_USERNAME } from './helpers/harness.mjs';
 import { twoOffices, PASSWORD_B } from './helpers/two-offices.mjs';
 import { installDemoMarkerGuards } from '../lib/demo-instance.mjs';
 import { buildAccessRightsForPermissions } from '../lib/access.mjs';
@@ -114,15 +114,16 @@ test('numéro de facture : unique par cabinet, deux cabinets ont chacun leur 000
 // ── Migration sur des bases de démonstration (générateur seed-demo, jamais une vraie base) ─────────
 
 /** Génère une démo dans la base de test du serveur, comme `npm run seed:demo`. */
-function seedDemo(server) {
+async function seedDemo(server) {
+  await prepareDemoInstance(server);
   const run = spawnSync(process.execPath, [join(import.meta.dirname, '..', 'scripts', 'seed-demo.mjs'), '--patients', '12'], {
     cwd: server.dir,
     encoding: 'utf8',
-    env: { ...process.env, NODE_ENV: 'development', OSTEOSOFT_DATA_KEY: server.dataKey, OSTEOSOFT_DEMO: '1' }
+    env: { ...process.env, NODE_ENV: 'development', OSTEOSOFT_DATA_KEY: server.dataKey, OSTEOSOFT_DEMO: '1', ...server.modeEnv }
   });
   assert.equal(run.status, 0, run.stderr);
   const [, username, password] = /identifiant : (\S+)\n\s+mot de passe : (\S+)/.exec(run.stdout) ?? [];
-  assert.equal(username, 'admin');
+  assert.equal(username, DEMO_ADMIN_USERNAME);
   return password;
 }
 
@@ -164,7 +165,7 @@ async function migrateAndCompare(legacyDir, dataKey, adminPassword) {
       db.close();
     }
     const admin = createClient(server.baseUrl);
-    assert.equal((await admin.login('admin', adminPassword)).status, 200);
+    assert.equal((await admin.login(DEMO_ADMIN_USERNAME, adminPassword)).status, 200);
     // La migration ne touche pas au journal : sa vérification donne le même résultat qu'avant. (Dans
     // une démo, des maillons peuvent déjà être rompus : le générateur écrit pendant que le serveur tourne.)
     const integrity = await admin.get('/api/audit-logs/integrity');
@@ -177,7 +178,7 @@ async function migrateAndCompare(legacyDir, dataKey, adminPassword) {
 
 test('migration des factures : démo à 1 cabinet, rien ne change', async () => {
   const server = await startTestServer();
-  const password = seedDemo(server);
+  const password = await seedDemo(server);
   const legacy = await copyWithLegacySchema(server);
   assert.equal(legacy.removed, 0, 'un seul cabinet : aucun doublon');
   await migrateAndCompare(legacy.dir, server.dataKey, password);
@@ -185,9 +186,9 @@ test('migration des factures : démo à 1 cabinet, rien ne change', async () => 
 
 test('migration des factures : démo à 2 cabinets, factures des deux cabinets gardées', async () => {
   const server = await startTestServer();
-  const password = seedDemo(server);
+  const password = await seedDemo(server);
   const admin = createClient(server.baseUrl);
-  assert.equal((await admin.login('admin', password)).status, 200);
+  assert.equal((await admin.login(DEMO_ADMIN_USERNAME, password)).status, 200);
   // Second cabinet et sa responsable, qui y facture : son numéro reprend celui du premier cabinet.
   const officeB = await createOffice(admin, 'Cabinet B (démo)');
   const profile = await admin.post('/api/access-profiles', { label: 'Facturation B' });

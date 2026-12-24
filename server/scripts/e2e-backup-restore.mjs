@@ -98,9 +98,10 @@ async function sameInstanceRestore({ check, section }) {
 }
 
 async function roundTrip({ check, section }) {
-  const a = await startTestServer();
+  // A et C sont des installations chez soi, B l'offre hébergée : modes imposés, quel que soit celui de la suite.
+  const a = await startTestServer({ env: { OSTEOSOFT_DEPLOYMENT: 'selfhosted' } });
   const b = await startTestServer({ env: { OSTEOSOFT_DEPLOYMENT: 'hosted' } });
-  const c = await startTestServer();
+  const c = await startTestServer({ env: { OSTEOSOFT_DEPLOYMENT: 'selfhosted' } });
   try {
     check('trois clés de chiffrement différentes', new Set([a.dataKey, b.dataKey, c.dataKey]).size === 3);
 

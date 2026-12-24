@@ -1,7 +1,9 @@
 // Outils des tests de migration : contenu complet d'une base, archives de sauvegarde, et
 // empreinte « en clair » d'une sauvegarde (indépendante de la clé de chiffrement).
 
+import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import JSZip from 'jszip';
 
 import { openTestDb } from './harness.mjs';
@@ -105,3 +107,15 @@ export const legacyFixture = () => ({
   zip: readFileSync(new URL('sauvegarde.zip', LEGACY_FIXTURE)),
   encrypted: readFileSync(new URL('sauvegarde.osteobackup', LEGACY_FIXTURE))
 });
+
+const IMPORT_SCRIPT = join(import.meta.dirname, '..', '..', 'scripts', 'import-backup.mjs');
+
+/** Lance le script dans le dossier et avec la clé du serveur, comme dans le conteneur. */
+export function runImport(server, file, input) {
+  return spawnSync(process.execPath, [IMPORT_SCRIPT, '--fichier', file], {
+    cwd: server.dir,
+    encoding: 'utf8',
+    input,
+    env: { ...process.env, NODE_ENV: 'development', OSTEOSOFT_DATA_KEY: server.dataKey, OSTEOSOFT_DEPLOYMENT: 'hosted' }
+  });
+}

@@ -1,8 +1,8 @@
 import { test, expect, type Page } from '@playwright/test';
 import * as OTPAuth from 'otpauth';
 
-import { ADMIN_PASSWORD } from './helpers/app';
-import { startInstance } from './helpers/instance';
+import { ADMIN_PASSWORD, ADMIN_USERNAME } from './helpers/app';
+import { createOffice, startInstance } from './helpers/instance';
 
 // Parcours 9 : double authentification sur une instance isolée (localhost = contexte sécurisé,
 // les passkeys y fonctionnent). La passkey est simulée par l'authentificateur virtuel de Chrome.
@@ -22,10 +22,10 @@ test('application et passkey : activation dans le profil, puis connexion avec ch
   const instance = await startInstance();
   try {
     const base = instance.baseUrl;
-    expect((await page.request.post(`${base}/api/setup/office`, { data: { name: 'Cabinet E2E', adminPassword: ADMIN_PASSWORD } })).status()).toBe(201);
+    await createOffice(instance, 'Cabinet E2E');
 
     // Sans second facteur : connexion comme avant.
-    await loginWithPassword(page, base, 'admin', ADMIN_PASSWORD);
+    await loginWithPassword(page, base, ADMIN_USERNAME, ADMIN_PASSWORD);
     await page.waitForURL(/\/accueil$/);
 
     // Application d'authentification.
@@ -53,13 +53,13 @@ test('application et passkey : activation dans le profil, puis connexion avec ch
     await expect(page.getByText('Passkey : Ordinateur du cabinet')).toBeVisible();
 
     // Connexion : mot de passe, puis passkey.
-    await loginWithPassword(page, base, 'admin', ADMIN_PASSWORD);
+    await loginWithPassword(page, base, ADMIN_USERNAME, ADMIN_PASSWORD);
     await expect(page.locator('#mfa-code')).toBeVisible();
     await page.getByRole('button', { name: 'Utiliser une passkey' }).click();
     await page.waitForURL(/\/accueil$/);
 
     // Connexion : mot de passe, puis code de l'application ; un mauvais code est refusé.
-    await loginWithPassword(page, base, 'admin', ADMIN_PASSWORD);
+    await loginWithPassword(page, base, ADMIN_USERNAME, ADMIN_PASSWORD);
     await page.locator('#mfa-code').fill('000000');
     await page.getByRole('button', { name: 'Valider' }).click();
     await expect(page.getByRole('alert')).toContainText('Code incorrect');
@@ -75,15 +75,15 @@ test('politique « obligatoire » : activation imposée à la connexion', async 
   const instance = await startInstance();
   try {
     const base = instance.baseUrl;
-    expect((await page.request.post(`${base}/api/setup/office`, { data: { name: 'Cabinet E2E', adminPassword: ADMIN_PASSWORD } })).status()).toBe(201);
-    expect((await page.request.post(`${base}/api/auth/login`, { data: { username: 'admin', password: ADMIN_PASSWORD } })).status()).toBe(200);
+    await createOffice(instance, 'Cabinet E2E');
+    expect((await page.request.post(`${base}/api/auth/login`, { data: { username: ADMIN_USERNAME, password: ADMIN_PASSWORD } })).status()).toBe(200);
     const csrf = (await page.context().cookies(base)).find((c) => c.name === 'os_csrf')?.value ?? '';
     await page.goto(`${base}/parametres?section=user-management`);
     await page.locator('#mfa-policy').selectOption('required');
     await expect(page.getByText('Réglage enregistré.')).toBeVisible();
     expect((await (await page.request.get(`${base}/api/settings/mfa-policy`, { headers: { 'x-csrf-token': csrf } })).json()).policy).toBe('required');
 
-    await loginWithPassword(page, base, 'admin', ADMIN_PASSWORD);
+    await loginWithPassword(page, base, ADMIN_USERNAME, ADMIN_PASSWORD);
     await expect(page.getByText('Votre cabinet demande une double authentification')).toBeVisible();
     await page.getByRole('button', { name: 'Configurer une application' }).click();
     const secret = (await page.locator('code.user-select-all').textContent())?.trim() ?? '';

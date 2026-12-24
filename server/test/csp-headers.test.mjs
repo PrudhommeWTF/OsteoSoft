@@ -8,7 +8,7 @@
 
 import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { startTestServer } from './helpers/harness.mjs';
+import { startTestServer, hostedExclusion } from './helpers/harness.mjs';
 
 let server;
 
@@ -21,7 +21,7 @@ after(async () => {
 });
 
 describe('En-tetes CSP', () => {
-  test('CSP presente, sans upgrade-insecure-requests par defaut', async () => {
+  test('CSP presente, sans upgrade-insecure-requests par defaut', { skip: hostedExclusion('csp-http-direct') }, async () => {
     const res = await fetch(`${server.baseUrl}/api/setup/status`);
     const csp = res.headers.get('content-security-policy') ?? '';
     assert.ok(csp.length > 0, 'une CSP doit etre presente');

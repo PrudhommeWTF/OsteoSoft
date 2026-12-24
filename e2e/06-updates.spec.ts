@@ -1,6 +1,6 @@
 import { test, expect } from '@playwright/test';
 
-import { ADMIN_PASSWORD, ensureLoggedIn } from './helpers/app';
+import { ADMIN_PASSWORD, ensureLoggedIn, skipWhenHosted } from './helpers/app';
 
 // Parcours 6 : mise a jour depuis l'interface (administrateur).
 //
@@ -14,6 +14,7 @@ import { ADMIN_PASSWORD, ensureLoggedIn } from './helpers/app';
 // autre scenario.
 
 test('la cloche signale la nouvelle version et mene a l ecran Mises a jour', async ({ page }) => {
+  skipWhenHosted('navigateur-maj-cloche');
   await ensureLoggedIn(page);
 
   const notice = page.getByTestId('update-notice');
@@ -28,6 +29,7 @@ test('la cloche signale la nouvelle version et mene a l ecran Mises a jour', asy
 });
 
 test('les notes de version sont affichees en texte brut (aucun HTML interprete)', async ({ page }) => {
+  skipWhenHosted('navigateur-maj-notes');
   let dialogOpened = false;
   page.on('dialog', async (dialog) => {
     dialogOpened = true;
@@ -45,6 +47,7 @@ test('les notes de version sont affichees en texte brut (aucun HTML interprete)'
 });
 
 test('installation : mot de passe redemande, puis suivi de la mise a jour', async ({ page }) => {
+  skipWhenHosted('navigateur-maj-installation');
   await ensureLoggedIn(page);
   await page.goto('/parametres?section=mises-a-jour');
   await expect(page.getByTestId('update-latest')).toBeVisible();

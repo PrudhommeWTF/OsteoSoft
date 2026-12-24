@@ -4,7 +4,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { startTestServer, setupCleanInstance, createClient, openTestDb, DEFAULT_ADMIN_PASSWORD } from './helpers/harness.mjs';
+import { startTestServer, setupCleanInstance, createClient, openTestDb, hostedExclusion, DEFAULT_ADMIN_PASSWORD } from './helpers/harness.mjs';
 import { seedBackupData, SEED_PATIENT } from './helpers/backup-seed.mjs';
 import { totp } from './helpers/mfa.mjs';
 import { dumpDatabase, assertDatabaseUnchanged, plainBackupData, legacyFixture } from './helpers/backup-tools.mjs';
@@ -37,7 +37,7 @@ describe('Restauration au premier démarrage', () => {
   });
   after(async () => { await source?.stop(); });
 
-  test('.osteobackup d\'une autre installation : restaurée, rechiffrée, connexion avec le second facteur', async () => {
+  test('.osteobackup d\'une autre installation : restaurée, rechiffrée, connexion avec le second facteur', { skip: hostedExclusion('assistant-restauration-chiffree') }, async () => {
     const target = await startTestServer(); // autre clé
     try {
       assert.equal((await setupStatus(target)).requiresSetup, true);
@@ -65,7 +65,7 @@ describe('Restauration au premier démarrage', () => {
     }
   });
 
-  test('.zip sur une installation qui a la même clé : restaurée', async () => {
+  test('.zip sur une installation qui a la même clé : restaurée', { skip: hostedExclusion('assistant-restauration-zip') }, async () => {
     const target = await startTestServer({ dataKey: source.dataKey });
     try {
       const restore = await setupRestore(target, zip);
@@ -76,7 +76,7 @@ describe('Restauration au premier démarrage', () => {
     }
   });
 
-  test('.zip sur une installation qui a une autre clé : refus clair, rien de modifié', async () => {
+  test('.zip sur une installation qui a une autre clé : refus clair, rien de modifié', { skip: hostedExclusion('assistant-restauration-autre-cle') }, async () => {
     const target = await startTestServer();
     try {
       const beforeDump = dumpDatabase(target);
@@ -90,7 +90,7 @@ describe('Restauration au premier démarrage', () => {
     }
   });
 
-  test('mauvaise phrase de passe : refus clair, rien de modifié', async () => {
+  test('mauvaise phrase de passe : refus clair, rien de modifié', { skip: hostedExclusion('assistant-restauration-phrase') }, async () => {
     const target = await startTestServer();
     try {
       const beforeDump = dumpDatabase(target);
@@ -129,7 +129,7 @@ describe('Restauration au premier démarrage', () => {
     }
   });
 
-  test('une sauvegarde chiffrée faite avant la phase 3 se restaure sur une installation neuve', async () => {
+  test('une sauvegarde chiffrée faite avant la phase 3 se restaure sur une installation neuve', { skip: hostedExclusion('assistant-restauration-ancienne') }, async () => {
     const { info, encrypted: legacy } = legacyFixture();
     const target = await startTestServer(); // autre clé que celle de la sauvegarde de référence
     try {
