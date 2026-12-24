@@ -115,6 +115,24 @@ export const HELP_GUIDES: readonly HelpScreenGuide[] = [
           'Voir si le mois est chargé.',
           'Revenir rapidement à la journée en cours.'
         ]
+      },
+      {
+        title: 'Voir mon agenda sur mon téléphone',
+        manipulations: [
+          'Cliquez sur «\u00a0Sur mon téléphone\u00a0». Seuls vos horaires partent, avec le titre «\u00a0Rendez-vous\u00a0» ou «\u00a0Indisponible\u00a0»\u00a0: jamais le nom du patient ni le motif.',
+          'Pour une copie du moment\u00a0: «\u00a0Télécharger mon agenda\u00a0», puis ouvrez le fichier sur le téléphone. Ce fichier ne se met pas à jour.',
+          'Pour un agenda qui se met à jour seul\u00a0: tapez votre mot de passe, cliquez sur «\u00a0Créer mon lien\u00a0», puis «\u00a0Copier le lien\u00a0». Il n’est affiché qu’une fois.',
+          'Sur iPhone\u00a0: ouvrez l’app Calendrier, touchez «\u00a0Calendriers\u00a0» en bas, puis «\u00a0Ajouter un calendrier\u00a0» et «\u00a0Ajouter un abonnement\u00a0». Collez le lien et validez.',
+          'Sur Google Agenda\u00a0: depuis un ordinateur, ouvrez calendar.google.com. À côté de «\u00a0Autres agendas\u00a0», cliquez sur «\u00a0+\u00a0», puis «\u00a0À partir de l’URL\u00a0». Collez le lien et ajoutez l’agenda\u00a0: il apparaît ensuite sur votre téléphone Android.',
+          'C’est le téléphone ou Google qui choisit quand relire le lien\u00a0: souvent plusieurs heures, parfois une journée. Pour un changement de dernière minute, regardez OsteoSoft.',
+          'L’adresse d’OsteoSoft doit être joignable par le téléphone. Google Agenda lit le lien depuis Internet\u00a0: il ne marche pas si OsteoSoft n’est accessible qu’au cabinet.',
+          'Téléphone perdu ou lien partagé par erreur\u00a0: cliquez sur «\u00a0Supprimer le lien\u00a0», ou créez-en un nouveau, l’ancien cesse aussitôt de marcher. Changer de mot de passe supprime aussi le lien.'
+        ],
+        useCases: [
+          'Voir vos rendez-vous à côté de votre agenda personnel.',
+          'Vérifier vos horaires du lendemain sans ouvrir OsteoSoft.',
+          'Montrer à vos proches quand vous êtes pris, sans rien dire des patients.'
+        ]
       }
     ]
   },

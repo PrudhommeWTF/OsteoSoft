@@ -32,6 +32,8 @@
 
 Vues jour, 3 jours, semaine et mois, plusieurs calendriers, horaires d'ouverture par cabinet. Les absences se posent sur un ou plusieurs créneaux en un geste, un rendez-vous ou une absence se répète toutes les 1 à 12 semaines (les dates occupées ou fermées sont signalées avant la création), et un rendez-vous se transforme en consultation d'un clic.
 
+Chacun peut voir ses rendez-vous dans l'agenda de son téléphone, par un fichier à télécharger ou un lien privé en lecture seule qui se met à jour seul. Seuls les horaires partent : ni nom, ni motif, ni coordonnées (initiales du patient en option).
+
 ![Agenda en vue jour, avec le résumé de la journée et le taux de remplissage](public/help/agenda.png)
 
 ### Dossier patient et consultations

@@ -93,6 +93,8 @@ import {
   Practitioner,
   PractitionersPayload,
   Patient,
+  PhoneCalendar,
+  PhoneCalendarLink,
   PatientDocumentDetail,
   PatientDocumentSummary,
   PeoplePickerContact,
@@ -1270,6 +1272,26 @@ export class ApiService {
 
   async revokeDoctolibToken(id: number): Promise<void> {
     await firstValueFrom(this.http.delete<void>(`${this.baseUrl}/integrations/doctolib/tokens/${id}`));
+  }
+
+  async getPhoneCalendar(): Promise<PhoneCalendar> {
+    return firstValueFrom(this.http.get<PhoneCalendar>(`${this.baseUrl}/agenda/phone-calendar`));
+  }
+
+  async downloadPhoneCalendar(initials: boolean): Promise<Blob> {
+    return firstValueFrom(
+      this.http.get(`${this.baseUrl}/agenda/phone-calendar/file`, { params: { initials: initials ? '1' : '0' }, responseType: 'blob' })
+    );
+  }
+
+  async createPhoneCalendarLink(password: string, showInitials: boolean): Promise<{ url: string; link: PhoneCalendarLink }> {
+    return firstValueFrom(
+      this.http.post<{ url: string; link: PhoneCalendarLink }>(`${this.baseUrl}/agenda/phone-calendar/link`, { password, showInitials })
+    );
+  }
+
+  async removePhoneCalendarLink(): Promise<void> {
+    await firstValueFrom(this.http.delete<void>(`${this.baseUrl}/agenda/phone-calendar/link`));
   }
 
   async getAuditLogs(limit = 100): Promise<SystemAuditLog[]> {

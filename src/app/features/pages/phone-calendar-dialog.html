@@ -1,0 +1,114 @@
+<div class="ag-modal-backdrop" (click)="close()" aria-hidden="true"></div>
+<div class="ag-modal-wrap" role="dialog" aria-modal="true" aria-labelledby="phone-calendar-title" appDialogFocus (dialogEscape)="close()">
+  <div class="ag-modal ag-modal--lg">
+    <div class="ag-modal-header">
+      <h2 id="phone-calendar-title" class="ag-modal-title">
+        <i class="fa-solid fa-mobile-screen" aria-hidden="true"></i>Mon agenda sur mon téléphone
+      </h2>
+      <button type="button" class="ag-modal-close" aria-label="Fermer" (click)="close()">
+        <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+      </button>
+    </div>
+
+    <!-- Boutons jamais désactivés pendant une action : ils perdraient le focus, et Échap avec. -->
+    <div class="ag-modal-body ag-form-fields" [attr.aria-busy]="busy()">
+      <p class="ag-modal-desc">
+        Seulement vos rendez-vous, affichés «&nbsp;Rendez-vous&nbsp;» ou «&nbsp;Indisponible&nbsp;». Jamais le nom du patient, le motif ni ses coordonnées.
+      </p>
+
+      @if (state(); as calendar) {
+        @if (calendar.unassigned > 0) {
+          <p class="ag-modal-desc" role="note">
+            <i class="fa-solid fa-triangle-exclamation me-1" aria-hidden="true"></i>
+            @if (calendar.unassigned === 1) {
+              1 rendez-vous à venir n’a pas de praticien reconnu&nbsp;: il ne sera pas dans votre agenda.
+            } @else {
+              {{ calendar.unassigned }} rendez-vous à venir n’ont pas de praticien reconnu&nbsp;: ils ne seront pas dans votre agenda.
+            }
+          </p>
+        }
+
+        <div class="form-check">
+          <input id="phone-calendar-initials" name="phone-calendar-initials" class="form-check-input" type="checkbox"
+            aria-describedby="phone-calendar-initials-help" [ngModel]="showInitials()" (ngModelChange)="showInitials.set($event)" />
+          <label class="form-check-label ag-form-label" for="phone-calendar-initials">Afficher les initiales du patient</label>
+          <p id="phone-calendar-initials-help" class="ag-modal-desc">
+            Attention&nbsp;: ces initiales partent chez Apple, Google ou un autre fournisseur, avec la date et l’heure.
+            @if (calendar.link) { Pour changer ce choix sur votre lien, créez-en un nouveau. }
+          </p>
+        </div>
+
+        <section class="ag-step" aria-labelledby="phone-calendar-link-title">
+          <h3 id="phone-calendar-link-title" class="ag-step-title" tabindex="-1">Lien privé, qui se met à jour seul</h3>
+
+          @if (calendar.linkProblem) {
+            <p class="ag-modal-desc">
+              @if (calendar.linkProblem === 'missing') {
+                Pas de lien possible&nbsp;: l’adresse publique d’OsteoSoft n’est pas réglée sur le serveur.
+              } @else {
+                Pas de lien possible&nbsp;: l’adresse publique d’OsteoSoft n’est pas sécurisée (HTTPS). Le lien pourrait être lu en chemin.
+              }
+              La personne qui a installé OsteoSoft peut le régler (OSTEOSOFT_PUBLIC_URL). En attendant, utilisez le fichier ci-dessous.
+            </p>
+          } @else {
+            @if (createdUrl()) {
+              <div class="ag-form-field">
+                <label class="ag-form-label" for="phone-calendar-url">Votre lien, affiché une seule fois</label>
+                <input #urlField id="phone-calendar-url" class="ag-form-input" type="text" readonly [value]="createdUrl()" (focus)="urlField.select()" />
+                <p class="ag-modal-desc">
+                  Copiez-le maintenant et ne le partagez pas&nbsp;: toute personne qui l’a peut voir vos horaires.
+                  <a routerLink="/aide/agenda" target="_blank">L’ajouter sur iPhone ou Google Agenda (nouvel onglet)</a>
+                </p>
+                <button type="button" class="ag-modal-btn-primary align-self-start" (click)="copy(urlField)">
+                  <i class="fa-solid" [class.fa-copy]="!copied()" [class.fa-check]="copied()" aria-hidden="true"></i>Copier le lien
+                </button>
+                <span class="ag-modal-desc" role="status">{{ copied() ? 'Lien copié.' : '' }}</span>
+              </div>
+            } @else if (calendar.link; as link) {
+              <p class="ag-modal-desc">
+                Lien actif depuis le {{ link.createdAt | date: 'dd/MM/yyyy' }}, {{ link.showInitials ? 'avec' : 'sans' }} les initiales.
+                Dernière lecture&nbsp;: {{ link.lastReadAt ? (link.lastReadAt | date: 'dd/MM/yyyy à HH:mm') : 'jamais' }}.
+              </p>
+            } @else {
+              <p class="ag-modal-desc">
+                Aucun lien pour l’instant. À ajouter dans l’agenda du téléphone, en lecture seule&nbsp;: des 30 derniers jours aux 12 prochains mois.
+              </p>
+            }
+
+            @if (!createdUrl()) {
+              <form class="ag-form-field" (ngSubmit)="createLink()">
+                <label class="ag-form-label" for="phone-calendar-password">Votre mot de passe OsteoSoft</label>
+                <input id="phone-calendar-password" name="phone-calendar-password" class="ag-form-input" type="password" autocomplete="current-password"
+                  [ngModel]="password()" (ngModelChange)="password.set($event)" />
+                <button type="submit" class="ag-modal-btn-primary align-self-start mt-2">
+                  <i class="fa-solid fa-link" aria-hidden="true"></i>{{ calendar.link ? 'Créer un nouveau lien' : 'Créer mon lien' }}
+                </button>
+              </form>
+            }
+            @if (calendar.link) {
+              <button type="button" class="ag-modal-btn-outline align-self-start" (click)="removeLink()">
+                <i class="fa-solid fa-trash" aria-hidden="true"></i>Supprimer le lien
+              </button>
+            }
+          }
+        </section>
+
+        <section class="ag-step" aria-labelledby="phone-calendar-file-title">
+          <h3 id="phone-calendar-file-title" class="ag-step-title">Fichier</h3>
+          <p class="ag-modal-desc">Vos rendez-vous à venir, tels qu’ils sont maintenant. Ce fichier ne se met pas à jour.</p>
+          <button type="button" class="ag-modal-btn-outline align-self-start" (click)="download()">
+            <i class="fa-solid fa-download" aria-hidden="true"></i>Télécharger mon agenda
+          </button>
+        </section>
+      } @else if (busy()) {
+        <p class="ag-modal-desc" role="status">Chargement…</p>
+      }
+    </div>
+
+    @if (error()) {
+      <div class="ag-modal-alert ag-modal-alert--footer mt-2" role="alert">
+        <i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i>{{ error() }}
+      </div>
+    }
+  </div>
+</div>

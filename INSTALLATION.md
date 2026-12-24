@@ -64,7 +64,7 @@ node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
 L'écran de connexion propose « Mot de passe oublié ? » dès que l'application sait envoyer un e-mail. Elle envoie alors un lien valable 15 minutes, qui ne sert qu'une fois. Sinon, l'écran garde le message « demandez à l'administrateur de votre cabinet ».
 
 - **Expéditeur** : la boîte déjà connectée par un administrateur dans Paramètres › Système › Intégrations (Microsoft 365 ou SMTP). Aucune copie de ces e-mails n'est gardée dans sa boîte. Dans l'offre hébergée, le serveur SMTP de la plateforme est prioritaire (voir ci-dessous).
-- `OSTEOSOFT_PUBLIC_URL` (facultatif) : adresse publique mise dans les liens, par exemple `https://osteo.mon-cabinet.fr`. Sans ce réglage, l'application reprend l'adresse utilisée par un administrateur lors de sa dernière connexion. **Recommandé dans l'offre hébergée.**
+- `OSTEOSOFT_PUBLIC_URL` (facultatif) : adresse publique mise dans les liens, par exemple `https://osteo.mon-cabinet.fr`. Sans ce réglage, l'application reprend l'adresse utilisée par un administrateur lors de sa dernière connexion. **Recommandé dans l'offre hébergée.** Ce réglage, en `https://`, est aussi **obligatoire pour le lien d'agenda du téléphone** (voir [Lien d'agenda sur le téléphone](#lien-dagenda-sur-le-téléphone)) ; sans lui, seul le fichier à télécharger est proposé.
 
 Variables du serveur SMTP de la plateforme, **lues seulement en mode `hosted`** :
 
@@ -434,6 +434,26 @@ CLIENT_ORIGIN=https://osteosoft.example.com
 ```
 
 Le port de l'application (`4199` par défaut) doit alors être fermé à tout le monde sauf au reverse proxy (pare-feu, ou proxy sur la même machine). Sinon, en passant à côté du proxy, on peut se faire passer pour une autre adresse IP et contourner la limite d'essais de connexion par adresse. Le blocage du compte après 10 échecs, lui, tient toujours.
+
+### Lien d'agenda sur le téléphone
+
+Dans l'agenda, « Sur mon téléphone » crée un lien privé en lecture seule. Il faut pour cela :
+
+- `OSTEOSOFT_PUBLIC_URL` réglée dans `.env`, en `https://`, puis l'application redémarrée ;
+- une adresse que le téléphone peut joindre. Google Agenda lit le lien depuis Internet ; un iPhone le lit lui-même, donc le réseau du cabinet ou un VPN suffisent.
+
+Le jeton est dans l'adresse. OsteoSoft ne l'écrit dans aucun journal, mais **un reverse proxy note par défaut chaque adresse demandée**. Coupez son journal d'accès pour ces adresses. Avec nginx, ajoutez ce bloc avant `location /` :
+
+```nginx
+    location /api/calendar-feed/ {
+        access_log off;
+        error_log /dev/null crit;
+        proxy_pass http://localhost:4199;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+```
 
 ### Certificats TLS gratuits avec Let's Encrypt
 

@@ -109,6 +109,26 @@ interroge l'API GitHub (releases du depot) depuis le serveur. Garde-fous :
 
 Voir exploitation.md, section « Mises a jour depuis l'interface ».
 
+## Lien d'agenda sur le telephone
+
+Module : `server/lib/calendar-feed.mjs`. Ce n'est pas un appel sortant : c'est le
+telephone (ou Google) qui lit le lien, cree par la personne avec son mot de passe.
+
+- Contenu : horaires et titre fixe (« Rendez-vous », « Indisponible »), jamais de
+  nom, motif, coordonnees ni libelle. Initiales du patient en option, desactivee :
+  elles partent alors chez le fournisseur de l'agenda.
+- Un rendez-vous sans praticien n'est montre que si la personne est le seul compte
+  actif du cabinet ; sinon l'interface annonce combien sont absents.
+- Jeton : 32 octets aleatoires, un par personne, seule l'empreinte SHA-256 est en
+  base (`calendar_feed_tokens`). Il n'ouvre que `/api/calendar-feed/`.
+- Compte actif, droit `read-agenda` et cabinets relus a chaque lecture. Le lien est
+  supprime en meme temps que les jetons Doctolib sont revoques (mot de passe
+  change, compte desactive, autres sessions deconnectees) et a toute restauration.
+  La table n'est pas sauvegardee.
+- Refus identique (404) quelle que soit la raison, 60 lectures par 10 minutes et
+  par adresse IP, `Cache-Control: no-store`. La route n'ecrit pas l'adresse demandee
+  dans les journaux ; un reverse proxy, si : voir INSTALLATION.md.
+
 ## Regle : aucune donnee reelle
 
 Aucune donnee patient reelle dans le depot, les tests, les captures ou les

@@ -105,6 +105,8 @@ sans lien avec un compte reel.
 - Agenda et rendez-vous (`04-agenda.spec.ts`) : creation d'un rendez-vous prive
   depuis l'agenda, confirmation serveur, puis affichage dans la vue mensuelle ;
   serie de rendez-vous (apercu avec conflit, deplacement et annulation groupes).
+- Agenda sur le telephone (`07-deployment-modes.spec.ts`) : fichier et absence de
+  lien sans adresse publique, puis lien prive sur une instance en HTTPS.
 - Integrite CSP (`05-csp-integrity.spec.ts`) : le frontend servi par l'API se
   charge sans violation CSP et avec sa feuille de style appliquee (garde-fou du
   bug "page blanche" en deploiement mono-service).
@@ -117,6 +119,9 @@ sans lien avec un compte reel.
 
 ## Pieges rencontres (a garder en tete)
 
+- L'instance partagee accepte 15 connexions en 10 minutes. `ensureLoggedIn` en
+  consomme une par test : au-dela, un test suivant reste bloque sur la connexion.
+  Completer un test existant, ou demarrer sa propre instance (`07-…`).
 - `getByRole('button', { name: 'Suivant' })` filtre par sous-chaine et sans
   tenir compte de la casse : il attrape aussi les libelles contenant "suivante"
   (infobulles "Passer a l'etape suivante"). Utiliser `exact: true` ou un

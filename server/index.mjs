@@ -20,6 +20,7 @@ import { z } from 'zod';
 
 import { createFieldCrypto } from './lib/crypto.mjs';
 import { markBaselineIfEmpty, migrationsToReplayAfterRestore, runMigrations } from './lib/migrations.mjs';
+import { createCalendarFeed } from './lib/calendar-feed.mjs';
 import {
   SERIES_MAX_APPOINTMENTS, SERIES_MAX_WEEKS, SeriesRefusal, buildSeriesDates, createAppointmentSeries, formatSeriesDate
 } from './lib/appointment-series.mjs';
@@ -1210,6 +1211,28 @@ runMigrations(db, [{
     database.prepare('UPDATE doctolib_integration_tokens SET expires_at = ? WHERE expires_at IS NULL').run(doctolibIntegration.nextExpiry());
   }
 }], { log: (message) => console.log(message) });
+
+const calendarFeed = createCalendarFeed(db, {
+  publicUrl,
+  getUserAccessContext,
+  getAccessibleCalendarIdsForUser: (userId, officeId, officeIds) => getAccessibleCalendarIdsForUser(userId, officeId, officeIds),
+  resolveAppointmentCalendarId,
+  firstCalendarIdByOffice,
+  readSessionMinutes: (userId, officeId) => readAgendaSettings(userId, officeId).settings.defaultSessionDurationMinutes,
+  decrypt: (value) => decryptSensitiveField(value),
+  readPatientNotes: (value) => parsePatientNotesFromCipher(value)
+});
+
+/**
+ * Accès durables d'un compte (extension Doctolib, lien d'agenda) : ils tombent ensemble quand le mot de
+ * passe change ou que le compte est fermé. Renvoie le nombre de jetons Doctolib révoqués.
+ * @param {number} userId
+ */
+function revokeUserTokens(userId) {
+  calendarFeed.removeLink(Number(userId));
+  return doctolibIntegration.revokeAllForUser(userId);
+}
+
 const microsoft365 = createMicrosoft365Integration(db, {
   encrypt: encryptSensitiveField,
   decrypt: decryptSensitiveField,
@@ -6064,7 +6087,7 @@ app.put('/api/profile/me', authMiddleware, async (req, res) => {
     // Mot de passe changé : toutes les sessions du compte sont fermées, celle-ci est remplacée ;
     // les jetons de l'extension Doctolib sont révoqués.
     sessions.revokeAllForUser(req.user.sub);
-    doctolibIntegration.revokeAllForUser(req.user.sub);
+    revokeUserTokens(req.user.sub);
 
     // Re-issue session cookie so the new JWT no longer carries mcp=true
     const updatedUser = db.prepare('SELECT id, role, username, must_change_password FROM users WHERE id = ?').get(req.user.sub);
@@ -10234,7 +10257,7 @@ app.put('/api/users/:id', authMiddleware, adminOnlyMiddleware, async (req, res) 
   // Mot de passe changé ou compte désactivé : ses sessions sont fermées.
   if (nextPassword || !payload.isActive) {
     sessions.revokeAllForUser(userId, userId === req.user.sub ? req.user.sid : undefined);
-    doctolibIntegration.revokeAllForUser(userId);
+    revokeUserTokens(userId);
   } else if (role !== targetUser.role || profileId !== targetUser.profile_id) {
     closeSessionsAfterAccessChange(req, [userId]);
   }
@@ -10277,7 +10300,7 @@ app.delete('/api/users/:id', authMiddleware, adminOnlyMiddleware, (req, res) => 
 
   removeUser();
   sessions.revokeAllForUser(userId);
-  doctolibIntegration.revokeAllForUser(userId);
+  revokeUserTokens(userId);
   passwordTokens.revoke(userId);
   mfa.clearAll(userId);
 
@@ -10317,7 +10340,7 @@ app.post('/api/users/:id/reset-password', authMiddleware, adminOnlyMiddleware, a
 
   db.prepare('UPDATE users SET password_hash = ?, must_change_password = 1 WHERE id = ?').run(hashedPassword, userId);
   sessions.revokeAllForUser(userId);
-  doctolibIntegration.revokeAllForUser(userId);
+  revokeUserTokens(userId);
 
   writeAuditLog(req.user.sub, 'UPDATE', 'users', String(userId), {
     action: 'admin_password_reset',
@@ -11095,7 +11118,7 @@ app.put('/api/settings/mfa-policy', authMiddleware, adminOnlyMiddleware, (req, r
 function resetUserMfa(userId, actorId, reason) {
   mfa.clearAll(userId);
   const sessionsClosed = sessions.revokeAllForUser(userId);
-  doctolibIntegration.revokeAllForUser(userId);
+  revokeUserTokens(userId);
   auditMfa(userId, 'second_factor_reset', { reason, sessionsClosed }, actorId);
   return sessionsClosed;
 }
@@ -11382,7 +11405,7 @@ app.post('/api/auth/password-reset/confirm', passwordResetConfirmLimiter, async 
   db.prepare('UPDATE users SET password_hash = ?, must_change_password = 0, failed_login_attempts = 0, locked_until = NULL WHERE id = ?')
     .run(passwordHash, user.id);
   const revoked = sessions.revokeAllForUser(user.id);
-  doctolibIntegration.revokeAllForUser(user.id);
+  revokeUserTokens(user.id);
   writeAuditLog(user.id, 'UPDATE', 'users', String(user.id), {
     action: consumed.purpose === 'invite' ? 'invitation_accepted' : 'password_reset_completed',
     revokedSessions: revoked
@@ -11409,7 +11432,7 @@ app.post('/api/auth/password-reset/confirm', passwordResetConfirmLimiter, async 
 app.post('/api/auth/sessions/revoke-others', authMiddleware, (req, res) => {
   const revoked = sessions.revokeAllForUser(req.user.sub, req.user.sid);
   // Les jetons de l'extension Doctolib sont aussi des accès ouverts : ils tombent avec les autres sessions.
-  const doctolibTokensRevoked = doctolibIntegration.revokeAllForUser(Number(req.user.sub));
+  const doctolibTokensRevoked = revokeUserTokens(Number(req.user.sub));
   writeAuditLog(req.user.sub, 'SECURITY', 'auth', String(req.user.sub), { event: 'other_sessions_revoked', revoked, doctolibTokensRevoked });
   return res.json({ revoked });
 });
@@ -14346,6 +14369,71 @@ app.post('/api/patients/:id/email', authMiddleware, requirePermission('read-pati
   } catch (error) {
     return error instanceof SmtpMailError ? sendSmtpError(res, error) : sendMicrosoft365Error(res, error);
   }
+});
+
+// --- Agenda sur le téléphone (server/lib/calendar-feed.mjs) ---
+const CALENDAR_LINK_PROBLEMS = {
+  missing: 'L\'adresse publique d\'OsteoSoft n\'est pas réglée : aucun lien ne peut être créé.',
+  insecure: 'L\'adresse publique d\'OsteoSoft n\'est pas en HTTPS : aucun lien ne peut être créé.'
+};
+
+app.get('/api/agenda/phone-calendar', authMiddleware, requirePermission('read-agenda'), (req, res) => {
+  const userId = Number(req.user.sub);
+  return res.json({ link: calendarFeed.getLink(userId), linkProblem: calendarFeed.linkProblem(), unassigned: calendarFeed.countUnassigned(userId) });
+});
+
+app.get('/api/agenda/phone-calendar/file', authMiddleware, requirePermission('read-agenda'), (req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.setHeader('Content-Disposition', 'attachment; filename="agenda-osteosoft.ics"');
+  return res.type('text/calendar').send(calendarFeed.buildFile(Number(req.user.sub), req.query.initials === '1'));
+});
+
+app.post('/api/agenda/phone-calendar/link', authMiddleware, requirePermission('read-agenda'), async (req, res) => {
+  const problem = calendarFeed.linkProblem();
+  if (problem) {
+    return res.status(409).json({ message: CALENDAR_LINK_PROBLEMS[problem] });
+  }
+  // Comme pour un jeton Doctolib : une session laissée ouverte ne suffit pas pour ouvrir un accès durable.
+  if (!(await verifyOwnPassword(Number(req.user.sub), req.body?.password))) {
+    writeAuthSecurityLog(req, 'calendar_link_password_rejected', { userId: req.user.sub });
+    return res.status(403).json({ message: 'Mot de passe incorrect.', code: 'CURRENT_PASSWORD_REQUIRED' });
+  }
+  const showInitials = req.body?.showInitials === true;
+  const url = calendarFeed.createLink(Number(req.user.sub), showInitials);
+  writeAuditLog(req.user.sub, 'CREATE', 'calendar_feed_tokens', String(req.user.sub), { showInitials });
+  res.setHeader('Cache-Control', 'no-store');
+  return res.status(201).json({ url, link: calendarFeed.getLink(Number(req.user.sub)) });
+});
+
+app.delete('/api/agenda/phone-calendar/link', authMiddleware, requirePermission('read-agenda'), (req, res) => {
+  if (calendarFeed.removeLink(Number(req.user.sub))) {
+    writeAuditLog(req.user.sub, 'DELETE', 'calendar_feed_tokens', String(req.user.sub), {});
+  }
+  return res.status(204).send();
+});
+
+const calendarFeedLimiter = rateLimit({
+  windowMs: 10 * 60 * 1000,
+  max: 60,
+  handler: (_req, res) => res.status(429).json({ message: 'Trop de requêtes. Réessayez dans quelques minutes.' })
+});
+
+// Lecture par l'agenda du téléphone, sans session. Le jeton est dans l'adresse : la route ne pose pas
+// req.user (sinon l'adresse irait au journal d'audit) et n'écrit rien en cas de refus. app.use plutôt
+// que app.get('/:jeton') : Express mettrait une adresse mal encodée dans le journal d'erreurs.
+app.use('/api/calendar-feed', calendarFeedLimiter, (req, res) => {
+  res.setHeader('Cache-Control', 'private, no-store');
+  const token = ['GET', 'HEAD'].includes(req.method) ? /^\/([^/]+)\.ics$/.exec(req.path)?.[1] : undefined;
+  let calendar = null;
+  try {
+    calendar = calendarFeed.readFeed(token);
+  } catch (error) {
+    console.error('Lien d\'agenda :', error instanceof Error ? error.message : 'erreur');
+  }
+  if (calendar === null) {
+    return res.status(404).json({ message: 'Calendrier introuvable' });
+  }
+  return res.type('text/calendar').send(calendar);
 });
 
 // --- Intégration Doctolib : gestion des jetons (auth session classique) ---
