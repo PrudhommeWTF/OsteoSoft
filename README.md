@@ -30,7 +30,7 @@
 
 ### Agenda
 
-Vues jour, 3 jours, semaine et mois, plusieurs calendriers, horaires d'ouverture par cabinet. Les absences se posent sur un ou plusieurs créneaux en un geste, et un rendez-vous se transforme en consultation d'un clic.
+Vues jour, 3 jours, semaine et mois, plusieurs calendriers, horaires d'ouverture par cabinet. Les absences se posent sur un ou plusieurs créneaux en un geste, un rendez-vous ou une absence se répète toutes les 1 à 12 semaines (les dates occupées ou fermées sont signalées avant la création), et un rendez-vous se transforme en consultation d'un clic.
 
 ![Agenda en vue jour, avec le résumé de la journée et le taux de remplissage](public/help/agenda.png)
 

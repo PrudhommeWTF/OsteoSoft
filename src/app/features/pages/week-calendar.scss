@@ -388,6 +388,46 @@
   line-height: 1;
 }
 
+// Rendez-vous récurrent (l'information est aussi dans le nom lu par les lecteurs d'écran).
+.wc-recurring {
+  margin-left: 4px;
+  font-size: 0.62rem;
+  line-height: 1;
+  color: var(--text-soft);
+  flex-shrink: 0;
+}
+
+.wc-series-scope {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  border: 0;
+
+  label {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 36px;
+    font-size: 13.5px;
+    color: var(--text);
+    cursor: pointer;
+  }
+
+  input {
+    width: 17px;
+    height: 17px;
+    accent-color: var(--accent);
+    flex-shrink: 0;
+  }
+}
+
+.wc-series-count {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-soft);
+}
+
 // ── Vue mois ─────────────────────────────────────────────────────────────────
 
 .wc-month {

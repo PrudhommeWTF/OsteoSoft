@@ -103,7 +103,8 @@ sans lien avec un compte reel.
   depuis l'onglet Paiement (numero de facture attribue par le serveur), puis
   telechargement du PDF de la facture.
 - Agenda et rendez-vous (`04-agenda.spec.ts`) : creation d'un rendez-vous prive
-  depuis l'agenda, confirmation serveur, puis affichage dans la vue mensuelle.
+  depuis l'agenda, confirmation serveur, puis affichage dans la vue mensuelle ;
+  serie de rendez-vous (apercu avec conflit, deplacement et annulation groupes).
 - Integrite CSP (`05-csp-integrity.spec.ts`) : le frontend servi par l'API se
   charge sans violation CSP et avec sa feuille de style appliquee (garde-fou du
   bug "page blanche" en deploiement mono-service).
