@@ -21,6 +21,9 @@ import { z } from 'zod';
 import { createFieldCrypto } from './lib/crypto.mjs';
 import { markBaselineIfEmpty, migrationsToReplayAfterRestore, runMigrations } from './lib/migrations.mjs';
 import { createCalendarFeed } from './lib/calendar-feed.mjs';
+import {
+  SERIES_MAX_APPOINTMENTS, SERIES_MAX_WEEKS, SeriesRefusal, buildSeriesDates, createAppointmentSeries, formatSeriesDate
+} from './lib/appointment-series.mjs';
 import { createDoctolibIntegration } from './lib/doctolib-integration.mjs';
 import { mapAuditLogRow, createAuditLog, auditRequestContext, backfillAuditActorNames, AUDIT_AUTHOR_SQL } from './lib/audit.mjs';
 import {
@@ -424,6 +427,7 @@ db.exec(`
     user_id INTEGER,
     is_private INTEGER NOT NULL DEFAULT 0,
     private_label_cipher TEXT NOT NULL DEFAULT '',
+    series_id TEXT,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY(patient_id) REFERENCES patients(id),
     FOREIGN KEY(office_id) REFERENCES offices(id) ON DELETE SET NULL,
@@ -4092,6 +4096,8 @@ async function ensureSeedData() {
   ensureColumn('appointments', 'user_id', 'user_id INTEGER REFERENCES users(id) ON DELETE SET NULL');
   ensureColumn('appointments', 'is_private', 'is_private INTEGER NOT NULL DEFAULT 0');
   ensureColumn('appointments', 'private_label_cipher', "private_label_cipher TEXT NOT NULL DEFAULT ''");
+  // Rendez-vous récurrents : ceux d'une même série portent le même identifiant (server/lib/appointment-series.mjs).
+  ensureColumn('appointments', 'series_id', 'series_id TEXT');
   ensureColumn('local_calendars', 'description', "description TEXT NOT NULL DEFAULT ''");
   ensureColumn('local_calendars', 'color_hex', "color_hex TEXT NOT NULL DEFAULT '#4d92d1'");
   ensureColumn('local_calendars', 'is_visible_to_all', 'is_visible_to_all INTEGER NOT NULL DEFAULT 1');
@@ -4134,9 +4140,10 @@ async function ensureSeedData() {
   ensureColumn('user_preference', 'display_height', 'display_height INTEGER NOT NULL DEFAULT 14');
   ensureColumn('user_preference', 'theme_mode', "theme_mode TEXT NOT NULL DEFAULT 'system'");
 
-  // These indexes depend on user_id columns added by ensureColumn above, so they must run after migrations.
+  // These indexes depend on columns (user_id, series_id) added by ensureColumn above, so they must run after migrations.
   db.exec(`
     CREATE INDEX IF NOT EXISTS idx_appointments_user_id ON appointments(user_id);
+    CREATE INDEX IF NOT EXISTS idx_appointments_series_id ON appointments(series_id) WHERE series_id IS NOT NULL;
     CREATE INDEX IF NOT EXISTS idx_consultations_user_id ON consultations(user_id);
   `);
 
@@ -5300,6 +5307,19 @@ const createAppointmentSchema = z.object({
   consultationId: z.number().int().positive().optional().nullable(),
   officeId: z.number().int().positive().optional().nullable()
 });
+
+// Date d'une série telle que la personne l'a vue dans l'aperçu : les gênes affichées, et donc acceptées.
+const seriesSlotSeenSchema = {
+  closed: z.boolean(),
+  conflictIds: z.array(z.number().int().positive()).max(200)
+};
+const createSeriesSchema = createAppointmentSchema.omit({ startsAt: true, consultationId: true }).extend({
+  starts: z.array(z.string().datetime({ offset: true })).min(1).max(SERIES_MAX_APPOINTMENTS),
+  everyWeeks: z.number().int().min(1).max(SERIES_MAX_WEEKS),
+  count: z.number().int().min(1).max(10000).optional().nullable(),
+  until: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable()
+}).refine((data) => Boolean(data.until) !== Boolean(data.count), 'Une date de fin ou un nombre de fois');
+const seriesScopeSchema = z.enum(['following', 'upcoming']);
 
 if (trustedProxies !== false) {
   app.set('trust proxy', trustedProxies);
@@ -14503,41 +14523,18 @@ app.get('/api/integrations/doctolib/appointment-exists', authSessionOrToken, req
   });
 });
 
-app.post('/api/appointments', authSessionOrToken, requirePermission('create-appointment'), (req, res) => {
-  const parsed = createAppointmentSchema.safeParse(req.body);
-  if (!parsed.success) {
-    return res.status(400).json({ error: 'Invalid payload', details: parsed.error.flatten() });
-  }
-
-  const {
-    patientId,
-    patientFirstName,
-    patientLastName,
-    isPrivate,
-    privateReason,
-    practitioner,
-    startsAt,
-    reason,
-    status,
-    localCalendarId,
-    consultationId,
-    officeId
-  } = parsed.data;
-
-  const isPrivateAppointment = isPrivate === true || isPrivate === 1 || isPrivate === '1';
-  const trimmedPrivateReason = String(privateReason ?? '').trim();
-  if (isPrivateAppointment && !trimmedPrivateReason) {
-    return res.status(400).json({ error: 'Invalid privateReason' });
-  }
-
-  const trimmedPractitioner = String(practitioner ?? '').trim().slice(0, 120);
-
+/**
+ * Cabinet et agenda d'un nouveau rendez-vous (seul ou en série), avec les droits de la personne.
+ * @param {any} req @param {any} data corps validé @param {boolean} isPrivateAppointment
+ * @returns {{ refusal: { status: number, body: any }, officeId?: undefined, calendarId?: undefined } | { refusal?: undefined, officeId: number | null, calendarId: number }}
+ */
+function resolveAppointmentPlace(req, { officeId, localCalendarId, patientId }, isPrivateAppointment) {
   const userOfficeIds = new Set(Array.isArray(req.userAccess?.officeIds) ? req.userAccess.officeIds : []);
   let effectiveOfficeId = Number.isInteger(Number(officeId)) && Number(officeId) > 0 ? Number(officeId) : null;
   // Aucun cabinet autorisé = aucun accès (seul le super administrateur global voit tout).
   if (!isApplicationSuperAdmin(req.userAccess)
     && (userOfficeIds.size === 0 || (effectiveOfficeId !== null && !userOfficeIds.has(effectiveOfficeId)))) {
-    return res.status(403).json({ error: 'Office access denied' });
+    return { refusal: { status: 403, body: { error: 'Office access denied' } } };
   }
 
   let effectiveCalendarId = Number.isInteger(Number(localCalendarId)) && Number(localCalendarId) > 0 ? Number(localCalendarId) : null;
@@ -14547,12 +14544,12 @@ app.post('/api/appointments', authSessionOrToken, requirePermission('create-appo
       .prepare('SELECT id, office_id FROM local_calendars WHERE id = ?')
       .get(effectiveCalendarId);
     if (!calendar) {
-      return res.status(404).json({ error: 'Calendar not found' });
+      return { refusal: { status: 404, body: { error: 'Calendar not found' } } };
     }
 
     const accessibleCalendarIds = new Set(getAccessibleCalendarIdsForUser(req.user.sub, effectiveOfficeId, routeOfficeScope(req.userAccess)));
     if (!accessibleCalendarIds.has(effectiveCalendarId)) {
-      return res.status(403).json({ error: 'Calendar access denied' });
+      return { refusal: { status: 403, body: { error: 'Calendar access denied' } } };
     }
 
     const calendarOfficeId = calendar.office_id != null ? Number(calendar.office_id) : null;
@@ -14573,10 +14570,15 @@ app.post('/api/appointments', authSessionOrToken, requirePermission('create-appo
     }
     const fallbackCalendar = getDefaultCalendarForUser(req.user.sub, effectiveOfficeId, routeOfficeScope(req.userAccess));
     if (!fallbackCalendar) {
-      return res.status(400).json({
-        error: 'No calendar for office',
-        message: 'Aucun agenda disponible pour ce cabinet : créez un agenda (Paramètres, Agenda) ou choisissez-en un avant de prendre le rendez-vous.'
-      });
+      return {
+        refusal: {
+          status: 400,
+          body: {
+            error: 'No calendar for office',
+            message: 'Aucun agenda disponible pour ce cabinet : créez un agenda (Paramètres, Agenda) ou choisissez-en un avant de prendre le rendez-vous.'
+          }
+        }
+      };
     }
     effectiveCalendarId = fallbackCalendar.id;
     if (fallbackCalendar.officeId != null) {
@@ -14584,21 +14586,28 @@ app.post('/api/appointments', authSessionOrToken, requirePermission('create-appo
     }
   }
 
-  const effectiveConsultationId = Number.isInteger(Number(consultationId)) && Number(consultationId) > 0 ? Number(consultationId) : null;
+  return { officeId: effectiveOfficeId, calendarId: effectiveCalendarId };
+}
 
+/**
+ * Patient d'un nouveau rendez-vous : choisi, retrouvé ou créé par son nom, ou fiche technique d'un créneau personnel.
+ * @param {any} req @param {any} data corps validé @param {boolean} isPrivateAppointment @param {number | null} effectiveOfficeId
+ * @returns {{ refusal: { status: number, body: any }, patientId?: undefined } | { refusal?: undefined, patientId: number }}
+ */
+function resolveAppointmentPatient(req, { patientId, patientFirstName, patientLastName }, isPrivateAppointment, effectiveOfficeId) {
   let effectivePatientId = null;
   if (isPrivateAppointment) {
     effectivePatientId = findOrCreatePrivatePlaceholderPatient(effectiveOfficeId);
   } else if (Number.isInteger(Number(patientId)) && Number(patientId) > 0) {
     const patient = db.prepare('SELECT id FROM patients WHERE id = ? AND is_deleted = 0').get(Number(patientId));
     if (!patient) {
-      return res.status(404).json({ error: 'Patient not found' });
+      return { refusal: { status: 404, body: { error: 'Patient not found' } } };
     }
     effectivePatientId = Number(patientId);
   } else {
     const quickPatientId = findOrCreateQuickPatientForAppointment(patientLastName, patientFirstName, effectiveOfficeId);
     if (!Number.isInteger(quickPatientId) || quickPatientId <= 0) {
-      return res.status(400).json({ error: 'Patient information required' });
+      return { refusal: { status: 400, body: { error: 'Patient information required' } } };
     }
     effectivePatientId = quickPatientId;
   }
@@ -14606,8 +14615,68 @@ app.post('/api/appointments', authSessionOrToken, requirePermission('create-appo
   // Un rendez-vous rattache le patient au cabinet de l'agenda : il ne se prend que pour un patient
   // que la personne a déjà le droit de voir (patient choisi, ou retrouvé par son nom).
   if (!isPrivateAppointment && !canUserAccessPatient(effectivePatientId, req.userAccess)) {
-    return res.status(403).json({ error: 'Patient access denied' });
+    return { refusal: { status: 403, body: { error: 'Patient access denied' } } };
   }
+
+  return { patientId: effectivePatientId };
+}
+
+/**
+ * @param {{ patientId: number, startsAt: string, status: string, reason: string, practitioner: string, calendarId: number,
+ *   officeId: number | null, consultationId?: number | null, privateReason: string | null, seriesId?: string | null }} appointment
+ *   privateReason : libellé d'un créneau personnel, null pour un patient
+ */
+function insertAppointment({ patientId, startsAt, status, reason, practitioner, calendarId, officeId, consultationId = null, privateReason, seriesId = null }) {
+  return db
+    .prepare(
+      `INSERT INTO appointments (
+         patient_id, starts_at, reason_cipher, status, local_calendar_id, consultation_id, office_id,
+         practitioner, user_id, is_private, private_label_cipher, series_id
+       )
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+    .run(
+      patientId,
+      startsAt,
+      encryptSensitiveField(reason.trim()),
+      status,
+      calendarId,
+      consultationId,
+      officeId,
+      practitioner,
+      resolveUserIdFromPractitionerText(practitioner),
+      privateReason !== null ? 1 : 0,
+      encryptSensitiveField(privateReason ?? ''),
+      seriesId
+    );
+}
+
+app.post('/api/appointments', authSessionOrToken, requirePermission('create-appointment'), (req, res) => {
+  const parsed = createAppointmentSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ error: 'Invalid payload', details: parsed.error.flatten() });
+  }
+
+  const { isPrivate, privateReason, practitioner, startsAt, reason, status, consultationId } = parsed.data;
+
+  const isPrivateAppointment = isPrivate === true || isPrivate === 1 || isPrivate === '1';
+  const trimmedPrivateReason = String(privateReason ?? '').trim();
+  if (isPrivateAppointment && !trimmedPrivateReason) {
+    return res.status(400).json({ error: 'Invalid privateReason' });
+  }
+
+  const place = resolveAppointmentPlace(req, parsed.data, isPrivateAppointment);
+  if (place.refusal) {
+    return res.status(place.refusal.status).json(place.refusal.body);
+  }
+
+  const effectiveConsultationId = Number.isInteger(Number(consultationId)) && Number(consultationId) > 0 ? Number(consultationId) : null;
+
+  const patient = resolveAppointmentPatient(req, parsed.data, isPrivateAppointment, place.officeId);
+  if (patient.refusal) {
+    return res.status(patient.refusal.status).json(patient.refusal.body);
+  }
+  const effectivePatientId = patient.patientId;
 
   // Intégration (extension Doctolib) : un re-clic ne doit pas recréer le même RDV.
   // Limité au jeton pour ne rien changer au comportement de l'agenda.
@@ -14634,27 +14703,17 @@ app.post('/api/appointments', authSessionOrToken, requirePermission('create-appo
   }
 
   try {
-    const result = db
-      .prepare(
-        `INSERT INTO appointments (
-           patient_id, starts_at, reason_cipher, status, local_calendar_id, consultation_id, office_id,
-           practitioner, user_id, is_private, private_label_cipher
-         )
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      )
-      .run(
-        effectivePatientId,
-        startsAt,
-        encryptSensitiveField(reason.trim()),
-        status,
-        effectiveCalendarId,
-        effectiveConsultationId,
-        effectiveOfficeId,
-        trimmedPractitioner,
-        resolveUserIdFromPractitionerText(trimmedPractitioner),
-        isPrivateAppointment ? 1 : 0,
-        isPrivateAppointment ? encryptSensitiveField(trimmedPrivateReason) : encryptSensitiveField('')
-      );
+    const result = insertAppointment({
+      patientId: effectivePatientId,
+      startsAt,
+      status,
+      reason,
+      practitioner: String(practitioner ?? '').trim().slice(0, 120),
+      calendarId: place.calendarId,
+      officeId: place.officeId,
+      consultationId: effectiveConsultationId,
+      privateReason: isPrivateAppointment ? trimmedPrivateReason : null
+    });
 
     const newAppointment = db
       .prepare(
@@ -14683,6 +14742,90 @@ app.post('/api/appointments', authSessionOrToken, requirePermission('create-appo
     console.error('Failed to create appointment:', ex);
     return res.status(500).json({ error: 'Failed to create appointment' });
   }
+});
+
+
+// --- Rendez-vous récurrents (server/lib/appointment-series.mjs) ---
+// Session seulement : le jeton de l'extension Doctolib ne crée ni ne modifie de série.
+const appointmentSeries = createAppointmentSeries(db, { resolveAppointmentCalendarId, firstCalendarIdByOffice });
+
+/** @param {any} req @param {number | null} officeId */
+const seriesPlace = (req, officeId) => ({
+  officeId, calendarIds: getAccessibleCalendarIdsForUser(req.user.sub, officeId, routeOfficeScope(req.userAccess))
+});
+
+/** Exécute une action sur une série ; un refus annule la transaction et devient la réponse. @param {any} res @param {() => any} action */
+function answerSeries(res, action) {
+  try {
+    return res.json(action());
+  } catch (error) {
+    if (error instanceof SeriesRefusal) {
+      return res.status(error.status).json(error.body);
+    }
+    console.error('Série de rendez-vous :', error instanceof Error ? error.message : error);
+    return res.status(500).json({ message: 'La série n\'a pas pu être enregistrée. Rien n\'a été modifié.' });
+  }
+}
+
+/** Contrôles communs à l'aperçu et à la création. @param {any} req @param {any} data */
+function readNewSeries(req, data) {
+  const isPrivateAppointment = [true, 1, '1'].includes(data.isPrivate);
+  const place = resolveAppointmentPlace(req, data, isPrivateAppointment);
+  if (place.refusal) throw new SeriesRefusal(place.refusal.status, place.refusal.body);
+  // Patient choisi : droits vérifiés dès l'aperçu. Un nouveau patient n'est créé qu'à la validation.
+  if (!isPrivateAppointment && data.patientId) {
+    const patient = resolveAppointmentPatient(req, data, false, place.officeId);
+    if (patient.refusal) throw new SeriesRefusal(patient.refusal.status, patient.refusal.body);
+  }
+  return { isPrivateAppointment, place, dates: buildSeriesDates(data) };
+}
+
+app.post('/api/appointments/series/preview', authMiddleware, requirePermission('create-appointment'), (req, res) => {
+  const parsed = createSeriesSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ message: 'Répétition invalide : vérifiez l\'intervalle et la fin de la série.' });
+  }
+  return answerSeries(res, () => {
+    const { place, dates } = readNewSeries(req, parsed.data);
+    return { occurrences: appointmentSeries.checkSlots(dates, seriesPlace(req, place.officeId)) };
+  });
+});
+
+app.post('/api/appointments/series', authMiddleware, requirePermission('create-appointment'), (req, res) => {
+  const parsed = createSeriesSchema.safeParse(req.body);
+  const chosen = z.array(z.object({ startsAt: z.string().datetime({ offset: true }), ...seriesSlotSeenSchema })).max(SERIES_MAX_APPOINTMENTS)
+    .safeParse(req.body?.occurrences);
+  if (!parsed.success || !chosen.success) {
+    return res.status(400).json({ message: 'Répétition invalide : vérifiez l\'intervalle et la fin de la série.' });
+  }
+  const data = parsed.data;
+  const privateReason = String(data.privateReason ?? '').trim();
+  return answerSeries(res, () => db.transaction(() => {
+    const { isPrivateAppointment, place, dates } = readNewSeries(req, data);
+    if (isPrivateAppointment && !privateReason) throw new SeriesRefusal(400, { message: 'Donnez un intitulé au créneau.' });
+    const accepted = appointmentSeries.confirmCreation(dates, seriesPlace(req, place.officeId), chosen.data);
+    const patient = resolveAppointmentPatient(req, data, isPrivateAppointment, place.officeId);
+    if (patient.refusal) throw new SeriesRefusal(patient.refusal.status, patient.refusal.body);
+    // Une seule date gardée : c'est un rendez-vous ordinaire.
+    const seriesId = accepted.length > 1 ? crypto.randomUUID() : null;
+    const ids = accepted.map((startsAt) => Number(insertAppointment({
+      patientId: patient.patientId,
+      startsAt,
+      status: data.status,
+      reason: data.reason,
+      practitioner: String(data.practitioner ?? '').trim(),
+      calendarId: place.calendarId,
+      officeId: place.officeId,
+      privateReason: isPrivateAppointment ? privateReason : null,
+      seriesId
+    }).lastInsertRowid));
+    writeAuditLog(req.user.sub, 'CREATE', 'appointments', String(ids[0]), {
+      résumé: `Série de ${ids.length} rendez-vous créée, toutes les ${data.everyWeeks > 1 ? `${data.everyWeeks} ` : ''}semaines, du ${formatSeriesDate(accepted[0])} au ${formatSeriesDate(accepted[accepted.length - 1])}`,
+      source: 'agenda-serie',
+      seriesId
+    });
+    return { created: ids.length };
+  }).immediate());
 });
 
 
@@ -14730,7 +14873,7 @@ app.get('/api/dashboard', authMiddleware, requirePermission('read-dashboard'), (
       // Un RDV « À confirmer » qui a sa consultation (liée, ou du même jour) est affiché « Terminé ».
       `SELECT a.id, a.starts_at, a.reason_cipher, a.local_calendar_id, a.office_id, p.office_id AS patient_office_id,
               CASE WHEN c.id IS NOT NULL AND a.status = 'A confirmer' THEN 'Termine' ELSE a.status END AS status,
-              a.is_private, a.private_label_cipher, a.practitioner,
+              a.is_private, a.private_label_cipher, a.practitioner, a.series_id,
               a.patient_id,
               p.cipher_full_name, p.cipher_phone, p.cipher_medical_notes, p.sex,
               c.id AS consultation_id, c.title AS consultation_title, c.practitioner AS consultation_practitioner
@@ -14819,6 +14962,7 @@ app.get('/api/dashboard', authMiddleware, requirePermission('read-dashboard'), (
         appointmentComment: isPrivate ? privateReason : reason,
         patientRemarks,
         consultationType,
+        isRecurring: row.series_id != null,
         consultationId: row.consultation_id != null ? Number(row.consultation_id) : null,
         consultationTitle: String(row.consultation_title ?? '').trim(),
         consultationPractitioner: String(row.consultation_practitioner ?? '').trim() || String(row.practitioner ?? '').trim()
@@ -15245,6 +15389,95 @@ app.patch('/api/appointments/:id/cancel', authMiddleware, requirePermission('edi
   });
 
   return res.json({ appointment: { id, status: newStatus } });
+});
+
+/** Rendez-vous d'où part une action groupée, avec les droits de la personne. @param {any} req */
+function readSeriesAnchor(req) {
+  /** @type {any} */
+  const anchor = db.prepare(
+    `SELECT a.id, a.office_id, a.patient_id, a.starts_at, a.series_id, a.local_calendar_id, p.office_id AS patient_office_id
+     FROM appointments a LEFT JOIN patients p ON p.id = a.patient_id WHERE a.id = ?`
+  ).get(Number(req.params.id));
+  if (!anchor) throw new SeriesRefusal(404, { message: 'Rendez-vous introuvable' });
+  const place = seriesPlace(req, anchor.office_id);
+  if (!canUserAccessAppointment(anchor, req.userAccess)
+    || !place.calendarIds.includes(Number(resolveAppointmentCalendarId(anchor, firstCalendarIdByOffice())))) {
+    throw new SeriesRefusal(403, { message: 'Accès refusé - rendez-vous d\'un autre cabinet ou d\'un agenda non partagé' });
+  }
+  if (!anchor.series_id) throw new SeriesRefusal(400, { message: 'Ce rendez-vous ne fait pas partie d\'une série.' });
+  return { anchor, place };
+}
+
+/** @param {'following' | 'upcoming'} scope @param {string} startsAt */
+const describeSeriesScope = (scope, startsAt) => scope === 'following' ? `à partir du ${formatSeriesDate(startsAt)}` : 'tous ceux à venir';
+
+app.post('/api/appointments/:id/series/preview', authMiddleware, requirePermission('edit-appointment'), (req, res) => {
+  // Avec startsAt : aperçu d'un déplacement. Sans : nombre de rendez-vous qu'une annulation toucherait.
+  const parsed = z.object({ scope: seriesScopeSchema, startsAt: z.string().datetime({ offset: true }).optional() }).safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ message: 'Payload invalide' });
+  }
+  const { scope, startsAt } = parsed.data;
+  return answerSeries(res, () => {
+    const { anchor, place } = readSeriesAnchor(req);
+    return startsAt
+      ? appointmentSeries.planMove(anchor, scope, startsAt, place, new Date())
+      : appointmentSeries.planCancel(anchor, scope, new Date());
+  });
+});
+
+app.patch('/api/appointments/:id/series/reschedule', authMiddleware, requirePermission('edit-appointment'), (req, res) => {
+  const parsed = z.object({
+    scope: seriesScopeSchema,
+    startsAt: z.string().datetime({ offset: true }),
+    occurrences: z.array(z.object({ id: z.number().int().positive(), ...seriesSlotSeenSchema })).min(1).max(SERIES_MAX_APPOINTMENTS)
+  }).safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ message: 'Payload invalide' });
+  }
+  const { scope, startsAt, occurrences: chosen } = parsed.data;
+  return answerSeries(res, () => db.transaction(() => {
+    const { anchor, place } = readSeriesAnchor(req);
+    const { occurrences, kept } = appointmentSeries.planMove(anchor, scope, startsAt, place, new Date(), chosen);
+    const moved = occurrences.filter((slot) => slot.selected);
+    const update = db.prepare('UPDATE appointments SET starts_at = ? WHERE id = ?');
+    for (const slot of moved) update.run(slot.startsAt, slot.id);
+    const left = kept + occurrences.length - moved.length;
+    writeAuditLog(req.user.sub, 'UPDATE', 'appointments', String(anchor.id), {
+      résumé: `Série : ${moved.length} rendez-vous déplacé(s) (${describeSeriesScope(scope, anchor.starts_at)}), ${left} laissé(s)`,
+      source: 'agenda-serie-deplacement',
+      seriesId: anchor.series_id,
+      previousStartsAt: String(anchor.starts_at),
+      newStartsAt: startsAt
+    });
+    return { moved: moved.length, kept: left };
+  }).immediate());
+});
+
+app.patch('/api/appointments/:id/series/cancel', authMiddleware, requirePermission('edit-appointment'), (req, res) => {
+  const parsed = z.object({
+    scope: seriesScopeSchema,
+    // « absence » ne vaut que pour un seul rendez-vous : on n'est pas absent d'avance à toute une série.
+    reason: z.enum(['patient', 'reporte', 'autre']),
+    ids: z.array(z.number().int().positive()).min(1).max(SERIES_MAX_APPOINTMENTS)
+  }).safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ message: 'Payload invalide' });
+  }
+  const { scope, reason } = parsed.data;
+  return answerSeries(res, () => db.transaction(() => {
+    const { anchor } = readSeriesAnchor(req);
+    const { ids, kept } = appointmentSeries.planCancel(anchor, scope, new Date(), parsed.data.ids);
+    const update = db.prepare("UPDATE appointments SET status = 'Annule' WHERE id = ?");
+    for (const id of ids) update.run(id);
+    writeAuditLog(req.user.sub, 'UPDATE', 'appointments', String(anchor.id), {
+      résumé: `Série : ${ids.length} rendez-vous annulé(s) (${describeSeriesScope(scope, anchor.starts_at)}), ${kept} laissé(s)`,
+      source: 'agenda-serie-annulation',
+      seriesId: anchor.series_id,
+      reason
+    });
+    return { cancelled: ids.length, kept };
+  }).immediate());
 });
 
 // Facturation (server/lib/billing.mjs) : fonctions pures importées ci-dessus ;

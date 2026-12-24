@@ -112,6 +112,9 @@ import {
   UpdatePatientPayload,
   BackupRestoreResult,
   RescheduleAppointmentPayload,
+  SeriesGroupScope,
+  SeriesOccurrence,
+  SeriesRulePayload,
   CancelAppointmentPayload,
   SystemUpdateInfo,
   SystemUpdateStatus,
@@ -301,6 +304,45 @@ export class ApiService {
     );
 
     return response.appointment;
+  }
+
+  async previewAppointmentSeries(payload: SeriesRulePayload): Promise<SeriesOccurrence[]> {
+    const response = await firstValueFrom(
+      this.http.post<{ occurrences: SeriesOccurrence[] }>(`${this.baseUrl}/appointments/series/preview`, payload)
+    );
+    return response.occurrences;
+  }
+
+  /** Crée les dates cochées, toutes ou aucune ; 409 avec l'aperçu à jour si l'agenda a changé. */
+  async createAppointmentSeries(payload: SeriesRulePayload, occurrences: SeriesOccurrence[]): Promise<number> {
+    const response = await firstValueFrom(
+      this.http.post<{ created: number }>(`${this.baseUrl}/appointments/series`, { ...payload, occurrences })
+    );
+    return response.created;
+  }
+
+  async previewSeriesMove(id: number, scope: SeriesGroupScope, startsAt: string): Promise<{ occurrences: SeriesOccurrence[]; kept: number }> {
+    return firstValueFrom(
+      this.http.post<{ occurrences: SeriesOccurrence[]; kept: number }>(`${this.baseUrl}/appointments/${id}/series/preview`, { scope, startsAt })
+    );
+  }
+
+  async rescheduleSeries(id: number, scope: SeriesGroupScope, startsAt: string, occurrences: SeriesOccurrence[]): Promise<void> {
+    await firstValueFrom(
+      this.http.patch<void>(`${this.baseUrl}/appointments/${id}/series/reschedule`, { scope, startsAt, occurrences })
+    );
+  }
+
+  async previewSeriesCancel(id: number, scope: SeriesGroupScope): Promise<{ ids: number[]; kept: number }> {
+    return firstValueFrom(
+      this.http.post<{ ids: number[]; kept: number }>(`${this.baseUrl}/appointments/${id}/series/preview`, { scope })
+    );
+  }
+
+  async cancelSeries(id: number, scope: SeriesGroupScope, reason: string, ids: number[]): Promise<void> {
+    await firstValueFrom(
+      this.http.patch<void>(`${this.baseUrl}/appointments/${id}/series/cancel`, { scope, reason, ids })
+    );
   }
 
   /** filters : critères de la recherche avancée (noms des paramètres de l'API), vides ignorés. */

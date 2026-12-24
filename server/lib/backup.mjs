@@ -639,7 +639,7 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex,
       ).all(),
       appointments: db.prepare(
         `SELECT id, patient_id, starts_at, reason_cipher, status, local_calendar_id, consultation_id, office_id,
-                practitioner, user_id, is_private, private_label_cipher, created_at
+                practitioner, user_id, is_private, private_label_cipher, series_id, created_at
          FROM appointments
          ORDER BY id ASC`
       ).all(),
@@ -918,9 +918,9 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex,
       const insertAppointment = db.prepare(
         `INSERT INTO appointments (
           id, patient_id, starts_at, reason_cipher, status, local_calendar_id, consultation_id, office_id,
-          practitioner, user_id, is_private, private_label_cipher, created_at
+          practitioner, user_id, is_private, private_label_cipher, series_id, created_at
          )
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       );
       const insertInvoice = db.prepare(
         `INSERT INTO invoices (
@@ -1244,6 +1244,7 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex,
           row.user_id != null ? Number(row.user_id) : null,
           Number(row.is_private) ? 1 : 0,
           String(row.private_label_cipher ?? ''),
+          row.series_id ? String(row.series_id) : null, // absent des sauvegardes d'avant les séries
           row.created_at ?? new Date().toISOString()
         );
       }

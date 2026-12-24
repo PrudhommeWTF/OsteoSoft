@@ -16,6 +16,7 @@ avec des tests. Les routes HTTP restent dans `index.mjs`.
 | `billing.mjs` | Coeur facturation : identifiants d'operation, normalisation lignes/paiements, statut, numerotation des factures, detail/paiements. | Pur + fabrique `createBillingService(db, deps)` |
 | `statistics.mjs` | Tableau de bord et agregations statistiques. | Pur + fabrique `createStatisticsService(db, deps)` |
 | `accounting.mjs` | Comptabilite : registre des operations, livre de recettes micro-BNC. | Fabrique `createAccountingService(db, deps)` |
+| `appointment-series.mjs` | Rendez-vous recurrents : dates d'une serie en heure du cabinet, creneaux occupes et jours fermes, deplacement et annulation groupes. Une serie est un `series_id` commun, sans table. | Pur + fabrique `createAppointmentSeries(db, deps)` |
 | `agenda.mjs` | Agenda : preferences, calendriers accessibles, creneaux et chevauchements. | Pur + fabrique `createAgendaService(db, deps)` |
 | `calendar-feed.mjs` | Agenda sur le telephone : fichier iCalendar (`buildIcs`) et lien prive en lecture seule (un jeton par personne, garde en empreinte ; droits relus a chaque lecture). | Pur + fabrique `createCalendarFeed(db, deps)` |
 | `patients.mjs` | Fonctions pures patients/consultations : profils, antecedents, motifs et sections, retention, type de consultation. | Fonctions pures |

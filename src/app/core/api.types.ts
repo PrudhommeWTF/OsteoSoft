@@ -217,6 +217,29 @@ export type CreateAppointmentPayload = {
   officeId?: number | null;
 };
 
+/** Date d'une série proposée par le serveur, avec ce qui la gêne. */
+export type SeriesOccurrence = {
+  startsAt: string;
+  closed: boolean;
+  conflictIds: number[];
+  selected: boolean;
+  /** Rendez-vous déplacé et sa date actuelle (absents à la création). */
+  id?: number;
+  previousStartsAt?: string;
+};
+
+export type SeriesRulePayload = Omit<CreateAppointmentPayload, 'startsAt'> & {
+  /** Créneaux du premier jour (plusieurs pour une absence étendue). */
+  starts: string[];
+  everyWeeks: number;
+  /** Fin de la série : un nombre de fois, ou une date comprise (AAAA-MM-JJ). */
+  count: number | null;
+  until: string | null;
+};
+
+/** Rendez-vous touchés : celui-ci et les suivants, ou tous ceux à venir. */
+export type SeriesGroupScope = 'following' | 'upcoming';
+
 export type RescheduleAppointmentPayload = {
   startsAt: string;
   note?: string;
@@ -721,6 +744,8 @@ export type BillingBulkUpdatePayload = {
 };
 
 export type DashboardEvent = {
+  /** Fait partie d'une série de rendez-vous récurrents. */
+  isRecurring: boolean;
   id: number;
   patientId: number;
   title: string;
