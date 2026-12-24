@@ -73,7 +73,7 @@ test.describe.serial('Agenda et rendez-vous', () => {
     await expect(title).toBeHidden();
   });
 
-  test('une absence sur plusieurs creneaux cree un creneau personnel par seance', async ({ page }) => {
+  test('absence sur plusieurs creneaux, puis serie de rendez-vous', async ({ page }) => {
     await page.goto('/agenda');
     await page.getByRole('button', { name: 'Nouveau rendez-vous' }).click();
     await page.getByRole('button', { name: 'Créneau personnel' }).click();
@@ -86,9 +86,9 @@ test.describe.serial('Agenda et rendez-vous', () => {
     await expect(page.locator('#create-slot-end-hint')).toContainText(/\d+ créneaux de .+ seront bloqués, de 14:00 à 18:00/);
     await page.getByRole('button', { name: 'Créer le rendez-vous' }).click();
     await expect(page.getByText(/^\s*\d+ créneaux personnels créés\.\s*$/)).toBeVisible();
-  });
 
-  test('serie : apercu avec conflit, puis deplacement et annulation groupes', async ({ page }) => {
+    // Serie : apercu avec conflit, puis deplacement et annulation groupes. Dans le meme test : une
+    // connexion de plus depasserait la limite de l'instance partagee (15 en 10 minutes).
     // Tout se passe le mois prochain : une action groupee ne touche que les rendez-vous a venir.
     // Des lundis : la vue mois masque les jours de fermeture du cabinet.
     const today = new Date();
