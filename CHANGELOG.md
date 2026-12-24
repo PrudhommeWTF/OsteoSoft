@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [0.4.1-rc.45](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.44...v0.4.1-rc.45) (2026-12-24)
+
+
+### Nouvelles fonctionnalités
+
+* agenda sur le téléphone (fichier .ics et lien privé en lecture seule) ([92a724b](https://github.com/PrudhommeWTF/OsteoSoft/commit/92a724b6bb347abee7f59cc5ccfeecff90427685))
+* rendez-vous récurrents (création, déplacement et annulation en série) ([b8459c3](https://github.com/PrudhommeWTF/OsteoSoft/commit/b8459c3fad9cf4b1f63509f27562dbf6607e0a6b))
+
 ### [0.4.1-rc.44](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.43...v0.4.1-rc.44) (2026-12-23)
 
 
