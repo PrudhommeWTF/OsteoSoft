@@ -876,6 +876,10 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex,
       if (tableColumns('doctolib_integration_tokens').length > 0) {
         db.prepare('UPDATE doctolib_integration_tokens SET revoked_at = ? WHERE revoked_at IS NULL').run(new Date().toISOString());
       }
+      // Les liens d'agenda ne sont pas dans la sauvegarde : ceux d'avant la restauration tombent aussi.
+      if (tableColumns('calendar_feed_tokens').length > 0) {
+        db.prepare('DELETE FROM calendar_feed_tokens').run();
+      }
       if (!Array.isArray(backup.offices)) {
         createMissingOffices(backup);
       }

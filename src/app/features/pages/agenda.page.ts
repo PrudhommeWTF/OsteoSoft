@@ -20,11 +20,12 @@ import { WeekCalendar } from './week-calendar';
 import { DialogFocusDirective } from '../../core/dialog-focus.directive';
 import { sanitizeCellValue } from '../../core/xlsx-export.utils';
 import { splitPatientName } from '../../core/patient-name';
+import { PhoneCalendarDialog } from './phone-calendar-dialog';
 
 @Component({
   selector: 'app-agenda-page',
   standalone: true,
-  imports: [ReactiveFormsModule, WeekCalendar, DatePickerComponent, AutofocusDirective, DialogFocusDirective],
+  imports: [ReactiveFormsModule, WeekCalendar, DatePickerComponent, AutofocusDirective, DialogFocusDirective, PhoneCalendarDialog],
   templateUrl: './agenda.page.html',
   styleUrl: './agenda.page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush
@@ -83,6 +84,7 @@ export class AgendaPage implements OnDestroy {
   readonly canCreateAppointment = computed(() => this.authService.hasPermission('create-appointment'));
 
   readonly isCreateModalOpen = signal(false);
+  readonly isPhoneCalendarOpen = signal(false);
   readonly isExportModalOpen = signal(false);
   readonly isExportingAgenda = signal(false);
   readonly exportAgendaError = signal('');

@@ -17,6 +17,7 @@ avec des tests. Les routes HTTP restent dans `index.mjs`.
 | `statistics.mjs` | Tableau de bord et agregations statistiques. | Pur + fabrique `createStatisticsService(db, deps)` |
 | `accounting.mjs` | Comptabilite : registre des operations, livre de recettes micro-BNC. | Fabrique `createAccountingService(db, deps)` |
 | `agenda.mjs` | Agenda : preferences, calendriers accessibles, creneaux et chevauchements. | Pur + fabrique `createAgendaService(db, deps)` |
+| `calendar-feed.mjs` | Agenda sur le telephone : fichier iCalendar (`buildIcs`) et lien prive en lecture seule (un jeton par personne, garde en empreinte ; droits relus a chaque lecture). | Pur + fabrique `createCalendarFeed(db, deps)` |
 | `patients.mjs` | Fonctions pures patients/consultations : profils, antecedents, motifs et sections, retention, type de consultation. | Fonctions pures |
 | `patient-records.mjs` | Operations patients/consultations liees a la base : insertion de consultation, remplacement des antecedents/motifs/sections, cartes dechiffrees, notes, retention effective, purge des dossiers expires. | Fabrique `createPatientRecords(db, deps)` |
 | `office-settings.mjs` | Parametres cabinet (fonctions pures) : horaires, devise, formats et numerotation de facture, modele de facture, methodes de paiement, identifiants de cabinet. | Fonctions pures |

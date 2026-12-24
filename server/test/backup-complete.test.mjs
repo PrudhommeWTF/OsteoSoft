@@ -13,7 +13,7 @@ import { SEED_PATIENT, changeTemporaryPassword } from './helpers/backup-seed.mjs
 import { legacyFixture } from './helpers/backup-tools.mjs';
 
 // Ce qui reste volontairement hors sauvegarde : secrets et états propres à une instance.
-const EXCLUDED_TABLES = new Set(['user_sessions', 'password_tokens', 'user_mfa_lockout', 'schema_migrations']);
+const EXCLUDED_TABLES = new Set(['user_sessions', 'password_tokens', 'user_mfa_lockout', 'schema_migrations', 'calendar_feed_tokens']);
 const EXCLUDED_COLUMNS = new Set([
   'users.password_hash', 'users.must_change_password', 'users.failed_login_attempts', 'users.locked_until',
   'user_passkeys.id', 'user_recovery_codes.id'

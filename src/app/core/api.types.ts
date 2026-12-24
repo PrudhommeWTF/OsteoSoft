@@ -1436,6 +1436,16 @@ export type DoctolibTokenCreated = {
   expiresAt: string | null;
 };
 
+export type PhoneCalendarLink = { showInitials: boolean; createdAt: string; lastReadAt: string | null };
+
+export type PhoneCalendar = {
+  link: PhoneCalendarLink | null;
+  /** Pourquoi aucun lien n'est possible : adresse publique absente ou pas en HTTPS. */
+  linkProblem: 'missing' | 'insecure' | null;
+  /** Rendez-vous à venir sans praticien reconnu, donc absents du calendrier. */
+  unassigned: number;
+};
+
 export type UpdatePatientPayload = {
   lastName?: string;
   firstName?: string;

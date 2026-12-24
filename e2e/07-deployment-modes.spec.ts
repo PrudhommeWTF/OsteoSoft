@@ -1,7 +1,7 @@
 import { test, expect, type Page } from '@playwright/test';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -98,6 +98,22 @@ test('selfhosted : assistant, saisie de la clé et rubrique Mises à jour sont p
     await page.goto(`${instance.baseUrl}/parametres?section=mises-a-jour`);
     await expect(page.getByTestId('update-current')).toBeVisible();
     await expect(page.getByText('Mises à jour, historique des actions')).toBeVisible();
+
+    // Sans adresse publique : pas de lien d'agenda pour le téléphone, mais le fichier.
+    await page.goto(`${instance.baseUrl}/agenda`);
+    await page.getByRole('button', { name: 'Sur mon téléphone' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Mon agenda sur mon téléphone' });
+    await expect(dialog.getByText('Pas de lien possible')).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Créer mon lien' })).toHaveCount(0);
+    await expect(dialog.getByRole('checkbox', { name: 'Afficher les initiales du patient' })).not.toBeChecked();
+    await expect(dialog.getByText('Ce fichier ne se met pas à jour.')).toBeVisible();
+    const download = page.waitForEvent('download');
+    await dialog.getByRole('button', { name: 'Télécharger mon agenda' }).click();
+    const file = await download;
+    expect(file.suggestedFilename()).toBe('agenda-osteosoft.ics');
+    expect(readFileSync(await file.path(), 'utf8')).toContain('BEGIN:VCALENDAR');
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
   } finally {
     instance.stop();
   }
@@ -141,6 +157,51 @@ test('hosted : ni assistant ni clé ni mises à jour ; le cabinet vient du scrip
     await expect(page.getByTestId('update-current')).toHaveCount(0);
     await expect(page.getByTestId('update-notice')).toHaveCount(0);
     await expect(page.getByText('Mises à jour', { exact: false })).toHaveCount(0);
+  } finally {
+    instance.stop();
+  }
+});
+
+test('agenda sur le téléphone : lien créé avec le mot de passe, affiché une fois, puis supprimé', async ({ page }) => {
+  // Ici plutôt que dans l'agenda : il faut une instance dont l'adresse publique est en HTTPS, et chaque
+  // connexion à l'instance partagée compte dans sa limite (15 en 10 minutes).
+  const instance = await startInstance({
+    OSTEOSOFT_DEPLOYMENT: 'selfhosted', OSTEOSOFT_DATA_KEY: randomBytes(32).toString('base64'), OSTEOSOFT_PUBLIC_URL: 'https://agenda-test.example.fr'
+  });
+  try {
+    const setup = await page.request.post(`${instance.baseUrl}/api/setup/office`, { data: { name: 'Cabinet agenda', adminPassword: ADMIN_PASSWORD } });
+    expect(setup.status()).toBe(201);
+    await loginAs(page, instance.baseUrl, 'admin', ADMIN_PASSWORD);
+    await page.waitForURL(/\/accueil$/);
+    await page.goto(`${instance.baseUrl}/agenda`);
+    await page.getByRole('button', { name: 'Sur mon téléphone' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Mon agenda sur mon téléphone' });
+    await expect(dialog.getByText('Aucun lien pour l’instant.')).toBeVisible();
+
+    await dialog.getByLabel('Votre mot de passe OsteoSoft').fill('Faux-2026!xyz');
+    await dialog.getByRole('button', { name: 'Créer mon lien' }).click();
+    await expect(dialog.getByRole('alert')).toContainText('Mot de passe incorrect');
+    await dialog.getByLabel('Votre mot de passe OsteoSoft').fill(ADMIN_PASSWORD);
+    await dialog.getByRole('button', { name: 'Créer mon lien' }).click();
+    const field = dialog.getByLabel('Votre lien, affiché une seule fois');
+    await expect(field).toHaveValue(/^https:\/\/agenda-test\.example\.fr\/api\/calendar-feed\/osteo_cal_[0-9a-f]{64}\.ics$/);
+
+    await expect(field).toBeFocused();
+
+    // L'adresse répond sans session ; rouverte, la fenêtre ne la montre plus mais donne la dernière lecture.
+    const path = new URL(await field.inputValue()).pathname;
+    const calendar = await fetch(`${instance.baseUrl}${path}`);
+    expect(calendar.status).toBe(200);
+    expect(await calendar.text()).toContain('BEGIN:VCALENDAR');
+    page.on('dialog', (question) => void question.accept());
+    await dialog.getByRole('button', { name: 'Fermer' }).click();
+    await page.getByRole('button', { name: 'Sur mon téléphone' }).click();
+    await expect(dialog.getByText(/Dernière lecture\s*: \d{2}\/\d{2}\/\d{4}/)).toBeVisible();
+    await expect(field).toHaveCount(0);
+
+    await dialog.getByRole('button', { name: 'Supprimer le lien' }).click();
+    await expect(dialog.getByText('Aucun lien pour l’instant.')).toBeVisible();
+    expect((await fetch(`${instance.baseUrl}${path}`)).status).toBe(404);
   } finally {
     instance.stop();
   }

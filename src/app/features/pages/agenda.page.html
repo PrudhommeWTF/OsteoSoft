@@ -16,6 +16,9 @@
         </select>
       </div>
     }
+    <button type="button" class="ag-btn-outline" (click)="isPhoneCalendarOpen.set(true)">
+      <i class="fa-solid fa-mobile-screen" aria-hidden="true"></i>Sur mon téléphone
+    </button>
     @if (canExportAgenda()) {
       <button type="button" class="ag-btn-outline" (click)="openExportModal()">
         <i class="fa-solid fa-file-export" aria-hidden="true"></i>Exporter
@@ -41,6 +44,10 @@
     (slotRangeSelect)="onSlotRangeSelect($event)"
     (appointmentChanged)="reloadAppointments()"
   ></app-week-calendar>
+}
+
+@if (isPhoneCalendarOpen()) {
+  <app-phone-calendar-dialog (closed)="isPhoneCalendarOpen.set(false)"></app-phone-calendar-dialog>
 }
 
 <!-- Modal Export -->
