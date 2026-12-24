@@ -514,6 +514,42 @@
   font-weight: 400;
 }
 
+/* ── Répétition ── */
+.ag-repeat {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 14px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+
+  .ag-form-check-label { align-items: center; font-weight: 600; min-height: 24px; }
+}
+
+.ag-repeat-end {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+
+  legend { width: 100%; margin: 0; }
+}
+
+.ag-repeat-choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  font-size: 13.5px;
+  color: var(--text);
+  cursor: pointer;
+
+  .ag-form-check-input { margin-top: 0; }
+}
+
 /* ── Patient search results ── */
 .ag-patient-search-wrap {
   position: relative;

@@ -98,6 +98,9 @@
       <div class="ag-modal-body ag-modal-body--scroll">
         <!-- Entrée dans un champ = bouton « Créer le rendez-vous » (relié par l'attribut form). -->
         <form id="create-appointment-form" [formGroup]="createAppointmentForm" (ngSubmit)="createAppointment()" novalidate>
+          @if (seriesPreview(); as preview) {
+            <app-occurrence-list [occurrences]="preview" (occurrencesChange)="seriesPreview.set($event)" [disabled]="isCreatingAppointment()" />
+          } @else {
           <div class="ag-form-fields">
 
             <!-- Type de créneau -->
@@ -325,6 +328,48 @@
               }
             </section>
 
+            <!-- Répétition : décochée, la fenêtre reste celle d'un rendez-vous simple. -->
+            <div class="ag-repeat">
+              <label class="ag-form-check-label" for="create-repeat">
+                <input id="create-repeat" type="checkbox" class="ag-form-check-input" formControlName="repeat" />
+                <span>Répéter</span>
+              </label>
+              @if (createAppointmentForm.controls.repeat.value) {
+                <div class="ag-form-field">
+                  <label class="ag-form-label" for="create-repeat-weeks">Fréquence</label>
+                  <select id="create-repeat-weeks" class="ag-form-select" formControlName="repeatEveryWeeks">
+                    @for (weeks of repeatWeekOptions; track weeks) {
+                      <option [ngValue]="weeks">{{ weeks === 1 ? 'Toutes les semaines' : 'Toutes les ' + weeks + ' semaines' }}</option>
+                    }
+                  </select>
+                </div>
+                <fieldset class="ag-repeat-end">
+                  <legend class="ag-form-label">Fin</legend>
+                  <label class="ag-repeat-choice"><input type="radio" class="ag-form-check-input" formControlName="repeatEnd" value="count" />Nombre de fois</label>
+                  <label class="ag-repeat-choice"><input type="radio" class="ag-form-check-input" formControlName="repeatEnd" value="until" />Jusqu'à une date</label>
+                </fieldset>
+                @if (createAppointmentForm.controls.repeatEnd.value === 'count') {
+                  <div class="ag-form-field">
+                    <label class="ag-form-label" for="create-repeat-count">Nombre de fois, la première comprise</label>
+                    <input id="create-repeat-count" type="number" inputmode="numeric" min="2" max="52" class="ag-form-input tabular-nums" formControlName="repeatCount"
+                      [attr.aria-invalid]="createErrorField() === 'create-repeat-count' ? 'true' : null"
+                      aria-describedby="create-repeat-hint" />
+                  </div>
+                } @else {
+                  <div class="ag-form-field">
+                    <label class="ag-form-label" for="create-repeat-until">Dernière date possible</label>
+                    <app-date-picker id="create-repeat-until" mode="date" formControlName="repeatUntil" />
+                  </div>
+                }
+                @if (createAppointmentError() && (createErrorField() === 'create-repeat-count' || createErrorField() === 'create-repeat-until')) {
+                  <div class="ag-field-error" role="alert">
+                    <i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i>{{ createAppointmentError() }}
+                  </div>
+                }
+                <span id="create-repeat-hint" class="ag-form-hint">Un an et 52 rendez-vous au plus. Vous vérifierez chaque date avant de valider.</span>
+              }
+            </div>
+
             <!-- 3 · Motif -->
             <section class="ag-step">
               <h3 class="ag-step-title">
@@ -377,6 +422,7 @@
             }
 
           </div>
+          }
         </form>
       </div>
 
@@ -396,16 +442,22 @@
           Annuler
         </button>
         <div class="ag-modal-footer-actions">
-          @if (createSummary()) {
+          @if (seriesPreview()) {
+            <button type="button" class="ag-modal-btn-outline" (click)="editSeries()" [disabled]="isCreatingAppointment()">Modifier</button>
+          } @else if (createSummary()) {
             <span class="ag-modal-summary tabular-nums">{{ createSummary() }}</span>
           }
-          <button type="submit" form="create-appointment-form" class="ag-modal-btn-primary" [disabled]="isCreatingAppointment()" [attr.aria-busy]="isCreatingAppointment()">
+          <button type="submit" form="create-appointment-form" class="ag-modal-btn-primary" [disabled]="isCreatingAppointment() || (seriesPreview() !== null && seriesSelectedCount() === 0)" [attr.aria-busy]="isCreatingAppointment()">
             @if (isCreatingAppointment()) {
               <i class="fa-solid fa-circle-notch fa-spin" aria-hidden="true"></i>
             } @else {
               <i class="fa-solid fa-check" aria-hidden="true"></i>
             }
-            Créer le rendez-vous
+            @if (seriesPreview()) {
+              Créer {{ seriesSelectedCount() }} rendez-vous
+            } @else {
+              {{ createAppointmentForm.controls.repeat.value ? 'Voir les dates' : 'Créer le rendez-vous' }}
+            }
           </button>
         </div>
       </div>

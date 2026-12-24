@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, HostListener, computed, effect, inject, input, output, signal } from '@angular/core';
 import { HttpErrorResponse } from '@angular/common/http';
+import { NgTemplateOutlet } from '@angular/common';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
 
@@ -7,8 +8,10 @@ import { ApiService } from '../../core/api.service';
 import { BsTooltipDirective } from '../../core/bs-tooltip.directive';
 import { DatePickerComponent } from '../../shared/date-picker/date-picker.component';
 import { DialogFocusDirective } from '../../core/dialog-focus.directive';
-import { AgendaSettings, CancelAppointmentPayload, DashboardEvent, LocalAgendaCalendar, OfficeOpeningHours, OfficeWeekDay, Practitioner, RescheduleAppointmentPayload } from '../../core/api.types';
+import { AgendaSettings, CancelAppointmentPayload, DashboardEvent, LocalAgendaCalendar, OfficeOpeningHours, OfficeWeekDay, Practitioner, RescheduleAppointmentPayload, SeriesGroupScope, SeriesOccurrence } from '../../core/api.types';
 import { patientInitials } from '../../core/patient-name';
+import { apiErrorMessage } from '../../core/system-update.service';
+import { OccurrenceList } from './occurrence-list';
 
 type ConsultationConflictCandidate = {
   id: number;
@@ -85,7 +88,7 @@ interface MonthDayCell extends CalendarDay {
 @Component({
   selector: 'app-week-calendar',
   standalone: true,
-  imports: [BsTooltipDirective, ReactiveFormsModule, DatePickerComponent, RouterLink, DialogFocusDirective],
+  imports: [BsTooltipDirective, ReactiveFormsModule, DatePickerComponent, RouterLink, DialogFocusDirective, NgTemplateOutlet, OccurrenceList],
   templateUrl: './week-calendar.html',
   styleUrl: './week-calendar.scss',
   changeDetection: ChangeDetectionStrategy.OnPush
@@ -133,6 +136,20 @@ export class WeekCalendar {
   readonly isReschedulingAppointment = signal(false);
   readonly rescheduleError = signal('');
 
+  /** Portée d'un déplacement ou d'une annulation ; « one » hors d'une série, et par défaut. */
+  readonly seriesScope = signal<'one' | SeriesGroupScope>('one');
+  readonly seriesScopeOptions = [
+    { value: 'one', label: 'Ce rendez-vous' },
+    { value: 'following', label: 'Celui-ci et les suivants' },
+    { value: 'upcoming', label: 'Tous ceux à venir' }
+  ] as const;
+  /** Aperçu d'un déplacement groupé, et nombre de rendez-vous de la série laissés d'office. */
+  readonly movePreview = signal<SeriesOccurrence[] | null>(null);
+  readonly seriesKept = signal(0);
+  readonly moveCount = computed(() => (this.movePreview() ?? []).filter((row) => row.selected).length);
+  /** Rendez-vous qu'une annulation groupée toucherait ; null tant que le serveur n'a pas répondu. */
+  readonly cancelTargetIds = signal<number[] | null>(null);
+
   readonly isCancelModalOpen = signal(false);
   readonly cancelReason = signal<string>('patient');
   readonly notifyPatient = signal(false);
@@ -145,6 +162,11 @@ export class WeekCalendar {
     { value: 'reporte', label: 'Reporté' },
     { value: 'autre', label: 'Autre' }
   ] as const;
+
+  /** « Absence » ne vaut que pour un rendez-vous à la fois. */
+  readonly visibleCancelReasons = computed(() =>
+    this.seriesScope() === 'one' ? this.cancelReasonOptions : this.cancelReasonOptions.filter((option) => option.value !== 'absence')
+  );
 
   private mapInitialAgendaView(view: string): 'week' | 'day' | 'three-days' | 'month' {
     const normalized = String(view ?? '').trim().toLowerCase();
@@ -522,6 +544,8 @@ export class WeekCalendar {
     this.rescheduleDateTimeControl.setValue(null);
     this.rescheduleNote.set('');
     this.rescheduleError.set('');
+    this.seriesScope.set('one');
+    this.movePreview.set(null);
     this.isRescheduleModalOpen.set(true);
   }
 
@@ -556,6 +580,12 @@ export class WeekCalendar {
 
     this.isReschedulingAppointment.set(true);
     this.rescheduleError.set('');
+    const scope = this.seriesScope();
+    if (scope !== 'one') {
+      await this.previewOrMoveSeries(event.id, scope, parsedStart.toISOString());
+      this.isReschedulingAppointment.set(false);
+      return;
+    }
     try {
       const payload: RescheduleAppointmentPayload = { startsAt: parsedStart.toISOString() };
       const note = this.rescheduleNote().trim();
@@ -571,6 +601,65 @@ export class WeekCalendar {
     }
   }
 
+  /** Premier envoi : aperçu des nouvelles dates. Deuxième, depuis l'aperçu : déplacement des dates cochées. */
+  private async previewOrMoveSeries(id: number, scope: SeriesGroupScope, startsAt: string): Promise<void> {
+    const preview = this.movePreview();
+    try {
+      if (preview === null) {
+        const { occurrences, kept } = await this.api.previewSeriesMove(id, scope, startsAt);
+        this.seriesKept.set(kept);
+        if (occurrences.length === 0) {
+          this.rescheduleError.set('Aucun rendez-vous de cette série ne peut être déplacé.');
+          return;
+        }
+        this.movePreview.set(occurrences);
+        return;
+      }
+      await this.api.rescheduleSeries(id, scope, startsAt, preview.filter((row) => row.selected));
+      this.closeRescheduleModal(true);
+      this.closeAppointmentModal();
+      this.appointmentChanged.emit();
+    } catch (error) {
+      if (error instanceof HttpErrorResponse && error.error?.code === 'SERIES_CHANGED') {
+        this.movePreview.set(error.error.occurrences);
+        this.seriesKept.set(error.error.kept);
+      }
+      this.rescheduleError.set(apiErrorMessage(error, 'Impossible de déplacer la série. Rien n\'a été modifié.'));
+    }
+  }
+
+  /** Retour de l'aperçu au choix de la date. */
+  editSeriesMove(): void {
+    this.movePreview.set(null);
+    this.rescheduleError.set('');
+    this.focusRescheduleDate();
+  }
+
+  setSeriesScope(scope: 'one' | SeriesGroupScope): void {
+    this.seriesScope.set(scope);
+    this.rescheduleError.set('');
+    this.cancelError.set('');
+    if (this.isCancelModalOpen()) {
+      void this.loadCancelTargets(scope);
+    }
+  }
+
+  private async loadCancelTargets(scope: 'one' | SeriesGroupScope): Promise<void> {
+    const event = this.selectedEvent();
+    this.cancelTargetIds.set(null);
+    if (!event || scope === 'one') return;
+    if (this.cancelReason() === 'absence') this.cancelReason.set('patient');
+    try {
+      const { ids, kept } = await this.api.previewSeriesCancel(event.id, scope);
+      // Un autre choix a été fait pendant l'attente : cette réponse ne vaut plus.
+      if (this.seriesScope() !== scope || this.selectedEvent() !== event) return;
+      this.cancelTargetIds.set(ids);
+      this.seriesKept.set(kept);
+    } catch (error) {
+      if (this.seriesScope() === scope) this.cancelError.set(apiErrorMessage(error, 'Impossible de lire la série.'));
+    }
+  }
+
   private focusRescheduleDate(): void {
     setTimeout(() => document.querySelector<HTMLElement>('#reschedule-datetime .os-dp-field')?.focus(), 0);
   }
@@ -579,6 +668,8 @@ export class WeekCalendar {
     this.cancelReason.set('patient');
     this.notifyPatient.set(false);
     this.cancelError.set('');
+    this.seriesScope.set('one');
+    this.cancelTargetIds.set(null);
     this.isCancelModalOpen.set(true);
   }
 
@@ -593,16 +684,27 @@ export class WeekCalendar {
     this.isCancellingAppointment.set(true);
     this.cancelError.set('');
     try {
-      const payload: CancelAppointmentPayload = {
-        reason: this.cancelReason(),
-        notify: this.notifyPatient()
-      };
-      await this.api.cancelAppointment(event.id, payload);
+      const scope = this.seriesScope();
+      if (scope !== 'one') {
+        await this.api.cancelSeries(event.id, scope, this.cancelReason(), this.cancelTargetIds() ?? []);
+      } else {
+        const payload: CancelAppointmentPayload = {
+          reason: this.cancelReason(),
+          notify: this.notifyPatient()
+        };
+        await this.api.cancelAppointment(event.id, payload);
+      }
       this.closeCancelModal();
       this.closeAppointmentModal();
       this.appointmentChanged.emit();
-    } catch {
-      this.cancelError.set('Impossible d\'annuler le rendez-vous.');
+    } catch (error) {
+      if (error instanceof HttpErrorResponse && error.error?.code === 'SERIES_CHANGED') {
+        this.cancelTargetIds.set(error.error.ids);
+        this.seriesKept.set(error.error.kept);
+      }
+      this.cancelError.set(this.seriesScope() === 'one'
+        ? 'Impossible d\'annuler le rendez-vous.'
+        : apiErrorMessage(error, 'Impossible d\'annuler la série. Rien n\'a été modifié.'));
     } finally {
       this.isCancellingAppointment.set(false);
     }
@@ -1059,6 +1161,9 @@ export class WeekCalendar {
     }
     if (e.isNewPatient) {
       parts.push('nouveau patient');
+    }
+    if (e.isRecurring) {
+      parts.push('rendez-vous récurrent');
     }
     return parts.join(', ');
   }

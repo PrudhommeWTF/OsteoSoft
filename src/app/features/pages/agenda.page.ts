@@ -7,15 +7,18 @@ import {
   inject,
   signal
 } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
 import { ApiService } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
-import { AgendaSettings, Appointment, DashboardEvent, LocalAgendaCalendar, OfficeOpeningHours, OfficeWeekDay, OfficeOption, Patient, Practitioner } from '../../core/api.types';
+import { AgendaSettings, Appointment, DashboardEvent, LocalAgendaCalendar, OfficeOpeningHours, OfficeWeekDay, OfficeOption, Patient, Practitioner, SeriesOccurrence, SeriesRulePayload } from '../../core/api.types';
 import { TopbarService } from '../../core/topbar.service';
 import { DatePickerComponent } from '../../shared/date-picker/date-picker.component';
 import { AutofocusDirective } from '../../core/autofocus.directive';
+import { apiErrorMessage } from '../../core/system-update.service';
+import { OccurrenceList } from './occurrence-list';
 import { WeekCalendar } from './week-calendar';
 import { DialogFocusDirective } from '../../core/dialog-focus.directive';
 import { sanitizeCellValue } from '../../core/xlsx-export.utils';
@@ -24,7 +27,7 @@ import { splitPatientName } from '../../core/patient-name';
 @Component({
   selector: 'app-agenda-page',
   standalone: true,
-  imports: [ReactiveFormsModule, WeekCalendar, DatePickerComponent, AutofocusDirective, DialogFocusDirective],
+  imports: [ReactiveFormsModule, WeekCalendar, DatePickerComponent, AutofocusDirective, DialogFocusDirective, OccurrenceList],
   templateUrl: './agenda.page.html',
   styleUrl: './agenda.page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush
@@ -94,6 +97,11 @@ export class AgendaPage implements OnDestroy {
   readonly isCreatingAppointment = signal(false);
   readonly createAppointmentError = signal('');
   readonly createAppointmentSuccess = signal('');
+
+  /** Aperçu d'une série : remplace le formulaire tant qu'il est affiché. */
+  readonly seriesPreview = signal<SeriesOccurrence[] | null>(null);
+  readonly seriesSelectedCount = computed(() => (this.seriesPreview() ?? []).filter((row) => row.selected).length);
+  readonly repeatWeekOptions = Array.from({ length: 12 }, (_, index) => index + 1);
 
   readonly selectedSlotDate = signal<string>('');
   readonly selectedSlotTime = signal<string>('');
@@ -232,7 +240,12 @@ export class AgendaPage implements OnDestroy {
     slotDate: [''],
     startsAt: ['', [Validators.required]],
     reason: ['', [Validators.maxLength(240)]],
-    status: ['A confirmer' as const]
+    status: ['A confirmer' as const],
+    repeat: [false],
+    repeatEveryWeeks: [1],
+    repeatEnd: ['count' as 'count' | 'until'],
+    repeatCount: [10],
+    repeatUntil: ['']
   });
 
   private defaultsLoaded = false;
@@ -374,8 +387,14 @@ export class AgendaPage implements OnDestroy {
       slotDate: '',
       startsAt: '',
       reason: '',
-      status: 'A confirmer'
+      status: 'A confirmer',
+      repeat: false,
+      repeatEveryWeeks: 1,
+      repeatEnd: 'count',
+      repeatCount: 10,
+      repeatUntil: ''
     });
+    this.seriesPreview.set(null);
     // Date du jour par défaut : le cas le plus fréquent, et les horaires libres s'affichent aussitôt.
     this.createAppointmentForm.controls.slotDate.setValue(this.todayIsoDate());
     this.isCreateModalOpen.set(true);
@@ -419,6 +438,7 @@ export class AgendaPage implements OnDestroy {
     }
 
     this.isCreateModalOpen.set(false);
+    this.seriesPreview.set(null);
     this.createAppointmentError.set('');
     this.createErrorField.set(null);
     this.createAppointmentSuccess.set('');
@@ -636,6 +656,17 @@ export class AgendaPage implements OnDestroy {
       return;
     }
 
+    if (raw.repeat && raw.repeatEnd === 'until' && !raw.repeatUntil) {
+      this.createAppointmentError.set('Choisissez la date de fin de la répétition.');
+      this.focusCreateField('create-repeat-until');
+      return;
+    }
+    if (raw.repeat && raw.repeatEnd === 'count' && !(Number.isInteger(raw.repeatCount) && raw.repeatCount >= 2 && raw.repeatCount <= 52)) {
+      this.createAppointmentError.set('Indiquez un nombre de fois entre 2 et 52.');
+      this.focusCreateField('create-repeat-count');
+      return;
+    }
+
     this.isCreatingAppointment.set(true);
     this.createAppointmentError.set('');
     this.createAppointmentSuccess.set('');
@@ -645,6 +676,30 @@ export class AgendaPage implements OnDestroy {
       const calendarForOffice = this.localCalendars().find(
         (c) => c.officeId !== null && c.officeId === activeOfficeId
       ) ?? null;
+      const common = {
+        patientId: Number(raw.patientId) > 0 ? Number(raw.patientId) : null,
+        patientFirstName: raw.patientFirstName.trim(),
+        patientLastName: raw.patientLastName.trim(),
+        isPrivate,
+        privateReason: raw.privateReason.trim(),
+        practitioner: raw.practitioner.trim(),
+        durationMinutes: Number(raw.durationMinutes) || 30,
+        reason: raw.reason,
+        status: raw.status || 'A confirmer' as const,
+        localCalendarId: calendarForOffice?.id ?? null,
+        officeId: activeOfficeId
+      };
+      if (raw.repeat) {
+        const times = isPrivate ? this.privateSlotRange().map((slot) => slot.time) : [this.selectedSlotTime()];
+        await this.previewOrCreateSeries({
+          ...common,
+          starts: times.map((time) => new Date(`${this.selectedSlotDate()}T${time}`).toISOString()),
+          everyWeeks: Number(raw.repeatEveryWeeks),
+          count: raw.repeatEnd === 'count' ? raw.repeatCount : null,
+          until: raw.repeatEnd === 'until' ? raw.repeatUntil : null
+        });
+        return;
+      }
       // Créneau personnel étendu : un créneau par séance sur la plage, hors horaires déjà pris.
       const startsAtList = isPrivate
         ? this.privateSlotRange().filter((slot) => !slot.occupied).map((slot) => `${this.selectedSlotDate()}T${slot.time}`)
@@ -656,35 +711,56 @@ export class AgendaPage implements OnDestroy {
       }
       for (const startsAt of startsAtList) {
         await this.api.createAppointment({
-          patientId: Number(raw.patientId) > 0 ? Number(raw.patientId) : null,
-          patientFirstName: raw.patientFirstName.trim(),
-          patientLastName: raw.patientLastName.trim(),
-          isPrivate,
-          privateReason: raw.privateReason.trim(),
-          practitioner: raw.practitioner.trim(),
-          durationMinutes: Number(raw.durationMinutes) || 30,
-          startsAt: startsAt ? new Date(startsAt).toISOString() : startsAt,
-          reason: raw.reason,
-          status: raw.status || 'A confirmer',
-          localCalendarId: calendarForOffice?.id ?? null,
-          officeId: activeOfficeId
+          ...common,
+          startsAt: startsAt ? new Date(startsAt).toISOString() : startsAt
         });
       }
 
-      this.createAppointmentSuccess.set(
+      this.finishCreation(
         startsAtList.length > 1 ? `${startsAtList.length} créneaux personnels créés.` : 'Rendez-vous créé avec succès.'
       );
-      setTimeout(() => {
-        this.isCreatingAppointment.set(false);
-        this.closeCreateModal(true);
-        void this.load();
-      }, 800);
     } catch (error) {
       this.createAppointmentError.set('Le rendez-vous n\'a pas pu être enregistré. Vérifiez que l\'horaire est libre, puis réessayez.');
       this.isCreatingAppointment.set(false);
       // Une plage peut avoir été créée en partie : l'agenda affiche ce qui existe réellement.
       if (isPrivate) void this.load();
     }
+  }
+
+  /** Premier envoi : aperçu des dates. Deuxième, depuis l'aperçu : création des dates cochées, toutes ou aucune. */
+  private async previewOrCreateSeries(payload: SeriesRulePayload): Promise<void> {
+    const preview = this.seriesPreview();
+    try {
+      if (preview === null) {
+        this.seriesPreview.set(await this.api.previewAppointmentSeries(payload));
+        this.isCreatingAppointment.set(false);
+        return;
+      }
+      const created = await this.api.createAppointmentSeries(payload, preview.filter((row) => row.selected));
+      this.finishCreation(created > 1 ? `${created} rendez-vous créés.` : 'Rendez-vous créé avec succès.');
+    } catch (error) {
+      if (error instanceof HttpErrorResponse && error.error?.code === 'SERIES_CHANGED') {
+        this.seriesPreview.set(error.error.occurrences);
+      }
+      this.createAppointmentError.set(apiErrorMessage(error, 'La série n\'a pas pu être enregistrée. Rien n\'a été créé.'));
+      this.isCreatingAppointment.set(false);
+    }
+  }
+
+  /** Retour de l'aperçu au formulaire, saisie conservée. */
+  editSeries(): void {
+    this.seriesPreview.set(null);
+    this.createAppointmentError.set('');
+    setTimeout(() => document.getElementById('create-repeat')?.focus(), 0);
+  }
+
+  private finishCreation(message: string): void {
+    this.createAppointmentSuccess.set(message);
+    setTimeout(() => {
+      this.isCreatingAppointment.set(false);
+      this.closeCreateModal(true);
+      void this.load();
+    }, 800);
   }
 
   async exportAgenda(format: 'json' | 'excel'): Promise<void> {

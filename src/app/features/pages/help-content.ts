@@ -75,11 +75,26 @@ export const HELP_GUIDES: readonly HelpScreenGuide[] = [
         ]
       },
       {
+        title: 'Répéter un rendez-vous ou une absence',
+        manipulations: [
+          'Dans la fenêtre «\u00a0Nouveau rendez-vous\u00a0», choisissez le patient (ou «\u00a0Créneau personnel\u00a0»), la date et l’heure du premier.',
+          'Cochez «\u00a0Répéter\u00a0», puis choisissez la fréquence (de toutes les semaines à toutes les 12 semaines) et la fin\u00a0: un nombre de fois, ou une date. Un an et 52 rendez-vous au plus.',
+          'Cliquez sur «\u00a0Voir les dates\u00a0». Les dates déjà occupées ou sur un jour de fermeture sont signalées et décochées\u00a0: recochez-les si vous le voulez.',
+          'Cliquez sur «\u00a0Créer … rendez-vous\u00a0». Tout est créé d’un coup, ou rien si un créneau vient d’être pris\u00a0: les dates sont alors mises à jour.',
+          'Pour une absence de plusieurs créneaux, chaque créneau compte pour un rendez-vous dans la limite de 52.'
+        ],
+        useCases: [
+          'Un patient vient tous les quinze jours pendant trois mois.',
+          'Bloquer chaque mercredi après-midi.'
+        ]
+      },
+      {
         title: 'Déplacer ou annuler un rendez-vous',
         manipulations: [
           'Cliquez sur le rendez-vous dans l’agenda.',
           'Pour le déplacer\u00a0: cliquez sur «\u00a0Reprogrammer\u00a0», choisissez la nouvelle date et la nouvelle heure, puis «\u00a0Confirmer le report\u00a0».',
           'Pour l’annuler\u00a0: cliquez sur «\u00a0Annuler le rendez-vous\u00a0», indiquez le motif, puis confirmez.',
+          'Un rendez-vous répété porte deux flèches en boucle. Choisissez alors «\u00a0Ce rendez-vous\u00a0», «\u00a0Celui-ci et les suivants\u00a0» ou «\u00a0Tous ceux à venir\u00a0». Les rendez-vous passés, terminés, annulés ou liés à une consultation ne changent jamais.',
           'Pour ouvrir le dossier du patient\u00a0: cliquez sur «\u00a0Voir la fiche\u00a0».'
         ],
         useCases: [
