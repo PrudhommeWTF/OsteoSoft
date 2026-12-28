@@ -1,0 +1,79 @@
+// Réglages : stocke l'URL OsteoSoft + le jeton, et demande la permission d'hôte
+// (optional_host_permissions) sur l'origine OsteoSoft pour autoriser les appels
+// cross-origin du service worker.
+const $ = (id) => document.getElementById(id);
+
+function setStatus(message, ok) {
+  const el = $('status');
+  el.textContent = message;
+  el.className = `status ${ok ? 'ok' : 'err'}`;
+}
+
+/** Agendas Doctolib reliés à un agenda OsteoSoft, avec de quoi retirer chaque lien. */
+async function renderAgendas() {
+  const { agendaLinks = {} } = await chrome.storage.local.get(['agendaLinks']);
+  const rows = Object.entries(agendaLinks).map(([id, link]) => {
+    const row = document.createElement('li');
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.textContent = 'Retirer';
+    remove.setAttribute('aria-label', `Retirer le lien de l'agenda Doctolib n° ${id}`);
+    remove.addEventListener('click', async () => {
+      const { agendaLinks: { [id]: _removed, ...rest } = {} } = await chrome.storage.local.get(['agendaLinks']);
+      await chrome.storage.local.set({ agendaLinks: rest });
+      await renderAgendas();
+      setStatus('Lien retiré.', true);
+    });
+    row.append(`Agenda Doctolib n° ${id} → ${link.label}`, remove);
+    return row;
+  });
+  $('agendas').replaceChildren(...rows);
+  if (rows.length === 0) $('agendas').textContent = 'Aucun agenda relié.';
+}
+
+async function load() {
+  void renderAgendas();
+  const { baseUrl, token } = await chrome.storage.local.get(['baseUrl', 'token']);
+  if (baseUrl) $('baseUrl').value = baseUrl;
+  if (token) $('token').value = token;
+}
+
+async function save() {
+  const baseUrl = $('baseUrl').value.trim().replace(/\/+$/, '');
+  const token = $('token').value.trim();
+
+  if (!/^https?:\/\//.test(baseUrl)) {
+    setStatus('Adresse invalide (http:// ou https:// attendu).', false);
+    return;
+  }
+  if (!token.startsWith('osteo_dl_')) {
+    setStatus('Jeton invalide (il commence par « osteo_dl_ »).', false);
+    return;
+  }
+
+  // Autorise les appels vers l'origine OsteoSoft.
+  // L'origine de l'interface sert à retrouver l'onglet OsteoSoft ouvert (clic sur l'icône).
+  let origins;
+  try {
+    origins = [`${new URL(baseUrl).origin}/*`];
+  } catch {
+    setStatus('Adresse invalide.', false);
+    return;
+  }
+  const granted = await chrome.permissions.request({ origins });
+  if (!granted) {
+    setStatus('Permission d\'accès à OsteoSoft refusée.', false);
+    return;
+  }
+
+  // Autre adresse : les agendas choisis n'y existent pas, ou en désignent d'autres.
+  const previous = await chrome.storage.local.get(['baseUrl']);
+  if (previous.baseUrl && previous.baseUrl !== baseUrl) await chrome.storage.local.remove('agendaLinks');
+  await chrome.storage.local.set({ baseUrl, token });
+  await renderAgendas();
+  await chrome.storage.local.remove('appUrl'); // ancien réglage « adresse de l'interface »
+  setStatus('Réglages enregistrés.', true);
+}
+
+$('save').addEventListener('click', save);
+void load();

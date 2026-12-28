@@ -1,0 +1,90 @@
+<div class="sa-backdrop" aria-hidden="true" (click)="close()"></div>
+<div class="sa-wrap" role="dialog" aria-modal="true" aria-labelledby="sa-heading" appDialogFocus (dialogEscape)="close()">
+  <form class="sa-dialog" (submit)="$event.preventDefault(); save()" novalidate>
+    <header class="sa-head">
+      <h2 id="sa-heading">{{ chart() ? 'Modifier le graphique' : 'Créer un graphique' }}</h2>
+      <button type="button" class="sa-close" aria-label="Fermer" (click)="close()"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+    </header>
+
+    <div class="sa-body">
+      <div class="sa-questions">
+        @if (!chart()) {
+          <div class="sa-examples" role="group" aria-label="Partir d’un exemple">
+            @for (example of examples(); track example.title) {
+              <button type="button" (click)="useExample(example)">{{ example.title }}</button>
+            }
+          </div>
+        }
+
+        <div class="sa-question">
+          <label for="sa-measure"><span class="sa-step">1</span>Que voulez-vous compter&nbsp;?</label>
+          <select id="sa-measure" name="measure" class="form-select" aria-describedby="sa-measure-help" (change)="setMeasure($any($event.target).value)">
+            @for (group of groups(); track group.name) {
+              <optgroup [label]="group.name">
+                @for (item of group.measures; track item.id) { <option [value]="item.id" [selected]="item.id === definition().measure">{{ item.label }}</option> }
+              </optgroup>
+            }
+          </select>
+          <p id="sa-measure-help" class="sa-hint">{{ measure().help }}</p>
+        </div>
+
+        <div class="sa-question">
+          <label for="sa-dimension"><span class="sa-step">2</span>Réparti selon quoi&nbsp;?</label>
+          <select id="sa-dimension" name="dimension" class="form-select" (change)="update({ dimension: $any($event.target).value })">
+            @for (item of dimensions(); track item.id) { <option [value]="item.id" [selected]="item.id === definition().dimension">{{ item.label }}</option> }
+          </select>
+          @if (splits().length) {
+            <label class="sa-sub" for="sa-split">Avec le détail par</label>
+            <select id="sa-split" name="split" class="form-select" (change)="update({ split: $any($event.target).value || null })">
+              <option value="" [selected]="!definition().split">Aucun détail</option>
+              @for (item of splits(); track item.id) { <option [value]="item.id" [selected]="item.id === definition().split">{{ item.label }}</option> }
+            </select>
+          }
+          @if (definition().dimension === 'time' && !definition().split) {
+            <div class="form-check mt-2">
+              <input id="sa-compare" name="compare" type="checkbox" class="form-check-input" [checked]="definition().compare" (change)="update({ compare: $any($event.target).checked })" />
+              <label class="form-check-label" for="sa-compare">Comparer à la période d’avant</label>
+            </div>
+          }
+        </div>
+
+        <fieldset class="sa-question">
+          <legend><span class="sa-step">3</span>Sous quelle forme&nbsp;?</legend>
+          <div class="sa-displays">
+            @for (display of choice().displays; track display) {
+              <button type="button" [attr.aria-pressed]="definition().display === display" (click)="update({ display })">
+                <i [class]="displayInfo[display].icon" aria-hidden="true"></i>{{ displayInfo[display].label }}
+              </button>
+            }
+          </div>
+        </fieldset>
+      </div>
+
+      <div class="sa-result">
+        <label class="sa-sub" for="sa-title">Titre</label>
+        <input id="sa-title" name="title" type="text" class="form-control" maxlength="80" autocomplete="off" [value]="title()" (input)="setTitle($any($event.target).value)" />
+        <div class="sa-preview" aria-live="polite">
+          @if (preview(); as shown) {
+            <app-statistics-chart [definition]="shown.definition" [result]="shown.result" [measure]="previewMeasure()" [label]="'Aperçu : ' + title()" [multi]="previewMulti()" [previousName]="previousName()" />
+          }
+        </div>
+        <div class="form-check form-switch">
+          <input id="sa-shared" name="shared" type="checkbox" role="switch" class="form-check-input" aria-describedby="sa-shared-help" [checked]="shared()" (change)="shared.set($any($event.target).checked)" />
+          <label class="form-check-label" for="sa-shared">Partager avec les praticiens du cabinet</label>
+        </div>
+        @if (shared() && scope().offices.length > 1) {
+          <select name="office" class="form-select mt-2" aria-label="Cabinet avec lequel partager" (change)="officeId.set(+$any($event.target).value)">
+            @for (office of scope().offices; track office.id) { <option [value]="office.id" [selected]="office.id === officeId()">{{ office.name }}</option> }
+          </select>
+        }
+        <p id="sa-shared-help" class="sa-hint">{{ shared() ? 'Chacun y verra les chiffres auxquels il a droit. Vous seul pourrez le modifier.' : 'Visible par vous seul.' }}</p>
+      </div>
+    </div>
+
+    <footer class="sa-foot">
+      @if (errorMessage()) { <p class="sa-error" role="alert">{{ errorMessage() }}</p> }
+      <button type="button" class="btn btn-outline-secondary" [disabled]="isSaving()" (click)="close()">Annuler</button>
+      <button type="submit" class="btn btn-primary" [disabled]="isSaving()" [attr.aria-busy]="isSaving()">Enregistrer</button>
+    </footer>
+  </form>
+</div>

@@ -1,0 +1,422 @@
+// Comptabilité : agrégation du registre des opérations (factures, dépenses,
+// dépôts) sur une période et un périmètre de cabinets, avec retrocessions et
+// méta-données d'opération.
+//
+// Extraction pure depuis server/index.mjs, comportement inchangé. Les routes HTTP
+// (relevé, aperçus, prévisions, alertes, dépôts, dépenses, export) restent dans
+// index.mjs et appellent getBillingOperationsData. Le déchiffrement de champs et
+// les listes cabinets/praticiens sont injectés (issus du chiffrement et du module
+// facturation).
+//
+// db est typé de façon lâche (any) : better-sqlite3 n'expose pas de types.
+
+import { getAccessibleBillingOfficeIds, hasOfficePermission, isApplicationSuperAdmin } from './access.mjs';
+
+/** @typedef {any} Db */
+
+/**
+ * Crée l'agrégation comptable liée à la base.
+ * @param {Db} db
+ * @param {{
+ *   decryptSensitiveField: (v: any) => any,
+ *   normalizePersonNameKey: (v: any) => string,
+ *   getBillingOfficeOptions: (officeIds: any) => any[],
+ *   getBillingUsersForOfficeIds: (officeIds: any) => any[]
+ * }} deps
+ */
+export function createAccountingService(db, { decryptSensitiveField, normalizePersonNameKey, getBillingOfficeOptions, getBillingUsersForOfficeIds }) {
+  /**
+   * Retrouve un praticien par son nom écrit (reprise WebOsteo, anciennes saisies libres). Deux
+   * homonymes : personne, plutôt que de créditer une rétrocession au hasard.
+   * @returns {(name: any) => number | null}
+   */
+  function practitionerFinder() {
+    /** @type {Map<string, number | null>} */
+    const idByKey = new Map();
+    for (const /** @type {any} */ user of db.prepare('SELECT id, username, first_name, last_name FROM users').all()) {
+      const names = [user.username, `${user.first_name ?? ''} ${user.last_name ?? ''}`, `${user.last_name ?? ''} ${user.first_name ?? ''}`];
+      for (const key of new Set(names.map(normalizePersonNameKey).filter(Boolean))) {
+        idByKey.set(key, idByKey.has(key) ? null : Number(user.id));
+      }
+    }
+    return (name) => idByKey.get(normalizePersonNameKey(name)) ?? null;
+  }
+
+  /**
+   * Praticien de chaque facture : celui choisi en comptabilité, sinon celui de la consultation.
+   * @returns {(invoiceId: any) => number | null}
+   */
+  function invoiceOwnerFinder() {
+    const findByName = practitionerFinder();
+    const owners = new Map(db.prepare(
+      `SELECT i.id, COALESCE(m.owner_user_id, c.user_id) AS user_id, c.practitioner
+       FROM invoices i
+       LEFT JOIN accounting_operation_meta m ON m.source_type = 'invoice' AND m.source_id = i.id
+       LEFT JOIN consultations c ON c.id = i.consultation_id`
+    ).all().map((/** @type {any} */ row) => [
+      Number(row.id), row.user_id != null ? Number(row.user_id) : findByName(row.practitioner)
+    ]));
+    return (invoiceId) => owners.get(Number(invoiceId)) ?? null;
+  }
+
+  /**
+   * De qui la personne voit les chiffres. Un praticien voit les siens ; le responsable du cabinet peut
+   * en choisir un autre, ou tous. Un compte qui ne consulte pas (comptable, administrateur technique)
+   * voit d'emblée tout le cabinet.
+   * @param {{ userId: any, access: any, officeIds: number[], requested?: any }} params requested : numéro d'un praticien, « all », ou rien
+   * @returns {{ ownerUserId: number | null, canViewPeers: boolean, denied: boolean }}
+   */
+  function resolveOwnerScope({ userId, access, officeIds, requested }) {
+    const self = Number(userId);
+    const scoped = officeIds.length > 0 ? officeIds : getAccessibleBillingOfficeIds(access);
+    const every = (/** @type {string} */ permission) => scoped.length > 0 && scoped.every((id) => hasOfficePermission(access, id, permission));
+    const manager = isApplicationSuperAdmin(access) || every('update-office-settings');
+    const consults = scoped.length > 0 && Boolean(db.prepare(
+      `SELECT 1 FROM consultations WHERE user_id = ? AND office_id IN (${scoped.map(() => '?').join(', ')}) LIMIT 1`
+    ).get(self, ...scoped));
+    const practitioner = consults || (!manager && scoped.some((id) => hasOfficePermission(access, id, 'create-consultation')));
+    const canViewPeers = manager || !practitioner;
+
+    const asked = Number(requested);
+    if (requested === 'all') {
+      return { ownerUserId: null, canViewPeers, denied: !canViewPeers };
+    }
+    if (Number.isInteger(asked) && asked > 0) {
+      return { ownerUserId: asked, canViewPeers, denied: asked !== self && !canViewPeers };
+    }
+    return { ownerUserId: practitioner ? self : null, canViewPeers, denied: false };
+  }
+
+  /**
+   * Livre des recettes (régime micro-BNC) : journal chronologique des recettes
+   * ENCAISSÉES, en trésorerie (une ligne par encaissement, daté par la date de
+   * paiement, pas par la date d'émission de la facture). Les factures annulées
+   * ont leurs paiements supprimés, donc elles sont naturellement absentes du
+   * livre (recette non conservée). Restreint aux cabinets accessibles.
+   * @param {{ fromIso: any, toIso: any, scopedOfficeIds: any }} params
+   * @returns {{ entries: any[], totalCents: number, count: number }}
+   */
+  function getRecettesJournal({ fromIso, toIso, scopedOfficeIds }) {
+    const officeIds = (Array.isArray(scopedOfficeIds) ? scopedOfficeIds : [])
+      .map((/** @type {any} */ id) => Number(id))
+      .filter((/** @type {any} */ id) => Number.isInteger(id) && id > 0);
+    if (officeIds.length === 0) {
+      return { entries: [], totalCents: 0, count: 0 };
+    }
+
+    const placeholders = officeIds.map(() => '?').join(', ');
+    const rows = db
+      .prepare(
+        `SELECT ip.id, ip.paid_at, ip.amount_cents, ip.currency, ip.payment_method,
+                i.invoice_number, i.office_id, p.cipher_full_name
+         FROM invoice_payments ip
+         INNER JOIN invoices i ON i.id = ip.invoice_id
+         INNER JOIN patients p ON p.id = i.patient_id
+         WHERE i.office_id IN (${placeholders})
+           AND datetime(ip.paid_at) >= datetime(?)
+           AND datetime(ip.paid_at) <= datetime(?)
+         ORDER BY datetime(ip.paid_at) ASC, ip.id ASC`
+      )
+      .all(...officeIds, fromIso, toIso);
+
+    let totalCents = 0;
+    const entries = rows.map((/** @type {any} */ row) => {
+      const amountCents = Number(row.amount_cents ?? 0);
+      totalCents += amountCents;
+      return {
+        paidAt: String(row.paid_at ?? ''),
+        amountCents,
+        currency: String(row.currency ?? 'EUR').trim() || 'EUR',
+        paymentMethod: String(row.payment_method ?? '').trim(),
+        patientName: decryptSensitiveField(row.cipher_full_name),
+        invoiceNumber: String(row.invoice_number ?? '').trim(),
+        officeId: row.office_id != null ? Number(row.office_id) : null
+      };
+    });
+
+    return { entries, totalCents, count: entries.length };
+  }
+
+  /** @param {{ userId: any, access: any, fromIso: any, toIso: any, availableOfficeIds: any, filterOfficeIds: any, ownerUserId: any }} params */
+  // filterOfficeIds est toujours appliqué : une liste vide veut dire « aucun cabinet », jamais « tous ».
+  function getBillingOperationsData({ userId, access, fromIso, toIso, availableOfficeIds, filterOfficeIds, ownerUserId }) {
+    if (!Array.isArray(availableOfficeIds) || availableOfficeIds.length === 0) {
+      return {
+        operations: [],
+        stats: {
+          debitCents: 0,
+          creditCents: 0,
+          retrocessionGivenCents: 0,
+          retrocessionReceivedCents: 0,
+          netCents: 0,
+          consultationCount: 0,
+          unassignedCount: 0,
+          operationCount: 0
+        },
+        offices: [],
+        users: [],
+        selectedOwnerUserId: null,
+        selectedOfficeId: null
+      };
+    }
+
+    const metaRows = db
+      .prepare(
+        `SELECT source_type, source_id, retrocession_percent, retrocession_recipient, retrocession_user_id, pointed_at
+         FROM accounting_operation_meta`
+      )
+      .all();
+
+    const metaByKey = new Map();
+    for (const meta of metaRows) {
+      metaByKey.set(`${meta.source_type}:${Number(meta.source_id)}`, {
+        retrocessionPercent: Number(meta.retrocession_percent ?? 0),
+        retrocessionRecipient: String(meta.retrocession_recipient ?? '').trim(),
+        retrocessionUserId: meta.retrocession_user_id != null ? Number(meta.retrocession_user_id) : null,
+        isPointed: Boolean(meta.pointed_at)
+      });
+    }
+
+    const depositItemRows = db
+      .prepare(
+        // Une ligne de remise est un règlement (rattaché ici à sa facture) ou, avant, une facture entière.
+        `SELECT 'invoice' AS source_type,
+                CASE WHEN di.source_type = 'payment'
+                  THEN (SELECT invoice_id FROM invoice_payments WHERE id = di.source_id)
+                  ELSE di.source_id END AS source_id,
+                di.deposit_id, d.type AS deposit_type
+         FROM accounting_deposit_items di
+         INNER JOIN accounting_deposits d ON d.id = di.deposit_id
+         WHERE d.is_deleted = 0`
+      )
+      .all();
+
+    const depositItemByKey = new Map();
+    for (const di of depositItemRows) {
+      depositItemByKey.set(`${di.source_type}:${Number(di.source_id)}`, {
+        depositId: Number(di.deposit_id),
+        depositType: String(di.deposit_type)
+      });
+    }
+
+    const invoices = db
+      .prepare(
+        `SELECT i.id, i.patient_id, i.invoice_number, i.amount_cents, i.issued_at,
+                p.cipher_full_name,
+                COALESCE(pay.paid_cents, 0) AS paid_cents,
+                COALESCE(
+                  i.office_id,
+                  (
+                    SELECT c.office_id
+                    FROM consultations c
+                    WHERE c.patient_id = i.patient_id AND date(c.started_at) = date(i.issued_at)
+                    ORDER BY datetime(c.started_at) DESC, c.id DESC
+                    LIMIT 1
+                  )
+                ) AS office_id
+         FROM invoices i
+         INNER JOIN patients p ON p.id = i.patient_id
+         LEFT JOIN (
+           SELECT invoice_id, SUM(amount_cents) AS paid_cents
+           FROM invoice_payments
+           GROUP BY invoice_id
+         ) pay ON pay.invoice_id = i.id
+         WHERE datetime(i.issued_at) >= datetime(?)
+           AND datetime(i.issued_at) <= datetime(?)
+           -- Une facture annulée n'est pas une recette.
+           AND i.status <> 'annulee'`
+      )
+      .all(fromIso, toIso);
+
+    const expenses = db
+      .prepare(
+        `SELECT id, occurred_at, office_id, COALESCE(owner_user_id, created_by) AS owner_user_id, title, amount_cents, currency,
+                payment_method, notes, retrocession_percent, retrocession_recipient
+         FROM accounting_expenses
+         WHERE is_deleted = 0
+           AND datetime(occurred_at) >= datetime(?)
+           AND datetime(occurred_at) <= datetime(?)`
+      )
+      .all(fromIso, toIso);
+
+    const deposits = db
+      .prepare(
+        `SELECT id, occurred_at, office_id, COALESCE(owner_user_id, created_by) AS owner_user_id, type, title, amount_cents, currency,
+                notes, retrocession_percent, retrocession_recipient
+         FROM accounting_deposits
+         WHERE is_deleted = 0
+           AND datetime(occurred_at) >= datetime(?)
+           AND datetime(occurred_at) <= datetime(?)`
+      )
+      .all(fromIso, toIso);
+
+    const ownerOfInvoice = invoiceOwnerFinder();
+    const findByName = practitionerFinder();
+    const usersById = new Map(db.prepare("SELECT id, first_name, trim(first_name || ' ' || last_name) AS name, username FROM users").all()
+      .map((/** @type {any} */ user) => [Number(user.id), user]));
+    let retrocessionGivenCents = 0;
+    let retrocessionReceivedCents = 0;
+    let unassignedCount = 0;
+    const operations = [];
+
+    for (const row of invoices) {
+      const operationId = `invoice:${Number(row.id)}`;
+      // Une facture émise ne se supprime pas : une ancienne « suppression » groupée (is_deleted) ne la
+      // retire plus des recettes, qui concordent ainsi avec le livre des recettes. Seule l'annulation compte.
+      const meta = metaByKey.get(operationId);
+
+      const officeId = row.office_id != null ? Number(row.office_id) : null;
+      if (Array.isArray(filterOfficeIds) && (officeId == null || !filterOfficeIds.includes(officeId))) {
+        continue;
+      }
+
+      const effectiveOwner = ownerOfInvoice(row.id);
+      const recipientUserId = meta?.retrocessionUserId ?? findByName(meta?.retrocessionRecipient);
+      // Sans bénéficiaire, ou pour soi-même : rien n'est reversé.
+      const hasRetrocession = Boolean(meta) && meta.retrocessionPercent > 0
+        && (recipientUserId != null ? recipientUserId !== effectiveOwner : meta.retrocessionRecipient !== '');
+      const retrocessionCents = hasRetrocession ? Math.round(Number(row.amount_cents ?? 0) * meta.retrocessionPercent / 100) : 0;
+      if (recipientUserId != null && (ownerUserId == null || recipientUserId === ownerUserId)) {
+        retrocessionReceivedCents += retrocessionCents;
+      }
+      if (effectiveOwner == null) unassignedCount += 1;
+      // La consultation d'un confrère ne figure pas dans la liste : seul le total reçu est montré.
+      if (ownerUserId != null && effectiveOwner !== ownerUserId) {
+        continue;
+      }
+      retrocessionGivenCents += retrocessionCents;
+
+      const recipient = usersById.get(recipientUserId);
+      const recipientName = recipient?.name || recipient?.username || meta?.retrocessionRecipient || '';
+      const depositItem = depositItemByKey.get(operationId);
+      operations.push({
+        id: operationId,
+        sourceType: 'invoice',
+        sourceId: Number(row.id),
+        occurredAt: String(row.issued_at),
+        title: `Consultation pour ${decryptSensitiveField(row.cipher_full_name)}`,
+        debitCents: 0,
+        creditCents: Number(row.amount_cents ?? 0),
+        currency: 'EUR',
+        officeId,
+        ownerUserId: effectiveOwner,
+        retrocessionPercent: hasRetrocession ? meta.retrocessionPercent : 0,
+        retrocessionRecipient: hasRetrocession ? recipientName : '',
+        retrocessionShortName: hasRetrocession ? recipient?.first_name || recipientName : '',
+        retrocessionCents,
+        isPointed: meta?.isPointed ?? false,
+        invoiceNumber: String(row.invoice_number ?? '').trim(),
+        remainingAmountCents: Math.max(0, Number(row.amount_cents ?? 0) - Number(row.paid_cents ?? 0)),
+        depositId: depositItem?.depositId ?? null,
+        depositType: depositItem?.depositType ?? null,
+        paymentRef: {
+          type: 'patient',
+          patientId: Number(row.patient_id)
+        }
+      });
+    }
+
+    for (const row of expenses) {
+      const officeId = row.office_id != null ? Number(row.office_id) : null;
+      if (Array.isArray(filterOfficeIds) && (officeId == null || !filterOfficeIds.includes(officeId))) {
+        continue;
+      }
+
+      const effectiveOwner = row.owner_user_id != null ? Number(row.owner_user_id) : null;
+      if (ownerUserId != null && effectiveOwner !== ownerUserId) {
+        continue;
+      }
+
+      operations.push({
+        id: `expense:${Number(row.id)}`,
+        sourceType: 'expense',
+        sourceId: Number(row.id),
+        occurredAt: String(row.occurred_at),
+        title: String(row.title ?? '').trim() || 'Depense',
+        debitCents: Number(row.amount_cents ?? 0),
+        creditCents: 0,
+        currency: String(row.currency ?? 'EUR').trim() || 'EUR',
+        officeId,
+        ownerUserId: effectiveOwner,
+        retrocessionPercent: Number(row.retrocession_percent ?? 0),
+        retrocessionRecipient: String(row.retrocession_recipient ?? '').trim(),
+        retrocessionCents: 0,
+        isPointed: metaByKey.get(`expense:${Number(row.id)}`)?.isPointed ?? false,
+        invoiceNumber: '',
+        remainingAmountCents: 0,
+        paymentRef: {
+          type: 'expense',
+          expenseId: Number(row.id)
+        }
+      });
+    }
+
+    for (const row of deposits) {
+      const officeId = row.office_id != null ? Number(row.office_id) : null;
+      if (Array.isArray(filterOfficeIds) && (officeId == null || !filterOfficeIds.includes(officeId))) {
+        continue;
+      }
+
+      const effectiveOwner = row.owner_user_id != null ? Number(row.owner_user_id) : null;
+      if (ownerUserId != null && effectiveOwner !== ownerUserId) {
+        continue;
+      }
+
+      operations.push({
+        id: `deposit:${Number(row.id)}`,
+        sourceType: 'deposit',
+        sourceId: Number(row.id),
+        occurredAt: String(row.occurred_at),
+        title: String(row.title ?? '').trim() || (String(row.type ?? '').toLowerCase() === 'especes' ? 'Remise d\'especes' : 'Remise de cheques'),
+        // Une remise en banque déplace de l'argent déjà compté avec ses factures : mouvement de
+        // banque, montré à part (bankDepositCents), jamais une recette de plus.
+        debitCents: 0,
+        creditCents: 0,
+        bankDepositCents: Number(row.amount_cents ?? 0),
+        currency: String(row.currency ?? 'EUR').trim() || 'EUR',
+        officeId,
+        ownerUserId: effectiveOwner,
+        retrocessionPercent: Number(row.retrocession_percent ?? 0),
+        retrocessionRecipient: String(row.retrocession_recipient ?? '').trim(),
+        retrocessionCents: 0,
+        isPointed: metaByKey.get(`deposit:${Number(row.id)}`)?.isPointed ?? false,
+        invoiceNumber: '',
+        remainingAmountCents: 0,
+        paymentRef: {
+          type: 'deposit',
+          depositId: Number(row.id)
+        }
+      });
+    }
+
+    operations.sort((a, b) => new Date(b.occurredAt).getTime() - new Date(a.occurredAt).getTime());
+
+    const debitCents = operations.reduce((sum, row) => sum + row.debitCents, 0);
+    const creditCents = operations.reduce((sum, row) => sum + row.creditCents, 0);
+    const netCents = creditCents - retrocessionGivenCents + retrocessionReceivedCents - debitCents;
+    const consultationCount = operations.filter((row) => row.sourceType === 'invoice').length;
+
+    const offices = getBillingOfficeOptions(availableOfficeIds);
+    const users = getBillingUsersForOfficeIds(filterOfficeIds.length > 0 ? filterOfficeIds : availableOfficeIds);
+
+    return {
+      operations,
+      stats: {
+        debitCents,
+        creditCents,
+        retrocessionGivenCents,
+        retrocessionReceivedCents,
+        netCents,
+        consultationCount,
+        unassignedCount,
+        operationCount: operations.length
+      },
+      offices,
+      users,
+      selectedOwnerUserId: ownerUserId,
+      selectedOfficeId: filterOfficeIds.length === 1 ? filterOfficeIds[0] : null
+    };
+  }
+
+  return { getBillingOperationsData, getRecettesJournal, resolveOwnerScope, invoiceOwnerFinder };
+}

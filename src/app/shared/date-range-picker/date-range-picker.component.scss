@@ -1,0 +1,56 @@
+.os-drp-wrapper {
+  .os-drp-presets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 10px;
+  }
+
+  .os-drp-preset-btn {
+    padding: 3px 12px;
+    font-family: inherit;
+    font-size: 0.78rem;
+    font-weight: 600;
+    border: 1px solid var(--app-card-border);
+    border-radius: 20px;
+    background: var(--app-card-bg);
+    color: var(--app-text);
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s, color 0.15s;
+
+    &:hover {
+      border-color: var(--bs-primary);
+      color: var(--bs-primary);
+      background: color-mix(in srgb, var(--bs-primary) 8%, transparent);
+    }
+  }
+}
+
+// Cibles tactiles confortables sur écran tactile
+@media (pointer: coarse) {
+  .os-drp-wrapper .os-drp-preset-btn {
+    min-height: 44px;
+    padding-inline: 14px;
+  }
+}
+
+// Petit écran : les périodes tiennent sur une ligne qu'on fait défiler au doigt, au lieu de trois
+@media (max-width: 575px) {
+  .os-drp-wrapper .os-drp-presets {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    margin-inline: -4px;
+    padding: 2px 4px;
+    scroll-padding-inline: 4px;
+    scroll-snap-type: x proximity;
+
+    &::-webkit-scrollbar { display: none; }
+  }
+
+  .os-drp-wrapper .os-drp-preset-btn {
+    flex: none;
+    white-space: nowrap;
+    scroll-snap-align: start;
+  }
+}

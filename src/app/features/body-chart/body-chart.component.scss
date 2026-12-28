@@ -1,0 +1,208 @@
+:host {
+  --zone: #cbd7e5;
+  --zone-hover: #a9bfd9;
+  --level-1: #f2b3a0;
+  --level-2: #db6259;
+  --level-3: #94193c;
+  display: block;
+  container-type: inline-size;
+}
+
+// En sombre, la douleur la plus forte est la plus claire : elle doit ressortir du fond.
+:host-context(html[data-theme='dark']) {
+  --zone: #38485a;
+  --zone-hover: #4f6885;
+  --level-1: #84434f;
+  --level-2: #cf5c60;
+  --level-3: #ffb9a6;
+}
+
+p, figure, h3 { margin: 0; }
+
+.chart-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 8px 16px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
+
+  h3 { font-size: 14px; font-weight: 700; }
+}
+
+.model {
+  display: flex;
+  padding: 2px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+
+  button {
+    min-height: 32px;
+    padding: 4px 12px;
+    border: 0;
+    border-radius: 6px;
+    background: none;
+    color: var(--text-soft);
+    font-size: 13px;
+    font-weight: 600;
+
+    &[aria-pressed='true'] { background: var(--accent); color: var(--accent-contrast); }
+  }
+}
+
+.work { display: grid; grid-template-columns: minmax(0, 1fr); }
+
+.figures {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  align-items: center;
+  padding: 16px;
+}
+
+figure { text-align: center; }
+figcaption { font-size: 13px; font-weight: 600; color: var(--text-soft); }
+
+svg {
+  display: block;
+  width: 100%;
+  height: 126px;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.body svg { height: 400px; }
+
+.skulls { grid-column: 1 / -1; display: grid; grid-auto-flow: column; gap: 14px; }
+
+.zone {
+  fill: var(--zone);
+  stroke: var(--surface);
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+  cursor: pointer;
+  transition: fill 0.12s;
+  -webkit-tap-highlight-color: transparent;
+
+  &.hovered { fill: var(--zone-hover); }
+  &.level-1 { fill: var(--level-1); }
+  &.level-2 { fill: var(--level-2); }
+  &.level-3 { fill: var(--level-3); }
+  &.hovered[class*='level-'] { filter: brightness(1.1); }
+}
+
+.ear { fill: none; stroke: var(--surface); stroke-width: 1.6; pointer-events: none; }
+.side { fill: var(--text-soft); font-size: 11px; font-weight: 600; text-anchor: middle; }
+.hint { grid-column: 1 / -1; padding-top: 8px; text-align: center; font-size: 14px; font-weight: 600; }
+
+.choices {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  border-top: 1px solid var(--border);
+
+  label { display: block; margin-bottom: 4px; font-size: 13px; font-weight: 600; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li {
+    display: grid;
+    grid-template-columns: 1fr auto;
+    align-items: center;
+    padding: 8px 0;
+    border-top: 1px solid var(--border);
+  }
+}
+
+.zone-name { font-size: 14px; font-weight: 600; }
+
+.remove {
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-soft);
+
+  &:hover { background: var(--surface-2); }
+}
+
+.levels {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+
+  button {
+    min-height: 36px;
+    padding: 6px 0 2px;
+    border: 0;
+    background: none;
+    color: var(--text-soft);
+    font-size: 13px;
+    text-align: left;
+
+    &[aria-pressed='true'] { color: var(--text); font-weight: 700; }
+  }
+}
+
+.gauge {
+  display: block;
+  height: 6px;
+  margin-bottom: 4px;
+  border-radius: 3px;
+  background: var(--zone);
+
+  &.level-1 { background: var(--level-1); }
+  &.level-2 { background: var(--level-2); }
+  &.level-3 { background: var(--level-3); }
+}
+
+.link {
+  align-self: start;
+  padding: 8px 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.report {
+  padding: 12px 16px;
+  border-top: 1px solid var(--border);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+
+  > span { font-size: 13px; color: var(--text-soft); }
+}
+
+// Fond blanc même en sombre : les anciens traits, parfois noirs, ont été faits pour une feuille blanche.
+.legacy {
+  position: relative;
+  max-width: 845px;
+  margin-top: 8px;
+  background: #fff;
+  border: 1px solid var(--border);
+
+  svg { height: auto; }
+  path { fill: #dde5ee; }
+  img { position: absolute; inset: 0; width: 100%; height: 100%; }
+}
+
+@container (min-width: 560px) {
+  .figures { grid-template-columns: 1fr 1fr 0.72fr; }
+  .body svg { height: 470px; }
+  .skulls { grid-column: auto; grid-auto-flow: row; }
+}
+
+@container (min-width: 780px) {
+  .work { grid-template-columns: minmax(0, 1fr) 280px; }
+  .choices { border-top: 0; border-left: 1px solid var(--border); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .zone { transition: none; }
+}

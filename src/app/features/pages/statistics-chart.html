@@ -1,0 +1,35 @@
+@if (result().denied) {
+  <p class="sc-empty">Vous n’avez pas le droit de voir la liste des patients.</p>
+} @else if (isEmpty()) {
+  <p class="sc-empty">Rien à afficher sur cette période.</p>
+} @else if (isList()) {
+  <ol class="sc-list" [class]="'sc-list--' + tone()" [attr.aria-label]="label()">
+    @for (row of shownRows(); track $index) {
+      <li class="sc-row" [class.sc-row--unknown]="row.name === 'Non renseigné'">
+        @if (row.patientId) {
+          <a class="sc-name" [routerLink]="['/patients', row.patientId]">{{ row.name }}</a>
+        } @else {
+          <span class="sc-name" [title]="row.name">{{ row.name }}</span>
+        }
+        <span class="sc-value">{{ row.value }}</span>
+        @if (row.share) { <span class="sc-share">{{ row.share }}</span> }
+        <span class="sc-bar" aria-hidden="true"><span [style.width.%]="row.width"></span></span>
+      </li>
+    }
+  </ol>
+  @if (rows().length > 7) {
+    <button type="button" class="sc-more" [attr.aria-expanded]="expanded()" (click)="expanded.set(!expanded())">{{ expanded() ? 'Voir moins' : 'Voir la suite' }}</button>
+  }
+  @if (hiddenCategories() && (expanded() || rows().length <= 7)) { <span class="sc-rest">+ {{ hiddenCategories() }} autres</span> }
+} @else {
+  <div class="sc-canvas" [class.sc-canvas--tall]="tall()"><canvas #canvas role="img" [attr.aria-label]="label() + '. Les valeurs sont dans le tableau qui suit.'"></canvas></div>
+  <table class="sr-only">
+    <caption>{{ label() }}</caption>
+    <thead><tr><td></td>@for (header of table().headers; track $index) { <th scope="col">{{ header }}</th> }</tr></thead>
+    <tbody>
+      @for (row of table().rows; track $index) {
+        <tr><th scope="row">{{ row.name }}</th>@for (value of row.values; track $index) { <td>{{ value }}</td> }</tr>
+      }
+    </tbody>
+  </table>
+}

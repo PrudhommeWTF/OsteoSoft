@@ -1,0 +1,144 @@
+<main class="login-screen" aria-labelledby="login-title">
+
+  <!-- Brand header (above card) -->
+  <div class="login-brand">
+    <div class="login-logo" aria-hidden="true">
+      <i class="fa-solid fa-spa"></i>
+    </div>
+    <h1 class="login-app-name">OsteoSoft</h1>
+    <p class="login-app-sub">Gestion de cabinet d’ostéopathie</p>
+  </div>
+
+  <!-- Form card -->
+  <section class="login-card">
+    <h2 id="login-title" class="login-card-title">Connexion</h2>
+
+    @if (authService.pendingMfa(); as pending) {
+      @if (recoveryCodes(); as codes) {
+        <app-recovery-codes [codes]="codes" (done)="continueAfterLogin()" />
+      } @else if (pending.enrollment) {
+        <div class="login-form">
+          <p class="lf-forgot">Votre cabinet demande une double authentification. Activez une méthode pour accéder au logiciel.</p>
+          <app-mfa-enroll [pendingToken]="pending.pendingToken" (enrolled)="onEnrolled($event)" />
+          <button type="button" class="btn btn-link btn-sm" (click)="cancelMfa()">Annuler</button>
+        </div>
+      } @else {
+        <form class="login-form" novalidate (submit)="$event.preventDefault(); verifyCode()">
+          @if (useRecoveryCode() || !pending.methods?.totp) {
+            <div class="lf-field">
+              <label class="lf-label" for="mfa-code">Code de secours</label>
+              <input id="mfa-code" class="lf-input" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX" />
+            </div>
+          } @else {
+            <div class="lf-field">
+              <label class="lf-label" for="mfa-code">Code de l’application d’authentification</label>
+              <input id="mfa-code" class="lf-input" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="6 chiffres" />
+            </div>
+          }
+          @if (errorMessage()) {
+            <div class="lf-error" role="alert">
+              <i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i>
+              {{ errorMessage() }}
+            </div>
+          }
+          <button type="submit" class="lf-submit" [attr.aria-busy]="isSubmitting() ? 'true' : null">Valider</button>
+          @if (pending.methods?.passkey) {
+            @if (passkeysUsable) {
+              <button type="button" class="btn btn-outline-primary" (click)="usePasskey()">Utiliser une passkey</button>
+            } @else {
+              <p class="lf-forgot">Les passkeys ne fonctionnent qu’avec une adresse sécurisée (https://) : utilisez votre application ou un code de secours.</p>
+            }
+          }
+          @if (pending.methods?.totp && pending.methods?.recoveryCode) {
+            <button type="button" class="btn btn-link btn-sm" (click)="useRecoveryCode.set(!useRecoveryCode())">
+              {{ useRecoveryCode() ? 'Utiliser le code de l’application' : 'Utiliser un code de secours' }}
+            </button>
+          }
+          <button type="button" class="btn btn-link btn-sm" (click)="cancelMfa()">Annuler</button>
+        </form>
+      }
+    } @else {
+    <form [formGroup]="form" (ngSubmit)="submit()" novalidate class="login-form">
+
+      <div class="lf-field">
+        <label class="lf-label" for="username">Identifiant</label>
+        <input
+          id="username"
+          type="text"
+          class="lf-input"
+          [class.lf-input-error]="form.controls.username.invalid && form.controls.username.touched"
+          formControlName="username"
+          name="username"
+          autocomplete="username"
+          autocapitalize="none"
+          autocorrect="off"
+          spellcheck="false"
+          placeholder="Votre identifiant…"
+          [attr.aria-invalid]="form.controls.username.invalid && form.controls.username.touched"
+          [attr.aria-describedby]="form.controls.username.invalid && form.controls.username.touched ? 'username-error' : null"
+        />
+        @if (form.controls.username.invalid && form.controls.username.touched) {
+          <p id="username-error" class="lf-field-error">Saisissez votre identifiant.</p>
+        }
+      </div>
+
+      <div class="lf-field">
+        <label class="lf-label" for="password">Mot de passe</label>
+        <input
+          id="password"
+          type="password"
+          class="lf-input"
+          [class.lf-input-error]="form.controls.password.invalid && form.controls.password.touched"
+          formControlName="password"
+          name="password"
+          autocomplete="current-password"
+          placeholder="Votre mot de passe…"
+          [attr.aria-invalid]="form.controls.password.invalid && form.controls.password.touched"
+          [attr.aria-describedby]="form.controls.password.invalid && form.controls.password.touched ? 'password-error' : null"
+        />
+        @if (form.controls.password.invalid && form.controls.password.touched) {
+          <p id="password-error" class="lf-field-error">Saisissez votre mot de passe.</p>
+        }
+      </div>
+
+      <label class="lf-check">
+        <input type="checkbox" formControlName="remember" name="remember" />
+        <span>Rester connecté·e sur cet ordinateur</span>
+      </label>
+
+      @if (errorMessage()) {
+        <div class="lf-error" role="alert">
+          <i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i>
+          {{ errorMessage() }}
+        </div>
+      }
+
+      <!-- Le bouton reste actif et garde son libellé : pendant l'envoi il passe
+           en « occupé » (aria-busy), submit() ignore les clics en double. -->
+      <button
+        type="submit"
+        class="lf-submit"
+        [class.lf-submit-busy]="isSubmitting()"
+        [attr.aria-busy]="isSubmitting() ? 'true' : null"
+        [attr.aria-disabled]="isSubmitting() ? 'true' : null"
+      >
+        @if (isSubmitting()) {
+          <i class="fa-solid fa-circle-notch fa-spin" aria-hidden="true"></i>
+        } @else {
+          <i class="fa-solid fa-right-to-bracket" aria-hidden="true"></i>
+        }
+        Se connecter
+      </button>
+      <span class="visually-hidden" role="status">{{ isSubmitting() ? 'Connexion en cours…' : '' }}</span>
+
+      @if (passwordResetAvailable()) {
+        <p class="lf-forgot"><a routerLink="/mot-de-passe-oublie">Mot de passe oublié&nbsp;?</a></p>
+      } @else {
+        <p class="lf-forgot">Mot de passe oublié&nbsp;? Demandez à l’administrateur de votre cabinet de vous en créer un nouveau.</p>
+      }
+    </form>
+    }
+  </section>
+
+  <p class="login-meta">{{ configService.getAppName() }}</p>
+</main>

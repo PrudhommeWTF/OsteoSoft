@@ -1,0 +1,374 @@
+@if (isLoading()) {
+  <!-- Skeleton loading -->
+  <div class="visually-hidden" role="status">Chargement du tableau de bord…</div>
+  <div class="skeleton-greeting" aria-hidden="true"></div>
+  <div class="kpi-grid" aria-hidden="true">
+    @for (_ of [1,2,3,4]; track $index) {
+      <div class="kpi-card skeleton-card"></div>
+    }
+  </div>
+} @else {
+  <!-- ── Greeting header ── -->
+  <section class="greeting-row" aria-label="Salutation">
+    <div class="greeting-left">
+      <p class="greeting-date tabular-nums">{{ todayLong() }}</p>
+      <!-- Le <h1> de la page est rendu par le bandeau de l'application. -->
+      <h2 class="greeting-title">Bonjour{{ greetingFirstName() ? ', ' + greetingFirstName() : '' }}</h2>
+    </div>
+    <div class="greeting-right">
+    @if (nextAppointment()) {
+      <div class="next-rdv-card">
+        <span class="next-rdv-dot" aria-hidden="true"></span>
+        <span class="next-rdv-time tabular-nums">{{ nextAppointmentLabel() }}</span>
+        <span class="next-rdv-label">· prochain rendez-vous</span>
+      </div>
+    }
+    @if (!draft()) {
+      <button type="button" id="home-customize" class="btn btn-outline-secondary customize" (click)="startEditing()">
+        <i class="fa-solid fa-table-cells-large" aria-hidden="true"></i>Personnaliser
+      </button>
+    }
+    </div>
+  </section>
+
+  <!-- ── 4 KPI cards ── -->
+  <section class="kpi-grid" aria-label="Indicateurs clés">
+    <article class="kpi-card">
+      <div class="kpi-header">
+        <span class="kpi-icon" aria-hidden="true"><i class="fa-solid fa-stethoscope" aria-hidden="true"></i></span>
+        <span [class]="'kpi-badge ' + kpiBadge1().cls">
+          @if (kpiBadge1().icon) { <i [class]="'fa-solid ' + kpiBadge1().icon" aria-hidden="true"></i> }
+          {{ kpiBadge1().text }}
+        </span>
+      </div>
+      <div class="kpi-value tabular-nums">{{ kpiConsultationsToday() }}</div>
+      <div class="kpi-label">Consultations du jour</div>
+    </article>
+
+    <article class="kpi-card">
+      <div class="kpi-header">
+        <span class="kpi-icon" aria-hidden="true"><i class="fa-solid fa-calendar-check" aria-hidden="true"></i></span>
+        <span [class]="'kpi-badge ' + kpiBadge2().cls">
+          @if (kpiBadge2().icon) { <i [class]="'fa-solid ' + kpiBadge2().icon" aria-hidden="true"></i> }
+          {{ kpiBadge2().text }}
+        </span>
+      </div>
+      <div class="kpi-value tabular-nums">{{ kpiUpcomingAppointments() }}</div>
+      <div class="kpi-label">Rendez-vous à venir</div>
+    </article>
+
+    <article class="kpi-card">
+      <div class="kpi-header">
+        <span class="kpi-icon" aria-hidden="true"><i class="fa-solid fa-users" aria-hidden="true"></i></span>
+        <span [class]="'kpi-badge ' + kpiBadge3().cls">
+          @if (kpiBadge3().icon) { <i [class]="'fa-solid ' + kpiBadge3().icon" aria-hidden="true"></i> }
+          {{ kpiBadge3().text }}
+        </span>
+      </div>
+      <div class="kpi-value tabular-nums">{{ kpiActivePatients() }}</div>
+      <div class="kpi-label">Patients actifs</div>
+    </article>
+
+    <article class="kpi-card">
+      <div class="kpi-header">
+        <span class="kpi-icon" aria-hidden="true"><i class="fa-solid fa-euro-sign" aria-hidden="true"></i></span>
+        <span [class]="'kpi-badge ' + kpiBadge4().cls">
+          @if (kpiBadge4().icon) { <i [class]="'fa-solid ' + kpiBadge4().icon" aria-hidden="true"></i> }
+          {{ kpiBadge4().text }}
+        </span>
+      </div>
+      <div class="kpi-value tabular-nums">{{ kpiMonthlyRevenueLabel() }}</div>
+      <div class="kpi-label">Recettes ce mois</div>
+    </article>
+  </section>
+
+  <p class="visually-hidden" role="status">{{ announcement() }}</p>
+
+  @if (draft()) {
+    <!-- La page devient un plan : la banque au-dessus, chaque widget replié en étiquette dessous. -->
+    <section class="bank" aria-labelledby="home-bank-title">
+      <div class="bank-head">
+        <div>
+          <h2 id="home-bank-title" class="bank-title" tabindex="-1">Banque de widgets</h2>
+          <p class="bank-help">Ajoutez ce qui vous sert, puis rangez votre page ci-dessous en glissant les étiquettes ou avec leurs boutons.</p>
+        </div>
+        <div class="bank-actions">
+          <button type="button" class="btn btn-link" (click)="resetLayout()">Disposition d’origine</button>
+          <button type="button" class="btn btn-outline-secondary" [disabled]="isSavingLayout()" (click)="stopEditing()">Annuler</button>
+          <button type="button" class="btn btn-primary" [disabled]="isSavingLayout()" [attr.aria-busy]="isSavingLayout()" (click)="saveLayout()">Enregistrer</button>
+        </div>
+      </div>
+      @if (layoutError()) { <p class="bank-error" role="alert">{{ layoutError() }}</p> }
+      <ul class="bank-list">
+        @for (widget of bank(); track widget.id) {
+          <li class="bank-item" draggable="true" (dragstart)="onDragStart($event, widget.id)" (dragend)="onDragEnd()">
+            <span class="widget-icon" aria-hidden="true"><i [class]="'fa-solid ' + widget.icon"></i></span>
+            <span class="bank-text"><strong>{{ widget.title }}</strong><span>{{ widget.hint }}</span></span>
+            <button type="button" class="bank-add" [attr.aria-label]="'Ajouter ' + widget.title" (click)="addWidget(widget)"><i class="fa-solid fa-plus" aria-hidden="true"></i>Ajouter</button>
+          </li>
+        } @empty {
+          <li class="bank-empty">Tous les widgets sont déjà sur votre page.</li>
+        }
+      </ul>
+    </section>
+  }
+
+  @if (!draft() && !shownWidgets().main.length && !shownWidgets().side.length) {
+    <div class="dash-card empty-state empty-state--cta">
+      <p>Aucun widget sur votre page.</p>
+      <button type="button" class="btn btn-primary" (click)="startEditing()">Choisir des widgets</button>
+    </div>
+  }
+
+  <section class="dashboard-grid" [class.dashboard-grid--single]="!draft() && (!shownWidgets().main.length || !shownWidgets().side.length)" [class.dashboard-grid--plan]="draft()" aria-label="Widgets">
+    @for (column of columns; track column) {
+      <div class="dash-col" (dragover)="onDragOver($event, column, null)" (drop)="onDrop($event)">
+        @if (draft()) {
+          <h3 class="plan-title">{{ column === 'main' ? 'Colonne large' : 'Colonne étroite' }}</h3>
+          @for (widget of shownWidgets()[column]; track widget.id; let index = $index, first = $first, last = $last) {
+            <article class="tile" [id]="'home-tile-' + widget.id" tabindex="-1" draggable="true" [attr.aria-label]="widget.title"
+              [class.tile--dragged]="dragged() === widget.id" [class.tile--before]="dropTarget()?.column === column && dropTarget()?.before === widget.id"
+              (dragstart)="onDragStart($event, widget.id)" (dragend)="onDragEnd()" (dragover)="onDragOver($event, column, index)">
+              <i class="fa-solid fa-grip-vertical tile-grip" aria-hidden="true"></i>
+              <span class="widget-icon" aria-hidden="true"><i [class]="'fa-solid ' + widget.icon"></i></span>
+              <span class="tile-title">{{ widget.title }}</span>
+              <span class="tile-actions">
+                <button type="button" [disabled]="first" [attr.aria-label]="'Monter ' + widget.title" title="Monter" (click)="shift(widget, column, -1)"><i class="fa-solid fa-arrow-up" aria-hidden="true"></i></button>
+                <button type="button" [disabled]="last" [attr.aria-label]="'Descendre ' + widget.title" title="Descendre" (click)="shift(widget, column, 1)"><i class="fa-solid fa-arrow-down" aria-hidden="true"></i></button>
+                <button type="button" [attr.aria-label]="'Passer ' + widget.title + ' dans l’autre colonne'" title="Changer de colonne" (click)="switchColumn(widget, column)"><i class="fa-solid fa-right-left" aria-hidden="true"></i></button>
+                <button type="button" class="tile-remove" [attr.aria-label]="'Retirer ' + widget.title" title="Retirer" (click)="dropFromPage(widget)"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+              </span>
+            </article>
+          }
+          <div class="drop-end" [class.drop-end--on]="dropTarget()?.column === column && dropTarget()?.before === null">{{ shownWidgets()[column].length ? '' : 'Glissez un widget ici' }}</div>
+        } @else {
+          @for (widget of shownWidgets()[column]; track widget.id) {
+            <article class="dash-card" [attr.aria-label]="widget.title">
+              <div class="dash-card-header">
+                <h2 class="dash-card-title"><i [class]="'fa-solid ' + widget.icon" aria-hidden="true"></i>{{ widget.title }}</h2>
+                @if (widget.id === 'agenda' || widget.id === 'upcoming') {
+                  <a routerLink="/agenda" class="dash-card-link">Voir la semaine</a>
+                } @else if (widget.id === 'recent') {
+                  <a routerLink="/patients" class="dash-card-link">Voir les patients</a>
+                } @else if (widget.id === 'monthly') {
+                  <span class="dash-card-note tabular-nums">{{ monthlyChart().result.total }} en 12 mois</span>
+                } @else if (widget.id === 'payments' && pendingBadgeLabel()) {
+                  <span class="pending-badge tabular-nums">{{ pendingBadgeLabel() }}</span>
+                } @else if (widget.chart) {
+                  <a routerLink="/statistiques" class="dash-card-link">Voir les statistiques</a>
+                }
+              </div>
+              @switch (widget.id) {
+                @case ('agenda') {
+                  <div class="agenda-list">
+                    @if (todayEvents().length === 0) {
+                      <div class="empty-state empty-state--cta">
+                        <p>Aucun rendez-vous aujourd'hui.</p>
+                        @if (canCreateAppointment()) {
+                          <button type="button" class="agenda-start agenda-start--outline" (click)="newAppointment()">
+                            <i class="fa-solid fa-calendar-plus" aria-hidden="true"></i>Prendre un rendez-vous
+                          </button>
+                        }
+                      </div>
+                    } @else {
+                      @for (event of todayEvents(); track event.id) {
+                        <div class="agenda-item" [class.agenda-item--private]="event.isPrivate">
+                          @if (event.isPrivate) {
+                            <div class="agenda-main">
+                              <div class="agenda-time-block">
+                                <span class="agenda-time tabular-nums">{{ formatTime(event.start) }}</span>
+                                <span class="agenda-dur tabular-nums">{{ formatDuration(agendaSessionMinutes()) }}</span>
+                              </div>
+                              <div class="agenda-bar" aria-hidden="true"></div>
+                              <div class="agenda-avatar" aria-hidden="true"><i class="fa-solid fa-lock" aria-hidden="true"></i></div>
+                              <div class="agenda-info">
+                                <span class="agenda-patient" [attr.title]="event.privateReason || null">{{ event.privateReason || 'Créneau personnel' }}</span>
+                                <span class="agenda-reason">Créneau personnel</span>
+                              </div>
+                            </div>
+                          } @else {
+                            <a class="agenda-main" [routerLink]="['/patients', event.patientId]" [attr.aria-label]="'Ouvrir la fiche de ' + event.patient">
+                              <div class="agenda-time-block">
+                                <span class="agenda-time tabular-nums">{{ formatTime(event.start) }}</span>
+                                <span class="agenda-dur tabular-nums">{{ formatDuration(agendaSessionMinutes()) }}</span>
+                              </div>
+                              <div class="agenda-bar" aria-hidden="true"></div>
+                              <div class="agenda-avatar" aria-hidden="true">{{ getEventInitials(event.patient) }}</div>
+                              <div class="agenda-info">
+                                <span class="agenda-patient" [attr.title]="event.patient">{{ event.patient }}</span>
+                                <span class="agenda-reason" [attr.title]="event.reason || event.consultationType">{{ event.reason || event.consultationType }}</span>
+                              </div>
+                            </a>
+                            <span class="status-badge" [class]="getStatusClass(event.status)">
+                              {{ getStatusLabel(event) }}
+                            </span>
+                            @if (event.consultationId) {
+                              <a class="agenda-start agenda-start--outline" [routerLink]="['/patients', event.patientId, 'consultations', event.consultationId]" [attr.aria-label]="'Voir la consultation de ' + event.patient">
+                                <i class="fa-solid fa-file-lines" aria-hidden="true"></i>Voir la consultation
+                              </a>
+                            } @else if (canCreateConsultation()) {
+                              <a class="agenda-start" [routerLink]="['/patients', event.patientId, 'consultations', 'nouvelle']" [attr.aria-label]="'Commencer la consultation de ' + event.patient">
+                                <i class="fa-solid fa-stethoscope" aria-hidden="true"></i>Commencer
+                              </a>
+                            }
+                          }
+                        </div>
+                      }
+                    }
+                  </div>
+                }
+                @case ('monthly') {
+                  <app-statistics-chart [definition]="monthlyChart().definition" [result]="monthlyChart().result" [measure]="monthlyChart().measure" label="Consultations par mois" />
+                }
+                @case ('ages') {
+                  @if (hasAgeBrackets()) {
+                    <div class="age-legend">
+                      <span class="age-legend-item">
+                        <span class="age-legend-dot age-legend-dot--female" aria-hidden="true"></span>Femmes
+                      </span>
+                      <span class="age-legend-item">
+                        <span class="age-legend-dot age-legend-dot--male" aria-hidden="true"></span>Hommes
+                      </span>
+                    </div>
+                    <div class="age-rows">
+                      @for (b of ageBrackets(); track b.label) {
+                        <div class="age-row">
+                          <span class="age-row-label">{{ displayLabel(b.label) }}</span>
+                          <div class="age-bar-track" aria-hidden="true">
+                            <div class="age-bar-female" [style.width]="b.femaleW"></div>
+                            <div class="age-bar-male" [style.width]="b.maleW"></div>
+                            <div class="age-bar-unknown" [style.width]="b.unknownW"></div>
+                          </div>
+                          <span class="age-row-total tabular-nums">{{ b.total }}</span>
+                        </div>
+                      }
+                    </div>
+                  } @else {
+                    <p class="empty-state">Aucune répartition disponible.</p>
+                  }
+                }
+                @case ('payments') {
+                  <div class="payments-list">
+                    @if (pendingPaymentsPageItems().length === 0) {
+                      <p class="empty-state">Aucun paiement en attente.</p>
+                    } @else {
+                      @for (payment of pendingPaymentsPageItems(); track payment.invoiceNumber) {
+                        <a
+                          class="payment-row"
+                          [routerLink]="['/patients', payment.patientId]"
+                          [queryParams]="payment.consultationId ? { consultationId: payment.consultationId } : null"
+                        >
+                          <span class="payment-icon" aria-hidden="true">
+                            <i class="fa-solid fa-file-invoice" aria-hidden="true"></i>
+                          </span>
+                          <span class="payment-info">
+                            <span class="payment-patient" [attr.title]="payment.patientName">{{ payment.patientName }}</span>
+                            <span class="payment-meta tabular-nums">{{ payment.invoiceNumber }} · {{ payment.dueDateLabel }}</span>
+                          </span>
+                          <span class="payment-right">
+                            <span class="payment-amount tabular-nums">{{ payment.amountLabel }}</span>
+                            <span class="status-badge" [class]="getPaymentStatusClass(payment.status)">
+                              {{ displayLabel(payment.status) }}
+                            </span>
+                          </span>
+                        </a>
+                      }
+                    }
+                  </div>
+                  @if (hasPendingPaymentsPagination()) {
+                    <div class="payments-pagination">
+                      <button
+                        type="button"
+                        class="pag-btn"
+                        [disabled]="pendingPaymentsPage() === 1"
+                        (click)="goToPendingPaymentsPage(pendingPaymentsPage() - 1)"
+                        aria-label="Page précédente"
+                      >
+                        <i class="fa-solid fa-chevron-left" aria-hidden="true"></i>
+                      </button>
+                      <span class="pag-info tabular-nums" role="status" aria-live="polite">{{ pendingPaymentsPage() }} / {{ pendingPaymentsTotalPages() }}</span>
+                      <button
+                        type="button"
+                        class="pag-btn"
+                        [disabled]="pendingPaymentsPage() === pendingPaymentsTotalPages()"
+                        (click)="goToPendingPaymentsPage(pendingPaymentsPage() + 1)"
+                        aria-label="Page suivante"
+                      >
+                        <i class="fa-solid fa-chevron-right" aria-hidden="true"></i>
+                      </button>
+                    </div>
+                  }
+                }
+                @case ('team') {
+                  <div class="team-list">
+                    @for (m of teamMembers(); track m.id) {
+                      <div class="team-row">
+                        <span class="team-avatar" aria-hidden="true">{{ getPractitionerInitials(m.displayName) }}</span>
+                        <div class="team-info">
+                          <span class="team-name">
+                            {{ m.displayName }}
+                            @if (m.isYou) {
+                              <span class="team-you">Vous</span>
+                            }
+                          </span>
+                          <span class="team-role">
+                            {{ displayLabel(m.role) }}
+                            @if (m.cabinet) { · {{ m.cabinet }} }
+                          </span>
+                        </div>
+                        @if (m.retro !== null) {
+                          <span class="team-retro tabular-nums" [class.team-retro--you]="m.isYou">{{ m.retro }}</span>
+                        }
+                      </div>
+                    }
+                  </div>
+                }
+                @case ('upcoming') {
+                  @for (event of upcomingRows(); track event.id) {
+                    <div class="line">
+                      <span class="line-when tabular-nums">{{ dayAndTime(event.start) }}</span>
+                      @if (event.isPrivate) {
+                        <span class="line-name">{{ event.privateReason || 'Créneau personnel' }}</span>
+                      } @else {
+                        <a class="line-name" [routerLink]="['/patients', event.patientId]">{{ event.patient }}</a>
+                      }
+                    </div>
+                  } @empty { <p class="empty-state">Aucun rendez-vous dans les 7 prochains jours.</p> }
+                  @if (upcomingEvents().length > upcomingRows().length) { <p class="line-more">{{ upcomingEvents().length - upcomingRows().length }} de plus dans l’agenda</p> }
+                }
+                @case ('recall') {
+                  @for (event of recallEvents(); track event.id) {
+                    <div class="line">
+                      <span class="line-who">
+                        <a class="line-name" [routerLink]="['/patients', event.patientId]">{{ event.patient }}</a>
+                        <span class="line-when tabular-nums">{{ getStatusLabel(event) }} le {{ dayAndTime(event.start) }}</span>
+                      </span>
+                      @if (event.patientMobilePhone || event.patientLandlinePhone; as phone) {
+                        <a class="line-phone tabular-nums" [href]="'tel:' + phone" [attr.aria-label]="'Appeler ' + event.patient + ' au ' + phone">{{ phone }}</a>
+                      }
+                    </div>
+                  } @empty { <p class="empty-state">Personne à recontacter.</p> }
+                }
+                @case ('recent') {
+                  @for (patient of recentPatients(); track patient.id) {
+                    <div class="line">
+                      <a class="line-name" [routerLink]="['/patients', patient.id]">{{ patient.fullName }}</a>
+                      <span class="line-when tabular-nums">{{ patient.lastVisit }}</span>
+                    </div>
+                  } @empty { <p class="empty-state">Aucune consultation pour le moment.</p> }
+                }
+                @default {
+                  @if (charts().get(widget.id); as data) {
+                    <app-statistics-chart [definition]="widget.chart!" [result]="data.result" [measure]="data.measure" [label]="widget.title" [multi]="data.multi" />
+                  } @else {
+                    <p class="empty-state">{{ chartsFailed() ? 'Ce graphique n’a pas pu se calculer. Rechargez la page.' : 'Calcul en cours…' }}</p>
+                  }
+                }
+              }
+            </article>
+          }
+        }
+      </div>
+    }
+  </section>
+}

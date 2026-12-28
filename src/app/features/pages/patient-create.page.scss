@@ -1,0 +1,501 @@
+:host {
+	display: block;
+}
+
+.wizard-progress {
+	display: flex;
+	align-items: flex-start;
+
+	.progress-step {
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		flex-shrink: 0;
+		padding: 0;
+		border: none;
+		background: none;
+		font-family: inherit;
+		cursor: pointer;
+
+		.step-text {
+			display: flex;
+			flex-direction: column;
+			align-items: center;
+		}
+
+		.step-hint {
+			font-size: 0.72rem;
+			color: var(--text-soft);
+		}
+
+		&.current .step-circle {
+			box-shadow: 0 0 0 4px var(--accent-soft);
+		}
+
+		&:hover .step-label {
+			color: var(--accent);
+		}
+
+		.step-circle {
+			width: 40px;
+			height: 40px;
+			border-radius: 50%;
+			border: 2px solid var(--bs-border-color);
+			background: var(--bs-body-bg);
+			display: flex;
+			align-items: center;
+			justify-content: center;
+			font-weight: 700;
+			font-size: 0.9rem;
+			color: var(--text-soft);
+			transition: border-color 0.25s ease, background-color 0.25s ease, color 0.25s ease;
+		}
+
+		.step-label {
+			margin-top: 0.5rem;
+			font-size: 0.85rem;
+			color: var(--text-soft);
+			white-space: nowrap;
+			transition: color 0.25s ease;
+		}
+
+		&.active {
+			.step-circle {
+				border-color: var(--accent);
+				background: var(--accent-soft);
+				color: var(--accent);
+			}
+
+			.step-label {
+				color: var(--accent);
+				font-weight: 600;
+			}
+		}
+
+		&.done {
+			.step-circle {
+				border-color: var(--accent);
+				background: var(--accent);
+				color: var(--accent-contrast);
+			}
+
+			.step-label {
+				color: var(--accent);
+			}
+		}
+	}
+
+	.progress-connector {
+		flex: 1;
+		height: 2px;
+		background: var(--bs-border-color);
+		margin-top: 19px;
+		transition: background 0.25s ease;
+
+		&.done {
+			background: var(--accent);
+		}
+	}
+}
+
+.wizard-card {
+	border: 1px solid var(--bs-border-color);
+	border-radius: 12px;
+	background: var(--bs-body-bg);
+	box-shadow: 0 1px 4px rgb(0 0 0 / 6%);
+	overflow: hidden;
+
+	.wizard-card-header {
+		padding: 1rem 1.5rem;
+		background: var(--bs-tertiary-bg);
+		border-bottom: 1px solid var(--bs-border-color);
+
+		h2 {
+			margin: 0 0 0.15rem;
+			font-size: 1.1rem;
+			font-weight: 700;
+			color: var(--bs-heading-color);
+		}
+
+		.step-subtitle {
+			font-size: 0.85rem;
+			color: var(--bs-secondary-color);
+		}
+	}
+
+	.wizard-card-body {
+		padding: 1.5rem;
+	}
+}
+
+/* Barre d'actions commune : reste visible en bas de l'écran pendant la saisie */
+.wizard-footer {
+	position: sticky;
+	bottom: 0;
+	z-index: 20;
+	margin-top: 1rem;
+	padding: 1rem 1.5rem 0.75rem;
+	border: 1px solid var(--bs-border-color);
+	border-radius: 12px;
+	background: var(--surface);
+	box-shadow: 0 -4px 16px rgb(0 0 0 / 6%);
+}
+
+.wizard-actions {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.75rem;
+}
+
+.wizard-actions-main {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: 0.5rem;
+}
+
+.wizard-footnote {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: space-between;
+	gap: 0.25rem 1rem;
+	margin: 0.6rem 0 0;
+	font-size: 0.8rem;
+	color: var(--text-soft);
+}
+
+.wizard-draft.error {
+	color: var(--danger);
+}
+
+.wizard-optional {
+	margin-left: 0.5rem;
+	font-size: 0.8rem;
+	font-weight: 500;
+	color: var(--text-soft);
+}
+
+.sex-cards {
+	display: flex;
+	gap: 0.75rem;
+
+	.sex-card {
+		flex: 1;
+		border: 2px solid var(--bs-border-color);
+		border-radius: 10px;
+		padding: 0.8rem 0.5rem;
+		background: var(--bs-body-bg);
+		cursor: pointer;
+		text-align: center;
+		transition: border-color 0.15s ease, background-color 0.15s ease, color 0.15s ease;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 0.35rem;
+
+		i {
+			font-size: 1.4rem;
+		}
+
+		span {
+			font-size: 0.85rem;
+			font-weight: 500;
+		}
+
+		&:hover {
+			border-color: var(--bs-secondary-color);
+			background: var(--bs-tertiary-bg);
+		}
+
+		&.active-indeterminate {
+			border-color: var(--bs-secondary-color);
+			background: var(--bs-secondary-bg);
+			color: var(--bs-secondary-color);
+		}
+
+		&.active-femme {
+			border-color: var(--bs-danger-border-subtle);
+			background: var(--bs-danger-bg-subtle);
+			color: var(--bs-danger-text-emphasis);
+		}
+
+		&.active-homme {
+			border-color: var(--accent);
+			background: var(--bs-primary-bg-subtle);
+			color: var(--bs-primary-text-emphasis);
+		}
+	}
+}
+
+.related-contact-prefill {
+	padding: 0.9rem;
+	border: 1px solid var(--bs-border-color);
+	border-radius: 0.75rem;
+	background: var(--bs-tertiary-bg);
+}
+
+.contact-prefill-card {
+	width: 100%;
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 0.45rem;
+	padding: 0.8rem 0.9rem;
+	border: 1px solid var(--bs-border-color);
+	border-radius: 0.75rem;
+	background: var(--bs-body-bg);
+	color: var(--bs-body-color);
+	text-align: left;
+	transition: border-color 0.2s ease, box-shadow 0.2s ease, background-color 0.2s ease,
+		transform 0.15s ease;
+
+	&:hover {
+		border-color: var(--accent);
+		background: var(--accent-soft);
+		transform: translateY(-1px);
+		box-shadow: 0 0.35rem 0.75rem rgb(47 124 184 / 12%);
+	}
+
+	// L'anneau de focus global reste visible ; la bordure le renforce.
+	&:focus-visible {
+		border-color: var(--accent);
+	}
+}
+
+.contact-prefill-card-head {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.5rem;
+	font-size: 0.95rem;
+	color: var(--bs-emphasis-color);
+
+	i {
+		color: var(--accent);
+	}
+}
+
+.contact-prefill-card-lines {
+	display: flex;
+	flex-direction: column;
+	gap: 0.3rem;
+	width: 100%;
+	font-size: 0.86rem;
+	color: var(--bs-secondary-color);
+
+	span {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.45rem;
+		line-height: 1.25;
+	}
+
+	i {
+		width: 0.95rem;
+		text-align: center;
+		color: var(--bs-secondary-color);
+	}
+}
+
+.contact-prefill-card-cta {
+	font-size: 0.8rem;
+	font-weight: 600;
+	color: var(--accent);
+}
+
+.antecedent-timeline {
+	position: relative;
+	padding-left: 1.25rem;
+}
+
+.antecedent-timeline::before {
+	content: '';
+	position: absolute;
+	left: 0.42rem;
+	top: 0.25rem;
+	bottom: 0.25rem;
+	width: 2px;
+	background: var(--border);
+}
+
+.timeline-item {
+	position: relative;
+	display: block;
+	width: 100%;
+	text-align: left;
+	margin-bottom: 0.85rem;
+}
+
+.timeline-item:last-child {
+	margin-bottom: 0;
+}
+
+.timeline-marker {
+	position: absolute;
+	left: -1.02rem;
+	top: 0.45rem;
+	width: 0.7rem;
+	height: 0.7rem;
+	border-radius: 50%;
+	background: var(--accent);
+	box-shadow: 0 0 0 3px var(--surface);
+}
+
+.timeline-content {
+	border: 1px solid var(--border);
+	border-radius: 10px;
+	padding: 0.75rem 0.85rem;
+	background: var(--surface);
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.timeline-item.important .timeline-marker {
+	background: var(--danger);
+}
+
+.timeline-item.important .timeline-content {
+	border-color: var(--danger);
+	background: var(--danger-soft);
+}
+
+.antecedent-modal-backdrop {
+	position: fixed;
+	inset: 0;
+	background: rgb(15 23 42 / 48%);
+	z-index: 1100;
+}
+
+.antecedent-modal {
+	position: fixed;
+	top: 50%;
+	left: 50%;
+	transform: translate(-50%, -50%);
+	width: min(680px, calc(100vw - 2rem));
+	max-height: calc(100vh - 2rem);
+	display: flex;
+	flex-direction: column;
+	background: var(--bs-body-bg);
+	border: 1px solid var(--bs-border-color);
+	border-radius: 1rem;
+	box-shadow: 0 22px 52px rgb(15 23 42 / 30%);
+	z-index: 1110;
+}
+
+.antecedent-modal--wide {
+	width: min(760px, calc(100vw - 2rem));
+}
+
+.antecedent-modal-header,
+.antecedent-modal-footer {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.75rem;
+	padding: 1rem 1.1rem;
+}
+
+.antecedent-modal-header {
+	border-bottom: 1px solid var(--bs-border-color);
+}
+
+.antecedent-modal-footer {
+	border-top: 1px solid var(--bs-border-color);
+	justify-content: flex-end;
+}
+
+.antecedent-modal-body {
+	padding: 1rem 1.1rem;
+	overflow: auto;
+	// Le défilement reste dans la fenêtre, et son pied ne recouvre pas le champ actif.
+	overscroll-behavior: contain;
+	scroll-padding-block: 1rem;
+}
+
+// Le pied collant (boutons Continuer / Enregistrer) ne recouvre jamais le champ qui reçoit le focus.
+.wizard-card :is(input, select, textarea, button, a) {
+	scroll-margin-bottom: 12rem;
+}
+
+// Selects natifs : couleurs issues des jetons (mode sombre).
+.wizard-card select,
+.antecedent-modal select {
+	background-color: var(--surface);
+	color: var(--text);
+}
+
+.related-pill {
+	max-width: 100%;
+	white-space: normal;
+	overflow-wrap: anywhere;
+	text-align: left;
+}
+
+:host ::ng-deep .datepicker-dropdown {
+	z-index: 1120 !important;
+}
+
+@media (max-width: 576px) {
+	.wizard-container {
+		max-width: 100%;
+	}
+
+	.sex-cards .sex-card span {
+		font-size: 0.75rem;
+	}
+
+	.wizard-actions {
+		flex-wrap: wrap;
+		gap: 0.5rem;
+	}
+
+	.related-contact-prefill {
+		padding: 0.75rem;
+	}
+
+	.contact-prefill-card {
+		padding: 0.75rem;
+	}
+
+	.antecedent-modal,
+	.antecedent-modal--wide {
+		width: min(760px, calc(100vw - 1rem));
+		max-height: calc(100vh - 1rem);
+	}
+}
+
+/* Téléphone : fil d'étapes compact et boutons sur toute la largeur */
+@media (max-width: 576px) {
+	.wizard-progress .progress-step {
+		.step-label { font-size: 0.72rem; white-space: normal; text-align: center; }
+		.step-hint { display: none; }
+		.step-circle { width: 32px; height: 32px; }
+	}
+
+	.wizard-progress .progress-connector {
+		margin-top: 15px;
+	}
+
+	.wizard-footer {
+		padding: 0.75rem;
+	}
+
+	.wizard-actions {
+		flex-direction: column-reverse;
+		align-items: stretch;
+	}
+
+	.wizard-actions-main {
+		flex-direction: column-reverse;
+
+		.btn { width: 100%; }
+	}
+}
+
+// Lien de parenté saisi dans l'étiquette du proche (« mère », « conjoint »…).
+.related-relation-input {
+  width: 9rem;
+  min-height: 0;
+  padding: 1px 6px;
+  font-size: 12px;
+}

@@ -1,0 +1,40 @@
+:host { display: block; position: relative; min-width: 0; }
+
+.sc-canvas { position: relative; height: 260px; }
+.sc-canvas--tall { height: 300px; }
+
+.sc-empty {
+  display: grid;
+  place-items: center;
+  min-height: 140px;
+  margin: 0;
+  color: var(--text-soft);
+  font-size: 14px;
+  text-align: center;
+}
+
+.sc-list { list-style: none; margin: 0; padding: 0; --sc-color: var(--accent); }
+.sc-list--money { --sc-color: var(--ok); }
+.sc-list--warn { --sc-color: var(--warn); }
+
+.sc-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 40px;
+  padding: 4px 0 8px;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sc-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); }
+a.sc-name { color: var(--accent); }
+.sc-value { font-weight: 600; }
+.sc-share { width: 58px; text-align: right; color: var(--text-soft); font-size: 13px; }
+.sc-bar { position: absolute; inset: auto 0 2px; height: 3px; border-radius: 3px; background: var(--border); overflow: hidden; }
+.sc-bar > span { display: block; height: 100%; border-radius: 3px; background: var(--sc-color); }
+.sc-row--unknown { .sc-name, .sc-value { color: var(--text-soft); font-weight: 400; } .sc-bar > span { background: var(--secondary); } }
+.sc-more { min-height: 32px; margin-top: 4px; padding: 0; border: 0; background: none; color: var(--accent); font-size: 13px; font-weight: 600; &:hover { text-decoration: underline; } }
+.sc-rest { margin-left: 12px; font-size: 13px; color: var(--text-soft); }
+@media (max-width: 640px) { .sc-more { min-height: 44px; } }

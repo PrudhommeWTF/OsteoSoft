@@ -1,0 +1,233 @@
+name: Release
+
+# Publie la release GitHub quand la version de package.json change sur main
+# (commit « chore(release): X.Y.Z » produit par `npm run release`).
+#
+# La mise a jour depuis l'interface lit les RELEASES GitHub (canal stable :
+# /releases/latest ; canal preversions : liste des releases). Un simple tag ne
+# suffit donc pas : ce workflow cree le tag vX.Y.Z sur le commit pousse ET la
+# release, avec la section correspondante de CHANGELOG.md comme notes. Une
+# version avec suffixe (1.2.0-rc.1) est publiee en preversion.
+#
+# Convention de version (semver) :
+#   vX.Y.Z        version stable   -> release « latest », canal stable
+#   vX.Y.Z-rc.N   preversion       -> release « prerelease », canal preversions
+# Tout suffixe apres un tiret designe une preversion ; 1.3.0-rc.1 < 1.3.0-rc.2 < 1.3.0.
+#
+# Se declenche aussi quand un tag vX.Y.Z est pousse a la main : il doit alors
+# correspondre a la version de package.json. (Le tag cree par ce workflow ne
+# relance rien : GitHub ne declenche pas de workflow depuis son propre jeton.)
+#
+# Le job « packages » joint a la release les paquets de l'extension Doctolib
+# (Chrome / Edge, Firefox et Safari) enregistres dans public/downloads/ au commit publie.
+#
+# Le job « image » publie l'image Docker du meme numero sur ghcr.io/prudhommewtf/osteosoft. Il passe
+# apres la release et a part : son echec ne bloque ni la release ni la mise a jour des installations.
+# Pour rattraper une image manquante : « Run workflow », avec le numero de version si ce n'est pas la
+# version courante de main. Une image deja publiee n'est jamais remplacee.
+#
+# Idempotent : si la release existe deja, elle n'est pas recreee, mais ses
+# paquets sont joints a nouveau et remplaces. Relancable a la main
+# (workflow_dispatch) si une publication a echoue.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - package.json
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Image Docker manquante d'une version déjà publiée (ex. 0.4.1-rc.43). Vide : version courante."
+        required: false
+
+permissions:
+  contents: write
+
+# Un verrou par job, et non pour tout le workflow : la construction d'une image (plusieurs minutes)
+# ne fait pas attendre la release suivante.
+jobs:
+  release:
+    name: Publication de la release
+    runs-on: ubuntu-latest
+    concurrency:
+      group: release
+      cancel-in-progress: false
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      tag: ${{ steps.version.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Version de package.json
+        id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          version="${INPUT_VERSION#v}"
+          [ -n "$version" ] || version="$(node -p "require('./package.json').version")"
+          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'; then
+            echo "Version invalide : $version" >&2
+            exit 1
+          fi
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "Le tag $GITHUB_REF_NAME ne correspond pas a la version $version de package.json." >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "tag=v$version" >> "$GITHUB_OUTPUT"
+
+      - name: Release deja publiee ?
+        id: exists
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "La release $TAG existe deja : rien a faire."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+          elif [ -n "$INPUT_VERSION" ]; then
+            # Version saisie a la main : on rattrape son image, on ne cree jamais sa release.
+            echo "La release $TAG n'existe pas (ou n'a pas pu etre lue)." >&2
+            exit 1
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Notes de version (CHANGELOG.md)
+        if: steps.exists.outputs.skip == 'false'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          # Section « ## [X.Y.Z] » (ou « ### [X.Y.Z] » pour un correctif) jusqu'a
+          # la version suivante. Pour une version stable, les sections de ses
+          # preversions (X.Y.Z-rc.N) suivent, chacune sous son titre : les notes
+          # couvrent ainsi tout ce qui a change depuis la stable precedente.
+          awk -v v="$VERSION" '
+            /^###? \[[0-9]+\.[0-9]+\.[0-9]+/ {
+              ver = $0; sub(/^###? \[/, "", ver); sub(/\].*/, "", ver)
+              take = (ver == v) || (v !~ /-/ && index(ver, v "-") == 1)
+              if (take && ver != v) print "\n## Préversion " ver "\n"
+              next
+            }
+            take { print }
+          ' CHANGELOG.md > release-notes.md
+          if [ ! -s release-notes.md ]; then
+            echo "Aucune section $VERSION dans CHANGELOG.md : lancez npm run release." >&2
+            exit 1
+          fi
+          cat release-notes.md
+
+      - name: Creation du tag et de la release
+        if: steps.exists.outputs.skip == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          flags=()
+          case "$VERSION" in *-*) flags+=(--prerelease) ;; esac
+          gh release create "$TAG" \
+            --target "$GITHUB_SHA" \
+            --title "$TAG" \
+            --notes-file release-notes.md \
+            "${flags[@]}"
+
+  packages:
+    name: Paquets de l'extension Doctolib
+    needs: release
+    # Pas pour une version saisie a la main : les paquets de main ne sont pas ceux de cette version.
+    if: ${{ !inputs.version }}
+    concurrency:
+      group: release-packages-${{ needs.release.outputs.tag }}
+      cancel-in-progress: false
+    # Joint les paquets enregistres dans public/downloads/ (ceux que sert OsteoSoft), sans les reconstruire :
+    # l'Xcode des machines GitHub ne lit pas le projet Safari. Le test extension-packages verifie que
+    # les zips Chrome / Edge et Firefox correspondent aux sources ; l'app Safari se reconstruit sur un Mac
+    # avec npm run package:extension.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Ajout a la release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.release.outputs.tag }}
+          VERSION: ${{ needs.release.outputs.version }}
+        run: |
+          mkdir release-assets
+          for browser in chrome firefox safari; do
+            cp "public/downloads/osteosoft-doctolib-${browser}.zip" "release-assets/osteosoft-doctolib-${browser}-${VERSION}.zip"
+          done
+          cd release-assets
+          sha256sum ./*.zip > "osteosoft-doctolib-${VERSION}.sha256"
+          cat ./*.sha256
+          gh release upload "$TAG" ./* --clobber
+
+  image:
+    name: Image Docker (ghcr.io)
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    # Une seule publication a la fois pour une meme version : pas de course entre « deja publiee ? » et l'envoi.
+    concurrency:
+      group: release-image-${{ needs.release.outputs.tag }}
+      cancel-in-progress: false
+    env:
+      IMAGE: ghcr.io/prudhommewtf/osteosoft
+      VERSION: ${{ needs.release.outputs.version }}
+    steps:
+      # Les scripts viennent du workflow, les sources du tag : une ancienne version peut etre
+      # anterieure a ces scripts.
+      - name: Scripts de publication
+        uses: actions/checkout@v4
+        with:
+          path: outils
+          persist-credentials: false
+
+      - name: Image deja publiee ?
+        id: registre
+        env:
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          published="$(node outils/.github/scripts/image-registry.mjs published "$VERSION")"
+          echo "published=$published" >> "$GITHUB_OUTPUT"
+          if [ "$published" = true ]; then echo "::notice::$IMAGE:$VERSION est déjà publiée : rien à faire."; fi
+
+      - name: Sources du tag publie
+        if: steps.registre.outputs.published == 'false'
+        uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ needs.release.outputs.tag }}
+          path: sources
+          persist-credentials: false
+
+      - name: Construction
+        if: steps.registre.outputs.published == 'false'
+        run: outils/.github/scripts/image-build.sh sources osteosoft:release
+
+      - name: Contenu, informations et demarrage
+        if: steps.registre.outputs.published == 'false'
+        run: outils/.github/scripts/image-test.sh osteosoft:release "$VERSION" "$(git -C sources rev-parse HEAD)"
+
+      # L'image eprouvee ci-dessus, simplement renommee : aucune reconstruction. Les etiquettes sont
+      # calculees ici, au dernier moment, pour tenir compte d'une version stable sortie entre-temps.
+      - name: Publication
+        if: steps.registre.outputs.published == 'false'
+        env:
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          tags="$(node outils/.github/scripts/image-registry.mjs tags "$VERSION")"
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
+          for tag in $tags; do
+            docker tag osteosoft:release "$IMAGE:$tag"
+            docker push "$IMAGE:$tag"
+          done
+          docker logout ghcr.io

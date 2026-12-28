@@ -1,0 +1,72 @@
+:host {
+  display: block;
+}
+
+.page-head h1 {
+  color: var(--bs-heading-color);
+}
+
+.page-head-link {
+  display: block;
+  width: 100%;
+  color: inherit;
+  text-decoration: none;
+  border-radius: 0.75rem;
+  padding: 0.35rem 0.45rem;
+}
+
+.page-head-link:hover,
+.page-head-link:focus-visible {
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+.panel {
+  border-radius: 1rem;
+}
+
+.stat-panel .kpi {
+  font-size: clamp(1.3rem, 2vw, 1.8rem);
+  font-weight: 800;
+  color: var(--bs-emphasis-color);
+}
+
+.muted {
+  color: var(--bs-secondary-color);
+}
+
+.trend {
+  color: #0b8a74;
+  font-weight: 700;
+}
+
+.chip {
+  background: #e4f4ff !important;
+  color: #1c6284 !important;
+}
+
+.search {
+  min-height: 2.75rem;
+}
+
+.agenda-calendar-host {
+  width: 100%;
+}
+
+.agenda-calendar-host .fc-agenda-slots td {
+  height: var(--agenda-slot-height, 14px);
+}
+
+.agenda-calendar-dot {
+  width: 10px;
+  height: 10px;
+}
+
+.table > :not(caption) > * > * {
+  white-space: nowrap;
+}
+
+.table thead th {
+  background-color: var(--bs-tertiary-bg);
+  color: var(--bs-heading-color);
+  border-color: var(--bs-border-color);
+}

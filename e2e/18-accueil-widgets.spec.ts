@@ -1,0 +1,66 @@
+import { test, expect } from '@playwright/test';
+
+import { ADMIN_PASSWORD, ADMIN_USERNAME } from './helpers/app';
+import { createOffice, startInstance } from './helpers/instance';
+
+// Parcours 18 : chacun compose sa page d'accueil (banque, souris, clavier, telephone) ; les 4 cases du haut ne bougent pas.
+
+test.use({ timezoneId: 'Europe/Paris' });
+
+test('accueil : ajouter, retirer et ranger les widgets', async ({ page }) => {
+  test.setTimeout(120_000);
+  const instance = await startInstance();
+  try {
+    await createOffice(instance, 'Cabinet des widgets');
+    await page.goto(`${instance.baseUrl}/login`);
+    await page.locator('#username').fill(ADMIN_USERNAME);
+    await page.locator('#password').fill(ADMIN_PASSWORD);
+    await page.getByRole('button', { name: 'Se connecter' }).click();
+    await page.waitForURL('**/accueil');
+
+    const columns = async () => page.locator('.dash-col').evaluateAll((all) => all.map((column) => [...column.querySelectorAll('article')].map((card) => card.getAttribute('aria-label'))));
+    const customize = page.getByRole('button', { name: 'Personnaliser' });
+    const save = page.getByRole('button', { name: 'Enregistrer' });
+    const origin = [['Agenda du jour', 'Consultations par mois'], ['Paiements en attente', 'Répartition patients', 'Équipe & rétrocessions']];
+    await expect(customize).toBeVisible();
+    await expect.poll(columns).toEqual(origin);
+
+    // Au clavier : le focus suit l'etiquette deplacee, et rien n'est garde apres Annuler.
+    await customize.press('Enter');
+    await expect(page.getByRole('heading', { name: 'Banque de widgets' })).toBeFocused();
+    await expect(page.locator('.kpi-card')).toHaveCount(4);
+    await page.getByRole('button', { name: 'Descendre Agenda du jour' }).press('Enter');
+    await expect(page.getByRole('article', { name: 'Agenda du jour' })).toBeFocused();
+    await expect.poll(async () => (await columns())[0]).toEqual(['Consultations par mois', 'Agenda du jour']);
+    await page.getByRole('button', { name: 'Annuler' }).click();
+    await expect.poll(columns).toEqual(origin);
+
+    // Banque, retrait, puis glisser d'une colonne a l'autre.
+    await customize.click();
+    await page.getByRole('button', { name: 'Ajouter À recontacter' }).click();
+    await page.getByRole('button', { name: 'Ajouter Motifs de consultation' }).click();
+    await page.getByRole('button', { name: 'Retirer Équipe & rétrocessions' }).click();
+    await expect(page.getByRole('button', { name: 'Ajouter Équipe & rétrocessions' })).toBeVisible();
+    await page.getByRole('article', { name: 'Paiements en attente' }).dragTo(page.getByRole('article', { name: 'Agenda du jour' }), { targetPosition: { x: 60, y: 5 } });
+    const mine = [['Paiements en attente', 'Agenda du jour', 'Consultations par mois'], ['Répartition patients', 'À recontacter', 'Motifs de consultation']];
+    await expect.poll(columns).toEqual(mine);
+    await save.click();
+    await expect(customize).toBeFocused();
+    await page.reload();
+    await expect(customize).toBeVisible();
+    await expect.poll(columns).toEqual(mine);
+    await expect(page.getByRole('article', { name: 'Motifs de consultation' })).toContainText('Rien à afficher');
+
+    // Telephone : tout tient, et la disposition d'origine revient.
+    await page.setViewportSize({ width: 375, height: 812 });
+    await customize.click();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await page.getByRole('button', { name: 'Disposition d’origine' }).click();
+    await save.click();
+    await page.reload();
+    await expect(customize).toBeVisible();
+    await expect.poll(columns).toEqual(origin);
+  } finally {
+    instance.stop();
+  }
+});

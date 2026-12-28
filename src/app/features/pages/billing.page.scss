@@ -1,0 +1,338 @@
+/* ── Page header ── */
+.fac-header {
+  display: flex;
+  align-items: flex-start;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 20px;
+}
+
+.fac-header-left {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.fac-title {
+  margin: 0;
+  font-size: 23px;
+  font-weight: 700;
+  color: var(--text);
+  letter-spacing: -0.4px;
+}
+
+.fac-subtitle {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text-soft);
+}
+
+.fac-header-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.fac-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 15px;
+  background: var(--accent);
+  color: var(--accent-contrast);
+  border: none;
+  border-radius: var(--radius-sm);
+  font-size: 13.5px;
+  font-weight: 650;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: filter 0.15s;
+
+  &:hover { filter: brightness(1.06); color: var(--accent-contrast); }
+}
+
+.fac-btn-outline {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 13px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  font-weight: 600;
+  font-family: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s;
+
+  &:hover { background: var(--surface-2); }
+}
+
+/* Menus de l'en-tête : jamais plus larges que l'écran (mobile) */
+.fac-menu {
+  max-width: calc(100vw - 32px);
+
+  .dropdown-item,
+  .dropdown-header {
+    white-space: normal;
+  }
+}
+
+/* ── Tab bar ── */
+.fac-tabs {
+  display: flex;
+  gap: 0;
+  border-bottom: 2px solid var(--border);
+  margin-bottom: 20px;
+  overflow-x: auto;
+}
+
+.fac-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 10px 18px;
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -2px;
+  font-size: 13.5px;
+  font-weight: 600;
+  font-family: inherit;
+  color: var(--text-soft);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: color 0.15s, border-color 0.15s;
+
+  &:hover { color: var(--text); }
+
+  &.active {
+    color: var(--accent);
+    border-bottom-color: var(--accent);
+  }
+}
+
+/* ── KPI grid ── */
+.fac-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px;
+}
+
+.fac-kpi-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  padding: 16px 18px;
+}
+
+.fac-kpi-label {
+  margin: 0 0 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-soft);
+}
+
+.fac-kpi-value {
+  margin: 0 0 4px;
+  font-size: 22px;
+  font-weight: 750;
+  color: var(--text);
+  letter-spacing: -0.5px;
+  line-height: 1;
+}
+
+.fac-kpi-trend {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-soft);
+}
+
+/* Le violet est réservé à la rétrocession : on la distingue d'un coup d'œil des recettes patients. */
+.fac-kpi-card--retro {
+  background: var(--retro-soft);
+  border-color: var(--retro-border);
+
+  .fac-kpi-label,
+  .fac-kpi-value,
+  .fac-kpi-trend { color: var(--retro); }
+}
+
+.fac-retro-tag {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--retro-soft);
+  color: var(--retro);
+  font-size: 12.5px;
+  font-weight: 650;
+}
+
+.fac-col-pointed { width: 84px; }
+
+.fac-check {
+  width: 24px;
+  height: 24px;
+  margin: 0;
+  cursor: pointer;
+}
+
+.billing-invoice-template-controls {
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+}
+
+.billing-invoice-template-control-item {
+	position: relative;
+	border: 2px solid var(--border);
+	border-radius: var(--radius);
+	padding: 0.75rem;
+	cursor: pointer;
+	transition: border-color 0.15s;
+}
+
+/* Nom du bloc : vrai bouton (clavier, lecteur d'écran) dont la zone de clic couvre toute la carte. */
+.billing-invoice-template-control-select {
+	background: none;
+	border: 0;
+	padding: 0;
+	font: inherit;
+	font-weight: 600;
+	color: inherit;
+	text-align: left;
+	cursor: pointer;
+	min-width: 0;
+
+	&::after {
+		content: '';
+		position: absolute;
+		inset: 0;
+		border-radius: inherit;
+	}
+
+	/* L'anneau de focus entoure la carte entière, pas seulement le libellé. */
+	&:focus-visible {
+		outline: none;
+
+		&::after {
+			outline: 2px solid var(--accent);
+			outline-offset: 2px;
+		}
+	}
+}
+
+/* Commandes de la carte qui restent au-dessus de la zone de clic du bouton. */
+.billing-invoice-template-control-above {
+	position: relative;
+	z-index: 1;
+}
+
+.billing-invoice-template-control-item.is-selected {
+	border-color: var(--accent);
+	background: var(--accent-soft);
+}
+
+.billing-invoice-template-preview {
+	position: relative;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-sm);
+	background: var(--surface);
+	aspect-ratio: 210 / 297;
+	overflow: hidden;
+	min-height: 280px;
+}
+
+.billing-invoice-template-preview-block {
+	position: absolute;
+	border: 1px dashed var(--text-soft);
+	border-radius: 3px;
+	background: var(--surface-2);
+	color: var(--text);
+	font-size: 0.65rem;
+	padding: 2px 4px;
+	cursor: grab;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	user-select: none;
+	transition: opacity 0.15s, outline 0.1s;
+}
+
+.billing-invoice-template-preview-block:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 1px;
+	z-index: 3;
+}
+
+.billing-invoice-template-preview-block.is-dragging {
+	opacity: 0.45;
+}
+
+.billing-invoice-template-preview-block.is-selected {
+	outline: 2px solid var(--accent);
+	z-index: 2;
+	background: var(--accent-soft);
+}
+
+/* ── Mobile (≈390px) : boutons pleine largeur, pas de défilement horizontal de la page ── */
+@media (max-width: 575.98px) {
+  .fac-header-right {
+    width: 100%;
+
+    > .fac-btn-primary {
+      flex: 1 1 100%;
+    }
+
+    /* Les menus secondaires se partagent une ligne sous l'action principale */
+    > .dropdown {
+      flex: 1 1 0;
+      min-width: 0;
+      display: flex;
+
+      > .fac-btn-outline {
+        height: 100%;
+      }
+    }
+
+    .fac-btn-primary,
+    .fac-btn-outline {
+      width: 100%;
+      justify-content: center;
+      white-space: normal;
+    }
+  }
+
+  .fac-kpi-grid {
+    grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+  }
+}
+
+/* Texte long dans une rangée flex : il se replie au lieu de pousser la mise en page. */
+.fac-min-0 {
+  min-width: 0;
+}
+
+.fac-kpi-value,
+.fac-kpi-label,
+.fac-kpi-trend {
+  overflow-wrap: anywhere;
+}
+
+/* Fenêtres : arrivé en bout de liste, le défilement ne se propage pas à la page derrière. */
+.modal-body,
+.fac-menu {
+  overscroll-behavior: contain;
+}
+
+/* Le champ qui reçoit le focus ne se colle pas au bord de la zone défilante. */
+.modal-body :is(input, select, textarea, button) {
+  scroll-margin-block: 12px;
+}

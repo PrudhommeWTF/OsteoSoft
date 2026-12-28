@@ -1,0 +1,782 @@
+<div class="container-fluid px-0">
+  <div class="prof-header mb-4">
+    <h2 class="prof-title">{{ embedded() ? 'Mon compte' : 'Mon profil' }}</h2>
+    <p class="prof-subtitle">Vos informations personnelles et vos préférences. Choisissez une rubrique, modifiez, puis cliquez sur «&nbsp;Enregistrer mon profil&nbsp;» en bas de page.</p>
+  </div>
+
+  @if (authService.mustChangePassword()) {
+    <div class="alert alert-warning d-flex align-items-center gap-2 mb-4" role="alert">
+      <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
+      <span>Votre mot de passe est temporaire. Dans la rubrique <strong>Mot de passe</strong> ci-dessous, saisissez-le puis choisissez-en un nouveau, et cliquez sur «&nbsp;Enregistrer mon profil&nbsp;».</span>
+    </div>
+  }
+
+  @if (isLoading()) {
+    <div class="card border-0 shadow-sm">
+      <div class="card-body p-4 d-flex align-items-center gap-3">
+        <div class="spinner-border text-primary" aria-hidden="true"></div>
+        <p class="mb-0 text-secondary" role="status">Chargement de votre profil…</p>
+      </div>
+    </div>
+  } @else {
+    <div class="prof-section-nav mb-4" role="tablist" aria-label="Rubriques du profil" (keydown)="onTabKeydown($event)">
+      @for (tab of tabs; track tab.id) {
+        <button
+          type="button"
+          class="prof-section-pill"
+          role="tab"
+          [id]="'prof-tab-' + tab.id"
+          [class.active]="isTabActive(tab.id)"
+          [attr.aria-selected]="isTabActive(tab.id)"
+          [attr.aria-controls]="'prof-panel-' + tab.id"
+          [attr.tabindex]="isTabActive(tab.id) ? 0 : -1"
+          (click)="toggleTab(tab.id)"
+        >{{ tab.label }}</button>
+      }
+    </div>
+
+      <!-- Main Content : un seul vrai formulaire, la touche Entrée enregistre -->
+      <form id="profile-form" (submit)="$event.preventDefault(); save()" novalidate>
+        <div [formGroup]="accountForm">
+          <!-- TAB: Securité -->
+          @if (isTabActive('securite')) {
+            <div class="card border-0 shadow-sm mb-4" role="tabpanel" id="prof-panel-securite" aria-labelledby="prof-tab-securite">
+              <div class="card-header bg-body-tertiary py-3">
+                <h3 class="h5 mb-0">
+                  <i class="fa-solid fa-key me-2 text-primary" aria-hidden="true"></i>Mot de passe
+                </h3>
+              </div>
+              <div class="card-body">
+                <p class="text-secondary small mb-3">Pour garder votre mot de passe actuel, laissez les champs « Nouveau mot de passe » vides. Pour changer de mot de passe ou d’adresse e-mail, saisissez votre mot de passe actuel.</p>
+                <!-- Aide les gestionnaires de mots de passe à rattacher le nouveau mot de passe au bon compte -->
+                <input type="text" class="visually-hidden" name="username" autocomplete="username" [value]="accountForm.controls.username.value" readonly tabindex="-1" aria-hidden="true" />
+                <div class="row g-3">
+                  <div class="col-12 profile-horizontal-field">
+                    <label class="form-label" for="profile-current-password">{{ authService.mustChangePassword() ? 'Mot de passe temporaire' : 'Mot de passe actuel' }}</label>
+                    <input
+                      id="profile-current-password"
+                      type="password"
+                      class="form-control"
+                      formControlName="currentPassword"
+                      name="current-password"
+                      autocomplete="current-password"
+                    />
+                  </div>
+                  <!-- Password -->
+                  <div class="col-12 profile-horizontal-field">
+                    <label class="form-label" for="profile-password">Nouveau mot de passe</label>
+                    <input
+                      id="profile-password"
+                      type="password"
+                      class="form-control"
+                      formControlName="password"
+                      name="new-password"
+                      autocomplete="new-password"
+                    />
+                  </div>
+
+                  <!-- Password Confirmation -->
+                  <div class="col-12 profile-horizontal-field">
+                    <label class="form-label" for="profile-password-confirmation">Retapez le nouveau mot de passe</label>
+                    <div>
+                      <!-- Le message n'apparaît qu'une fois le champ quitté, pas pendant la frappe -->
+                      <input
+                        id="profile-password-confirmation"
+                        type="password"
+                        class="form-control"
+                        formControlName="passwordConfirmation"
+                        name="new-password-confirmation"
+                        autocomplete="new-password"
+                        [class.is-invalid]="showPasswordMismatch()"
+                        [attr.aria-invalid]="showPasswordMismatch() ? 'true' : null"
+                        [attr.aria-describedby]="showPasswordMismatch() ? 'profile-password-error' : null"
+                      />
+                      @if (showPasswordMismatch()) {
+                        <div id="profile-password-error" class="invalid-feedback" role="alert">
+                          Les deux mots de passe ne sont pas identiques. Retapez-les à l’identique.
+                        </div>
+                      }
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="card border-0 shadow-sm mb-4">
+              <div class="card-header bg-body-tertiary py-3">
+                <h3 class="h5 mb-0">
+                  <i class="fa-solid fa-laptop me-2 text-primary" aria-hidden="true"></i>Sessions ouvertes
+                </h3>
+              </div>
+              <div class="card-body">
+                <p class="text-secondary small mb-3">
+                  Un ordinateur oublié allumé, un téléphone perdu ? Fermez toutes vos sessions sauf celle-ci. Changer de mot de passe les ferme aussi.
+                </p>
+                <button type="button" class="btn btn-outline-secondary" (click)="revokeOtherSessions()" [disabled]="isRevokingSessions()"
+                  [attr.aria-busy]="isRevokingSessions() ? 'true' : null">
+                  Déconnecter mes autres sessions
+                </button>
+                <p class="small mt-2 mb-0" role="status">{{ sessionsMessage() }}</p>
+              </div>
+            </div>
+            @if (mfaStatus(); as mfa) {
+              <div class="card border-0 shadow-sm mb-4">
+                <div class="card-header bg-body-tertiary py-3">
+                  <h3 class="h5 mb-0">
+                    <i class="fa-solid fa-shield-halved me-2 text-primary" aria-hidden="true"></i>Double authentification
+                  </h3>
+                </div>
+                <div class="card-body">
+                  @if (mfaRecoveryCodes(); as codes) {
+                    <app-recovery-codes [codes]="codes" (done)="mfaRecoveryCodes.set(null)" />
+                  }
+                  @if (mfa.policy === 'disabled') {
+                    <p class="text-secondary small mb-0">La double authentification est désactivée pour ce cabinet.</p>
+                  } @else {
+                    <p class="text-secondary small">
+                      En plus du mot de passe, un second moyen est demandé à la connexion : un code de votre téléphone ou une passkey.
+                      @if (mfa.policy === 'required') { Votre cabinet l’exige. }
+                    </p>
+                    <ul class="list-unstyled mb-3">
+                      <li class="mb-2">
+                        <strong>Application d’authentification :</strong> {{ mfa.totp ? 'active' : 'non configurée' }}
+                        @if (mfa.totp) {
+                          <button type="button" class="btn btn-link btn-sm text-danger" [disabled]="mfaBusy()" (click)="mfaSensitive('remove-totp', mfaPassword())">Retirer</button>
+                        }
+                      </li>
+                      @for (passkey of mfa.passkeys; track passkey.id) {
+                        <li class="mb-2">
+                          <strong>Passkey :</strong> {{ passkey.name }}
+                          <span class="text-secondary small">(ajoutée le {{ passkey.createdAt.slice(0, 10) }})</span>
+                          <button type="button" class="btn btn-link btn-sm text-danger" [disabled]="mfaBusy()" [attr.aria-label]="'Supprimer la passkey ' + passkey.name" (click)="mfaSensitive(passkey.id, mfaPassword())">Supprimer</button>
+                        </li>
+                      }
+                      @if (mfa.enabled) {
+                        <li>
+                          <strong>Codes de secours :</strong> {{ mfa.recoveryCodesRemaining }} restant{{ mfa.recoveryCodesRemaining > 1 ? 's' : '' }}
+                          <button type="button" class="btn btn-link btn-sm" [disabled]="mfaBusy()" (click)="mfaSensitive('regenerate', mfaPassword())">Générer de nouveaux codes</button>
+                        </li>
+                      }
+                    </ul>
+                    <div class="mb-4" style="max-width: 22rem">
+                      <label class="form-label small" for="mfa-confirm-password">Mot de passe actuel (demandé pour ajouter ou retirer une méthode)</label>
+                      <input id="mfa-confirm-password" type="password" class="form-control" autocomplete="current-password" [value]="mfaPassword()" (input)="mfaPassword.set($any($event.target).value)" />
+                    </div>
+                    <h4 class="h6">Ajouter une méthode</h4>
+                    <app-mfa-enroll [showTotp]="!mfa.totp" [password]="mfaPassword()" (enrolled)="onMfaEnrolled($event)" />
+                  }
+                  <p class="small mt-3 mb-0" role="status">{{ mfaMessage() }}</p>
+                </div>
+              </div>
+            }
+          }
+
+          <!-- TAB: IDENTITÉ -->
+          @if (isTabActive('identite')) {
+            <div class="card border-0 shadow-sm mb-4" role="tabpanel" id="prof-panel-identite" aria-labelledby="prof-tab-identite">
+              <div class="card-header bg-body-tertiary py-3">
+                <h3 class="h5 mb-0">
+                  <i class="fa-solid fa-id-card me-2 text-primary" aria-hidden="true"></i>Identité
+                </h3>
+              </div>
+              <div class="card-body">
+                <div class="row g-3">
+                  <!-- Login (locked) -->
+                  <div class="col-12 col-md-6">
+                    <div class="alert alert-light border mb-0">
+                      <span class="text-secondary small fw-semibold mb-2">Identifiant de connexion (non modifiable)&nbsp;: </span>
+                      <span class="mb-0 text-break">{{ accountForm.controls.username.value }}</span>
+                    </div>
+                  </div>
+
+                  <!-- Cabinets (locked) -->
+                  <div class="col-12 col-md-6">
+                    <div class="alert alert-light border mb-0">
+                      <span class="text-secondary small fw-semibold mb-2">{{ lockedCabinets().length > 1 ? 'Mes cabinets' : 'Mon cabinet' }}&nbsp;: </span>
+                      @if (lockedCabinets().length === 0) {
+                        <span class="badge text-bg-secondary">Aucun cabinet</span>
+                      } @else {
+                        <span class="d-flex flex-wrap gap-2">
+                          @for (cabinet of lockedCabinets(); track cabinet) {
+                            <span class="badge rounded-pill bg-body-tertiary text-body border">{{ cabinet }}</span>
+                          }
+                        </span>
+                      }
+                    </div>
+                  </div>
+
+                  <div class="col-12 profile-horizontal-field">
+                    <label class="form-label" for="profile-last-name">Nom</label>
+                    <input
+                      id="profile-last-name"
+                      name="family-name"
+                      autocomplete="family-name"
+                      type="text"
+                      class="form-control"
+                      formControlName="lastName"
+                    />
+                  </div>
+
+                  <div class="col-12 profile-horizontal-field">
+                    <label class="form-label" for="profile-first-name">Prénom</label>
+                    <input
+                      id="profile-first-name"
+                      name="given-name"
+                      autocomplete="given-name"
+                      type="text"
+                      class="form-control"
+                      formControlName="firstName"
+                    />
+                  </div>
+
+                  <div class="col-12 profile-horizontal-field">
+                    <label class="form-label" for="profile-email">Adresse e-mail</label>
+                    <div>
+                      <input
+                        id="profile-email"
+                        name="email"
+                        autocomplete="email"
+                        autocapitalize="none"
+                        spellcheck="false"
+                        type="email"
+                        class="form-control"
+                        formControlName="email"
+                        placeholder="nom@exemple.fr…"
+                        [class.is-invalid]="accountForm.controls.email.invalid && accountForm.controls.email.touched"
+                        [attr.aria-invalid]="accountForm.controls.email.invalid && accountForm.controls.email.touched ? 'true' : null"
+                        [attr.aria-describedby]="accountForm.controls.email.invalid && accountForm.controls.email.touched ? 'profile-email-error' : null"
+                      />
+                      @if (accountForm.controls.email.invalid && accountForm.controls.email.touched) {
+                        <div id="profile-email-error" class="invalid-feedback">Cette adresse e-mail n’est pas complète. Exemple&nbsp;: nom&#64;exemple.fr</div>
+                      }
+                    </div>
+                  </div>
+
+                  <div class="col-12 profile-horizontal-field">
+                    <label class="form-label" for="profile-mobile">Téléphone mobile</label>
+                    <input
+                      id="profile-mobile"
+                      name="tel"
+                      autocomplete="tel"
+                      spellcheck="false"
+                      type="tel"
+                      class="form-control"
+                      formControlName="mobilePhone"
+                    />
+                  </div>
+
+                  <div class="col-12 profile-horizontal-field">
+                    <label class="form-label" for="profile-name-suffix">Titre affiché après mon nom <span class="text-secondary fw-normal">(sur les documents)</span></label>
+                    <input
+                      id="profile-name-suffix"
+                      name="organization-title"
+                      autocomplete="organization-title"
+                      type="text"
+                      class="form-control"
+                      formControlName="nameSuffixText"
+                      placeholder="Ex.&nbsp;: Ostéopathe D.O.…"
+                    />
+                  </div>
+
+                  <!-- Color -->
+                  <div class="col-12 profile-horizontal-field">
+                    <label class="form-label" for="profile-color">Ma couleur dans l’agenda</label>
+                    <input
+                      id="profile-color"
+                      name="agenda-color"
+                      type="color"
+                      class="form-control form-control-color w-100"
+                      style="height: 50px"
+                      formControlName="colorHex"
+                    />
+                  </div>
+                </div>
+              </div>
+            </div>
+          }
+
+          <!-- TAB: INFOS PRO & FACTU -->
+          @if (isTabActive('pro')) {
+            <div class="card border-0 shadow-sm mb-4" role="tabpanel" id="prof-panel-pro" aria-labelledby="prof-tab-pro">
+              <div class="card-header bg-body-tertiary py-3">
+                <h3 class="h5 mb-0">
+                  <i class="fa-solid fa-briefcase me-2 text-primary" aria-hidden="true"></i>Informations professionnelles
+                </h3>
+              </div>
+              <div class="card-body">
+                <p class="text-secondary small mb-3">Ces informations apparaissent sur vos factures. Remplissez celles que vous avez&nbsp;; les autres peuvent rester vides.</p>
+                <div class="row g-3">
+                  <div class="col-12 profile-horizontal-field">
+                    <label class="form-label" for="profile-siret">N° SIRET</label>
+                    <input
+                      id="profile-siret"
+                      name="siret"
+                      autocomplete="off"
+                      inputmode="numeric"
+                      spellcheck="false"
+                      type="text"
+                      class="form-control"
+                      formControlName="siret"
+                    />
+                  </div>
+
+                  <div class="col-12 profile-horizontal-field">
+                    <label class="form-label" for="profile-adeli">N° ADELI</label>
+                    <input
+                      id="profile-adeli"
+                      name="adeli"
+                      autocomplete="off"
+                      spellcheck="false"
+                      type="text"
+                      class="form-control"
+                      formControlName="adeliCode"
+                    />
+                  </div>
+
+                  <div class="col-12 profile-horizontal-field">
+                    <label class="form-label" for="profile-rpps">N° RPPS</label>
+                    <input
+                      id="profile-rpps"
+                      name="rpps"
+                      autocomplete="off"
+                      inputmode="numeric"
+                      spellcheck="false"
+                      type="text"
+                      class="form-control"
+                      formControlName="rppsCode"
+                    />
+                  </div>
+
+                  <div class="col-12 profile-horizontal-field">
+                    <label class="form-label" for="profile-ape">Code APE / NAF</label>
+                    <input
+                      id="profile-ape"
+                      name="ape-naf"
+                      autocomplete="off"
+                      autocapitalize="characters"
+                      spellcheck="false"
+                      type="text"
+                      class="form-control"
+                      formControlName="apeNafCode"
+                    />
+                  </div>
+                  <hr/>
+                  <div class="col-12 profile-horizontal-field">
+                    <label class="form-label" for="profile-bank">Banque</label>
+                    <input id="profile-bank" type="text" class="form-control" formControlName="bankName" name="bank-name" autocomplete="off" />
+                  </div>
+
+                  <div class="col-12 profile-horizontal-field">
+                    <label class="form-label" for="profile-iban">IBAN</label>
+                    <input id="profile-iban" type="text" class="form-control tabular-nums" formControlName="iban" name="iban" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="FR76 3000 6000 0112 3456 7890 189…" />
+                  </div>
+                  <hr/>
+                  <div class="col-12 profile-horizontal-field">
+                    <label class="form-label" for="profile-retro-percent">Rétrocession (%)</label>
+                    <input id="profile-retro-percent" type="number" class="form-control tabular-nums" formControlName="retrocessionPercent" name="retrocession-percent" autocomplete="off" inputmode="decimal" min="0" max="100" step="0.5" aria-describedby="profile-retro-help" />
+                  </div>
+
+                  <div class="col-12 profile-horizontal-field">
+                    <label class="form-label" for="profile-retro-user">Reversée à</label>
+                    <select id="profile-retro-user" class="form-select" formControlName="retrocessionUserId" name="retrocession-user" autocomplete="off" aria-describedby="profile-retro-help">
+                      <option [ngValue]="null">{{ unknownRetrocessionRecipient() ? unknownRetrocessionRecipient() + ' (sans compte)' : 'Personne' }}</option>
+                      @for (person of colleagues(); track person.id) {
+                        <option [ngValue]="person.id">{{ person.displayName || person.username }}</option>
+                      }
+                    </select>
+                  </div>
+                  <p id="profile-retro-help" class="col-12 form-text mb-0">
+                    S'applique à vos prochaines factures. Vous pouvez la changer pour une consultation, dans son onglet Paiement.
+                  </p>
+                </div>
+              </div>
+            </div>
+          }
+
+          <!-- TAB: DOCUMENTS -->
+          @if (isTabActive('documents')) {
+            <div class="card border-0 shadow-sm mb-4" role="tabpanel" id="prof-panel-documents" aria-labelledby="prof-tab-documents">
+              <div class="card-header bg-body-tertiary py-3">
+                <h3 class="h5 mb-0">
+                  <i class="fa-solid fa-file-lines me-2 text-primary" aria-hidden="true"></i>Courriers et factures
+                </h3>
+              </div>
+              <div class="card-body">
+                <div class="row g-3">
+                  <div class="col-12 profile-horizontal-field">
+                    <label class="form-label" for="profile-letter-header">En-tête des courriers</label>
+                    <input
+                      id="profile-letter-header"
+                      name="letter-header"
+                      autocomplete="off"
+                      type="text"
+                      class="form-control"
+                      formControlName="letterHeader"
+                    />
+                  </div>
+
+                  <div class="col-12 profile-horizontal-field">
+                    <label class="form-label" for="profile-letter-footer">Pied de page des courriers</label>
+                    <input
+                      id="profile-letter-footer"
+                      name="letter-footer"
+                      autocomplete="off"
+                      type="text"
+                      class="form-control"
+                      formControlName="letterFooter"
+                    />
+                  </div>
+
+                  <div class="col-12 profile-horizontal-field">
+                    <label class="form-label" for="profile-signature">Signature</label>
+                    <textarea
+                      id="profile-signature"
+                      name="signature"
+                      autocomplete="off"
+                      class="form-control"
+                      style="height: 120px"
+                      formControlName="signatureText"
+                    ></textarea>
+                  </div>
+
+                  <div class="col-12 profile-horizontal-field">
+                    <label class="form-label" for="profile-invoice-mentions">Mentions à ajouter sur les factures</label>
+                    <textarea
+                      id="profile-invoice-mentions"
+                      name="invoice-mentions"
+                      autocomplete="off"
+                      class="form-control"
+                      style="height: 120px"
+                      formControlName="invoiceMentions"
+                    ></textarea>
+                  </div>
+
+                  <div class="col-12 profile-horizontal-field">
+                    <label class="form-label" for="profile-default-service">Prestation proposée par défaut à la facturation</label>
+                    <select id="profile-default-service" name="default-service" class="form-select" formControlName="defaultService">
+                      <option value="Aucune prestation">Aucune prestation</option>
+                      @for (label of serviceOptions(); track label) {
+                        <option [value]="label">{{ label }}</option>
+                      }
+                    </select>
+                  </div>
+                </div>
+              </div>
+            </div>
+          }
+        </div>
+
+        <!-- TAB: COMPTA & STATS -->
+        @if (isTabActive('compta')) {
+          <div class="card border-0 shadow-sm mb-4" role="tabpanel" id="prof-panel-compta" aria-labelledby="prof-tab-compta" [formGroup]="accountForm">
+            <div class="card-header bg-body-tertiary py-3">
+              <h3 class="h5 mb-0">Statistiques</h3>
+            </div>
+            <div class="card-body">
+              <div class="row g-3">
+                <div class="col-12 profile-horizontal-field">
+                  <label class="form-label" for="profile-default-years-statistics">Statistiques&nbsp;: durée de la vue sur plusieurs années</label>
+                  <select
+                    id="profile-default-years-statistics"
+                    name="default-years-statistics"
+                    class="form-select"
+                    formControlName="defaultYearsForStatistics"
+                  >
+                    @for (year of yearsForStatisticsOptions; track year) {
+                      <option [value]="year">Les {{ year }} dernières années</option>
+                    }
+                  </select>
+                </div>
+
+                <div class="col-12 col-lg-6">
+                  <div class="form-check form-switch pt-2">
+                    <input
+                      id="profile-include-free-consultations"
+                      type="checkbox"
+                      class="form-check-input"
+                      formControlName="includeFreeConsultations"
+                    />
+                    <label class="form-check-label" for="profile-include-free-consultations">
+                      Compter aussi les consultations gratuites
+                    </label>
+                  </div>
+                </div>
+
+                <div class="col-12 col-lg-6">
+                  <div class="form-check form-switch pt-2">
+                    <input
+                      id="profile-show-consultation-hour"
+                      type="checkbox"
+                      class="form-check-input"
+                      formControlName="showConsultationHour"
+                    />
+                    <label class="form-check-label" for="profile-show-consultation-hour">
+                      Afficher l’heure des consultations
+                    </label>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        }
+
+        @if (isTabActive('consultation')) {
+          <div class="card border-0 shadow-sm mb-4" role="tabpanel" id="prof-panel-consultation" aria-labelledby="prof-tab-consultation" [formGroup]="preferencesForm">
+            <div class="card-header bg-body-tertiary py-3">
+              <h3 class="h5 mb-0">Consultations</h3>
+            </div>
+            <div class="card-body">
+              <div class="row g-3">
+                <div class="col-12 profile-horizontal-field">
+                  <label class="form-label" for="profile-consultation-order">Ordre d’affichage des consultations</label>
+                  <select
+                    id="profile-consultation-order"
+                    name="consultation-order"
+                    class="form-select"
+                    formControlName="consultationOrder"
+                  >
+                    @for (option of consultationOrderOptions; track option) {
+                      <option [value]="option">{{ consultationOrderLabel(option) }}</option>
+                    }
+                  </select>
+                </div>
+
+                <div class="col-12 profile-horizontal-field">
+                  <label class="form-label" for="profile-group-by-year">Regrouper les consultations par année à partir de</label>
+                  <div class="input-group">
+                    <input
+                      id="profile-group-by-year"
+                      name="group-by-year"
+                      inputmode="numeric"
+                      autocomplete="off"
+                      type="number"
+                      class="form-control"
+                      formControlName="groupConsultationsByYearFrom"
+                      min="0"
+                      max="200"
+                    />
+                    <span class="input-group-text">consultations</span>
+                  </div>
+                </div>
+
+                <div class="col-12 profile-horizontal-field">
+                  <label class="form-label" for="profile-patient-auto-save">Enregistrement automatique de la fiche patient</label>
+                  <select
+                    id="profile-patient-auto-save"
+                    name="patient-auto-save"
+                    class="form-select"
+                    formControlName="patientAutoSaveFrequency"
+                  >
+                    @for (option of patientAutoSaveOptions; track option) {
+                      <option [value]="option">{{ option }}</option>
+                    }
+                  </select>
+                </div>
+              </div>
+            </div>
+          </div>
+        }
+
+        @if (isTabActive('interface')) {
+          <div class="card border-0 shadow-sm mb-4" role="tabpanel" id="prof-panel-interface" aria-labelledby="prof-tab-interface" [formGroup]="preferencesForm">
+            <div class="card-header bg-body-tertiary py-3">
+              <h3 class="h5 mb-0">Affichage</h3>
+            </div>
+            <div class="card-body">
+              <div class="row g-3">
+                <div class="col-12 profile-horizontal-field">
+                  <label class="form-label" for="profile-theme-mode">Couleurs de l’écran</label>
+                  <select
+                    id="profile-theme-mode"
+                    name="theme-mode"
+                    class="form-select"
+                    formControlName="themeMode"
+                    (change)="onThemeModePreviewChange($any($event.target).value)"
+                  >
+                    @for (option of themeModeOptions; track option.value) {
+                      <option [value]="option.value">{{ option.label }}</option>
+                    }
+                  </select>
+                </div>
+
+                <div class="col-12 profile-horizontal-field">
+                  <label class="form-label" for="profile-patient-remarks-display">Remarques sur le patient</label>
+                  <select
+                    id="profile-patient-remarks-display"
+                    name="patient-remarks-display"
+                    class="form-select"
+                    formControlName="patientRemarksDisplay"
+                  >
+                    @for (option of patientRemarksDisplayOptions; track option.value) {
+                      <option [value]="option.value">{{ option.label }}</option>
+                    }
+                  </select>
+                </div>
+              </div>
+            </div>
+          </div>
+        }
+
+        <!-- TAB: AGENDA -->
+        @if (isTabActive('agenda')) {
+          <div class="card border-0 shadow-sm mb-4" role="tabpanel" id="prof-panel-agenda" aria-labelledby="prof-tab-agenda">
+            <div class="card-header bg-body-tertiary py-3">
+              <h3 class="h5 mb-0">Agenda</h3>
+            </div>
+            <div class="card-body">
+              <div [formGroup]="accountForm" class="mb-4">
+                <div class="row g-3">
+                  <div class="col-12 profile-horizontal-field">
+                    <label class="form-label" for="profile-default-agenda-view">Vue affichée à l’ouverture de l’agenda</label>
+                    <select
+                      id="profile-default-agenda-view"
+                      name="default-agenda-view"
+                      class="form-select"
+                      formControlName="defaultAgendaView"
+                    >
+                      @for (view of agendaViewOptions; track view) {
+                        <option [value]="view">{{ view }}</option>
+                      }
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              <div [formGroup]="preferencesForm">
+                <div class="row g-3">
+                  <div class="col-12 col-lg-6">
+                    <label class="form-label" for="profile-slot-duration">
+                      Découpage de la grille de l’agenda&nbsp;: <strong class="tabular-nums">{{ preferencesForm.controls.slotDurationMinutes.value }}&nbsp;min</strong>
+                    </label>
+                    <input
+                      id="profile-slot-duration"
+                      name="slot-duration"
+                      type="range"
+                      class="form-range"
+                      formControlName="slotDurationMinutes"
+                      min="5"
+                      max="50"
+                      step="5"
+                    />
+                  </div>
+
+                  <div class="col-12 col-lg-6">
+                    <label class="form-label" for="profile-display-height">
+                      Hauteur des lignes de l’agenda&nbsp;: <strong class="tabular-nums">{{ preferencesForm.controls.displayHeight.value }}</strong>
+                    </label>
+                    <input
+                      id="profile-display-height"
+                      name="display-height"
+                      type="range"
+                      class="form-range"
+                      formControlName="displayHeight"
+                      aria-describedby="profile-display-height-help"
+                      min="14"
+                      max="35"
+                      step="1"
+                    />
+                    <div class="form-text" id="profile-display-height-help">C’est un maximum&nbsp;: les lignes se réduisent pour que la journée entière tienne dans la fenêtre.</div>
+                  </div>
+
+                <div class="col-12 profile-horizontal-field">
+                  <label class="form-label" for="profile-appointment-color-mode">Couleur des rendez-vous</label>
+                  <select
+                    id="profile-appointment-color-mode"
+                    name="appointment-color-mode"
+                    class="form-select"
+                    formControlName="appointmentColorMode"
+                  >
+                    @for (option of appointmentColorModeOptions; track option.value) {
+                      <option [value]="option.value">{{ option.label }}</option>
+                    }
+                  </select>
+                </div>
+
+                <div class="col-12 col-lg-6">
+                  <div class="form-check form-switch pt-2">
+                    <input
+                      id="profile-show-weekend"
+                      type="checkbox"
+                      class="form-check-input"
+                      formControlName="showWeekend"
+                    />
+                    <label class="form-check-label" for="profile-show-weekend">Afficher le week-end</label>
+                  </div>
+                </div>
+
+                <div class="col-12 col-lg-6">
+                  <div class="form-check form-switch pt-2">
+                    <input
+                      id="profile-show-sex"
+                      type="checkbox"
+                      class="form-check-input"
+                      formControlName="showPatientSex"
+                    />
+                    <label class="form-check-label" for="profile-show-sex">Afficher le sexe du patient</label>
+                  </div>
+                </div>
+
+                <div class="col-12 col-lg-6">
+                  <div class="form-check form-switch pt-2">
+                    <input
+                      id="profile-show-mobile"
+                      type="checkbox"
+                      class="form-check-input"
+                      formControlName="showPatientMobilePhone"
+                    />
+                    <label class="form-check-label" for="profile-show-mobile">Afficher le téléphone mobile du patient</label>
+                  </div>
+                </div>
+
+                <div class="col-12 col-lg-6">
+                  <div class="form-check form-switch pt-2">
+                    <input
+                      id="profile-show-landline"
+                      type="checkbox"
+                      class="form-check-input"
+                      formControlName="showPatientLandlinePhone"
+                    />
+                    <label class="form-check-label" for="profile-show-landline">Afficher le téléphone fixe du patient</label>
+                  </div>
+                </div>
+
+                  <div class="col-12 col-lg-6">
+                    <div class="form-check form-switch pt-2">
+                      <input
+                        id="profile-show-comment"
+                        type="checkbox"
+                        class="form-check-input"
+                        formControlName="showAppointmentComment"
+                      />
+                      <label class="form-check-label" for="profile-show-comment">Afficher le commentaire du rendez-vous</label>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        }
+
+        <!-- Alerts & Save Button -->
+        @if (error()) {
+          <div class="alert alert-danger mb-3" role="alert">
+            {{ error() }}
+          </div>
+        }
+
+        @if (success()) {
+          <div class="alert alert-success mb-3" role="status">
+            {{ success() }}
+          </div>
+        }
+
+        <div class="d-flex justify-content-end gap-2 mb-4">
+          <button type="submit" class="btn btn-primary px-4" title="Enregistre toutes les rubriques en une seule fois" bsTooltip [attr.aria-busy]="isSaving() ? 'true' : null" [disabled]="isSaving()">
+            @if (isSaving()) {
+              <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
+            }
+            {{ isSaving() ? 'Enregistrement…' : 'Enregistrer mon profil' }}
+          </button>
+        </div>
+      </form>
+  }
+</div>

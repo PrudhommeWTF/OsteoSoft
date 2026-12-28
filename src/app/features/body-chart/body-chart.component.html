@@ -1,0 +1,102 @@
+<ng-template #figureTpl let-figure>
+  <!-- Pointeur seulement : au clavier et au lecteur d'écran, le champ « Ajouter une zone par son nom » fait la même chose. -->
+  <svg [attr.viewBox]="figure.viewBox" aria-hidden="true">
+    <clipPath [attr.id]="'body-chart-' + figure.id"><path [attr.d]="figure.outline" /></clipPath>
+    <g [attr.clip-path]="'url(#body-chart-' + figure.id + ')'">
+      @for (shape of figure.shapes; track shape.zone) {
+        <path
+          class="zone"
+          [class]="zones()[shape.zone] ? 'level-' + zones()[shape.zone] : ''"
+          [class.hovered]="hovered() === shape.zone"
+          [attr.data-zone]="shape.zone"
+          [attr.d]="shape.d"
+          (click)="toggle(shape.zone)"
+          (pointerenter)="hover($event, shape.zone)"
+          (pointerleave)="hovered.set('')"
+        />
+      }
+    </g>
+    @if (figure.ear) { <path class="ear" [attr.d]="figure.ear" /> }
+    @if (figure.sides; as sides) {
+      <text class="side" x="22" y="60">{{ sides[0] }}</text>
+      <text class="side" x="178" y="60">{{ sides[1] }}</text>
+    }
+  </svg>
+  <figcaption>{{ figure.caption }}</figcaption>
+</ng-template>
+
+<div class="chart">
+  <div class="chart-bar">
+    <h3>Zones douloureuses</h3>
+    <div class="model" role="group" aria-label="Modèle de schéma">
+      <button type="button" [attr.aria-pressed]="model() === 'adulte'" (click)="setModel('adulte')">Adulte</button>
+      <button type="button" [attr.aria-pressed]="model() === 'bb'" (click)="setModel('bb')">Nourrisson</button>
+    </div>
+  </div>
+
+  <div class="work">
+    <div class="figures">
+      @for (figure of bodies(); track figure.id) {
+        <figure class="body"><ng-container [ngTemplateOutlet]="figureTpl" [ngTemplateOutletContext]="{ $implicit: figure }" /></figure>
+      }
+      <div class="skulls">
+        @for (figure of skulls(); track figure.id) {
+          <figure><ng-container [ngTemplateOutlet]="figureTpl" [ngTemplateOutletContext]="{ $implicit: figure }" /></figure>
+        }
+      </div>
+      <p class="hint">{{ names.get(hovered()) ?? 'Cliquez une zone pour l\'ajouter ou la retirer' }}</p>
+    </div>
+
+    <div class="choices">
+      <div>
+        <label for="body-chart-zone">Ajouter une zone par son nom</label>
+        <input #zoneInput id="body-chart-zone" class="form-control" list="body-chart-names" autocomplete="off" placeholder="Ex. : genou gauche" (input)="addByName(zoneInput)" />
+        <datalist id="body-chart-names">
+          @for (name of suggestions(); track name) { <option [value]="name"></option> }
+        </datalist>
+      </div>
+      <ul>
+        @for (item of selected(); track item.id) {
+          <li>
+            <span class="zone-name">{{ item.name }}</span>
+            <button type="button" class="remove" [attr.aria-label]="'Retirer ' + item.name" (click)="removeFromList(item.id)"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+            <div class="levels" role="group" [attr.aria-label]="'Intensité, ' + item.name">
+              @for (level of levels; track level.value) {
+                <button type="button" [attr.aria-pressed]="item.level === level.value" (click)="setLevel(item.id, level.value)">
+                  <span class="gauge" [class]="level.value <= item.level ? 'level-' + item.level : ''"></span>{{ level.label }}
+                </button>
+              }
+            </div>
+          </li>
+        }
+      </ul>
+      @if (selected().length) {
+        <button type="button" class="link" (click)="clear()">Tout effacer</button>
+      } @else if (cleared()) {
+        <button type="button" class="link" (click)="restore()">Rétablir les zones effacées</button>
+      }
+    </div>
+  </div>
+
+  <div class="report">
+    <span>Dans le compte rendu</span>
+    <p aria-live="polite">{{ summary() }}</p>
+  </div>
+
+  @if (legacyDrawing(); as legacy) {
+    <div class="report">
+      <span>Ancien dessin, en lecture seule</span>
+      <div class="legacy">
+        <svg viewBox="0 0 845 450" aria-hidden="true">
+          @for (shape of legacy.background; track $index) { <path [attr.d]="shape.d" [attr.transform]="shape.transform" /> }
+        </svg>
+        <img [src]="legacy.drawing" alt="Dessin à main levée fait sur l'ancien schéma corporel" />
+      </div>
+    </div>
+  } @else if (legacyText()) {
+    <div class="report">
+      <span>Schéma dysfonctionnel repris de l'ancien logiciel</span>
+      <div [innerHTML]="legacyText()"></div>
+    </div>
+  }
+</div>

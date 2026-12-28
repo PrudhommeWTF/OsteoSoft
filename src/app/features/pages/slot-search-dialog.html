@@ -1,0 +1,131 @@
+<div class="ag-modal-backdrop" (click)="closed.emit()" aria-hidden="true"></div>
+<div class="ag-modal-wrap" role="dialog" aria-modal="true" aria-labelledby="slot-search-title" appDialogFocus (dialogEscape)="closed.emit()">
+  <div class="ag-modal ag-modal--lg">
+    <div class="ag-modal-header">
+      <h2 id="slot-search-title" class="ag-modal-title">
+        <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>Trouver un créneau
+      </h2>
+      <button type="button" class="ag-modal-close" aria-label="Fermer" (click)="closed.emit()">
+        <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+      </button>
+    </div>
+
+    <div class="ag-modal-body ag-modal-body--scroll">
+      <div class="ag-form-fields">
+        @if (offices().length > 1) {
+          <div class="ag-form-field">
+            <label class="ag-form-label" for="slot-search-office">Cabinet</label>
+            <select id="slot-search-office" class="ag-form-select" [ngModel]="officeId()" (ngModelChange)="changeOffice($event)">
+              @for (office of offices(); track office.id) {
+                <option [ngValue]="office.id">{{ office.name }}</option>
+              }
+            </select>
+          </div>
+        }
+
+        <details class="ag-repeat">
+          <summary class="ag-form-label">Filtres <span class="ag-form-optional">· date, jours, moment de la journée</span></summary>
+          <div class="ag-form-fields mt-2">
+            <div class="ag-form-grid-2">
+              <div class="ag-form-field">
+                <label class="ag-form-label" for="slot-search-from">À partir du</label>
+                <app-date-picker id="slot-search-from" mode="date" [minDate]="minDate" [ngModel]="from()" (ngModelChange)="changeFrom($event)" />
+              </div>
+              <div class="ag-form-field">
+                <label class="ag-form-label" for="slot-search-moment">Moment</label>
+                <select id="slot-search-moment" class="ag-form-select" [ngModel]="moment()" (ngModelChange)="moment.set($event); search()">
+                  <option value="">Toute la journée</option>
+                  <option value="morning">Matin (avant 12&nbsp;h)</option>
+                  <option value="afternoon">Après-midi (de 12&nbsp;h à 17&nbsp;h)</option>
+                  <option value="evening">Soir (17&nbsp;h et après)</option>
+                </select>
+              </div>
+            </div>
+            <fieldset class="ag-repeat-end">
+              <legend class="ag-form-label">Jours <span class="ag-form-optional">· aucun coché = tous</span></legend>
+              @for (day of weekDays; track day.value) {
+                <label class="ag-repeat-choice">
+                  <input type="checkbox" class="ag-form-check-input" [checked]="days().includes(day.value)" (change)="toggleDay(day.value)" />{{ day.label }}
+                </label>
+              }
+            </fieldset>
+            @if ((result()?.calendars?.length ?? 0) > 1) {
+              <div class="ag-form-field">
+                <label class="ag-form-label" for="slot-search-calendars">Agenda</label>
+                <select id="slot-search-calendars" class="ag-form-select" [ngModel]="calendars()" (ngModelChange)="calendars.set($event); search()">
+                  <option value="mine">Mon agenda ({{ calendarName(result()!.myCalendarId) }})</option>
+                  <option value="all">Tous mes agendas visibles</option>
+                </select>
+              </div>
+            }
+          </div>
+        </details>
+
+        <section id="slot-search-results" class="ag-step" tabindex="-1" aria-label="Créneaux libres" [attr.aria-busy]="busy()">
+          @if (result(); as found) {
+            @if (found.slots.length > 0) {
+              <ul class="ag-free-slots">
+                @for (slot of found.slots; track slot.startsAt + slot.calendarId) {
+                  <li>
+                    <button type="button" class="ag-free-slot" (click)="pick(slot)">
+                      <span class="tabular-nums">{{ slotLabel(slot) }}</span>
+                      <span class="ag-form-optional">{{ calendarName(slot.calendarId) }}</span>
+                    </button>
+                  </li>
+                }
+              </ul>
+            }
+            <p class="ag-modal-desc" role="status">
+              @switch (found.reason) {
+                @case ('no-hours') {
+                  Les horaires d’ouverture de ce cabinet ne sont pas réglés&nbsp;: impossible de savoir quand il est ouvert.
+                  @if (settingsLink(); as link) {
+                    <a [routerLink]="link" [queryParams]="{ section: 'offices' }">Ouvrir les réglages du cabinet</a>, puis «&nbsp;Horaires et agenda&nbsp;».
+                  } @else {
+                    La personne qui gère le cabinet peut les régler&nbsp;: Paramètres, «&nbsp;Horaires et agenda&nbsp;».
+                  }
+                }
+                @case ('closed') {
+                  @if (hasFilters()) {
+                    Aucun jour ouvert avec ces filtres jusqu’au {{ untilLabel() }}.
+                  } @else {
+                    Aucune séance ne tient dans les horaires d’ouverture jusqu’au {{ untilLabel() }}.
+                  }
+                  La recherche s’arrête à 6&nbsp;mois.
+                }
+                @case ('full') {
+                  Tout est pris{{ hasFilters() ? ' avec ces filtres' : '' }} jusqu’au {{ untilLabel() }}. La recherche s’arrête à 6&nbsp;mois.
+                }
+                @default {
+                  {{ found.slots.length }} {{ found.slots.length > 1 ? 'créneaux libres affichés' : 'créneau libre affiché' }}.
+                  @if (!found.hasMore) {
+                    Pas d’autre créneau jusqu’au {{ untilLabel() }}&nbsp;: la recherche s’arrête à 6&nbsp;mois.
+                  } @else if (found.slots.length >= maxSlots) {
+                    Pour voir plus loin, changez la date de départ dans les filtres.
+                  }
+                }
+              }
+            </p>
+            @if (found.slots.length === 0 && found.reason !== 'no-hours' && hasFilters()) {
+              <button type="button" class="ag-modal-btn-outline align-self-start" (click)="clearFilters()">Enlever les filtres</button>
+            }
+            @if (found.hasMore && found.slots.length < maxSlots) {
+              <button type="button" class="ag-modal-btn-outline align-self-start" (click)="showMore()">Créneaux suivants</button>
+            }
+          } @else if (busy()) {
+            <p class="ag-modal-desc" role="status">Recherche en cours…</p>
+          }
+        </section>
+      </div>
+    </div>
+
+    @if (error()) {
+      <div class="ag-modal-alert ag-modal-alert--footer" role="alert">
+        <i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i>{{ error() }}
+      </div>
+    }
+    <div class="ag-modal-footer">
+      <button type="button" class="ag-modal-btn-ghost" (click)="closed.emit()">Annuler</button>
+    </div>
+  </div>
+</div>

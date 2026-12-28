@@ -1,0 +1,110 @@
+<div class="st-head">
+  <p class="st-range" aria-live="polite">{{ rangeLabel() }}</p>
+  <div class="st-tools">
+    <select class="form-select" name="stats-period" aria-label="Période" [value]="period()" (change)="onPeriodChange($any($event.target).value)">
+      <option value="mois" [selected]="period() === 'mois'">Ce mois-ci</option>
+      <option value="trimestre" [selected]="period() === 'trimestre'">3 derniers mois</option>
+      <option value="12-mois" [selected]="period() === '12-mois'">12 derniers mois</option>
+      <option value="annee" [selected]="period() === 'annee'">Cette année</option>
+      <option value="annee-derniere" [selected]="period() === 'annee-derniere'">Année dernière</option>
+      <option value="annees" [selected]="period() === 'annees'">{{ severalYears() }} dernières années</option>
+      <option value="perso" [selected]="period() === 'perso'">Dates au choix…</option>
+    </select>
+    @if (offices().length > 1) {
+      <select class="form-select" name="stats-office" aria-label="Cabinets pris en compte" (change)="allOffices.set($any($event.target).value === 'all')">
+        <option value="one" [selected]="!allOffices()">{{ officeName() }}</option>
+        <option value="all" [selected]="allOffices()">Tous mes cabinets</option>
+      </select>
+    }
+    @if (practitioners().length > 1) {
+      <select class="form-select" name="stats-practitioner" aria-label="Praticien" (change)="onPractitionerChange($any($event.target).value)">
+        <option value="" [selected]="practitionerId() === null">Tous les praticiens</option>
+        @for (practitioner of practitioners(); track practitioner.id) {
+          <option [value]="practitioner.id" [selected]="practitionerId() === practitioner.id">{{ practitioner.name }}</option>
+        }
+      </select>
+    }
+    <button type="button" class="btn btn-primary" [disabled]="!payload()" (click)="assistant.set('new')">
+      <i class="fa-solid fa-plus me-2" aria-hidden="true"></i>Créer un graphique
+    </button>
+  </div>
+</div>
+
+@if (period() === 'perso') {
+  <div class="st-custom"><app-date-range-picker [from]="customRange().from" [to]="customRange().to" (rangeChange)="customRange.set($event)" /></div>
+}
+
+<p class="sr-only" role="status">{{ isLoading() ? 'Calcul des statistiques…' : notice() }}</p>
+@if (errorMessage()) {
+  <div class="alert alert-danger d-flex flex-wrap align-items-center gap-3" role="alert">
+    {{ errorMessage() }}
+    <button type="button" class="btn btn-sm btn-outline-danger" (click)="load()">Réessayer</button>
+  </div>
+}
+
+@if (payload(); as data) {
+  <div class="st-body" [class.st-body--stale]="isLoading()" [attr.aria-busy]="isLoading()">
+    <section class="st-card st-overview" aria-label="Indicateurs">
+      <div class="st-tiles" role="group" aria-label="Choisir l’indicateur affiché en courbe">
+        @for (tile of tiles(); track tile.id) {
+          <button type="button" class="st-tile" [class]="'st-tile--' + (tile.measure.unit === 'euros' ? 'money' : tile.id === 'missedRate' ? 'warn' : 'activity')"
+            [attr.aria-pressed]="selected() === tile.id" [title]="tile.measure.help" (click)="selected.set(tile.id)">
+            <span class="st-tile-label">{{ tile.id === 'missedRate' ? 'Rendez-vous manqués' : tile.measure.label }}</span>
+            <span class="st-tile-value">{{ tile.value }}</span>
+            <span class="st-tile-delta">
+              @if (tile.delta; as delta) {
+                <span [class]="'st-delta st-delta--' + delta.tone" [title]="previousName() + ' : ' + tile.before">{{ delta.text }}</span>
+              }
+            </span>
+            <svg class="st-spark" viewBox="0 0 100 28" preserveAspectRatio="none" aria-hidden="true"><polyline [attr.points]="tile.spark" /></svg>
+          </button>
+        }
+      </div>
+      <div class="st-main">
+        <h2 class="st-card-title">{{ main().measure.label }}</h2>
+        <p class="st-help">{{ main().measure.help }}</p>
+        <app-statistics-chart [definition]="main().definition" [result]="main().result" [measure]="main().measure" [label]="main().measure.label" [previousName]="previousName()" [tall]="true" />
+      </div>
+    </section>
+
+    @if (personal().length) {
+      <h2 class="st-section">{{ onlyMine() ? 'Mes graphiques' : 'Mes graphiques et ceux du cabinet' }}</h2>
+      <div class="st-grid">
+        @for (item of personal(); track item.saved.id) {
+          <section class="st-card" [attr.aria-label]="item.saved.title">
+            <div class="st-card-head">
+              <h3 class="st-card-title">{{ item.saved.title }}</h3>
+              @if (item.saved.shared) {
+                <span class="st-badge"><i class="fa-solid fa-user-group" aria-hidden="true"></i>{{ item.saved.mine ? 'Partagé' : item.saved.author }}</span>
+              }
+              @if (item.saved.mine) {
+                <button type="button" class="st-icon" [attr.aria-label]="'Modifier « ' + item.saved.title + ' »'" title="Modifier" (click)="assistant.set(item.saved)"><i class="fa-solid fa-pen" aria-hidden="true"></i></button>
+              }
+              @if (item.saved.canDelete) {
+                <button type="button" class="st-icon" [attr.aria-label]="'Supprimer « ' + item.saved.title + ' »'" title="Supprimer" (click)="removeChart(item.saved)"><i class="fa-solid fa-trash" aria-hidden="true"></i></button>
+              }
+            </div>
+            <app-statistics-chart [definition]="item.saved.definition" [result]="item.result" [measure]="item.measure" [label]="item.saved.title" [multi]="item.multi" [previousName]="previousName()" />
+          </section>
+        }
+      </div>
+    }
+
+    <h2 class="st-section">En détail</h2>
+    <div class="st-grid">
+      @for (item of breakdowns(); track item.title) {
+        <section class="st-card" [attr.aria-label]="item.title">
+          <div class="st-card-head"><h3 class="st-card-title">{{ item.title }}</h3></div>
+          <app-statistics-chart [definition]="item.definition" [result]="item.result" [measure]="item.measure" [label]="item.title" [multi]="item.multi" />
+        </section>
+      }
+    </div>
+  </div>
+
+  @if (assistant(); as target) {
+    <app-statistics-assistant [catalog]="data.catalog" [scope]="data.scope" [query]="query()" [chart]="target === 'new' ? null : target" [previousName]="previousName()"
+      (saved)="onChartSaved($event)" (closed)="assistant.set(null)" />
+  }
+} @else if (isLoading()) {
+  <div class="st-card st-skeleton placeholder-glow" aria-hidden="true"><span class="placeholder col-12"></span><span class="placeholder col-9"></span><span class="placeholder col-6"></span></div>
+}

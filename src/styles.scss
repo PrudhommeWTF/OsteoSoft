@@ -1,0 +1,511 @@
+@use 'bootstrap/scss/bootstrap' with (
+  $primary: #3a68a8,
+  $border-color: #dbe4ea
+);
+
+@import '@fortawesome/fontawesome-free/css/all.min.css';
+
+html.demo-instance {
+  --demo-banner-height: 32px;
+}
+
+/* ─── Design tokens — Clinique theme ───────────────────────────────────────── */
+html {
+  /* Hauteur du bandeau « Instance de démonstration » (0 hors démo), déduite des écrans pleine hauteur. */
+  --demo-banner-height: 0px;
+  /* Light mode (default) */
+  --bg: #f5f7fa;
+  --surface: #ffffff;
+  --surface-2: #f1f4f8;
+  --text: #1b2733;
+  --text-soft: #5c6979;
+  --accent: #3a68a8;
+  --accent-soft: #e8f0f9;
+  --accent-contrast: #ffffff;
+  --secondary: #7c8ba0;
+  --border: #e6eaf0;
+  --shadow: 0 1px 2px rgba(27, 39, 51, 0.05), 0 6px 16px rgba(27, 39, 51, 0.04);
+  --radius: 10px;
+  --radius-sm: 8px;
+  --ok-text: #2c7556;
+  --ok-bg: #e6f5ef;
+  --warn-text: #8a5a12;
+  --warn-bg: #f4ead4;
+  --danger-text: #a63a33;
+  --danger-bg: #f6e0dd;
+  /* Shorthand aliases used across the design system */
+  --ok: #2c7556;
+  --ok-soft: #e6f5ef;
+  --warn: #8a5a12;
+  --warn-soft: #f4ead4;
+  --danger: #a63a33;
+  --danger-soft: #f6e0dd;
+  --retro: #6b3f86;
+  --retro-soft: #f5eef9;
+  --retro-border: #dcc8e8;
+  --font-head: 'Manrope', system-ui, sans-serif;
+  --font-body: 'Manrope', system-ui, sans-serif;
+}
+
+html[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #0f141a;
+  --surface: #171d25;
+  --surface-2: #1d2530;
+  --text: #e6ecf3;
+  --text-soft: #8c9bab;
+  --accent: #6f9ad6;
+  --accent-soft: #1b2632;
+  --accent-contrast: #0c1117;
+  --secondary: #7c8da0;
+  --border: #252f3b;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 8px 22px rgba(0, 0, 0, 0.5);
+  --ok-text: #74bd99;
+  --ok-bg: #1c3529;
+  --warn-text: #d9a85a;
+  --warn-bg: #3a2f1c;
+  --danger-text: #e07a72;
+  --danger-bg: #3a221f;
+  /* Shorthand aliases */
+  --ok: #74bd99;
+  --ok-soft: #1c3529;
+  --warn: #d9a85a;
+  --warn-soft: #3a2f1c;
+  --danger: #e07a72;
+  --danger-soft: #3a221f;
+  --retro: #cdaae3;
+  --retro-soft: #2c2136;
+  --retro-border: #4a3659;
+  --font-head: 'Manrope', system-ui, sans-serif;
+  --font-body: 'Manrope', system-ui, sans-serif;
+}
+/* ──────────────────────────────────────────────────────────────────────────── */
+
+:root {
+  color-scheme: light;
+  --bs-body-font-family: 'Manrope', system-ui, sans-serif;
+  --bs-primary: #3a68a8;
+  --bs-primary-rgb: 58, 104, 168;
+  --bs-border-color: #dbe4ea;
+  --app-bg: #edf3f7;
+  --app-text: #23333f;
+  --app-card-bg: #ffffff;
+  --app-card-border: #dbe4ea;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  min-height: 100%;
+  background: var(--bg, var(--app-bg));
+}
+
+body {
+  font-family: 'Manrope', system-ui, sans-serif;
+  color: var(--text, var(--app-text));
+}
+
+/* Tabular numbers for amounts, counters, times */
+.tabular-nums,
+.kpi-value,
+.amount {
+  font-variant-numeric: tabular-nums;
+}
+
+html[data-bs-theme='dark'] {
+  color-scheme: dark;
+  --app-bg: #0f141a;
+  --app-text: #e6ecf3;
+  --app-card-bg: #171d25;
+  --app-card-border: #252f3b;
+  --bs-body-bg: #0f141a;
+  --bs-body-color: #e6ecf3;
+  --bs-secondary-bg: #1d2530;
+  --bs-tertiary-bg: #171d25;
+  --bs-border-color: #252f3b;
+}
+
+html[data-bs-theme='dark'] .card,
+html[data-bs-theme='dark'] .modal-content,
+html[data-bs-theme='dark'] .table,
+html[data-bs-theme='dark'] .form-control,
+html[data-bs-theme='dark'] .form-select,
+html[data-bs-theme='dark'] .input-group-text {
+  background-color: var(--app-card-bg);
+  color: var(--app-text);
+  border-color: var(--app-card-border);
+}
+
+html[data-bs-theme='dark'] .text-secondary,
+html[data-bs-theme='dark'] .form-text,
+html[data-bs-theme='dark'] .text-muted {
+  color: #9db0c0 !important;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+
+/* ─── Règles d'interface communes à toute l'application ────────────────────── */
+
+/* Focus clavier : un anneau net sur tout élément atteint au clavier, jamais au clic. */
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+:focus:not(:focus-visible) {
+  outline: none;
+}
+
+/* Les champs Bootstrap gardent leur halo, renforcé par le même anneau. */
+.form-control:focus-visible,
+.form-select:focus-visible,
+.form-check-input:focus-visible,
+.btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Zones de saisie riches (contenteditable) : l'anneau se place à l'intérieur du cadre. */
+[contenteditable='true']:focus-visible {
+  outline-offset: -2px;
+}
+
+/* Lien d'évitement : premier arrêt de la touche Tab, visible seulement au focus. */
+.skip-link {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: 2000;
+  padding: 10px 16px;
+  background: var(--accent);
+  color: var(--accent-contrast);
+  border-radius: var(--radius-sm);
+  font-weight: 700;
+  text-decoration: none;
+  transform: translateY(-200%);
+
+  &:focus-visible {
+    transform: translateY(0);
+    outline-color: var(--text);
+  }
+}
+
+/* Texte réservé aux lecteurs d'écran (résumés de graphiques, libellés d'icônes). */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Titres : pas de mot seul sur la dernière ligne ; textes longs : pas de débordement. */
+h1, h2, h3, h4 {
+  text-wrap: balance;
+}
+
+p, li, td, dd {
+  overflow-wrap: break-word;
+}
+
+/* Un titre visé par un lien ne se cache pas sous la barre du haut. */
+:target,
+h2[id], h3[id] {
+  scroll-margin-top: 84px;
+}
+
+/* Tactile : pas de délai au double-tap, surbrillance de tap discrète. */
+a, button, input, select, textarea, label, summary, [role='button'], [role='tab'] {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+
+/* Fenêtres et menus : le défilement ne se propage pas à la page derrière. */
+.modal, .modal-body, .dropdown-menu, [role='dialog'], [role='dialog'] * {
+  overscroll-behavior: contain;
+}
+
+/* Listes déroulantes natives lisibles dans les deux thèmes (y compris Windows sombre). */
+select, option, optgroup {
+  background-color: var(--surface);
+  color: var(--text);
+}
+
+/* Champs désactivés : toujours lisibles. */
+.form-control:disabled,
+.form-select:disabled {
+  color: var(--text-soft);
+  opacity: 1;
+}
+
+::placeholder {
+  color: var(--text-soft);
+  opacity: 1;
+}
+
+/* Doigt ou stylet : cibles d'au moins 44 px. */
+@media (pointer: coarse) {
+  .btn:not(.btn-light):not(.btn-close),
+  .form-control,
+  .form-select,
+  .topbar-icon-btn,
+  .menu-btn,
+  [class*='-btn-primary'],
+  [class*='-btn-outline'],
+  [class*='-btn-ghost'],
+  [role='tab'] {
+    min-height: 44px;
+  }
+
+  .form-check-input {
+    width: 1.35em;
+    height: 1.35em;
+  }
+}
+
+/* Écrans à encoche : le contenu ne passe pas sous les zones système. */
+@supports (padding: max(0px)) {
+  body {
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+}
+
+/* « Réduire les animations » (réglage du système) : plus de mouvement, les états changent net. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+.fa-fw {
+  width: 1.25em;
+}
+
+.cursor-pointer {
+  cursor: pointer;
+}
+
+.btn-close-xs {
+  font-size: 0.55rem;
+}
+
+/* ─── CoreUI-style ng-bootstrap datepicker ───────────────────────────────── */
+ngb-datepicker {
+  border: 1px solid var(--app-card-border) !important;
+  border-radius: 8px !important;
+  background: var(--app-card-bg);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.1);
+  overflow: hidden;
+
+  /* Header (navigation row) */
+  .ngb-dp-header {
+    background: var(--app-card-bg);
+    border-bottom: 1px solid var(--app-card-border);
+    padding: 6px 4px;
+  }
+
+  /* Month / year label */
+  .ngb-dp-month-name {
+    font-size: 0.9rem;
+    font-weight: 700;
+    color: var(--app-text);
+  }
+
+  /* Weekday column headers */
+  .ngb-dp-weekday {
+    color: var(--text-soft);
+    font-weight: 600;
+    font-style: normal;
+    font-size: 0.7rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+
+  /* Day cells */
+  .ngb-dp-day {
+    width: 2.1rem;
+    height: 2.1rem;
+
+    .btn-light {
+      width: 2rem;
+      height: 2rem;
+      padding: 0;
+      border-radius: 50%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 0.82rem;
+      color: var(--app-text);
+      background: transparent;
+      border: 1.5px solid transparent;
+      transition: background 0.12s, border-color 0.12s, color 0.12s;
+
+      &:hover {
+        background-color: rgba(77, 146, 209, 0.15);
+        border-color: transparent;
+      }
+
+      /* Selected date: filled circle */
+      &.bg-primary {
+        background-color: var(--bs-primary) !important;
+        color: #fff !important;
+        border-color: transparent;
+      }
+    }
+  }
+
+  /* Today marker: bordered circle */
+  .ngb-dp-today .btn-light:not(.bg-primary) {
+    border-color: var(--bs-primary) !important;
+    color: var(--bs-primary) !important;
+    font-weight: 700;
+  }
+
+  /* Month padding */
+  .ngb-dp-month:first-child .ngb-dp-week {
+    padding-left: 0.5rem;
+  }
+
+  .ngb-dp-month:last-child .ngb-dp-week {
+    padding-right: 0.5rem;
+  }
+
+  select.custom-select,
+  select {
+    background-color: var(--app-card-bg);
+    color: var(--app-text);
+    border-color: var(--app-card-border);
+  }
+}
+
+/* Navigation chevron arrows */
+.ngb-dp-navigation-chevron {
+  color: var(--bs-primary);
+}
+
+/* Footer buttons (Today / Clear) added via footerTemplate */
+.os-dp-footer {
+  display: flex;
+  gap: 8px;
+  padding: 8px 10px 10px;
+  border-top: 1px solid var(--app-card-border);
+  background: var(--app-card-bg);
+
+  .os-dp-btn-today {
+    flex: 1;
+    padding: 5px 8px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    border: 1px solid var(--bs-primary);
+    border-radius: 5px;
+    background: var(--bs-primary);
+    color: #fff;
+    cursor: pointer;
+    transition: background 0.15s;
+
+    &:hover {
+      background: color-mix(in srgb, var(--bs-primary) 85%, black);
+    }
+  }
+
+  .os-dp-btn-clear {
+    flex: 1;
+    padding: 5px 8px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    border: 1px solid var(--app-card-border);
+    border-radius: 5px;
+    background: var(--app-card-bg);
+    color: var(--text-soft);
+    cursor: pointer;
+    transition: border-color 0.15s, color 0.15s;
+
+    &:hover {
+      border-color: #adb5bd;
+      color: var(--app-text);
+    }
+  }
+}
+
+html[data-bs-theme='dark'] {
+  ngb-datepicker {
+    color: var(--app-text);
+
+    .ngb-dp-day .btn-light {
+      background-color: transparent;
+      color: var(--app-text);
+
+      &:hover {
+        background-color: rgba(77, 146, 209, 0.2);
+      }
+    }
+  }
+
+  .os-dp-footer .os-dp-btn-clear {
+    color: #9db0c0;
+
+    &:hover {
+      color: var(--app-text);
+    }
+  }
+}
+
+/* ── Shared consultation modal tabs (patient-detail, patient-create) ── */
+.modal-tabs {
+  display: flex;
+  gap: 0;
+  border-bottom: 2px solid var(--border);
+  margin-bottom: 0;
+}
+
+.modal-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 10px 16px;
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -2px;
+  font-size: 13.5px;
+  font-weight: 600;
+  font-family: inherit;
+  color: var(--text-soft);
+  cursor: pointer;
+  transition: color 0.15s, border-color 0.15s;
+  white-space: nowrap;
+
+  &:hover { color: var(--text); }
+  &.active { color: var(--accent); border-bottom-color: var(--accent); }
+  &.modal-tab--warn { color: var(--warn); }
+  &.modal-tab--warn.active { color: var(--warn); border-bottom-color: var(--warn); }
+}
+
+/* iPhone / iPad : un champ sous 16 px fait zoomer la page à chaque saisie. */
+@media (pointer: coarse) {
+  input:not([type='checkbox']):not([type='radio']):not([type='range']),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}

@@ -1,0 +1,1010 @@
+:host {
+	display: block;
+}
+
+/* ── Page header ── */
+.set-page-header {
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+	margin-bottom: 20px;
+}
+
+.set-page-title {
+	margin: 0;
+	font-size: 23px;
+	font-weight: 700;
+	color: var(--text);
+	letter-spacing: -0.4px;
+}
+
+.set-page-subtitle {
+	margin: 0;
+	font-size: 13px;
+	color: var(--text-soft);
+}
+
+/* ── 2-column layout: rail + content ── */
+.set-layout {
+	display: grid;
+	grid-template-columns: 232px minmax(0, 1fr);
+	gap: 20px;
+	align-items: start;
+}
+
+/* ── Rail nav (left, sticky) ── */
+.set-rail-nav {
+	position: sticky;
+	top: 0;
+	background: var(--surface);
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	box-shadow: var(--shadow);
+	padding: 6px;
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.set-rail-item {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	width: 100%;
+	min-height: 36px;
+	padding: 4px 8px;
+	background: none;
+	border: none;
+	border-radius: calc(var(--radius) - 2px);
+	cursor: pointer;
+	text-align: left;
+	color: var(--text-soft);
+	font-family: inherit;
+	transition: background 0.15s, color 0.15s;
+
+	&:hover:not(.active) {
+		background: var(--surface-2);
+		color: var(--text);
+	}
+
+	&.active {
+		background: var(--accent-soft);
+		color: var(--accent);
+
+		.set-rail-icon {
+			background: var(--accent);
+			color: var(--accent-contrast);
+		}
+	}
+}
+
+.set-rail-icon {
+	width: 28px;
+	height: 28px;
+	border-radius: var(--radius-sm);
+	background: var(--surface-2);
+	color: var(--text-soft);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	font-size: 14px;
+	flex-shrink: 0;
+	transition: background 0.15s, color 0.15s;
+}
+
+.set-rail-text {
+	flex: 1;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.set-rail-label {
+	font-size: 13.5px;
+	font-weight: 600;
+	color: inherit;
+	line-height: 1.25;
+}
+
+/* Le texte passe à la ligne : un intitulé coupé par « … » ne dit plus ce que contient la rubrique. */
+.set-rail-summary {
+	font-size: 11.5px;
+	color: var(--text-soft);
+	line-height: 1.3;
+}
+
+/* ── Content panel ── */
+.set-panel {
+	background: var(--surface);
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	box-shadow: var(--shadow);
+}
+
+/* Retour au menu des rubriques : seulement quand menu et rubrique ne tiennent pas côte à côte */
+.set-mobile-back {
+	display: none;
+	align-items: center;
+	gap: 8px;
+	min-height: 44px;
+	padding: 0 16px;
+	border: 0;
+	border-bottom: 1px solid var(--border);
+	width: 100%;
+	background: none;
+	color: var(--bs-primary);
+	font-weight: 500;
+	text-align: start;
+
+	&:focus-visible {
+		outline: 2px solid var(--bs-primary);
+		outline-offset: -2px;
+	}
+}
+
+.set-panel-header {
+	display: flex;
+	align-items: center;
+	gap: 14px;
+	padding: 18px 20px 16px;
+	border-bottom: 1px solid var(--border);
+}
+
+.set-panel-icon {
+	width: 44px;
+	height: 44px;
+	border-radius: var(--radius-sm);
+	background: var(--accent-soft);
+	color: var(--accent);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	font-size: 18px;
+	flex-shrink: 0;
+}
+
+.set-panel-title {
+	margin: 0 0 3px;
+	font-size: 17px;
+	font-weight: 700;
+	color: var(--text);
+	letter-spacing: -0.2px;
+}
+
+.set-panel-desc {
+	margin: 0;
+	font-size: 13px;
+	color: var(--text-soft);
+}
+
+.set-panel-body {
+	padding: 20px;
+}
+
+/* Keep legacy names for the cards/content inside sections */
+
+.settings-panel-hero {
+	display: flex;
+	gap: 1rem;
+	align-items: flex-start;
+}
+
+.settings-panel-icon {
+	width: 3rem;
+	height: 3rem;
+	border-radius: 0.75rem;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	background: var(--bs-primary-bg-subtle);
+	color: var(--bs-primary-text-emphasis);
+	flex: 0 0 auto;
+}
+
+.settings-card {
+	border: 1px solid var(--bs-border-color);
+	border-radius: 0.75rem;
+	background: var(--bs-body-bg);
+	padding: 1rem;
+}
+
+.settings-card-status {
+	color: var(--bs-secondary-color);
+	font-size: 0.75rem;
+	text-transform: uppercase;
+	letter-spacing: 0.05em;
+	font-weight: 700;
+}
+
+.settings-card-title {
+	font-size: 1rem;
+	margin-bottom: 0.35rem;
+}
+
+.settings-card-copy {
+	color: var(--bs-secondary-color);
+	font-size: 0.9rem;
+}
+
+.settings-access-intro {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: space-between;
+	align-items: stretch;
+	gap: 1rem;
+	padding: 1rem;
+	border: 1px solid var(--bs-border-color);
+	border-radius: 0.75rem;
+	background: var(--bs-body-bg);
+}
+
+.settings-access-intro-copy {
+	max-width: 44rem;
+}
+
+.settings-access-intro-metrics {
+	display: flex;
+	gap: 0.75rem;
+	align-items: stretch;
+}
+
+.settings-metric {
+	min-width: 8rem;
+	border: 1px solid var(--bs-border-color);
+	border-radius: 0.75rem;
+	background: var(--bs-tertiary-bg);
+	padding: 0.75rem;
+	display: grid;
+	align-content: center;
+}
+
+.settings-metric-value {
+	font-size: 1.35rem;
+	font-weight: 800;
+	line-height: 1;
+}
+
+.settings-metric-label {
+	margin-top: 0.3rem;
+	color: var(--bs-secondary-color);
+	font-size: 0.8rem;
+}
+
+.settings-profiles-layout {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+	gap: 1rem;
+}
+
+.settings-profiles-card,
+.settings-profile-form-card,
+.settings-selected-profile,
+.settings-access-card {
+	border: 1px solid var(--bs-border-color);
+	border-radius: 0.75rem;
+	background: var(--bs-body-bg);
+	padding: 1rem;
+}
+
+.settings-profile-list {
+	display: grid;
+	gap: 0.5rem;
+}
+
+.settings-profile-item {
+	width: 100%;
+	border: 1px solid var(--bs-border-color);
+	border-radius: 0.65rem;
+	background: var(--bs-body-bg);
+	text-align: left;
+	padding: 0.65rem 0.75rem;
+}
+
+.settings-profile-item.active {
+	border-color: var(--bs-primary);
+	background: var(--bs-primary-bg-subtle);
+}
+
+.settings-profile-item-head {
+	display: flex;
+	align-items: center;
+	gap: 0.45rem;
+}
+
+.settings-profile-item-label {
+	font-weight: 700;
+}
+
+.settings-profile-badge {
+	font-size: 0.72rem;
+	border: 1px solid var(--bs-border-color);
+	border-radius: 999px;
+	padding: 0.1rem 0.45rem;
+	background: var(--bs-tertiary-bg);
+}
+
+.settings-profile-item-copy {
+	margin-top: 0.22rem;
+	display: block;
+	color: var(--bs-secondary-color);
+	font-size: 0.86rem;
+}
+
+.settings-inline-note {
+	color: var(--bs-primary);
+	font-weight: 600;
+}
+
+.settings-access-card-head {
+	display: flex;
+	gap: 0.75rem;
+	align-items: flex-start;
+}
+
+.settings-access-card-icon {
+	width: 2.4rem;
+	height: 2.4rem;
+	border-radius: 0.65rem;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	background: var(--bs-primary-bg-subtle);
+	color: var(--bs-primary-text-emphasis);
+	flex: 0 0 auto;
+}
+
+.settings-access-card-title {
+	font-size: 1rem;
+}
+
+.settings-access-card-description {
+	color: var(--bs-secondary-color);
+	font-size: 0.9rem;
+}
+
+.settings-rights-table {
+	border: 1px solid var(--bs-border-color);
+}
+
+.settings-rights-col-toggle {
+	width: 10rem;
+	text-align: right;
+}
+
+.settings-rights-toggle-cell {
+	text-align: right;
+}
+
+.settings-switch {
+	width: 3rem;
+	height: 1.7rem;
+	border: 0;
+	border-radius: 999px;
+	background: var(--bs-danger);
+	position: relative;
+	padding: 0;
+	transition: background-color 180ms ease;
+}
+
+.settings-switch-knob {
+	position: absolute;
+	top: 0.16rem;
+	left: 0.16rem;
+	width: 1.38rem;
+	height: 1.38rem;
+	border-radius: 50%;
+	background: var(--bs-body-bg);
+	transition: transform 180ms ease;
+}
+
+.settings-switch.is-on {
+	background: var(--bs-success);
+}
+
+.settings-switch.is-on .settings-switch-knob {
+	transform: translateX(1.3rem);
+}
+
+.cursor-pointer {
+	cursor: pointer;
+}
+
+.btn-close-xs {
+	font-size: 0.55rem;
+	padding: 0.2rem;
+}
+
+.settings-user-tab-link {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.35rem;
+}
+
+.settings-user-modal-footer {
+	position: sticky;
+	bottom: 0;
+	z-index: 2;
+	background: var(--bs-body-bg);
+	border-top: 1px solid var(--bs-border-color);
+	box-shadow: 0 -0.35rem 0.9rem rgba(0, 0, 0, 0.08);
+	gap: 0.5rem;
+}
+
+.office-wizard-progress {
+	display: flex;
+	align-items: center;
+	gap: 0.5rem;
+	overflow-x: auto;
+	padding-bottom: 0.35rem;
+}
+
+.progress-step {
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 0.4rem;
+	min-width: 6.4rem;
+	color: var(--bs-secondary-color);
+	text-align: center;
+	flex: 0 0 auto;
+}
+
+.step-circle {
+	width: 2rem;
+	height: 2rem;
+	border-radius: 50%;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	font-size: 0.82rem;
+	font-weight: 700;
+	border: 1px solid var(--bs-border-color);
+	background: var(--bs-tertiary-bg);
+	color: inherit;
+}
+
+.step-label {
+	font-size: 0.76rem;
+	line-height: 1.2;
+	font-weight: 600;
+	white-space: nowrap;
+}
+
+.progress-step.active {
+	color: var(--bs-primary-text-emphasis);
+}
+
+.progress-step.active .step-circle {
+	border-color: var(--bs-primary);
+	background: var(--bs-primary-bg-subtle);
+	color: var(--bs-primary-text-emphasis);
+}
+
+.progress-step.done {
+	color: var(--bs-success-text-emphasis);
+}
+
+.progress-step.done .step-circle {
+	border-color: var(--bs-success);
+	background: rgba(var(--bs-success-rgb), 0.15);
+	color: var(--bs-success-text-emphasis);
+}
+
+.progress-connector {
+	height: 2px;
+	min-width: 2.2rem;
+	flex: 1 0 2.2rem;
+	background: var(--bs-border-color);
+	border-radius: 999px;
+}
+
+.progress-connector.done {
+	background: var(--bs-success);
+}
+
+.office-draft-indicator {
+	font-size: 0.82rem;
+	color: var(--bs-secondary-color);
+}
+
+.settings-security-panel {
+	border: 1px solid rgba(var(--bs-danger-rgb), 0.28);
+	border-radius: 0.75rem;
+	background: linear-gradient(180deg, rgba(var(--bs-danger-rgb), 0.05), rgba(var(--bs-danger-rgb), 0.02));
+	padding: 1rem;
+}
+
+.settings-security-badge {
+	font-weight: 600;
+	padding: 0.4rem 0.55rem;
+}
+
+.settings-security-table thead th {
+	background: rgba(var(--bs-danger-rgb), 0.08);
+}
+
+.settings-audit-split {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+	gap: 1rem;
+}
+
+.settings-audit-subpanel {
+	border: 1px solid var(--bs-border-color);
+	border-radius: 0.75rem;
+	padding: 0.85rem;
+	background: var(--bs-body-bg);
+}
+
+.settings-audit-security-subpanel {
+	border-color: rgba(var(--bs-danger-rgb), 0.3);
+	background: linear-gradient(180deg, rgba(var(--bs-danger-rgb), 0.05), rgba(var(--bs-danger-rgb), 0.02));
+}
+
+.settings-invoice-template-controls {
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+}
+
+.settings-invoice-template-preview {
+	position: relative;
+	border: 1px solid var(--bs-border-color);
+	border-radius: 0.5rem;
+	background: var(--bs-body-bg);
+	aspect-ratio: 210 / 297;
+	overflow: hidden;
+	min-height: 280px;
+}
+
+.settings-invoice-template-preview-block {
+	position: absolute;
+	border: 1px dashed var(--bs-secondary);
+	border-radius: 3px;
+	background: rgba(var(--bs-primary-rgb), 0.07);
+	color: var(--bs-body-color);
+	font-size: 0.65rem;
+	padding: 2px 4px;
+	cursor: grab;
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	user-select: none;
+	transition: opacity 0.15s, outline-color 0.1s;
+}
+
+.settings-invoice-template-preview-block.is-dragging {
+	opacity: 0.45;
+}
+
+.settings-invoice-template-preview-block.is-selected {
+	outline: 2px solid var(--bs-primary);
+	z-index: 2;
+	background: rgba(var(--bs-primary-rgb), 0.15);
+}
+
+.settings-invoice-template-control-item {
+	border: 2px solid var(--bs-border-color);
+	border-radius: 0.65rem;
+	padding: 0.75rem;
+	transition: border-color 0.15s;
+}
+
+// Nom du bloc : vrai bouton (clavier) qui garde l'apparence d'un titre.
+.settings-invoice-template-control-select {
+	min-width: 0;
+	padding: 0;
+	border: 0;
+	background: transparent;
+	color: inherit;
+	text-align: start;
+	overflow-wrap: anywhere;
+	cursor: pointer;
+}
+
+.settings-invoice-template-control-item.is-selected {
+	border-color: var(--bs-primary);
+	background: var(--bs-primary-bg-subtle);
+}
+
+@media (max-width: 991px) {
+	.settings-profiles-layout {
+		grid-template-columns: 1fr;
+	}
+
+	.settings-audit-split {
+		grid-template-columns: 1fr;
+	}
+
+	.settings-rights-col-toggle {
+		width: 7.5rem;
+	}
+
+	.settings-user-modal-footer {
+		position: static;
+		box-shadow: none;
+	}
+
+	.office-wizard-progress {
+		gap: 0.35rem;
+	}
+
+	.progress-step {
+		min-width: 5.5rem;
+	}
+
+	.step-circle {
+		width: 1.85rem;
+		height: 1.85rem;
+	}
+
+	.step-label {
+		font-size: 0.72rem;
+	}
+
+	.set-layout {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	/* Menu OU rubrique : jamais la rubrique cachée sous un long menu */
+	.set-layout:not(.is-panel-open) .set-panel,
+	.set-layout.is-panel-open .set-rail-nav,
+	.set-mobile-hidden {
+		display: none !important;
+	}
+
+	.set-mobile-back {
+		display: inline-flex;
+	}
+
+	.set-rail-nav {
+		position: static;
+		max-height: none;
+	}
+
+	.set-rail-group {
+		flex-direction: row;
+		flex-wrap: wrap;
+		gap: 4px;
+
+		.set-rail-group-title,
+		.set-rail-office {
+			flex: 1 1 100%;
+		}
+	}
+
+	.set-rail-item {
+		width: auto;
+		flex: 1 1 160px;
+		min-width: 0;
+
+		.set-rail-summary {
+			display: none;
+		}
+	}
+}
+
+/* ── Messages de la gestion des données : toujours visibles près de l'action ── */
+.settings-feedback {
+	position: sticky;
+	top: 8px;
+	z-index: 5;
+
+	.alert {
+		box-shadow: var(--shadow);
+	}
+}
+
+/* Liste déroulante des lettres types : prend la place disponible, passe à la ligne sur mobile */
+.settings-letter-select {
+	flex: 1 1 220px;
+	width: auto;
+	min-width: 0;
+}
+
+/* ── Mobile (≈390px) : pas de défilement horizontal de la page, boutons qui passent à la ligne ── */
+@media (max-width: 575px) {
+	.set-panel-header {
+		padding: 14px 12px 12px;
+		gap: 10px;
+	}
+
+	.set-panel-icon {
+		width: 36px;
+		height: 36px;
+		font-size: 15px;
+	}
+
+	/* Le nom du cabinet passe sous le titre au lieu de l'écraser en colonne */
+	.set-panel-header {
+		flex-wrap: wrap;
+
+		> div {
+			flex: 1 1 200px;
+			min-width: 0;
+		}
+	}
+
+	.set-panel-office {
+		margin-left: 0;
+		max-width: 100%;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	/* Prestations, moyens de paiement : une fiche par ligne au lieu d'un tableau à faire défiler.
+	   Le nom sur toute la largeur, les petits réglages dessous avec leur intitulé, puis les boutons. */
+	.settings-stack-table {
+		thead {
+			position: absolute;
+			width: 1px;
+			height: 1px;
+			overflow: hidden;
+			clip-path: inset(50%);
+		}
+
+		tbody,
+		tr {
+			display: block;
+		}
+
+		tr {
+			display: flex;
+			flex-wrap: wrap;
+			align-items: flex-end;
+			gap: 8px 12px;
+			padding: 12px 0;
+			border-bottom: 1px solid var(--border);
+		}
+
+		td {
+			display: block;
+			padding: 0;
+			border: 0;
+		}
+
+		td:first-child {
+			flex: 1 1 100%;
+		}
+
+		td[data-label] {
+			flex: 1 1 0;
+			min-width: 5.5rem;
+
+			&::before {
+				content: attr(data-label);
+				display: block;
+				margin-bottom: 4px;
+				font-size: 12px;
+				color: var(--text-soft);
+			}
+		}
+
+		td:last-child {
+			margin-left: auto;
+		}
+	}
+
+	/* Barre d'enregistrement : deux boutons côte à côte, une seule ligne de hauteur */
+	.set-office-editor .modal-footer {
+		flex-wrap: wrap;
+		padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+
+		> .btn {
+			flex: 1 1 0;
+			min-width: 0;
+			margin: 0;
+			white-space: normal;
+			line-height: 1.2;
+		}
+
+		> [role='status'],
+		> .alert,
+		> p {
+			flex: 1 1 100%;
+		}
+	}
+
+	.set-panel-body {
+		padding: 12px;
+	}
+
+	.set-rail-item {
+		flex: 1 1 100%;
+		padding: 8px 10px;
+	}
+
+	.settings-card {
+		padding: 0.75rem;
+	}
+
+	/* Les boutons d'action occupent toute la largeur pour rester faciles à toucher */
+	.settings-card > .btn,
+	.settings-user-modal-footer .btn {
+		width: 100%;
+		white-space: normal;
+	}
+
+	.settings-audit-details {
+		min-width: 12rem;
+	}
+}
+
+// Poignée de réordonnancement : vrai bouton (flèches haut/bas au clavier).
+.settings-reorder-handle {
+	flex-shrink: 0;
+	padding: 0.15rem 0.3rem;
+	border: 0;
+	border-radius: 0.25rem;
+	background: transparent;
+	cursor: grab;
+}
+
+// Fenêtres : le défilement ne « fuit » pas vers la page, et le champ actif
+// n'est jamais masqué par un pied de fenêtre collant.
+.modal,
+.modal-body {
+	overscroll-behavior: contain;
+}
+
+.modal {
+	scroll-padding-bottom: 5.5rem;
+}
+
+.settings-user-modal-body :is(input, select, textarea, button) {
+	scroll-margin-bottom: 5.5rem;
+}
+
+// Listes déroulantes natives : couleurs explicites (mode sombre).
+select {
+	background-color: var(--surface);
+	color: var(--text);
+}
+
+// Contenus longs (noms de cabinet, de patient, d'utilisateur) : ils passent à la
+// ligne au lieu de pousser la mise en page.
+.set-panel-header > div {
+	min-width: 0;
+}
+
+.set-panel-title,
+.set-panel-desc,
+.settings-card-title,
+.related-pill,
+.settings-audit-details {
+	overflow-wrap: anywhere;
+}
+
+.related-pill {
+	white-space: normal;
+	text-align: start;
+}
+
+// Aperçu de signature : dimensions réservées (pas de saut de mise en page).
+.settings-signature-preview {
+	width: auto;
+	height: auto;
+	max-height: 7.5rem;
+}
+
+/* ── Menu rangé par sujet : recherche, groupes, cabinet à régler ── */
+.set-rail-nav {
+	max-height: calc(100vh - 96px);
+	overflow-y: auto;
+}
+
+.set-rail-search {
+	margin-bottom: 4px;
+}
+
+.set-rail-group {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+
+	& + & {
+		margin-top: 12px;
+	}
+}
+
+.set-rail-group-title {
+	margin: 0;
+	padding: 4px 8px;
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--text-soft);
+	overflow-wrap: anywhere;
+}
+
+.set-rail-office {
+	margin-bottom: 4px;
+	font-weight: 600;
+}
+
+.set-rail-empty {
+	margin: 0;
+	padding: 8px;
+	font-size: 13px;
+	color: var(--text-soft);
+}
+
+.set-panel-office {
+	margin-left: auto;
+	padding: 4px 10px;
+	border: 1px solid var(--border);
+	border-radius: var(--radius-sm);
+	font-size: 13px;
+	font-weight: 600;
+	color: var(--text);
+	white-space: nowrap;
+}
+
+/* ── Vue d'ensemble ── */
+.set-overview-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+	gap: 16px;
+	align-items: start;
+}
+
+.set-overview-list {
+	list-style: none;
+	margin: 8px 0 0;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.set-overview-link {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	width: 100%;
+	padding: 8px;
+	background: none;
+	border: none;
+	border-radius: var(--radius-sm);
+	text-align: left;
+	font-family: inherit;
+	color: var(--text);
+	transition: background 0.15s;
+
+	&:hover {
+		background: var(--surface-2);
+	}
+}
+
+.set-overview-link-label {
+	font-size: 13.5px;
+	font-weight: 600;
+}
+
+.set-overview-link-hint {
+	font-size: 12.5px;
+	color: var(--text-soft);
+}
+
+/* ── Cabinet ouvert dans la page (plus dans une fenêtre) ── */
+.set-office-editor {
+	form {
+		border-top: 0 !important;
+	}
+
+	.modal-body {
+		padding: 0;
+	}
+
+	/* La barre d'enregistrement reste visible en bas de l'écran. */
+	.modal-footer {
+		position: sticky;
+		bottom: 0;
+		z-index: 4;
+		gap: 8px;
+		margin-top: 20px;
+		padding: 12px 0 0;
+		border-top: 1px solid var(--border);
+		background: var(--bs-body-bg);
+	}
+}
