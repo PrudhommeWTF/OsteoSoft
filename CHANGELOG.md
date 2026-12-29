@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [0.4.1-rc.60](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.59...v0.4.1-rc.60) (2026-12-29)
+
+
+### Corrections de bugs
+
+* le champ « Schéma dysfonctionnel » de WebOsteo est visible et modifiable dans la consultation, l'historique et le compte rendu PDF ; le texte déjà importé est remis à sa place sans refaire l'import. Revenir ensuite à une version plus ancienne et y enregistrer une consultation effacerait ce champ ([#38](https://github.com/PrudhommeWTF/OsteoSoft/issues/38)) ([40190ad](https://github.com/PrudhommeWTF/OsteoSoft/commit/40190ad44b5ec2e6a72e3454aecaa0528ce4899a))
+* l'écran de consultation n'a plus qu'un seul ascenseur, et la liste des motifs du profil est resserrée ([#37](https://github.com/PrudhommeWTF/OsteoSoft/issues/37)) ([a215a5c](https://github.com/PrudhommeWTF/OsteoSoft/commit/a215a5c796e675a3f8933ff145bd6963827abb81))
+* les codes des lettres types, comme {$NOM}, sont remplacés par les vraies valeurs dans les courriers ; un code inconnu est signalé avant l'enregistrement ([#39](https://github.com/PrudhommeWTF/OsteoSoft/issues/39)) ([468eae0](https://github.com/PrudhommeWTF/OsteoSoft/commit/468eae04a2e4d10a4c3d919ed71a8d051e55e9f4))
+* le bouton « Courrier » de la fiche patient ouvre un nouveau courrier, l'aperçu n'enregistre plus rien et le destinataire est imprimé ([#40](https://github.com/PrudhommeWTF/OsteoSoft/issues/40)) ([0e84f0b](https://github.com/PrudhommeWTF/OsteoSoft/commit/0e84f0b97237fc49ae290cf0559eb2997cb9159b))
+* l'import WebOsteo n'ajoute plus en double les médecins traitants déjà présents dans les contacts ; les doublons d'un import précédent ne sont pas supprimés ([#42](https://github.com/PrudhommeWTF/OsteoSoft/issues/42)) ([568053d](https://github.com/PrudhommeWTF/OsteoSoft/commit/568053dcdcbef58d9031f5a2aa48f7202febec1d))
+
 ### [0.4.1-rc.59](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.58...v0.4.1-rc.59) (2026-12-29)
 
 
