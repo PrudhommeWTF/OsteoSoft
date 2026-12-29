@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import { ensureLoggedIn } from './helpers/app';
+import { login } from './helpers/app';
+import { createOffice, startInstance } from './helpers/instance';
 
 // Parcours 5c : la page Paramètres enregistre une ligne à la fois, mais le serveur reçoit le cabinet
 // (ou le profil) entier. On règle donc TOUT une première fois, puis on modifie chaque ligne l'une après
@@ -84,9 +85,21 @@ const ACCOUNT_ROWS: Array<[label: string, fields: Array<[string, string]>, keys:
   ['Couleurs et remarques', [['#profile-theme-mode', ''], ['#profile-patient-remarks-display', '']], ['patientRemarksDisplay', 'themeMode']]
 ];
 
-test('parametres : chaque enregistrement ne change que ses propres réglages, motifs compris', async ({ page }) => {
+test('parametres : chaque enregistrement ne change que ses propres réglages, motifs compris', async ({ browser }) => {
   test.setTimeout(150_000);
-  await ensureLoggedIn(page);
+  // Sa propre instance : l'instance partagée limite le nombre de connexions.
+  const instance = await startInstance();
+  try {
+    await createOffice(instance, 'Cabinet E2E');
+    const context = await browser.newContext({ baseURL: instance.baseUrl, locale: 'fr-FR' });
+    await checkEveryRow(await context.newPage());
+  } finally {
+    instance.stop();
+  }
+});
+
+async function checkEveryRow(page: Page): Promise<void> {
+  await login(page);
   await page.goto('/parametres');
 
   // Cabinet tout neuf : la lettre de relance proposée à l'écran est enregistrée telle quelle au premier enregistrement.
@@ -201,9 +214,4 @@ test('parametres : chaque enregistrement ne change que ses propres réglages, mo
   await expect(page.locator('.set-reasons .card')).toHaveCount(2);
   await expect(page.locator('.set-reasons li')).toHaveText(['Cervicalgie', 'Lombalgie', 'Coliques', 'Plagiocéphalie']);
   expect(changedKeys(saved, await readOffice(page))).toEqual([]);
-
-  // Remise en état des réglages qui gêneraient les parcours suivants (instance partagée).
-  await openRow(page, 'Prise de rendez-vous');
-  await page.locator('#office-uses-doctolib').click();
-  await saveRow(page, 'Prise de rendez-vous');
-});
+}
