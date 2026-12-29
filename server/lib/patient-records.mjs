@@ -18,6 +18,7 @@ import {
   normalizeConsultationReasonItems,
   buildEmptyConsultationSections,
   normalizeConsultationSectionsPayload,
+  placeDysfunctionText,
   hasConsultationSectionsContent,
   computePatientRetentionDateIso,
   buildDefaultPatientNotes,
@@ -156,6 +157,7 @@ export function createPatientRecords(db, {
       normalizedReasonItems.length > 0 ||
       String(data.motifMainHtml ?? '').trim() ||
       String(data.testsHtml ?? '').trim() ||
+      String(data.dysfunctionHtml ?? '').trim() ||
       String(data.schemaHtml ?? '').trim() ||
       String(data.treatmentsHtml ?? '').trim() ||
       String(data.remarksHtml ?? '').trim();
@@ -283,6 +285,7 @@ export function createPatientRecords(db, {
       normalizedReasonItems.length > 0 ||
       String(data.motifMainHtml ?? '').trim() ||
       String(data.testsHtml ?? '').trim() ||
+      String(data.dysfunctionHtml ?? '').trim() ||
       String(data.schemaHtml ?? '').trim() ||
       String(data.treatmentsHtml ?? '').trim() ||
       String(data.remarksHtml ?? '').trim();
@@ -363,6 +366,7 @@ export function createPatientRecords(db, {
       replaceConsultationSections(consultationId, {
         motifMainHtml: data.motifMainHtml,
         testsHtml: data.testsHtml,
+        dysfunctionHtml: data.dysfunctionHtml,
         schemaHtml: data.schemaHtml,
         treatmentsHtml: data.treatmentsHtml,
         remarksHtml: data.remarksHtml
@@ -510,7 +514,11 @@ export function createPatientRecords(db, {
       return;
     }
 
-    const normalized = normalizeConsultationSectionsPayload(sections);
+    // Écran resté ouvert pendant une mise à jour : il n'envoie pas ce champ, le texte enregistré est gardé.
+    const normalized = normalizeConsultationSectionsPayload({
+      ...sections,
+      dysfunctionHtml: sections.dysfunctionHtml ?? getConsultationSections(consultationId).dysfunctionHtml
+    });
     const replaceMany = db.transaction((/** @type {any} */ id, /** @type {any} */ nextSections) => {
       db.prepare('DELETE FROM consultation_sections WHERE consultation_id = ?').run(id);
 
@@ -595,7 +603,7 @@ export function createPatientRecords(db, {
           sections[key] = '';
         }
       }
-      return sections;
+      return placeDysfunctionText(sections);
     }
 
     return buildEmptyConsultationSections();
@@ -715,6 +723,7 @@ export function createPatientRecords(db, {
       }
       map.set(consultationId, sections);
     }
+    for (const [consultationId, sections] of map) map.set(consultationId, placeDysfunctionText(sections));
 
     for (const row of rows) {
       const consultationId = Number(row?.id);

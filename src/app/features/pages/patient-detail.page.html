@@ -863,6 +863,12 @@
                               <div class="pd-consult-section-content" [innerHTML]="sanitizeHtml(consultation.testsHtml)"></div>
                             </div>
                           }
+                          @if (consultation.dysfunctionHtml) {
+                            <div class="pd-consult-section">
+                              <h3 class="pd-consult-section-title">Schéma dysfonctionnel</h3>
+                              <div class="pd-consult-section-content" [innerHTML]="sanitizeHtml(consultation.dysfunctionHtml)"></div>
+                            </div>
+                          }
                           @if (consultation.treatmentsHtml) {
                             <div class="pd-consult-section">
                               <h3 class="pd-consult-section-title">Techniques réalisées</h3>

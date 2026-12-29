@@ -1134,6 +1134,8 @@ export type ConsultationRecord = {
   reasonItems: ConsultationReasonItem[];
   motifMainHtml: string;
   testsHtml: string;
+  /** « Schéma dysfonctionnel », distinct du schéma corporel cliquable (schemaHtml). */
+  dysfunctionHtml: string;
   schemaHtml: string;
   treatmentsHtml: string;
   remarksHtml: string;
@@ -1156,6 +1158,8 @@ export type ConsultationUpdatePayload = {
   reasonItems: ConsultationReasonItem[];
   motifMainHtml: string;
   testsHtml: string;
+  /** « Schéma dysfonctionnel », distinct du schéma corporel cliquable (schemaHtml). */
+  dysfunctionHtml: string;
   schemaHtml: string;
   treatmentsHtml: string;
   remarksHtml: string;

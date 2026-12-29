@@ -13,7 +13,7 @@
 // et que leur ordre d'initialisation y est contraint.
 
 // Clés des sections d'une consultation (contenu chiffré par section).
-export const CONSULTATION_SECTION_KEYS = ['motifMainHtml', 'testsHtml', 'schemaHtml', 'treatmentsHtml', 'remarksHtml'];
+export const CONSULTATION_SECTION_KEYS = ['motifMainHtml', 'testsHtml', 'dysfunctionHtml', 'schemaHtml', 'treatmentsHtml', 'remarksHtml'];
 
 export function normalizeOfficeConsultationProfiles(/** @type {any} */ rawProfiles) {
   if (!Array.isArray(rawProfiles)) {
@@ -238,6 +238,7 @@ export function buildEmptyConsultationSections() {
   return {
     motifMainHtml: '',
     testsHtml: '',
+    dysfunctionHtml: '',
     schemaHtml: '',
     treatmentsHtml: '',
     remarksHtml: ''
@@ -252,7 +253,38 @@ export function normalizeConsultationSectionsPayload(/** @type {any} */ rawSecti
     normalized[key] = String(source[key] ?? '');
   }
 
-  return normalized;
+  return placeDysfunctionText(normalized);
+}
+
+/**
+ * « Schéma dysfonctionnel » de WebOsteo : jusqu'à la rc.59, l'import rangeait ce texte avec le schéma corporel.
+ * Le remet dans son champ, à la lecture comme à l'écriture. Un dessin (ancien schéma à main levée, image,
+ * contenu JSON inconnu) reste où il est : le champ de texte ne saurait pas le montrer.
+ */
+export function placeDysfunctionText(/** @type {Record<string, any>} */ sections) {
+  const stored = String(sections.schemaHtml ?? '');
+  const chart = parseJsonObject(stored);
+  const text = chart ? (chart.v === 2 && typeof chart.previous === 'string' ? chart.previous : '') : stored;
+  if (!text.trim() || parseJsonObject(text) || /<(img|svg|canvas|object|embed)\b|data:image\//i.test(text)) return sections;
+
+  let schemaHtml = '';
+  if (chart) {
+    const { previous: _previous, ...zones } = chart;
+    schemaHtml = JSON.stringify(zones);
+  }
+  const current = String(sections.dysfunctionHtml ?? '');
+  const isBlank = !text.replace(/<[^>]*>|&nbsp;/g, '').trim();
+  const dysfunctionHtml = isBlank || current.includes(text) ? current : current.trim() ? `${current}<br>${text}` : text;
+  return { ...sections, schemaHtml, dysfunctionHtml };
+}
+
+function parseJsonObject(/** @type {string} */ value) {
+  if (!value.trimStart().startsWith('{')) return null;
+  try {
+    return JSON.parse(value);
+  } catch {
+    return null;
+  }
 }
 
 export function hasConsultationSectionsContent(/** @type {any} */ sections) {

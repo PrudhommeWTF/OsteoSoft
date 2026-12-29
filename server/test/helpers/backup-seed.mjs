@@ -27,7 +27,7 @@ export async function seedBackupData(client, adminPassword) {
   const consultation = await client.post(`/api/patients/${patientId}/consultations`, {
     startedAt: '2026-06-10T09:00:00.000Z', title: 'Lombalgie fictive', practitioner: 'Praticien', reasonItems: [],
     heightCm: null, weightKg: null, evaBefore: 6, evaAfter: 2, profile: 'Adulte', important: false,
-    motifMainHtml: '<p>Douleur lombaire fictive</p>', testsHtml: '', schemaHtml: '', treatmentsHtml: '<p>Traitement fictif</p>', remarksHtml: ''
+    motifMainHtml: '<p>Douleur lombaire fictive</p>', testsHtml: '', dysfunctionHtml: '<p>Schéma dysfonctionnel fictif</p>', schemaHtml: '', treatmentsHtml: '<p>Traitement fictif</p>', remarksHtml: ''
   });
   if (consultation.status !== 201) throw new Error(`consultation : ${consultation.status} ${consultation.raw?.slice(0, 200)}`);
 

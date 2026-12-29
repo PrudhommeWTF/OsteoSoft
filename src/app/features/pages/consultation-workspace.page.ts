@@ -52,7 +52,7 @@ import { PatientEmailService } from '../../core/patient-email.service';
 import { patientInitials } from '../../core/patient-name';
 import { canOpenInBrowser } from '../../core/document-open';
 
-type ConsultationEditorSection = 'motifMainHtml' | 'testsHtml' | 'schemaHtml' | 'treatmentsHtml' | 'remarksHtml';
+type ConsultationEditorSection = 'motifMainHtml' | 'testsHtml' | 'dysfunctionHtml' | 'schemaHtml' | 'treatmentsHtml' | 'remarksHtml';
 type WorkspaceTab = 'consultation' | 'documents' | 'courriers' | 'paiement';
 
 const WORKSPACE_TABS: readonly WorkspaceTab[] = ['consultation', 'documents', 'courriers', 'paiement'];
@@ -135,6 +135,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
 
   private readonly motifMainEditorRef = viewChild<ElementRef<HTMLDivElement>>('motifMainEditor');
   private readonly testsEditorRef = viewChild<ElementRef<HTMLDivElement>>('testsEditor');
+  private readonly dysfunctionEditorRef = viewChild<ElementRef<HTMLDivElement>>('dysfunctionEditor');
   private readonly treatmentsEditorRef = viewChild<ElementRef<HTMLDivElement>>('treatmentsEditor');
   private readonly remarksEditorRef = viewChild<ElementRef<HTMLDivElement>>('remarksEditor');
 
@@ -198,6 +199,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
   // Rich text content signals
   readonly motifMainHtml = signal('');
   readonly testsHtml = signal('');
+  readonly dysfunctionHtml = signal('');
   readonly schemaHtml = signal('');
   readonly schemaStatus = computed(() => {
     const count = Object.keys(parseBodyChart(this.schemaHtml()).zones).length;
@@ -333,6 +335,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
   private readonly safetySaveEffect = effect(() => {
     this.motifMainHtml();
     this.testsHtml();
+    this.dysfunctionHtml();
     this.schemaHtml();
     this.treatmentsHtml();
     this.remarksHtml();
@@ -568,6 +571,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
       this.pendingDocuments.set([]);
       this.motifMainHtml.set('');
       this.testsHtml.set('');
+      this.dysfunctionHtml.set('');
       this.schemaHtml.set('');
       this.treatmentsHtml.set('');
       this.remarksHtml.set('');
@@ -750,6 +754,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     const html = (event.target as HTMLDivElement).innerHTML;
     if (section === 'motifMainHtml') this.motifMainHtml.set(html);
     else if (section === 'testsHtml') this.testsHtml.set(html);
+    else if (section === 'dysfunctionHtml') this.dysfunctionHtml.set(html);
     else if (section === 'schemaHtml') this.schemaHtml.set(html);
     else if (section === 'treatmentsHtml') this.treatmentsHtml.set(html);
     else this.remarksHtml.set(html);
@@ -855,6 +860,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
         reasons: this.selectedReasonItems(),
         motifMain: this.htmlToPlain(this.motifMainHtml()),
         tests: this.htmlToPlain(this.testsHtml()),
+        dysfunction: this.htmlToPlain(this.dysfunctionHtml()),
         schema: bodyChartToText(this.schemaHtml(), (html) => this.htmlToPlain(html)),
         treatments: this.htmlToPlain(this.treatmentsHtml()),
         remarks: this.htmlToPlain(this.remarksHtml())
@@ -1744,6 +1750,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     this.pendingDocuments.set([]);
     this.motifMainHtml.set(consultation.motifMainHtml);
     this.testsHtml.set(consultation.testsHtml);
+    this.dysfunctionHtml.set(consultation.dysfunctionHtml);
     this.schemaHtml.set(consultation.schemaHtml);
     this.treatmentsHtml.set(consultation.treatmentsHtml);
     this.remarksHtml.set(consultation.remarksHtml);
@@ -1805,6 +1812,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
         this.hydrateReasonsFromRecord(payload.reasonItems ?? []);
         this.motifMainHtml.set(payload.motifMainHtml ?? '');
         this.testsHtml.set(payload.testsHtml ?? '');
+        this.dysfunctionHtml.set(payload.dysfunctionHtml ?? '');
         this.schemaHtml.set(payload.schemaHtml ?? '');
         this.treatmentsHtml.set(payload.treatmentsHtml ?? '');
         this.remarksHtml.set(payload.remarksHtml ?? '');
@@ -1957,6 +1965,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
       reasonItems: this.selectedReasonItems(),
       motifMainHtml: this.motifMainHtml(),
       testsHtml: this.testsHtml(),
+      dysfunctionHtml: this.dysfunctionHtml(),
       schemaHtml: this.schemaHtml(),
       treatmentsHtml: this.treatmentsHtml(),
       remarksHtml: this.remarksHtml(),
@@ -1989,6 +1998,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
       reasonItems: this.selectedReasonItems(),
       motifMainHtml: this.motifMainHtml(),
       testsHtml: this.testsHtml(),
+      dysfunctionHtml: this.dysfunctionHtml(),
       schemaHtml: this.schemaHtml(),
       treatmentsHtml: this.treatmentsHtml(),
       remarksHtml: this.remarksHtml()
@@ -1999,6 +2009,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     return this.editForm.dirty
       || Boolean(this.motifMainHtml().trim())
       || Boolean(this.testsHtml().trim())
+      || Boolean(this.dysfunctionHtml().trim())
       || Boolean(this.schemaHtml().trim())
       || Boolean(this.treatmentsHtml().trim())
       || Boolean(this.remarksHtml().trim())
@@ -2020,6 +2031,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
       reasonItems: active.reasonItems,
       motifMainHtml: active.motifMainHtml,
       testsHtml: active.testsHtml,
+      dysfunctionHtml: active.dysfunctionHtml,
       schemaHtml: active.schemaHtml,
       treatmentsHtml: active.treatmentsHtml,
       remarksHtml: active.remarksHtml
@@ -2031,6 +2043,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
   private getEditorElement(section: ConsultationEditorSection): HTMLDivElement | null {
     if (section === 'motifMainHtml') return this.motifMainEditorRef()?.nativeElement ?? null;
     if (section === 'testsHtml') return this.testsEditorRef()?.nativeElement ?? null;
+    if (section === 'dysfunctionHtml') return this.dysfunctionEditorRef()?.nativeElement ?? null;
     if (section === 'treatmentsHtml') return this.treatmentsEditorRef()?.nativeElement ?? null;
     if (section === 'remarksHtml') return this.remarksEditorRef()?.nativeElement ?? null;
     return null;
@@ -2043,6 +2056,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     };
     set('motifMainHtml', this.motifMainHtml());
     set('testsHtml', this.testsHtml());
+    set('dysfunctionHtml', this.dysfunctionHtml());
     set('treatmentsHtml', this.treatmentsHtml());
     set('remarksHtml', this.remarksHtml());
   }
