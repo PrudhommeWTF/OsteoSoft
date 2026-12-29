@@ -21,6 +21,7 @@ import {
   PatientAntecedentRecord,
   PatientAntecedentsPayload,
   Appointment,
+  AppointmentPeriod,
   AppointmentsPayload,
   Attendance,
   AttendanceDetail,
@@ -294,8 +295,9 @@ export class ApiService {
     return response.user;
   }
 
-  async getAppointments(officeId?: number | null): Promise<AppointmentsPayload> {
-    let params = new HttpParams();
+  /** Jours (AAAA-MM-JJ) dont l'écran a besoin, bornes comprises. */
+  async getAppointments(officeId: number | null, period: AppointmentPeriod): Promise<AppointmentsPayload> {
+    let params = new HttpParams({ fromObject: period });
     if (Number.isInteger(officeId) && Number(officeId) > 0) {
       params = params.set('officeId', String(officeId));
     }
@@ -753,8 +755,8 @@ export class ApiService {
     };
   }
 
-  async getDashboard(officeId?: number | null): Promise<DashboardPayload> {
-    let params = new HttpParams();
+  async getDashboard(officeId: number | null, period: AppointmentPeriod): Promise<DashboardPayload> {
+    let params = new HttpParams({ fromObject: period });
     if (Number.isInteger(officeId) && Number(officeId) > 0) {
       params = params.set('officeId', String(officeId));
     }

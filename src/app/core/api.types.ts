@@ -784,6 +784,9 @@ export type BillingDepositDetail = {
   }>;
 };
 
+/** Période demandée au serveur ; sans « to », tout ce qui suit. */
+export type AppointmentPeriod = { from: string; to?: string };
+
 export type DashboardEvent = {
   /** Fait partie d'une série de rendez-vous récurrents. */
   isRecurring: boolean;
