@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [0.4.1-rc.54](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.53...v0.4.1-rc.54) (2026-12-29)
+
+
+### Nouvelles fonctionnalités
+
+* facture PDF à la présentation de WebOsteo, au nom du praticien de la consultation ([#1](https://github.com/PrudhommeWTF/OsteoSoft/issues/1)) ([7ff4f08](https://github.com/PrudhommeWTF/OsteoSoft/commit/7ff4f08cc0f4440c7bbae1a8f10eba54cc66e32a))
+* la signature et les codes imprimés sont ceux du praticien de la consultation, plus ceux de la personne connectée
+* chaque règlement est imprimé à sa propre date ; le détail HT et TVA n'apparaît que si une TVA est appliquée
+
 ### [0.4.1-rc.53](https://github.com/PrudhommeWTF/OsteoSoft/releases/tag/v0.4.1-rc.53) (2026-12-29)
 
 
