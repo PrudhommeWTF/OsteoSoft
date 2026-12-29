@@ -139,7 +139,7 @@ export const HELP_GUIDES: readonly HelpScreenGuide[] = [
           'À partir du jour du rendez-vous, cliquez dessus dans l’agenda, puis choisissez sous «\u00a0Présence\u00a0»\u00a0: «\u00a0Venu\u00a0», «\u00a0Venu en retard\u00a0», «\u00a0Absent\u00a0» ou «\u00a0Absent excusé\u00a0». C’est enregistré tout de suite.',
           '«\u00a0Absent excusé\u00a0»\u00a0: le patient a prévenu trop tard, ou s’est justifié après. S’il a prévenu à temps, annulez plutôt le rendez-vous.',
           'Une erreur\u00a0? Cliquez sur une autre valeur, ou sur «\u00a0Effacer la présence notée\u00a0».',
-          'Un rendez-vous qui a sa consultation est terminé sans rien faire. Vous pouvez y ajouter le retard, mais pas une absence.',
+          'Un rendez-vous qui a sa consultation est terminé sans rien faire. Vous pouvez y ajouter le retard, mais pas une absence. Si vous l’aviez noté absent avant de le recevoir, l’absence n’est plus comptée.',
           'Pour un rendez-vous répété, la présence ne concerne que le rendez-vous ouvert.',
           'Les absences et les retards, avec leurs dates, sont sur la fiche du patient. Les rendez-vous annulés y sont aussi, avec leur provenance\u00a0: Doctolib, ou la personne qui a annulé dans OsteoSoft. Dans la liste des patients, les filtres «\u00a0Situations\u00a0» retrouvent ceux qui ont manqué un rendez-vous, avec ou sans excuse notée.'
         ],

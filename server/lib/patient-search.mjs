@@ -2,6 +2,7 @@
 // La plupart des champs sont chiffrés en base : le filtrage se fait ici, sur les
 // fiches déchiffrées, après un tri par SQL des critères en clair (facture, séances…).
 
+import { statusSql } from './attendance.mjs';
 import { splitPatientName } from './patients.mjs';
 
 const TEXT_FIELDS = /** @type {const} */ ({
@@ -96,9 +97,9 @@ export function createPatientSearch(db, decrypt) {
     }
     if (f.missedAppointment || f.unexcusedAbsence) {
       sets.push(idSet(
-        `SELECT DISTINCT patient_id AS id FROM appointments
-         WHERE status = 'Absent' ${f.unexcusedAbsence ? "AND attendance_detail IS NOT 'excused'" : ''}
-           AND (? IS NULL OR office_id IS NULL OR office_id IN (SELECT value FROM json_each(?)))`,
+        `SELECT DISTINCT a.patient_id AS id FROM appointments a
+         WHERE ${statusSql('a')} = 'Absent' ${f.unexcusedAbsence ? "AND a.attendance_detail IS NOT 'excused'" : ''}
+           AND (? IS NULL OR a.office_id IS NULL OR a.office_id IN (SELECT value FROM json_each(?)))`,
         [officeIds && 1, JSON.stringify(officeIds ?? [])]
       ));
     }
