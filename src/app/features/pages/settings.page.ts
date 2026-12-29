@@ -283,8 +283,6 @@ export class SettingsPage implements OnDestroy {
     description: ['', [Validators.maxLength(160)]]
   });
 
-
-
   readonly serviceTypeForm = this.fb.nonNullable.group({
     label: ['', [Validators.required, Validators.maxLength(120)]],
     amountHt: [0, [Validators.required, Validators.min(0), Validators.max(1_000_000)]],
@@ -441,7 +439,6 @@ export class SettingsPage implements OnDestroy {
 
   readonly profileFormError = signal('');
   readonly profileLinkError = signal('');
-  readonly profileLinkSuccess = signal('');
   readonly rightsSaveError = signal('');
   readonly isProfilesLoading = signal(false);
   readonly isCreatingProfile = signal(false);
@@ -449,7 +446,6 @@ export class SettingsPage implements OnDestroy {
   /** Vrai après un envoi refusé (phrase de passe trop courte) : affiche l'erreur à côté du champ. */
   readonly encryptedBackupPassphraseRejected = signal(false);
   readonly isSavingRights = signal(false);
-  readonly isSavingCurrentUserProfile = signal(false);
   readonly isDownloadingBackup = signal(false);
   readonly isRestoringBackup = signal(false);
   readonly isResettingDemo = signal(false);
@@ -480,7 +476,6 @@ export class SettingsPage implements OnDestroy {
   readonly isAuditLogsLoading = signal(false);
   readonly isSetupSecurityLogsLoading = signal(false);
   readonly isUsersLoading = signal(false);
-  readonly isSavingUserProfile = signal(false);
   readonly isCreatingUserAccount = signal(false);
   readonly isSavingUserAccount = signal(false);
   readonly isCreatingUserMode = signal(false);
@@ -590,7 +585,6 @@ export class SettingsPage implements OnDestroy {
   readonly rgpdSearchResults = signal<Patient[]>([]);
   readonly selectedRgpdPatient = signal<Patient | null>(null);
   readonly selectedUserSignatureFileName = signal('');
-  readonly expandedAccordionId = signal<string | null>('general-root');
   readonly userSignatureValue = signal('');
   readonly selectedUserOfficeIds = signal<number[]>([]);
   readonly userModalBaselinePayload = signal<UserAccountPayload | null>(null);
@@ -637,19 +631,9 @@ export class SettingsPage implements OnDestroy {
   readonly restoreTempPasswords = signal<BackupRestoreTempPassword[]>([]);
 
   readonly agendaViewOptions = ['Semaine', 'Jour', 'Mois'];
-  readonly calendarOptions = ['Tous les calendriers', 'Calendrier personnel'];
   readonly calendarVisibilityOptions = [
     { value: 'all' as const, label: 'Tout le monde' },
     { value: 'selected' as const, label: 'Selon le profil de l\'utilisateur' }
-  ];
-  readonly patientRemarksDisplayOptions = [
-    { value: 'hidden' as const, label: 'Ne pas afficher' },
-    { value: 'edit' as const, label: 'Afficher en écriture' },
-    { value: 'readonly' as const, label: 'Afficher en lecture seule' }
-  ];
-  readonly appointmentColorModeOptions = [
-    { value: 'calendar' as const, label: 'Couleur du calendrier' },
-    { value: 'user' as const, label: 'Couleur de l\'utilisateur' }
   ];
   readonly countryOptions = ['France', 'Belgique', 'Suisse', 'Luxembourg', 'Canada'];
   readonly userModalTabs: UserModalTabDefinition[] = [
@@ -708,8 +692,6 @@ export class SettingsPage implements OnDestroy {
     { token: '{$REMARQUECONSULTATION}', description: 'Remarques et conseils sur la consultation' }
   ];
   readonly officeWeekDays: OfficeWeekDay[] = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
-
-  readonly serviceTypeLabels = computed(() => this.serviceTypes().map((item) => item.label));
   readonly isCreatingOfficeMode = computed(() => this.isOfficeModalOpen() && !this.editingOfficeId());
 
   readonly officeDraftStatusText = computed(() => {
@@ -819,7 +801,6 @@ export class SettingsPage implements OnDestroy {
   });
 
   readonly isOfficeAdminOnlyMode = computed(() => Boolean(this.route.snapshot.data?.['officeAdminOnly']));
-  readonly pageTitle = computed(() => this.isOfficeAdminOnlyMode() ? 'Administration des cabinets' : 'Paramètres');
   readonly pageDescription = computed(() =>
     this.isOfficeAdminOnlyMode()
       ? 'Réglages des cabinets auxquels vous avez accès\u00a0: coordonnées, horaires, tarifs et utilisateurs.'
@@ -1495,13 +1476,6 @@ export class SettingsPage implements OnDestroy {
 
   readonly isUserSignatureImage = computed(() => this.userSignatureValue().startsWith('data:image/'));
 
-  readonly userCabinetOptions = computed(() => {
-    return this.offices()
-      .map((office) => ({ id: office.id, name: office.name.trim() }))
-      .filter((office) => !!office.name)
-      .sort((a, b) => a.name.localeCompare(b.name, 'fr'));
-  });
-
   readonly agendaUserVisibilityOptions = computed(() => {
     return this.users()
       .filter((user) => user.isActive)
@@ -1798,8 +1772,6 @@ export class SettingsPage implements OnDestroy {
       }
       void this.loadGeneralSettings();
     }
-
-
 
     if (sectionId === 'offices' && this.offices().length === 0 && !this.isOfficesLoading()) {
       void this.loadOffices();
@@ -2278,11 +2250,6 @@ export class SettingsPage implements OnDestroy {
     void this.loadSetupSecurityLogs();
   }
 
-  toggleAccordion(accordionId: string): void {
-    const currentExpanded = this.expandedAccordionId();
-    this.expandedAccordionId.set(currentExpanded === accordionId ? null : accordionId);
-  }
-
   openServiceTypeModal(): void {
     this.serviceTypeForm.reset({
       label: '',
@@ -2475,83 +2442,11 @@ export class SettingsPage implements OnDestroy {
     return this.eurFormatter.format(value);
   }
 
-  openCreateLocalCalendarModal(officeId?: number): void {
-    const resolvedOfficeId = officeId ?? this.editingOfficeId() ?? null;
-    if (!resolvedOfficeId) {
-      this.agendaSettingsError.set('Enregistrez d\'abord le cabinet avant d\'ajouter un agenda.');
-      return;
-    }
-
-    const nextIndex = this.officeCalendars().length + 1;
-    this.editingLocalCalendarTempKey.set(null);
-    this.localCalendarModalOfficeId.set(resolvedOfficeId);
-    this.localCalendarForm.reset({
-      name: `Calendrier ${nextIndex}`,
-      description: '',
-      colorHex: '#4d92d1',
-      visibility: 'all' as const
-    });
-    this.localCalendarForm.get('name')?.updateValueAndValidity();
-    this.localCalendarForm.updateValueAndValidity();
-    this.localCalendarModalSelectedUserIds.set([]);
-    this.isLocalCalendarModalOpen.set(true);
-    this.agendaSettingsError.set('');
-  }
-
-  openEditLocalCalendarModal(tempKey: string): void {
-    const calendar = this.localCalendars().find((item) => item.tempKey === tempKey);
-    if (!calendar) {
-      console.warn(`Calendar with tempKey ${tempKey} not found`);
-      return;
-    }
-
-    this.editingLocalCalendarTempKey.set(tempKey);
-    this.localCalendarModalOfficeId.set(calendar.officeId ?? null);
-    
-    // Create properly typed values
-    const nameValue = (calendar.name || '').trim();
-    const descriptionValue = (calendar.description || '').trim();
-    const colorValue = calendar.colorHex && /^#[0-9a-fA-F]{6}$/.test(calendar.colorHex) ? calendar.colorHex : '#4d92d1';
-    const visibilityValue: 'all' | 'selected' = calendar.visibility === 'selected' ? 'selected' : 'all';
-    
-    // Reset the form with typed values
-    this.localCalendarForm.reset({
-      name: nameValue,
-      description: descriptionValue,
-      colorHex: colorValue,
-      visibility: visibilityValue
-    });
-    
-    // Ensure form is marked as valid after reset
-    this.localCalendarForm.get('name')?.updateValueAndValidity();
-    this.localCalendarForm.get('description')?.updateValueAndValidity();
-    this.localCalendarForm.get('colorHex')?.updateValueAndValidity();
-    this.localCalendarForm.get('visibility')?.updateValueAndValidity();
-    this.localCalendarForm.updateValueAndValidity();
-    
-    this.localCalendarModalSelectedUserIds.set([...calendar.visibleUserIds]);
-    this.isLocalCalendarModalOpen.set(true);
-    this.agendaSettingsError.set('');
-  }
-
   closeLocalCalendarModal(): void {
     this.isLocalCalendarModalOpen.set(false);
     this.editingLocalCalendarTempKey.set(null);
     this.localCalendarModalOfficeId.set(null);
     this.localCalendarModalSelectedUserIds.set([]);
-  }
-
-  removeLocalCalendar(tempKey: string): void {
-    const previousCalendars = this.localCalendars();
-    const nextCalendars = previousCalendars
-      .filter((item) => item.tempKey !== tempKey)
-      .map((item, index) => ({ ...item, displayOrder: index + 1 }));
-
-    this.localCalendars.set(nextCalendars);
-    this.agendaSettingsError.set('');
-    this.agendaSettingsSuccess.set('');
-
-    void this.persistAgendaSettings('Calendrier supprimé.', previousCalendars);
   }
 
   onLocalCalendarModalVisibleUsersChange(event: Event): void {
@@ -2621,18 +2516,6 @@ export class SettingsPage implements OnDestroy {
       this.localCalendarForm.markAsPristine();
       this.closeLocalCalendarModal();
     }
-  }
-
-  getLocalCalendarVisibilityText(calendar: EditableLocalCalendar): string {
-    if (calendar.visibility === 'all') {
-      return 'Tout le monde';
-    }
-
-    return 'Selon le profil de l\'utilisateur';
-  }
-
-  async saveAgendaSettings(): Promise<void> {
-    await this.persistAgendaSettings('Paramètres agenda enregistrés.');
   }
 
   private async persistAgendaSettings(successMessage: string, rollbackCalendars?: EditableLocalCalendar[]): Promise<boolean> {
@@ -2923,20 +2806,6 @@ export class SettingsPage implements OnDestroy {
   getUserDisplayName(user: AccessManagedUser): string {
     const fullName = `${user.lastName || ''} ${user.firstName || ''}`.trim();
     return fullName || user.username;
-  }
-
-  getUserInitials(user: AccessManagedUser): string {
-    const firstName = (user.firstName || '').trim();
-    const lastName = (user.lastName || '').trim();
-    const firstInitial = firstName.charAt(0).toUpperCase();
-    const lastInitial = lastName.charAt(0).toUpperCase();
-    const initials = `${firstInitial}${lastInitial}`.trim();
-
-    if (initials) {
-      return initials;
-    }
-
-    return user.username.slice(0, 2).toUpperCase();
   }
 
   async onUserSignatureFileSelected(event: Event): Promise<void> {
@@ -4173,10 +4042,6 @@ export class SettingsPage implements OnDestroy {
     this.selectedProfileId.set(profileId);
   }
 
-  updateCurrentUserProfileId(profileId: string): void {
-    this.currentUserProfileId.set(profileId || this.superAdminId);
-  }
-
   isSuperAdminSelected(): boolean {
     return this.selectedProfile().id === this.superAdminId;
   }
@@ -4246,36 +4111,6 @@ export class SettingsPage implements OnDestroy {
     );
 
     this.schedulePersistSelectedProfileRights();
-  }
-
-  async saveCurrentUserProfile(): Promise<void> {
-    this.profileLinkError.set('');
-    this.profileLinkSuccess.set('');
-
-    const profileId = this.currentUserProfileId();
-    if (!profileId) {
-      this.profileLinkError.set('Veuillez sélectionner un profil.');
-      return;
-    }
-
-    this.isSavingCurrentUserProfile.set(true);
-    try {
-      await this.api.updateCurrentUserAccessProfile(profileId);
-      this.currentUser.update((user) =>
-        user
-          ? {
-              ...user,
-              profileId,
-              profileLabel: this.profiles().find((profile) => profile.id === profileId)?.label ?? null
-            }
-          : user
-      );
-      this.profileLinkSuccess.set('Profil du compte mis à jour.');
-    } catch {
-      this.profileLinkError.set('Impossible de mettre à jour le profil du compte.');
-    } finally {
-      this.isSavingCurrentUserProfile.set(false);
-    }
   }
 
   private buildRights(defaultValue: boolean): Record<AccessDomainId, Record<string, boolean>> {
@@ -5807,24 +5642,6 @@ export class SettingsPage implements OnDestroy {
     this.patientLetterTemplates.set(templates);
     const newIndex = Math.max(0, Math.min(index, templates.length - 1));
     this.activePatientLetterIndex.set(templates.length > 0 ? newIndex : 0);
-  }
-
-  officeOpeningHoursSummary(hours?: OfficeOpeningHours): string {
-    const openingHours = this.ensureOfficeOpeningHours(hours);
-    const daysWithRanges = this.officeWeekDays.filter((day) => openingHours[day].length > 0);
-
-    if (daysWithRanges.length === 0) {
-      return 'Aucun horaire défini';
-    }
-
-    return daysWithRanges
-      .map((day) => {
-        const ranges = openingHours[day]
-          .map((range) => `${range.start}-${range.end}`)
-          .join(', ');
-        return `${this.officeDayLabel(day)}: ${ranges}`;
-      })
-      .join(' | ');
   }
 
   /**
