@@ -94,6 +94,10 @@ describe('PdfBuilderService', () => {
     expect(count(plain, BLUE)).toBe(0);
     expect(count(blue, GREY)).toBe(0);
     expect(count(blue, BLUE)).toBe(greyCells);
+    // Cadres arrondis (courbes), avec ou sans couleur.
+    for (const pdf of [plain, blue]) {
+      expect(pdf).toMatch(/ c$/m);
+    }
     expect(count(plain, HEADING)).toBe(0);
     expect(count(blue, HEADING)).toBe(1);
     expect(await build(6000, paid, [{ ...office, invoiceColor: 'rouge' }])).toContain(GREY);

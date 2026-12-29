@@ -34,6 +34,9 @@ export interface ConsultationInvoiceFormData {
 
 type Rgb = [number, number, number];
 
+/** Filet des cadres de la facture : gris clair, quelle que soit la couleur du cabinet. */
+const INVOICE_FRAME: Rgb = [200, 200, 200];
+
 /** Rapport de contraste WCAG entre deux couleurs, de 1 à 21. */
 function contrastRatio(a: Rgb, b: Rgb): number {
   const luminance = (color: Rgb): number => {
@@ -426,8 +429,8 @@ export class PdfBuilderService {
   }
 
   /**
-   * Facture de consultation, à la présentation de WebOsteo : les cotes, en points depuis le haut
-   * d'une page A4, sont celles de ses factures. Le logo est celui du cabinet ; l'identité, les codes
+   * Facture de consultation : contenus placés comme chez WebOsteo (cotes en points depuis le haut
+   * d'une page A4), style propre à OsteoSoft. Le logo est celui du cabinet ; l'identité, les codes
    * et la signature sont ceux du praticien (issuer).
    */
   buildConsultationInvoicePdf(
@@ -542,26 +545,28 @@ export class PdfBuilderService {
 
     // ── Prestation ──
     const columns = [{ x: left, w: 425.2 }, { x: 453.55, w: 42.52 }, { x: 496.07, w: 70.87 }];
-    // Écrire du texte remet la couleur de fond à noir : la couleur est redonnée à chaque case.
-    const drawCell = (x: number, y: number, w: number, h: number, shaded: boolean): void => {
-      pdf.setFillColor(...colors.fill);
-      pdf.rect(x, y, w, h, shaded ? 'FD' : 'S');
-      const text = shaded ? colors.onFill : [0, 0, 0] as Rgb;
-      pdf.setTextColor(...text);
-    };
-    const drawRow = (y: number, h: number, cells: string[][], header: boolean): void => {
-      cells.forEach((lines, index) => {
-        const { x, w } = columns[index];
-        drawCell(x, y, w, h, header);
-        lines.forEach((line, n) => pdf.text(line, x + w / 2, y + cellBaseline + n * lineH, { align: 'center' }));
-      });
-    };
+    const radius = 7;
+    const center = (index: number): number => columns[index].x + columns[index].w / 2;
+    pdf.setLineWidth(0.75);
     let y = 394.02;
-    drawRow(y, rowH, [['Libellé'], ['Qté'], [tvaRate > 0 ? 'Tarif HT' : 'Tarif']], true);
+    const labelLines = wrap(clean(rawData.serviceLabel) || 'Consultation', columns[0].w - 24);
+    const itemH = 26 + (labelLines.length - 1) * lineH;
+    const tableW = right - left;
+    this.fillRoundedBox(pdf, left, y, tableW, rowH, [radius, radius, 0, 0], colors.fill);
+    pdf.setDrawColor(...INVOICE_FRAME);
+    pdf.roundedRect(left, y, tableW, rowH + itemH, radius, radius, 'S');
+    setFont('bold');
+    pdf.setTextColor(...colors.onFill);
+    pdf.text('Libellé', left + 12, y + cellBaseline);
+    pdf.text('Qté', center(1), y + cellBaseline, { align: 'center' });
+    pdf.text(tvaRate > 0 ? 'Tarif HT' : 'Tarif', center(2), y + cellBaseline, { align: 'center' });
     y += rowH;
-    const labelLines = wrap(clean(rawData.serviceLabel) || 'Consultation', columns[0].w - 12);
-    const itemH = rowH + (labelLines.length - 1) * lineH;
-    drawRow(y, itemH, [labelLines, [String(quantity).replace('.', ',')], [money(unitPrice)]], false);
+    setFont('normal');
+    pdf.setTextColor(0, 0, 0);
+    const itemBaseline = y + cellBaseline + (26 - rowH) / 2;
+    writeLines(labelLines, left + 12, itemBaseline);
+    pdf.text(String(quantity).replace('.', ','), center(1), itemBaseline, { align: 'center' });
+    pdf.text(money(unitPrice), center(2), itemBaseline, { align: 'center' });
     y += itemH + 11.34;
 
     // ── Total ; le détail de la TVA n'apparaît que si elle est appliquée ──
@@ -572,12 +577,20 @@ export class PdfBuilderService {
         : []),
       ['Montant Total', totalAmount]
     ];
+    const totalsX = 396.85;
+    const totalsH = totals.length * rowH;
+    this.fillRoundedBox(pdf, totalsX, y, 99.21, totalsH, [radius, 0, 0, radius], colors.fill);
+    pdf.setDrawColor(...INVOICE_FRAME);
+    pdf.roundedRect(totalsX, y, right - totalsX, totalsH, radius, radius, 'S');
     totals.forEach(([label, value], index) => {
       const rowY = y + index * rowH;
-      drawCell(396.85, rowY, 99.21, rowH, true);
-      pdf.text(label, 490.44, rowY + cellBaseline, { align: 'right' });
-      drawCell(columns[2].x, rowY, columns[2].w, rowH, false);
-      pdf.text(money(value), columns[2].x + columns[2].w / 2, rowY + cellBaseline, { align: 'center' });
+      if (index > 0) {
+        pdf.line(totalsX, rowY, right, rowY);
+      }
+      pdf.setTextColor(...colors.onFill);
+      pdf.text(label, 486, rowY + cellBaseline, { align: 'right' });
+      pdf.setTextColor(0, 0, 0);
+      pdf.text(money(value), center(2), rowY + cellBaseline, { align: 'center' });
     });
 
     // ── Lieu, date et signature : place fixe, en bas à droite ──
@@ -638,6 +651,23 @@ export class PdfBuilderService {
     }
 
     return pdf.output('blob');
+  }
+
+  /** Fond plein aux coins arrondis un par un : haut gauche, haut droit, bas droit, bas gauche. */
+  private fillRoundedBox(pdf: jsPDF, x: number, y: number, w: number, h: number, corners: [number, number, number, number], fill: Rgb): void {
+    const [tl, tr, br, bl] = corners;
+    const k = 0.4477; // 1 - 0,5523 : tangente d'un quart de cercle en courbe de Bézier
+    pdf.setFillColor(...fill);
+    pdf.lines([
+      [w - tl - tr, 0],
+      [tr * (1 - k), 0, tr, tr * k, tr, tr],
+      [0, h - tr - br],
+      [0, br * (1 - k), -br * k, br, -br, br],
+      [-(w - br - bl), 0],
+      [-bl * (1 - k), 0, -bl, -bl * k, -bl, -bl],
+      [0, -(h - bl - tl)],
+      [0, -tl * (1 - k), tl * k, -tl, tl, -tl]
+    ], x + tl, y, [1, 1], 'F', true);
   }
 
   /**
