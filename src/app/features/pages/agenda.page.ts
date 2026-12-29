@@ -13,7 +13,7 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
 import { ApiService } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
-import { AgendaSettings, Appointment, DashboardEvent, LocalAgendaCalendar, OfficeOpeningHours, OfficeWeekDay, OfficeOption, Patient, Practitioner, SeriesOccurrence, SeriesRulePayload } from '../../core/api.types';
+import { AgendaSettings, Appointment, DashboardEvent, LocalAgendaCalendar, OfficeOpeningHours, OfficeWeekDay, OfficeOption, Patient, Practitioner, SameNamePatient, SeriesOccurrence, SeriesRulePayload } from '../../core/api.types';
 import { TopbarService } from '../../core/topbar.service';
 import { DatePickerComponent } from '../../shared/date-picker/date-picker.component';
 import { AutofocusDirective } from '../../core/autofocus.directive';
@@ -249,6 +249,8 @@ export class AgendaPage implements OnDestroy {
   readonly createPatientMode = signal<'existing' | 'new'>('existing');
   // Champ fautif du dernier essai de création : le message s'affiche sous ce champ et le focus y revient.
   readonly createErrorField = signal<string | null>(null);
+  /** Fiches portant déjà le nom du nouveau patient : la personne dit si c'est la même. */
+  readonly sameNamePatients = signal<SameNamePatient[]>([]);
 
   readonly createAppointmentForm = this.fb.nonNullable.group({
     patientId: [0],
@@ -388,6 +390,7 @@ export class AgendaPage implements OnDestroy {
 
     this.createAppointmentError.set('');
     this.createErrorField.set(null);
+    this.sameNamePatients.set([]);
     this.createAppointmentSuccess.set('');
     this.createPatientSearch.set('');
     this.createPatientResults.set([]);
@@ -464,6 +467,7 @@ export class AgendaPage implements OnDestroy {
     this.seriesPreview.set(null);
     this.createAppointmentError.set('');
     this.createErrorField.set(null);
+    this.sameNamePatients.set([]);
     this.createAppointmentSuccess.set('');
     this.createPatientSearch.set('');
     this.createPatientResults.set([]);
@@ -534,7 +538,23 @@ export class AgendaPage implements OnDestroy {
     }
   }
 
+  sameNameLabel({ fullName, birthDate, phone }: SameNamePatient): string {
+    const birth = birthDate ? new Date(`${birthDate.slice(0, 10)}T12:00:00`) : null;
+    return [
+      fullName,
+      birth && !Number.isNaN(birth.getTime()) ? `né(e) le ${birth.toLocaleDateString('fr-FR')}` : 'date de naissance non renseignée',
+      phone || 'téléphone non renseigné'
+    ].join(', ');
+  }
+
+  /** C'est la même personne : le rendez-vous est pris sur sa fiche. */
+  useSameNamePatient(patient: SameNamePatient): void {
+    this.selectCreatePatient(patient);
+    void this.createAppointment();
+  }
+
   setCreatePatientMode(mode: 'existing' | 'new'): void {
+    this.sameNamePatients.set([]);
     this.createPatientMode.set(mode);
     this.clearSelectedCreatePatient();
     this.createAppointmentForm.controls.patientFirstName.setValue('');
@@ -662,7 +682,7 @@ export class AgendaPage implements OnDestroy {
     }, 0);
   }
 
-  async createAppointment(): Promise<void> {
+  async createAppointment(createDespiteSameName = false): Promise<void> {
     if (!this.canCreateAppointment()) {
       this.createAppointmentError.set('Votre compte n\'a pas le droit de créer un rendez-vous.');
       return;
@@ -676,6 +696,7 @@ export class AgendaPage implements OnDestroy {
     const isPrivate = Boolean(raw.isPrivate);
     this.createErrorField.set(null);
     this.nextFreeSlot.set(null);
+    this.sameNamePatients.set([]);
 
     // Un message par oubli, dans l'ordre de la fenêtre : on dit quoi compléter, pas « formulaire invalide ».
     if (isPrivate) {
@@ -746,7 +767,8 @@ export class AgendaPage implements OnDestroy {
         reason: raw.reason,
         status: raw.status || 'A confirmer' as const,
         localCalendarId: picked?.slot.calendarId ?? this.createCalendar()?.id ?? null,
-        officeId: activeOfficeId
+        officeId: activeOfficeId,
+        ...(createDespiteSameName && { createDespiteSameName })
       };
       if (raw.repeat) {
         const times = isPrivate ? this.privateSlotRange().map((slot) => slot.time) : [this.selectedSlotTime()];
@@ -788,11 +810,21 @@ export class AgendaPage implements OnDestroy {
         this.isCreatingAppointment.set(false);
         return;
       }
+      if (this.askAboutSameName(error)) return;
       this.createAppointmentError.set('Le rendez-vous n\'a pas pu être enregistré. Vérifiez que l\'horaire est libre, puis réessayez.');
       this.isCreatingAppointment.set(false);
       // Une plage peut avoir été créée en partie : l'agenda affiche ce qui existe réellement.
       if (isPrivate) void this.load();
     }
+  }
+
+  /** Une fiche porte déjà ce nom : rien n'est créé, la fenêtre demande si c'est la même personne. */
+  private askAboutSameName(error: unknown): boolean {
+    if (!(error instanceof HttpErrorResponse) || error.error?.code !== 'SAME_NAME_PATIENT') return false;
+    this.sameNamePatients.set(error.error.patients);
+    this.createAppointmentError.set('Une fiche existe déjà à ce nom. Est-ce la même personne ? Rien n\'est encore créé.');
+    this.isCreatingAppointment.set(false);
+    return true;
   }
 
   /** Premier envoi : aperçu des dates. Deuxième, depuis l'aperçu : création des dates cochées, toutes ou aucune. */
@@ -807,6 +839,7 @@ export class AgendaPage implements OnDestroy {
       const created = await this.api.createAppointmentSeries(payload, preview.filter((row) => row.selected));
       this.finishCreation(created > 1 ? `${created} rendez-vous créés.` : 'Rendez-vous créé avec succès.');
     } catch (error) {
+      if (this.askAboutSameName(error)) return;
       if (error instanceof HttpErrorResponse && error.error?.code === 'SERIES_CHANGED') {
         this.seriesPreview.set(error.error.occurrences);
       }
