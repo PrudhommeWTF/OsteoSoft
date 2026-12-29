@@ -116,6 +116,8 @@ export class WeekCalendar {
   /** Balayage en cours : jour et indices (dans timeSlots) du créneau de départ et du créneau survolé. */
   readonly slotDrag = signal<{ day: string; from: number; to: number } | null>(null);
   readonly appointmentChanged = output<void>();
+  /** Date affichée : la page charge les rendez-vous autour d'elle. */
+  readonly referenceDateChange = output<Date>();
   readonly now = signal(new Date());
 
   readonly viewMode = signal<CalendarViewMode>('day');
@@ -420,6 +422,9 @@ export class WeekCalendar {
     effect(() => {
       this.visibleEventsChange.emit(this.visibleEvents());
     });
+    effect(() => {
+      this.referenceDateChange.emit(this.referenceDate());
+    });
 
     effect((onCleanup) => {
       const frame = this.dayFrame()?.nativeElement;
@@ -545,10 +550,17 @@ export class WeekCalendar {
     return Number.isInteger(consultationId) && consultationId > 0 ? consultationId : null;
   }
 
+  /** Mois voisin, même jour ou dernier jour du mois : du 29 janvier, on passe au 28 février et non au 1er mars. */
+  private shiftMonth(date: Date, months: number): void {
+    const day = date.getDate();
+    date.setMonth(date.getMonth() + months, 1);
+    date.setDate(Math.min(day, new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate()));
+  }
+
   goToPrev(): void {
     const d = new Date(this.referenceDate());
     if (this.viewMode() === 'month') {
-      d.setMonth(d.getMonth() - 1);
+      this.shiftMonth(d, -1);
     } else {
       d.setDate(d.getDate() - (this.viewMode() === 'day' ? 1 : this.viewMode() === 'three-days' ? 3 : 7));
     }
@@ -558,7 +570,7 @@ export class WeekCalendar {
   goToNext(): void {
     const d = new Date(this.referenceDate());
     if (this.viewMode() === 'month') {
-      d.setMonth(d.getMonth() + 1);
+      this.shiftMonth(d, 1);
     } else {
       d.setDate(d.getDate() + (this.viewMode() === 'day' ? 1 : this.viewMode() === 'three-days' ? 3 : 7));
     }

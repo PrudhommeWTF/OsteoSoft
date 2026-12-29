@@ -16,6 +16,7 @@ import { AuthService } from '../../core/auth.service';
 import { DashboardEvent, DashboardPayload, StatisticsAgeSexPoint, StatisticsChartResult, StatisticsMeasure, StatisticsSavedChart } from '../../core/api.types';
 import { TopbarService } from '../../core/topbar.service';
 import { appointmentStatusLabel } from '../../core/appointment-status';
+import { localDay } from '../../core/local-day';
 import { patientInitials } from '../../core/patient-name';
 import { apiErrorMessage } from '../../core/system-update.service';
 import { DEFAULT_HOME_LAYOUT, HOME_WIDGETS, HomeColumn, HomeLayout, HomeWidget, placeWidget, removeWidget } from './home-widgets';
@@ -490,7 +491,8 @@ export class HomePage implements AfterViewInit, OnDestroy {
       const isAdmin = this.authService.role() === 'admin';
 
       const [dashboard, patientCount, billing, profile, teamData] = await Promise.all([
-        this.api.getDashboard(officeId),
+        // À rappeler et nouveaux patients du mois : 31 jours en arrière ; tout ce qui est à venir.
+        this.api.getDashboard(officeId, { from: localDay(new Date(Date.now() - 31 * DAY_MS)) }),
         this.api.getPatientCount(),
         this.api.getBillingMonthlyRevenue(officeId),
         this.api.getMyUserProfile(),

@@ -14038,7 +14038,28 @@ function resolveAppointmentCalendarId(row, calendars) {
   return officeId !== null ? (calendars.byOffice.get(officeId) ?? null) : null;
 }
 
+/**
+ * Période demandée par l'écran (?from=AAAA-MM-JJ&to=AAAA-MM-JJ, bornes comprises), en bornes de
+ * starts_at. Un jour de marge de chaque côté : starts_at est en UTC, l'écran en heure locale.
+ * Sans paramètre : tout l'historique. Date invalide : null.
+ * @param {any} query
+ */
+function readAppointmentPeriod(query) {
+  const bound = (/** @type {unknown} */ value, /** @type {number} */ days, /** @type {string} */ open) => {
+    if (value === undefined) return open;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(value)) || Number.isNaN(Date.parse(String(value)))) return null;
+    const date = new Date(String(value));
+    date.setUTCDate(date.getUTCDate() + days);
+    return date.toISOString().slice(0, 10);
+  };
+  const from = bound(query.from, -1, '');
+  const to = bound(query.to, 2, '9999');
+  return from === null || to === null ? null : { from, to };
+}
+
 app.get('/api/appointments', authMiddleware, requirePermission('read-agenda'), (req, res) => {
+  const period = readAppointmentPeriod(req.query);
+  if (!period) return res.status(400).json({ message: 'Période invalide' });
   const requestedOfficeId = Number(req.query.officeId);
   const officeIdFilter = Number.isInteger(requestedOfficeId) && requestedOfficeId > 0 ? requestedOfficeId : null;
   if (!isOfficeAccessible(req.userAccess, officeIdFilter)) {
@@ -14049,6 +14070,8 @@ app.get('/api/appointments', authMiddleware, requirePermission('read-agenda'), (
   const userOffices = getUserOfficeOptions(req.user.sub);
   const firstCalendarByOffice = firstCalendarIdByOffice();
 
+  // Les 30 derniers jours et aujourd'hui servent aux chiffres, même hors de la période demandée.
+  const statsDay = (/** @type {number} */ days) => new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
   const rows = db
     .prepare(
       // Même règle que le tableau de bord : « À confirmer » devient « Terminé » dès qu'une consultation existe.
@@ -14060,16 +14083,18 @@ app.get('/api/appointments', authMiddleware, requirePermission('read-agenda'), (
               p.cipher_full_name
        FROM appointments a
        LEFT JOIN patients p ON p.id = a.patient_id
-       WHERE a.is_private = 1 OR (p.id IS NOT NULL AND p.is_deleted = 0)
+       WHERE (a.is_private = 1 OR (p.id IS NOT NULL AND p.is_deleted = 0))
+         AND ((a.starts_at >= ? AND a.starts_at < ?) OR (a.starts_at >= ? AND a.starts_at < ?))
        ORDER BY a.starts_at ASC`
     )
-    .all();
+    .all(period.from, period.to, statsDay(-32), statsDay(2));
 
   const currentUser = db.prepare('SELECT id, color_hex FROM users WHERE id = ?').get(req.user.sub);
   const practitionerColor = normalizeColorHex(currentUser?.color_hex, '#4d92d1');
 
   const appointments = rows
     .filter((row) => {
+      if (row.starts_at < period.from || row.starts_at >= period.to) return false;
       const effectiveCalendarId = resolveAppointmentCalendarId(row, firstCalendarByOffice);
       if (effectiveCalendarId == null) {
         return false;
@@ -15170,6 +15195,8 @@ app.post('/api/appointments/series', authMiddleware, requirePermission('create-a
 
 
 app.get('/api/dashboard', authMiddleware, requirePermission('read-dashboard'), (req, res) => {
+  const period = readAppointmentPeriod(req.query);
+  if (!period) return res.status(400).json({ message: 'Période invalide' });
   const requestedOfficeId = Number(req.query.officeId);
   const officeIdFilter = Number.isInteger(requestedOfficeId) && requestedOfficeId > 0 ? requestedOfficeId : null;
   // Cloisonnement : seulement les cabinets de la personne, et rien du tout sans cabinet.
@@ -15216,7 +15243,12 @@ app.get('/api/dashboard', authMiddleware, requirePermission('read-dashboard'), (
               a.is_private, a.private_label_cipher, a.practitioner, a.series_id, ${attendanceDetailSql('a')} AS attendance_detail,
               a.patient_id,
               p.cipher_full_name, p.cipher_phone, p.cipher_medical_notes, p.sex,
-              c.id AS consultation_id, c.title AS consultation_title, c.practitioner AS consultation_practitioner
+              c.id AS consultation_id, c.title AS consultation_title, c.practitioner AS consultation_practitioner,
+              NOT EXISTS (
+                SELECT 1 FROM appointments f
+                WHERE f.patient_id = a.patient_id AND f.is_private = 0
+                  AND (f.starts_at < a.starts_at OR (f.starts_at = a.starts_at AND f.id < a.id))
+              ) AS is_first
        FROM appointments a
        LEFT JOIN patients p ON p.id = a.patient_id
        LEFT JOIN consultations c ON c.id = COALESCE(
@@ -15229,10 +15261,11 @@ app.get('/api/dashboard', authMiddleware, requirePermission('read-dashboard'), (
            LIMIT 1
          )
        )
-       WHERE a.is_private = 1 OR (p.id IS NOT NULL AND p.is_deleted = 0)
+       WHERE (a.is_private = 1 OR (p.id IS NOT NULL AND p.is_deleted = 0))
+         AND a.starts_at >= ? AND a.starts_at < ?
        ORDER BY a.starts_at ASC, a.id ASC`
     )
-    .all();
+    .all(period.from, period.to);
 
   const currentUser = db.prepare('SELECT id, color_hex FROM users WHERE id = ?').get(req.user.sub);
   const practitionerColor = normalizeColorHex(currentUser?.color_hex, '#4d92d1');
@@ -15245,21 +15278,6 @@ app.get('/api/dashboard', authMiddleware, requirePermission('read-dashboard'), (
     }
     return accessibleCalendarIds.has(effectiveCalendarId);
   });
-
-  const firstAppointmentIdByPatient = new Map();
-  for (const row of appointmentRows) {
-    const isPrivate = Number(row.is_private) === 1;
-    if (isPrivate) {
-      continue;
-    }
-
-    const patientId = Number(row.patient_id);
-    if (!Number.isInteger(patientId) || patientId <= 0 || firstAppointmentIdByPatient.has(patientId)) {
-      continue;
-    }
-
-    firstAppointmentIdByPatient.set(patientId, Number(row.id));
-  }
 
   const events = filteredAppointmentRows
     .map((row) => {
@@ -15280,7 +15298,7 @@ app.get('/api/dashboard', authMiddleware, requirePermission('read-dashboard'), (
       const isNewPatient = !isPrivate
         && Number.isInteger(patientId)
         && patientId > 0
-        && Number(firstAppointmentIdByPatient.get(patientId)) === Number(row.id);
+        && Number(row.is_first) === 1;
 
       return {
         id: Number(row.id),
