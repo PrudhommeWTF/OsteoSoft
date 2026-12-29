@@ -12,7 +12,7 @@
 
 import crypto from 'node:crypto';
 import argon2 from 'argon2';
-import { parseOfficeConsultationProfiles, normalizeOfficeConsultationProfiles, UNDECIPHERED_NAME, DELETED_PATIENTS_HOLDER_NAME, splitPatientName, normalizeAntecedentDate, antecedentSortKeyOrZero } from './patients.mjs';
+import { parseOfficeConsultationProfiles, normalizeOfficeConsultationProfiles, UNDECIPHERED_NAME, DELETED_PATIENTS_HOLDER_NAME, splitPatientName, antecedentSortKeyOrZero } from './patients.mjs';
 
 /** @typedef {any} Db */
 
@@ -38,6 +38,26 @@ export function parseWeoDate(raw) {
     return `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}`;
   }
   return null;
+}
+
+/**
+ * Date d'un antécédent WebOsteo au format d'OsteoSoft, même partielle : AAAAMMJJ, AAAAMM ou AAAA,
+ * avec ou sans séparateur, un mois ou un jour à 00 valant « inconnu ».
+ * @param {any} raw
+ * @returns {{ precision: 'date'|'month'|'year', display: string, unread: string }} unread : texte non vide qu'on n'a pas su lire
+ */
+export function parseWeoAntecedentDate(raw) {
+  const s = str(raw);
+  const none = { precision: /** @type {const} */ ('date'), display: '', unread: '' };
+  if (!s || /^[0\s:/.T-]+$/.test(s)) return none;
+  const french = /^(?:(\d{1,2})[/.-])?(\d{1,2})[/.-](\d{4})$/.exec(s);
+  const iso = /^(\d{4})(?:[/.-]?(\d{2})(?:[/.-]?(\d{2})(?:[T ]?\d{2}:?\d{2}.*)?)?)?$/.exec(s);
+  const [year, month, day] = (french ? [french[3], french[2], french[1]] : iso ? iso.slice(1, 4) : []).map((v) => Number(v ?? 0));
+  if (!year || year < 1800 || year > 2999 || month > 12 || day > 31) return { ...none, unread: s };
+  const pad = (/** @type {number} */ n) => String(n).padStart(2, '0');
+  if (!month) return { ...none, precision: 'year', display: String(year) };
+  if (!day) return { ...none, precision: 'month', display: `${pad(month)}/${year}` };
+  return { ...none, display: `${pad(day)}/${pad(month)}/${year}` };
 }
 
 export const WEO_DEFAULT_TIME_ZONE = 'Europe/Paris';
@@ -995,22 +1015,33 @@ export function createWebOsteoImport(db, {
         if (!antecedent) continue;
 
         const category = str(antecedent.nom) || str(antecedent.type) || 'Antecedent';
-        const description = str(ap.comment) || str(antecedent.nom) || '';
+        const { precision, display: dateDisplay, unread } = parseWeoAntecedentDate(ap.date_debut ?? ap.date);
+        // Une date illisible est gardée dans la description plutôt que perdue.
+        const description = [str(ap.comment) || str(antecedent.nom), unread && `(date WebOsteo : ${unread})`].filter(Boolean).join(' ');
         const important = Number(ap.important) === 1 ? 1 : 0;
         // Date au format d'OsteoSoft (JJ/MM/AAAA) et tri par date, comme un antécédent saisi à l'écran :
         // l'écran peut ensuite modifier la liste sans l'écarter.
-        const dateDisplay = normalizeAntecedentDate(parseWeoDate(str(ap.date_debut ?? ap.date ?? '')));
         // Sans date (le cas de WebOsteo) : l'ordre des types d'antécédents de WebOsteo.
-        const sortKey = dateDisplay ? antecedentSortKeyOrZero('date', dateDisplay) : Number(antecedent.ordre) || 99;
+        const sortKey = dateDisplay ? antecedentSortKeyOrZero(precision, dateDisplay) : Number(antecedent.ordre) || 99;
 
         if (completing) {
           if (!knownAntecedents.has(patientId)) {
-            knownAntecedents.set(patientId, new Set(db.prepare('SELECT date_display, category, description FROM patient_antecedents WHERE patient_id = ?').all(patientId)
-              .map((/** @type {any} */ r) => [r.date_display, r.category, r.description].map((v) => decryptSensitiveField(v)).join('|'))));
+            knownAntecedents.set(patientId, new Map(db.prepare('SELECT id, date_display, category, description FROM patient_antecedents WHERE patient_id = ?').all(patientId)
+              .map((/** @type {any} */ r) => [[r.date_display, r.category, r.description].map((v) => decryptSensitiveField(v)).join('|'), r.id])));
           }
           const key = [dateDisplay, category, description].join('|');
-          if (knownAntecedents.get(patientId).has(key)) continue;
-          knownAntecedents.get(patientId).add(key);
+          const known = knownAntecedents.get(patientId);
+          if (known.has(key)) continue;
+          // Repris sans sa date partielle par une version précédente : la date est complétée, sans doublon.
+          const undatedKey = ['', category, str(ap.comment) || str(antecedent.nom)].join('|');
+          const undatedId = dateDisplay || unread ? known.get(undatedKey) : undefined;
+          known.set(key, undatedId ?? 0);
+          if (undatedId) {
+            known.delete(undatedKey);
+            db.prepare('UPDATE patient_antecedents SET date_precision = ?, date_display = ?, description = ?, sort_key = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
+              .run(precision, encryptSensitiveField(dateDisplay), encryptSensitiveField(description), sortKey, undatedId);
+            continue;
+          }
         }
 
         storeAntecedentTypes([category]);
@@ -1020,7 +1051,7 @@ export function createWebOsteoImport(db, {
            VALUES (?, ?, ?, ?, ?, ?, ?)`
         ).run(
           patientId,
-          'date',
+          precision,
           encryptSensitiveField(dateDisplay),
           encryptSensitiveField(category),
           encryptSensitiveField(description),
