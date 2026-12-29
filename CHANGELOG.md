@@ -2,6 +2,17 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [0.4.1-rc.57](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.56...v0.4.1-rc.57) (2026-12-29)
+
+
+### Corrections de bugs
+
+* annuler une facture garde dans le journal d'audit le règlement retiré : montant, mode, numéro de chèque et date ([#14](https://github.com/PrudhommeWTF/OsteoSoft/issues/14)) ([1665edf](https://github.com/PrudhommeWTF/OsteoSoft/commit/1665edf7481ced775e61d37ef5c25a1b6bbba079))
+* la séance d'une facture annulée revient dans les paiements en attente de l'accueil et dans la recherche des impayés
+* le titre des séances n'est plus écrit dans le journal d'audit ; il est aussi retiré des anciennes lignes et reste dans les dossiers
+* le dossier d'un patient mineur est conservé jusqu'à ses 28 ans, même si la date de naissance est saisie après la création de la fiche
+* au premier démarrage, deux mises à jour des données s'appliquent aux anciennes lignes du journal et aux fiches de mineurs ; elles s'appliquent aussi après la restauration d'une ancienne sauvegarde
+
 ### [0.4.1-rc.56](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.55...v0.4.1-rc.56) (2026-12-29)
 
 
