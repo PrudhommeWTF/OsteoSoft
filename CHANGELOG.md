@@ -25,6 +25,10 @@ All notable changes to this project will be documented in this file. See [standa
 * un patient noté absent puis reçu le même jour n'est plus compté absent, y compris pour les absences déjà enregistrées ([#7](https://github.com/PrudhommeWTF/OsteoSoft/issues/7)) ([4fb8eb4](https://github.com/PrudhommeWTF/OsteoSoft/commit/4fb8eb4171f5703fc57e21ae01f77ab4eb3b70e7))
 * le praticien d'une séance facturée ne peut plus être changé ; pour le corriger, annulez d'abord la facture ([#8](https://github.com/PrudhommeWTF/OsteoSoft/issues/8)) ([68f1cb1](https://github.com/PrudhommeWTF/OsteoSoft/commit/68f1cb145893211325fa2f792f5b90cda55ff6f5))
 * une séance dont la facture est annulée peut être facturée à nouveau
+* les droits réglés sur un profil d'accès fourni sont conservés après un redémarrage ([#9](https://github.com/PrudhommeWTF/OsteoSoft/issues/9)) ([3b92fbd](https://github.com/PrudhommeWTF/OsteoSoft/commit/3b92fbd9041823ea71bd18784717a53c7c1856a9))
+* en comptabilité, seul le responsable du cabinet agit pour un autre praticien ou lui attribue une opération
+* le livre des recettes montre à chacun ses propres recettes ; le responsable du cabinet garde la vue complète
+* changer le serveur, le port, le chiffrement ou l'identifiant de la boîte d'envoi redemande son mot de passe
 
 ### [0.4.1-rc.54](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.53...v0.4.1-rc.54) (2026-12-29)
 
