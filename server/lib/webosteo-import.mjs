@@ -428,6 +428,24 @@ export function createWebOsteoImport(db, {
            OR id IN (SELECT user_id FROM office_user_delegations WHERE office_id = ?))`
     );
     const findOfficeUser = (/** @type {string} */ login) => (login ? officeUserByLogin.get(login, officeId, officeId) : null) ?? null;
+    // Bénéficiaire d'une rétrocession : WebOsteo écrit un identifiant de connexion, ou un nom. Mêmes règles que
+    // la saisie dans OsteoSoft : un compte du cabinet cible. Deux homonymes : personne, plutôt qu'au hasard.
+    const officeUserNames = db.prepare(
+      `SELECT id, first_name, last_name FROM users
+       WHERE id IN (SELECT user_id FROM user_offices WHERE office_id = ?)
+          OR id IN (SELECT user_id FROM office_user_delegations WHERE office_id = ?)`
+    );
+    const nameKey = (/** @type {any} */ value) => str(value).normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/g, ' ').trim();
+    /** @returns {number | null} */
+    const findRetroRecipient = (/** @type {any} */ value) => {
+      const key = nameKey(value);
+      if (!key) return null;
+      const byLogin = findOfficeUser(str(value));
+      if (byLogin) return Number(byLogin.id);
+      const named = officeUserNames.all(officeId, officeId).filter((/** @type {any} */ u) =>
+        [`${u.first_name} ${u.last_name}`, `${u.last_name} ${u.first_name}`].some((name) => nameKey(name) === key));
+      return named.length === 1 ? Number(named[0].id) : null;
+    };
     // Signature : image du dossier signature/ de l'archive, rangée comme OsteoSoft le fait (data URL).
     const signatureDataUrl = (/** @type {any} */ wu) => {
       const file = weoDocumentFiles?.get(`signature/${str(wu.signature_url).split('/').pop()}`);
@@ -580,6 +598,31 @@ export function createWebOsteoImport(db, {
         importedUsers += 1;
       } catch (err) {
         errors.push({ entity: 'utilisateur', message: `Login ${str(wu.login)}: ${err instanceof Error ? err.message : 'Erreur'}` });
+      }
+    }
+
+    // Bénéficiaire habituel, une fois tous les comptes créés (il peut suivre le praticien dans la liste). Le nom
+    // de sa colonne n'est pas documenté : toute colonne « retro… » qui désigne un compte du cabinet convient.
+    // Un bénéficiaire déjà choisi dans OsteoSoft, ou un taux remis à zéro, est conservé.
+    const retroWithoutRecipient = db.prepare(
+      `SELECT id FROM users WHERE id = ? AND retrocession_percent > 0 AND retrocession_user_id IS NULL AND retrocession_recipient = ''`
+    );
+    const setRetroRecipient = db.prepare(
+      `UPDATE users SET retrocession_user_id = @recipientId,
+         retrocession_recipient = COALESCE((SELECT trim(r.first_name || ' ' || r.last_name) FROM users r WHERE r.id = @recipientId), '')
+       WHERE id = @userId`
+    );
+    for (const wu of weoUsers) {
+      const owner = num(wu.retro_defaut) > 0 ? findOfficeUser(str(wu.login)) : null;
+      if (!owner || !retroWithoutRecipient.get(owner.id)) continue;
+      const recipientId = Object.keys(wu)
+        .filter((column) => /^retro/i.test(column) && column !== 'retro_defaut')
+        .map((column) => findRetroRecipient(wu[column]))
+        .find((id) => id != null && id !== Number(owner.id));
+      if (recipientId != null) {
+        setRetroRecipient.run({ recipientId, userId: owner.id });
+      } else {
+        errors.push({ entity: 'utilisateur', message: `Login ${str(wu.login)}: bénéficiaire de la rétrocession introuvable, à choisir sur sa fiche.` });
       }
     }
 
@@ -1285,8 +1328,13 @@ export function createWebOsteoImport(db, {
       }
     }
     const insertOperationMeta = db.prepare(
-      `INSERT OR REPLACE INTO accounting_operation_meta (source_type, source_id, retrocession_percent, retrocession_recipient)
-       VALUES ('invoice', ?, ?, ?)`
+      `INSERT OR REPLACE INTO accounting_operation_meta (source_type, source_id, retrocession_percent, retrocession_recipient, retrocession_user_id)
+       VALUES ('invoice', ?, ?, ?, ?)`
+    );
+    // Facture reprise par une version qui n'écrivait que le nom : reliée au compte, sauf choix fait depuis.
+    const linkOperationRecipient = db.prepare(
+      `UPDATE accounting_operation_meta SET retrocession_user_id = ?
+       WHERE source_type = 'invoice' AND source_id = ? AND retrocession_user_id IS NULL AND retrocession_recipient = ?`
     );
 
     for (const wf of weoFactures) {
@@ -1337,6 +1385,14 @@ export function createWebOsteoImport(db, {
         }
         let invoiceId = existingInvoice?.id ?? 0;
         if (existingInvoice) orphan?.invoices.push(Number(existingInvoice.id));
+        // Rétrocession : même emplacement que la comptabilité d'OsteoSoft (taux et bénéficiaire par opération).
+        const retroRecipient = str(wf.retro_destinataire);
+        const retroNamed = /** @type {any} */ (retroRecipient ? userDisplayName.get(retroRecipient) : null);
+        const retroRecipientName = (str(retroNamed?.name) || retroRecipient).slice(0, 120);
+        const retroRecipientId = num(wf.retro_taux) > 0 ? findRetroRecipient(retroRecipient) : null;
+        if (existingInvoice && retroRecipientId != null) {
+          linkOperationRecipient.run(retroRecipientId, existingInvoice.id, retroRecipientName);
+        }
         if (!existingInvoice) {
           // Le numéro est unique dans OsteoSoft : un doublon WebOsteo garde son numéro, suffixé (-2, -3…).
           let invoiceNumber = baseInvoiceNumber;
@@ -1369,11 +1425,8 @@ export function createWebOsteoImport(db, {
             id: invoiceId, number: invoiceNumber, base: str(wf.commentaire), notes: [str(wf.commentaire), str(wf.commentaire_interne)].filter(Boolean), isNew: true
           });
 
-          // Rétrocession : même emplacement que la comptabilité d'OsteoSoft (taux et bénéficiaire par opération).
           if (num(wf.retro_taux) > 0) {
-            const recipient = str(wf.retro_destinataire);
-            const named = /** @type {any} */ (recipient ? userDisplayName.get(recipient) : null);
-            insertOperationMeta.run(invoiceId, num(wf.retro_taux), (str(named?.name) || recipient).slice(0, 120));
+            insertOperationMeta.run(invoiceId, num(wf.retro_taux), retroRecipientName, retroRecipientId);
           }
 
           // Invoice lines
