@@ -845,7 +845,7 @@ export class SettingsPage implements OnDestroy {
     });
   });
 
-  private readonly superAdminId = 'super-admin';
+  readonly superAdminId = 'super-admin';
   private rightsPersistTimer: ReturnType<typeof setTimeout> | null = null;
   private rgpdSearchDebounceId: ReturnType<typeof setTimeout> | null = null;
   private rgpdSearchRequestId = 0;
@@ -2766,11 +2766,12 @@ export class SettingsPage implements OnDestroy {
       () => this.passwordLinksAvailable.set(false)
     );
     this.selectedUserId.set(null);
-    this.selectedUserProfileId.set(this.superAdminId);
+    this.selectedUserProfileId.set('');
     this.isCreatingUserMode.set(true);
     this.userForm.reset({
       isActive: true,
-      profileId: this.superAdminId,
+      // À choisir : jamais tous les droits par défaut.
+      profileId: '',
       role: 'practitioner',
       officeId: 0,
       username: '',
@@ -2808,12 +2809,8 @@ export class SettingsPage implements OnDestroy {
     this.selectedUserOfficeIds.set([]);
   }
 
-  onUserCabinetSelectionChange(event: Event): void {
-    const options = Array.from((event.target as HTMLSelectElement).selectedOptions);
-    const selectedIds = [...new Set(options
-      .map((option) => Number(option.value))
-      .filter((id) => Number.isInteger(id) && id > 0))];
-    this.selectedUserOfficeIds.set(selectedIds);
+  toggleUserOffice(officeId: number, checked: boolean): void {
+    this.selectedUserOfficeIds.update((ids) => checked ? [...new Set([...ids, officeId])] : ids.filter((id) => id !== officeId));
   }
 
   openCreateUserModal(): void {
@@ -3994,7 +3991,7 @@ export class SettingsPage implements OnDestroy {
   async saveUserAccount(): Promise<void> {
     if (this.userForm.invalid) {
       this.userForm.markAllAsTouched();
-      this.userProfileLinkError.set('Un champ est vide ou incorrect. Vérifiez l\'identifiant de connexion, l\'adresse email et le nombre d\'années des statistiques.');
+      this.userProfileLinkError.set('Un champ est vide ou incorrect. Vérifiez le profil d\'accès, l\'identifiant de connexion, l\'adresse email et le nombre d\'années des statistiques.');
       // On ouvre l'onglet qui contient le premier champ en erreur avant d'y placer le curseur.
       const invalidUserTab = this.userModalTabs.find((tab) =>
         this.getUserModalTabFields(tab.id).some((field) => this.userForm.get(field)?.invalid)
@@ -4019,7 +4016,8 @@ export class SettingsPage implements OnDestroy {
     this.userProfileLinkSuccess.set('');
 
     if (!payload.profileId) {
-      this.userProfileLinkError.set('Veuillez sélectionner un profil.');
+      this.selectUserModalTab('application-rights');
+      this.userProfileLinkError.set('Choisissez un profil d\'accès pour ce compte.');
       return;
     }
 
@@ -4109,8 +4107,9 @@ export class SettingsPage implements OnDestroy {
         this.userProfileLinkSuccess.set('Compte utilisateur mis à jour.');
         this.closeUserModal(true);
       }
-    } catch {
-      this.userProfileLinkError.set('Le compte n\'a pas pu être enregistré. Vérifiez votre connexion puis réessayez.');
+    } catch (error) {
+      if (error instanceof HttpErrorResponse && error.error?.code === 'OFFICE_REQUIRED') this.selectUserModalTab('application-rights');
+      this.userProfileLinkError.set(apiErrorMessage(error, 'Le compte n\'a pas pu être enregistré. Vérifiez votre connexion puis réessayez.'));
     } finally {
       this.isCreatingUserAccount.set(false);
       this.isSavingUserAccount.set(false);

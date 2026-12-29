@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import Database from 'better-sqlite3';
 import { buildAccessRightsForPermissions, mergeAccessRights, normalizeAccessRights } from '../lib/access.mjs';
-import { startTestServer, createClient, setupCleanInstance, createOffice, createUser, openTestDb } from './helpers/harness.mjs';
+import { startTestServer, createClient, setupCleanInstance, createOffice, createUser, openTestDb, detachUser } from './helpers/harness.mjs';
 
 const TITULAIRE = [
   'read-office-settings', 'update-office-settings', 'manage-data-rgpd', 'cancel-invoice', 'read-billing-kpis',
@@ -232,6 +232,8 @@ test('installation à un seul cabinet : les droits sont exactement ceux d\'avant
       for (const c of cases) {
         const userId = await createUser(admin, { username: c.username, password: PASSWORD_X, profileId: c.profileId, officeIds: c.officeIds });
         if (c.delegation) await delegate(admin, officeId, userId, c.delegation);
+        // Compte d'une ancienne installation : l'application n'en crée plus sans cabinet.
+        else if (c.officeIds.length === 0) detachUser(server.dbPath, userId);
         // Ancienne règle : les délégations fusionnées si la personne en a, sinon son profil de base.
         const expected = mergeAccessRights([profileRights(c.delegation ?? c.profileId)]);
         const me = (await (await login(server.baseUrl, c.username, PASSWORD_X)).get('/api/auth/me')).body.user;

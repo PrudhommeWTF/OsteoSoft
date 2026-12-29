@@ -2326,6 +2326,20 @@ function syncUserOffices(userId, officeIds) {
   replace();
 }
 
+/**
+ * Cabinets d'un compte créé ou modifié. Seul un administrateur de l'instance, qui agit partout, peut n'en
+ * avoir aucun ; avec un seul cabinet, le compte y est rattaché d'office.
+ * @param {number[]} officeIds cabinets demandés @param {string} profileId @param {string} role @param {number | null} userId
+ * @returns {number[] | null} null : un cabinet doit être choisi
+ */
+function requireAccountOffices(officeIds, profileId, role, userId) {
+  if (officeIds.length > 0 || profileId === SUPER_ADMIN_PROFILE_ID || role === 'admin') return officeIds;
+  if (userId !== null && db.prepare('SELECT 1 FROM office_user_delegations WHERE user_id = ?').get(userId)) return officeIds;
+  const offices = db.prepare('SELECT id FROM offices LIMIT 2').all();
+  return offices.length === 1 ? [Number(offices[0].id)] : null;
+}
+const OFFICE_REQUIRED_MESSAGE = 'Choisissez au moins un cabinet pour ce compte.';
+
 function getUserOfficeIds(userId) {
   const directRows = db
     .prepare('SELECT office_id FROM user_offices WHERE user_id = ?')
@@ -5085,7 +5099,9 @@ const createPatientSchema = z.object({
       contentBase64: z.string().min(1).max(20_000_000)
     })
   ).optional().default([]),
-  consultationLinkStrategy: z.enum(['attach-existing', 'create-new']).optional()
+  consultationLinkStrategy: z.enum(['attach-existing', 'create-new']).optional(),
+  // Cabinet de la fiche ; à défaut, celui de la consultation, sinon le premier de la personne.
+  officeId: z.number().int().positive().nullish()
 });
 
 const updateConsultationSchema = z.object({
@@ -10167,12 +10183,15 @@ app.post('/api/users', authMiddleware, adminOnlyMiddleware, async (req, res) => 
   // Invitation : mot de passe aléatoire jamais montré, remplacé par celui que la personne choisit.
   const password = invite ? generateTemporaryPassword() : payload.password.trim();
   const profileId = payload.profileId.trim();
-  const officeIds = normalizeOfficeIds(payload.officeIds, payload.officeId);
-  const officeId = officeIds.length > 0 ? officeIds[0] : null;
 
   if (!username || !password || !profileId) {
     return res.status(400).json({ message: 'Champs requis manquants' });
   }
+  const officeIds = requireAccountOffices(normalizeOfficeIds(payload.officeIds, payload.officeId), profileId, (payload.role ?? '').trim(), null);
+  if (!officeIds) {
+    return res.status(400).json({ message: OFFICE_REQUIRED_MESSAGE, code: 'OFFICE_REQUIRED' });
+  }
+  const officeId = officeIds.length > 0 ? officeIds[0] : null;
   if (!isStrongPassword(password)) {
     return res.status(400).json({ message: WEAK_PASSWORD_MESSAGE });
   }
@@ -10347,7 +10366,10 @@ app.put('/api/users/:id', authMiddleware, adminOnlyMiddleware, async (req, res) 
     return res.status(404).json({ message: 'Profil introuvable' });
   }
 
-  const officeIds = normalizeOfficeIds(payload.officeIds, payload.officeId);
+  const officeIds = requireAccountOffices(normalizeOfficeIds(payload.officeIds, payload.officeId), profileId, (payload.role ?? targetUser.role).trim(), userId);
+  if (!officeIds) {
+    return res.status(400).json({ message: OFFICE_REQUIRED_MESSAGE, code: 'OFFICE_REQUIRED' });
+  }
   const officeId = officeIds.length > 0 ? officeIds[0] : null;
   for (const selectedOfficeId of officeIds) {
     const office = db.prepare('SELECT id FROM offices WHERE id = ?').get(selectedOfficeId);
@@ -12352,8 +12374,14 @@ app.post('/api/patients', authSessionOrToken, requirePermission('create-patient-
   // La consultation saisie avec la fiche peut nommer son cabinet : jamais un cabinet d'une autre personne.
   let noteOfficeId = null;
   try { noteOfficeId = Number(JSON.parse(String(payload.consultationNote ?? '')).officeId) || null; } catch { noteOfficeId = null; }
-  if (!isOfficeAccessible(req.userAccess, noteOfficeId)) {
+  const requestedOfficeId = payload.officeId ?? null;
+  if (!isOfficeAccessible(req.userAccess, noteOfficeId) || !isOfficeAccessible(req.userAccess, requestedOfficeId)) {
     return res.status(403).json({ message: 'Accès refusé - cabinet non autorisé' });
+  }
+  // Une fiche sans cabinet n'appartiendrait à personne : aucune n'est créée ainsi.
+  const homeOfficeId = requestedOfficeId ?? noteOfficeId ?? req.userAccess?.officeIds?.[0] ?? null;
+  if (homeOfficeId === null || !db.prepare('SELECT 1 FROM offices WHERE id = ?').get(homeOfficeId)) {
+    return res.status(403).json({ message: 'Votre compte n\'est rattaché à aucun cabinet : demandez à l\'administrateur de l\'y rattacher.', code: 'OFFICE_REQUIRED' });
   }
 
   let preValidatedDocuments = [];
@@ -12394,9 +12422,8 @@ app.post('/api/patients', authSessionOrToken, requirePermission('create-patient-
 
   // Assign a home office so the patient is scoped by cabinet from creation
   // (cross-cabinet isolation). Prefer the office of the consultation being
-  // created, else the creator's primary accessible office. NULL only if unknown.
-  const creatorOfficeId = Number.isInteger(req.userAccess?.officeIds?.[0]) ? req.userAccess.officeIds[0] : null;
-  const patientOfficeId = consultationScheduling?.consultationOfficeId ?? creatorOfficeId;
+  // created, else the requested office, else the creator's primary one. Never NULL.
+  const patientOfficeId = consultationScheduling?.consultationOfficeId ?? homeOfficeId;
   const { patientId, fullName, primaryDoctor } = insertPatientFile(payload, patientOfficeId, req.user.sub);
   const antecedentCategories = extractAntecedentCategories(payload.medicalHistory);
 

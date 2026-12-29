@@ -344,3 +344,11 @@ export function decryptField(dataKeyBase64, cipherB64) {
   decipher.setAuthTag(tag);
   return decipher.update(data, undefined, 'utf8') + decipher.final('utf8');
 }
+
+/** Retire tous les cabinets d'un compte, directement en base : l'application ne le permet plus. */
+export function detachUser(dbPath, userId) {
+  const db = new Database(dbPath);
+  db.prepare('DELETE FROM user_offices WHERE user_id = ?').run(userId);
+  db.prepare('UPDATE users SET office_id = NULL WHERE id = ?').run(userId);
+  db.close();
+}

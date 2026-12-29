@@ -4,14 +4,14 @@
 // compte sans cabinet ne doit rien voir.
 
 import { buildAccessRightsForPermissions } from '../../lib/access.mjs';
-import { createClient, setupCleanInstance, createOffice, createUser } from './harness.mjs';
+import { detachUser, createClient, setupCleanInstance, createOffice, createUser } from './harness.mjs';
 
 export const PASSWORD_A = 'Cabinet-A!2026x';
 export const PASSWORD_B = 'Cabinet-B!2026x';
 export const PASSWORD_ORPHAN = 'Sans-cabinet!2026';
 
 /**
- * @param {{ baseUrl: string }} server
+ * @param {{ baseUrl: string, dbPath: string }} server
  * @param {string[]} permissions droits du profil « Responsable de cabinet »
  */
 export async function twoOffices(server, permissions) {
@@ -26,7 +26,9 @@ export async function twoOffices(server, permissions) {
 
   const userA = await createUser(admin, { username: 'resp-a', password: PASSWORD_A, profileId, officeIds: [officeA] });
   const userB = await createUser(admin, { username: 'resp-b', password: PASSWORD_B, profileId, officeIds: [officeB] });
-  const orphanId = await createUser(admin, { username: 'sans-cabinet', password: PASSWORD_ORPHAN, profileId, officeIds: [] });
+  // Un compte sans cabinet ne se crée plus : on détache celui-ci, comme dans une ancienne installation.
+  const orphanId = await createUser(admin, { username: 'sans-cabinet', password: PASSWORD_ORPHAN, profileId, officeIds: [officeA] });
+  detachUser(server.dbPath, orphanId);
 
   const login = async (username, password) => {
     const client = createClient(server.baseUrl);
