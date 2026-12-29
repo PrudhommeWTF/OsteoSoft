@@ -4694,6 +4694,21 @@ function updatedPractitionerUserId(consultation, practitionerText) {
   return resolveUserIdFromPractitionerText(practitionerText) ?? (sameName ? consultation.user_id : null);
 }
 
+/**
+ * Refus à renvoyer si le changement de praticien touche une séance facturée : la facture est établie à
+ * son nom, avec ses codes et sa signature. Une facture annulée ne bloque pas, et une séance sans
+ * praticien (reprise de WebOsteo) peut être complétée.
+ */
+function invoicedPractitionerRefusal(consultation, practitionerText) {
+  const current = String(consultation.practitioner ?? '').trim();
+  if (!current || normalizePersonNameKey(current) === normalizePersonNameKey(practitionerText)) return null;
+  const invoice = db.prepare("SELECT invoice_number FROM invoices WHERE consultation_id = ? AND status <> 'annulee' ORDER BY id DESC LIMIT 1").get(consultation.id);
+  return invoice ? {
+    message: `Cette séance est facturée au nom de ${current} (facture n° ${invoice.invoice_number}) : son praticien ne peut plus être changé. Pour le corriger, annulez d'abord la facture dans l'onglet Paiement de la séance.`,
+    code: 'PRACTITIONER_INVOICED'
+  } : null;
+}
+
 function formatRelatedPeople(names) {
   return parseRelatedPeople(names.join(', ')).join(', ');
 }
@@ -13086,7 +13101,7 @@ app.get('/api/patients/:id/consultations', authMiddleware, requirePermission('re
                 (
                   SELECT i.id
                   FROM invoices i
-                  WHERE i.consultation_id = c.id
+                  WHERE i.consultation_id = c.id AND i.status <> 'annulee'
                   ORDER BY i.id DESC
                   LIMIT 1
                 ) AS billing_invoice_id
@@ -13212,6 +13227,8 @@ app.patch('/api/consultations/:id', authMiddleware, requirePermission('create-co
   }
 
   const payload = parsed.data;
+  const refusal = invoicedPractitionerRefusal(consultation, payload.practitioner);
+  if (refusal) return res.status(409).json(refusal);
   const normalizedReasonItems = normalizeConsultationReasonItems(payload.reasonItems);
 
   db.prepare(
@@ -15630,6 +15647,8 @@ app.patch('/api/appointments/:id/consultation-meta', authMiddleware, requirePerm
   let linkedToExisting = false;
   if (existingConsultation && (appointment.consultation_id != null || linkStrategy !== 'create-new')) {
     consultationId = Number(existingConsultation.id);
+    const refusal = invoicedPractitionerRefusal(existingConsultation, practitioner);
+    if (refusal) return res.status(409).json(refusal);
     db.prepare('UPDATE consultations SET title = ?, practitioner = ?, user_id = ? WHERE id = ?').run(
       encryptSensitiveField(title),
       practitioner,
