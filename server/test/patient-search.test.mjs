@@ -10,12 +10,12 @@ function setup() {
     CREATE TABLE invoices (id INTEGER PRIMARY KEY, patient_id INTEGER, invoice_number TEXT, status TEXT, consultation_id INTEGER);
     CREATE TABLE consultations (id INTEGER PRIMARY KEY, patient_id INTEGER, user_id INTEGER, started_at TEXT, title TEXT, not_billable INTEGER DEFAULT 0);
     CREATE TABLE consultation_reason_items (consultation_id INTEGER, label TEXT, value TEXT);
-    CREATE TABLE appointments (patient_id INTEGER, status TEXT, office_id INTEGER, attendance_detail TEXT);
+    CREATE TABLE appointments (patient_id INTEGER, status TEXT, office_id INTEGER, attendance_detail TEXT, starts_at TEXT, consultation_id INTEGER);
     CREATE TABLE patient_antecedents (patient_id INTEGER, category TEXT, description TEXT);
     INSERT INTO consultations VALUES (1, 1, 7, '2024-03-10T10:00:00Z', 'Lombalgie aiguë', 0), (2, 2, 8, '2025-01-05T10:00:00Z', 'Suivi', 1);
     INSERT INTO invoices VALUES (1, 1, '2024-000123', 'payee', 1);
     INSERT INTO consultation_reason_items VALUES (2, 'Cervicalgie', 'depuis une chute');
-    INSERT INTO appointments VALUES (2, 'Absent', 1, NULL), (1, 'Absent', 1, 'excused');
+    INSERT INTO appointments VALUES (2, 'Absent', 1, NULL, '2025-02-01T10:00:00Z', NULL), (1, 'Absent', 1, 'excused', '2025-02-01T10:00:00Z', NULL);
     INSERT INTO patient_antecedents VALUES (1, 'Chirurgie', 'Appendicectomie');
   `);
   return { db, search: createPatientSearch(db, (v) => v) };

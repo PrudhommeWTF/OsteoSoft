@@ -122,6 +122,45 @@ describe('présence', () => {
     assert.equal(await shown(), 'Termine');
   });
 
+  test('noté absent puis reçu : plus compté absent, même déjà enregistré ; un vrai absent le reste', async () => {
+    const patientId = await addPatient();
+    const [late, excused, missed] = [inDays(-2), inDays(-9), inDays(-16)];
+    const ids = [await book(patientId, late), await book(patientId, excused), await book(patientId, missed)];
+    for (const [i, value] of ['absent', 'excused', 'absent'].entries()) await note(ids[i], value);
+    const file = async () => (await ctx.a.get(`/api/patients/${patientId}`)).body.patient.attendance;
+    const found = async (query) => (await ctx.a.get(`/api/patients?${query}`)).body.patients.some((row) => row.id === patientId);
+    const exported = async (id) => {
+      const row = JSON.parse((await ctx.a.get(`/api/patients/${patientId}/export`)).raw).appointments.find((item) => item.id === id);
+      return [row.status, row.attendanceDetail];
+    };
+    const shown = async (path, list, id) => (await ctx.a.get(path)).body[list].find((row) => row.id === id);
+    assert.deepEqual(await file(), { absent: [late, missed], excused: [excused], late: [], cancelled: [] });
+
+    // Consultation ouverte depuis le rendez-vous, puis consultation du même jour non reliée (comme depuis la fiche).
+    const opened = await ctx.admin.patch(`/api/appointments/${ids[0]}/consultation-meta`, { title: 'Séance', practitioner: '' });
+    assert.equal(opened.status, 200, opened.raw);
+    consult(patientId, excused);
+    assert.deepEqual([state(ids[0]), state(ids[1])], [['Absent', null], ['Absent', 'excused']], 'rien n\'est réécrit : les absences déjà enregistrées sont couvertes');
+    assert.deepEqual(await file(), { absent: [missed], excused: [], late: [], cancelled: [] });
+    for (const id of ids.slice(0, 2)) {
+      const event = await shown('/api/dashboard', 'events', id);
+      assert.deepEqual([event.status, event.attendanceDetail], ['Termine', null]);
+      assert.equal((await shown('/api/appointments', 'appointments', id)).status, 'Termine');
+      assert.deepEqual(await exported(id), ['Termine', null]);
+    }
+    assert.equal((await shown('/api/dashboard', 'events', ids[2])).status, 'Absent');
+    assert.deepEqual(await exported(ids[2]), ['Absent', null]);
+
+    // La recherche ne retient plus que la vraie absence ; le retard se note, et une consultation supprimée rend l'absence.
+    assert.equal(await found('nonExcuse=1'), true);
+    await note(ids[2], null);
+    assert.deepEqual([await found('absent=1'), await found('nonExcuse=1')], [false, false]);
+    assert.equal((await note(ids[0], 'late')).status, 200);
+    assert.deepEqual((await file()).late, [late]);
+    write('DELETE FROM consultations WHERE patient_id = ? AND started_at = ?', patientId, excused);
+    assert.deepEqual((await file()).excused, [excused]);
+  });
+
   test('série : un seul rendez-vous', async () => {
     const patientId = await addPatient();
     const ids = [await book(patientId, inDays(-15)), await book(patientId, inDays(-8)), await book(patientId, inDays(-1))];
