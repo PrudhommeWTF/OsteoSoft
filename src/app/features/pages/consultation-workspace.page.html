@@ -483,6 +483,18 @@
             <label class="cw-label" for="cw-letter-content">Contenu</label>
             <textarea id="cw-letter-content" name="letter-content" autocomplete="off" class="cw-textarea" formControlName="content" rows="6" placeholder="Ex.&nbsp;: Cher confrère, j'ai reçu en consultation…"></textarea>
           </div>
+          @if (letterRemainingCodes().length > 0) {
+            <div class="cw-billing-warn mb-2" role="status">
+              <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
+              <span>À corriger avant d'enregistrer. Ces codes seraient lus tels quels par le destinataire&nbsp;: <strong>{{ letterRemainingCodes().join(', ') }}</strong></span>
+            </div>
+          }
+          @if (letterEmptyCodes().length > 0) {
+            <div class="cw-billing-warn mb-2" role="status">
+              <i class="fa-solid fa-circle-info" aria-hidden="true"></i>
+              <span>Laissé vide, car absent du dossier&nbsp;: <strong>{{ letterEmptyCodes().join(', ') }}</strong>. Relisez les phrases concernées.</span>
+            </div>
+          }
           @if (letterComposeError()) {
             <div class="cw-error-inline" role="alert">{{ letterComposeError() }}</div>
           }
