@@ -252,7 +252,7 @@ export const HELP_GUIDES: readonly HelpScreenGuide[] = [
         manipulations: [
           '«\u00a0Nouvelle consultation\u00a0»\u00a0: ouvre l’écran de consultation pour ce patient.',
           '«\u00a0Prendre rendez-vous\u00a0»\u00a0: ouvre l’agenda avec ce patient déjà choisi.',
-          '«\u00a0Courrier\u00a0»\u00a0: prépare un courrier pour ce patient.',
+          '«\u00a0Courrier\u00a0»\u00a0: ouvre un nouveau courrier dans la consultation la plus récente du patient. Le bouton apparaît après la première consultation.',
           '«\u00a0Historique\u00a0»\u00a0: montre les modifications apportées à la fiche.',
           '«\u00a0Modifier la fiche\u00a0»\u00a0: permet de corriger les coordonnées et les informations, puis d’enregistrer.',
           '«\u00a0Tous les patients\u00a0», en haut à gauche, ramène à la liste des patients.'
