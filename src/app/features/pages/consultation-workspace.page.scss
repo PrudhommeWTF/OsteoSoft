@@ -624,17 +624,15 @@
 .cw-reason-list {
   display: flex;
   flex-direction: column;
-  gap: 6px;
 }
 
 .cw-reason-item {
   border-radius: var(--radius-sm);
-  padding: 8px 10px;
   transition: background 0.1s;
 
   &--checked {
     background: var(--accent-soft);
-    border: 1px solid var(--accent);
+    box-shadow: 0 0 0 1px var(--accent); // autour de la ligne : cocher ne décale pas la liste
   }
 }
 
@@ -653,6 +651,7 @@
   font-weight: 600;
   cursor: pointer;
   flex: 1;
+  align-self: stretch; // toute la hauteur de la ligne coche le motif
 }
 
 .cw-reason-check {
@@ -684,6 +683,12 @@
 
 .cw-reason-value {
   margin-top: 6px;
+}
+
+/* Au doigt, les lignes serrées gardent une hauteur suffisante pour viser juste. */
+@media (pointer: coarse) {
+  .cw-reason-row { min-height: 44px; }
+  .cw-reason-important { width: 40px; height: 40px; }
 }
 
 /* ── Tab content (non-consultation tabs) ───────────────────────────────────── */
