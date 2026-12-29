@@ -23,6 +23,8 @@ All notable changes to this project will be documented in this file. See [standa
 * une nouvelle consultation est enregistrée dans le cabinet affiché, plus dans celui de départ
 * modifier la séance d'un praticien désactivé ne la détache plus de son compte
 * un patient noté absent puis reçu le même jour n'est plus compté absent, y compris pour les absences déjà enregistrées ([#7](https://github.com/PrudhommeWTF/OsteoSoft/issues/7)) ([4fb8eb4](https://github.com/PrudhommeWTF/OsteoSoft/commit/4fb8eb4171f5703fc57e21ae01f77ab4eb3b70e7))
+* le praticien d'une séance facturée ne peut plus être changé ; pour le corriger, annulez d'abord la facture ([#8](https://github.com/PrudhommeWTF/OsteoSoft/issues/8)) ([68f1cb1](https://github.com/PrudhommeWTF/OsteoSoft/commit/68f1cb145893211325fa2f792f5b90cda55ff6f5))
+* une séance dont la facture est annulée peut être facturée à nouveau
 
 ### [0.4.1-rc.54](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.53...v0.4.1-rc.54) (2026-12-29)
 
