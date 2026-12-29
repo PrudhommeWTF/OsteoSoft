@@ -22,6 +22,7 @@ All notable changes to this project will be documented in this file. See [standa
 * la liste des praticiens d'une consultation suit le cabinet choisi et ne propose plus le secrétariat ([#4](https://github.com/PrudhommeWTF/OsteoSoft/issues/4)) ([33c1dbf](https://github.com/PrudhommeWTF/OsteoSoft/commit/33c1dbfd0ca6d969ffbc090a8009ddd43961d898))
 * une nouvelle consultation est enregistrée dans le cabinet affiché, plus dans celui de départ
 * modifier la séance d'un praticien désactivé ne la détache plus de son compte
+* un patient noté absent puis reçu le même jour n'est plus compté absent, y compris pour les absences déjà enregistrées ([#7](https://github.com/PrudhommeWTF/OsteoSoft/issues/7)) ([4fb8eb4](https://github.com/PrudhommeWTF/OsteoSoft/commit/4fb8eb4171f5703fc57e21ae01f77ab4eb3b70e7))
 
 ### [0.4.1-rc.54](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.53...v0.4.1-rc.54) (2026-12-29)
 
