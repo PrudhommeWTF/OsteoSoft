@@ -116,6 +116,8 @@ sans lien avec un compte reel.
 - Comptabilite (`19-comptabilite.spec.ts`, sur sa propre instance) : taux de retrocession
   regle dans Mon profil, chiffres de chaque praticienne, pointage garde apres rechargement,
   exception sur une consultation ;
+- Signature (`28-signature-image.spec.ts`, sur sa propre instance) : apercu en image dans Mon
+  compte et dans la fiche utilisateur, remplacement, fichiers refuses, retrait, facture PDF ;
 - Premier creneau disponible (`12-trouver-un-creneau.spec.ts`, sur sa propre
   instance) : reglage Doctolib du cabinet, recherche a la souris et au clavier,
   filtres sans resultat, saisie conservee, creneau pris avant la validation,

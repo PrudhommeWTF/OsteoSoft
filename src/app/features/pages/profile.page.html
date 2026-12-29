@@ -238,16 +238,9 @@
                         />
                       </div>
 
-                      <div class="col-12 profile-horizontal-field">
-                        <label class="form-label" for="profile-signature">Signature</label>
-                        <textarea
-                          id="profile-signature"
-                          name="signature"
-                          autocomplete="off"
-                          class="form-control"
-                          style="height: 120px"
-                          formControlName="signatureText"
-                        ></textarea>
+                      <div class="col-12 profile-horizontal-field align-items-start">
+                        <span class="form-label">Signature <span class="text-secondary fw-normal">(sur les factures)</span></span>
+                        <app-signature-field inputId="profile-signature" formControlName="signatureText" />
                       </div>
 
                       <div class="col-12 profile-horizontal-field">
