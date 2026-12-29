@@ -72,6 +72,13 @@ describe('réglages SMTP', () => {
     assert.equal(renamed.status, 200, renamed.raw);
     assert.equal(renamed.body.account.displayName, 'C. Martin');
 
+    // Vers un autre serveur, un autre port, un autre chiffrement ou un autre identifiant : il est redemandé, et rien n'est envoyé.
+    for (const changed of [{ host: 'localhost' }, { port: port + 1 }, { security: 'starttls' }, { username: 'autre@cabinet.example' }]) {
+      const moved = await admin.put('/api/integrations/smtp', settings({ password: '', ...changed }));
+      assert.deepEqual([moved.status, moved.body.code], [400, 'password_required'], JSON.stringify(changed));
+    }
+    assert.equal((await admin.get('/api/integrations/smtp')).body.account.host, '127.0.0.1');
+
     const send = await admin.post(`/api/patients/${patientId}/email`, {
       to: 'patient@exemple.fr', subject: 'Votre facture', body: 'Bonjour,\nvoici votre facture.',
       attachments: [{ fileName: 'facture-F-001.pdf', mimeType: 'application/pdf', contentBase64: PDF }]

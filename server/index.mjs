@@ -4428,13 +4428,13 @@ async function ensureSeedData() {
     }
   ];
 
+  // Les droits ne sont posés qu'à la création : ensuite, ils appartiennent à l'administrateur du cabinet.
   const upsertAccessProfile = db.prepare(
     `INSERT INTO access_profiles (id, label, description, rights_json, immutable, updated_at)
      VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
      ON CONFLICT(id)
      DO UPDATE SET label = excluded.label,
                    description = excluded.description,
-                   rights_json = excluded.rights_json,
                    immutable = excluded.immutable,
                    updated_at = CURRENT_TIMESTAMP`
   );
@@ -14429,6 +14429,7 @@ const SMTP_MESSAGES = {
   invalid_security: [400, 'Choisissez un chiffrement : SSL/TLS ou STARTTLS.'],
   invalid_username: [400, 'Identifiant requis (souvent votre adresse e-mail).'],
   invalid_password: [400, 'Mot de passe requis.'],
+  password_required: [400, 'Saisissez à nouveau le mot de passe : il est demandé dès que le serveur, le port, le chiffrement ou l\'identifiant change.'],
   invalid_email: [400, 'Adresse d\'expédition invalide.'],
   not_configured: [409, 'Aucune boîte d\'envoi configurée. Renseignez-la dans Paramètres > Intégrations.'],
   too_large: [413, 'Pièces jointes trop volumineuses : 15 Mo au maximum par e-mail.'],
@@ -17972,6 +17973,12 @@ app.patch('/api/billing/operations/bulk', authMiddleware, requirePermission('mar
   const retrocessionPercent = req.body?.retrocessionPercent == null ? undefined : Number(req.body.retrocessionPercent);
   const retrocessionRecipient = req.body?.retrocessionRecipient == null ? undefined : String(req.body.retrocessionRecipient ?? '').trim();
   const shouldDelete = req.body?.delete === true;
+  if (ownerUserId !== undefined && !(Number.isInteger(ownerUserId) && ownerUserId > 0)) {
+    return res.status(400).json({ message: 'Praticien invalide' });
+  }
+  if (retrocessionPercent !== undefined && !(retrocessionPercent >= 0 && retrocessionPercent <= 100)) {
+    return res.status(400).json({ message: 'Indiquez un taux de rétrocession entre 0 et 100.' });
+  }
   // Une facture émise ne se supprime pas (obligation comptable) : la voie légale est l'annulation.
   if (shouldDelete && parsed.some((item) => item.sourceType === 'invoice')) {
     return res.status(400).json({ message: 'Une facture émise ne peut pas être supprimée : annulez-la depuis la fiche du patient. Décochez les factures pour supprimer les autres opérations.' });
@@ -17985,15 +17992,17 @@ app.patch('/api/billing/operations/bulk', authMiddleware, requirePermission('mar
   const tx = db.transaction(() => {
     const isAdmin = req.userAccess?.role === 'admin' || req.userAccess?.profileId === SUPER_ADMIN_PROFILE_ID;
     const accessibleOfficeIds = isAdmin ? null : getAccessibleBillingOfficeIds(req.userAccess);
+    const ownerOfInvoice = invoiceOwnerFinder();
+    const newOwnerOfficeIds = ownerUserId === undefined ? [] : getUserOfficeIds(ownerUserId);
 
     for (const item of parsed) {
       let row = null;
       if (item.sourceType === 'invoice') {
         row = db.prepare('SELECT office_id FROM invoices WHERE id = ?').get(item.sourceId);
       } else if (item.sourceType === 'expense') {
-        row = db.prepare('SELECT office_id FROM accounting_expenses WHERE id = ?').get(item.sourceId);
+        row = db.prepare('SELECT office_id, COALESCE(owner_user_id, created_by) AS owner_user_id FROM accounting_expenses WHERE id = ?').get(item.sourceId);
       } else {
-        row = db.prepare('SELECT office_id FROM accounting_deposits WHERE id = ?').get(item.sourceId);
+        row = db.prepare('SELECT office_id, COALESCE(owner_user_id, created_by) AS owner_user_id FROM accounting_deposits WHERE id = ?').get(item.sourceId);
       }
 
       if (!row) {
@@ -18003,6 +18012,18 @@ app.patch('/api/billing/operations/bulk', authMiddleware, requirePermission('mar
       const officeId = row.office_id != null ? Number(row.office_id) : null;
       if (!isAdmin && (officeId == null || !accessibleOfficeIds.includes(officeId))) {
         throw new Error('Cabinet inaccessible');
+      }
+
+      // Même règle que le reste de la comptabilité : seul le responsable du cabinet agit pour un autre
+      // praticien, que l'opération soit à lui ou qu'on la lui attribue.
+      const currentOwner = item.sourceType === 'invoice' ? ownerOfInvoice(item.sourceId) : row.owner_user_id;
+      for (const requested of [currentOwner ?? 'all', ...(ownerUserId === undefined ? [] : [ownerUserId])]) {
+        if (resolveOwnerScope({ userId: req.user.sub, access: req.userAccess, officeIds: officeId == null ? [] : [officeId], requested }).denied) {
+          throw new Error('Praticien reserve');
+        }
+      }
+      if (ownerUserId !== undefined && !newOwnerOfficeIds.includes(officeId)) {
+        throw new Error('Praticien hors cabinet');
       }
 
       // Seuls les champs envoyés changent : changer le propriétaire ne remet pas la rétrocession à zéro.
@@ -18054,6 +18075,12 @@ app.patch('/api/billing/operations/bulk', authMiddleware, requirePermission('mar
     }
     if (message === 'Cabinet inaccessible') {
       return res.status(403).json({ message: 'Cabinet inaccessible' });
+    }
+    if (message === 'Praticien reserve') {
+      return res.status(403).json({ message: 'La comptabilité d\'un autre praticien est réservée au responsable du cabinet.' });
+    }
+    if (message === 'Praticien hors cabinet') {
+      return res.status(400).json({ message: 'Choisissez un praticien du même cabinet que l\'opération.' });
     }
     throw error;
   }
@@ -18186,11 +18213,16 @@ app.get('/api/billing/recettes', authMiddleware, requirePermission('read-billing
   if (!scopedOfficeIds) {
     return;
   }
+  const scope = billingOwnerOrRespond(req, res, scopedOfficeIds);
+  if (!scope) {
+    return;
+  }
 
   const journal = getRecettesJournal({
     fromIso: range.fromIso,
     toIso: range.toIso,
-    scopedOfficeIds
+    scopedOfficeIds,
+    ownerUserId: scope.ownerUserId
   });
 
   if (format === 'json') {
