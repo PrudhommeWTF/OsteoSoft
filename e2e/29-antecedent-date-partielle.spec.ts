@@ -1,5 +1,6 @@
-import { test, expect, type Page } from '@playwright/test';
-import { createPatient, ensureLoggedIn } from './helpers/app';
+import { test, expect, type Browser, type Page } from '@playwright/test';
+import { createPatient, login } from './helpers/app';
+import { createOffice, startInstance } from './helpers/instance';
 
 // Un antécédent dont on ne connaît que l'année, ou le mois et l'année : « Valider » dans le calendrier
 // garde ce qui a été choisi au lieu de laisser la date vide. Patient fictif.
@@ -28,8 +29,22 @@ async function pickPartial(page: Page, year: number, month?: string): Promise<vo
   await expect(popup).toBeHidden();
 }
 
-test('année seule, ou mois et année : la date partielle est gardée et enregistrée', async ({ page }) => {
-  await ensureLoggedIn(page);
+/** Sur sa propre instance : l'instance partagée est à la limite de connexions (15 par 10 minutes). */
+async function onOwnInstance(browser: Browser, scenario: (page: Page) => Promise<void>): Promise<void> {
+  const instance = await startInstance();
+  try {
+    await createOffice(instance, 'Cabinet des Antécédents');
+    const context = await browser.newContext({ baseURL: instance.baseUrl, locale: 'fr-FR' });
+    const page = await context.newPage();
+    await login(page);
+    await scenario(page);
+    await context.close();
+  } finally {
+    instance.stop();
+  }
+}
+
+test('année seule, ou mois et année : la date partielle est gardée et enregistrée', ({ browser }) => onOwnInstance(browser, async (page) => {
   await createPatient(page, { lastName: LAST_NAME, firstName: 'Nour' });
 
   const add = async (category: string, year: number, month: string | undefined, shown: string) => {
@@ -79,10 +94,9 @@ test('année seule, ou mois et année : la date partielle est gardée et enregis
   await page.reload();
   await expect(dates).toHaveText(expected);
   await expect(page.locator('.pd-antecedent-cat')).toHaveText(['Chirurgie', 'Orthopédie', 'Allergie']);
-});
+}));
 
-test('à la création de la fiche aussi', async ({ page }) => {
-  await ensureLoggedIn(page);
+test('à la création de la fiche aussi', ({ browser }) => onOwnInstance(browser, async (page) => {
   await page.goto('/patients/nouveau');
   await page.getByRole('button', { name: 'Femme', exact: true }).click();
   await page.locator('#lastName').fill(`${LAST_NAME}B`);
@@ -103,4 +117,4 @@ test('à la création de la fiche aussi', async ({ page }) => {
   await page.getByRole('button', { name: 'Enregistrer la fiche', exact: true }).click();
   await page.waitForURL(/\/patients\/\d+\?nouveau=1$/);
   await expect(page.locator('.pd-antecedent-date')).toHaveText(['Mois 02/2017']);
-});
+}));
