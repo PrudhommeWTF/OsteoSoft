@@ -45,6 +45,9 @@ if (!existsSync(join(STATIC_DIR, 'index.html'))) {
 }
 
 const dataDir = mkdtempSync(join(tmpdir(), 'osteosoft-pw-'));
+// Dossier de l'instance partagee, lu par e2e/helpers/app.ts pour y trouver le code d'installation.
+const dirFile = join(tmpdir(), `osteosoft-pw-${PORT}.txt`);
+writeFileSync(dirFile, dataDir);
 const helperDir = mkdtempSync(join(tmpdir(), 'osteosoft-pw-helper-'));
 const helperPath = join(helperDir, 'osteosoft-self-update.sh');
 writeFileSync(helperPath, '#!/bin/sh\n');
@@ -138,6 +141,7 @@ function cleanup() {
   cleaned = true;
   try { child.kill('SIGTERM'); } catch { /* deja arrete */ }
   try { rmSync(dataDir, { recursive: true, force: true }); } catch { /* ignore */ }
+  try { rmSync(dirFile, { force: true }); } catch { /* ignore */ }
   try { rmSync(helperDir, { recursive: true, force: true }); } catch { /* ignore */ }
   try { fakeGithub.close(); } catch { /* ignore */ }
   try { fakeMicrosoft.close(); } catch { /* ignore */ }
