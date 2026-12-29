@@ -249,6 +249,19 @@ export function createPatientRecords(db, {
     );
   }
 
+  /**
+   * Repousse l'échéance de conservation à l'âge prévu pour un mineur, d'après la date de naissance.
+   * Ne la raccourcit jamais : une date corrigée ne rend pas un dossier anonymisable plus tôt.
+   * @param {number|null} [patientId] une fiche ; sans valeur, toutes.
+   */
+  function extendMinorRetention(patientId = null) {
+    const minorMod = `+${retentionMinorUntilAge} years`;
+    db.prepare(
+      `UPDATE patients SET retention_until = date(birth_date, ?)
+       WHERE (? IS NULL OR id = ?) AND date(birth_date, ?) > retention_until`
+    ).run(minorMod, patientId, patientId, minorMod);
+  }
+
   function insertConsultationFromNote(/** @type {any} */ patientId, /** @type {any} */ consultationNoteRaw, /** @type {any} */ options = {}) {
     const raw = String(consultationNoteRaw ?? '').trim();
     if (!raw) return null;
@@ -925,6 +938,7 @@ export function createPatientRecords(db, {
     anonymizeExpiredPatients,
     resolveConsultationSchedulingContextFromRaw,
     updatePatientRetentionFields,
+    extendMinorRetention,
     insertConsultationFromNote,
     storeAntecedentTypes,
     replacePatientAntecedents,

@@ -108,7 +108,7 @@ export function createPatientSearch(db, decrypt) {
       sets.push(idSet(
         `SELECT patient_id AS id FROM invoices WHERE status = 'impayee'
          UNION SELECT c.patient_id FROM consultations c
-         WHERE c.not_billable = 0 AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.consultation_id = c.id)`
+         WHERE c.not_billable = 0 AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.consultation_id = c.id AND i.status <> 'annulee')`
       ));
     }
     if (sets.length === 0) return null;
