@@ -2892,7 +2892,9 @@ export class SettingsPage implements OnDestroy {
       anchor.remove();
       URL.revokeObjectURL(url);
 
-      this.dataManagementSuccess.set('Sauvegarde téléchargée. Rangez le fichier en lieu sûr, ailleurs que sur cet ordinateur.');
+      this.dataManagementSuccess.set(this.isApplicationSuperAdmin()
+        ? 'Sauvegarde sans phrase de passe téléchargée. Elle ne se restaure que sur le serveur actuel.'
+        : 'Sauvegarde téléchargée. Rangez le fichier en lieu sûr, ailleurs que sur cet ordinateur.');
     } catch {
       this.dataManagementError.set('La sauvegarde n\'a pas pu être téléchargée. Vérifiez votre connexion puis réessayez.');
     } finally {
