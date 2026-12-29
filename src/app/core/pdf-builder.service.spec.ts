@@ -106,6 +106,18 @@ describe('PdfBuilderService', () => {
     expect(await build(6000, paid, [{ ...office, invoiceColor: 'rouge' }])).toContain(GREY);
   });
 
+  it('prints « Schéma dysfonctionnel » and the clickable body chart as two sections of the report', async () => {
+    const report = new PdfBuilderService().buildConsultationReportPdf({
+      patientName: 'Alix Roux', startedAt: '2026-01-15T10:00:00.000Z', practitioner: '', title: '', profile: '', heightCm: null, weightKg: null,
+      evaBefore: 0, evaAfter: 0, reasons: [], motifMain: '', tests: '', treatments: '', remarks: '',
+      dysfunction: 'Sacrum en torsion', schema: 'Zones douloureuses : lombaires (forte).'
+    }, office, { lastName: 'Exemple' } as MyUserProfile, 'Cabinet');
+    const pdf = new TextDecoder('latin1').decode(report.output('arraybuffer'));
+    for (const text of ['Sch.ma dysfonctionnel', 'Sacrum en torsion', 'Sch.ma corporel', 'Zones douloureuses']) {
+      expect(pdf).toMatch(new RegExp(text, 'i'));
+    }
+  });
+
   it('keeps every invoice text readable whatever the colour', () => {
     expect(invoiceColors('')).toEqual({ fill: [220, 220, 220], onFill: [0, 0, 0], heading: [0, 0, 0], pill: [238, 238, 238] });
     expect(invoiceColors('#000000')).toEqual({ fill: [0, 0, 0], onFill: [255, 255, 255], heading: [0, 0, 0], pill: [219, 219, 219] });
