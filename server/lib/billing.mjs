@@ -147,6 +147,20 @@ function parseCalendarDate(rawValue) {
   return match ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3])) : new Date(value);
 }
 
+export const INVALID_DATE_MESSAGE = 'Date invalide.';
+
+/**
+ * Vrai pour un jour qui existe, « AAAA-MM-JJ », suivi ou non d'une heure. Date.parse seul accepte
+ * des textes libres (« facture 3 ») et reporte le 30 février au 2 mars.
+ * @param {string} value
+ */
+export function isRealDate(value) {
+  const day = /^(\d{4}-\d{2}-\d{2})(?:[T ]\d{2}:\d{2}.*)?$/.exec(value)?.[1];
+  if (!day || Number.isNaN(Date.parse(value))) return false;
+  const parsed = new Date(`${day}T00:00:00Z`);
+  return !Number.isNaN(parsed.getTime()) && parsed.toISOString().startsWith(day);
+}
+
 export function buildBillingDateRange(/** @type {any} */ fromRaw, /** @type {any} */ toRaw) {
   const now = new Date();
   const monthStart = new Date(now.getFullYear(), now.getMonth(), 1, 0, 0, 0, 0);
