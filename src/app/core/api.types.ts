@@ -370,6 +370,8 @@ export type DirectoryContactsPayload = {
 };
 
 export type CreatePatientPayload = {
+  /** Cabinet actif : celui où la fiche est rangée. */
+  officeId?: number | null;
   lastName: string;
   firstName: string;
   /** Whether the patient signed the consent form (RGPD Art. 7). */

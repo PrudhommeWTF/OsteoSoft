@@ -1729,6 +1729,9 @@
                         <div class="col-12 col-md-8">
                           <label class="form-label" for="user-profile">Profil d'accès</label>
                           <select id="user-profile" class="form-select" formControlName="profileId" [disabled]="isEditingAdminUser()">
+                            @if (isCreatingUserMode()) {
+                              <option value="" disabled>Choisir un profil…</option>
+                            }
                             @for (profile of profiles(); track profile.id) {
                               <option [value]="profile.id">{{ profile.label }}</option>
                             }
@@ -1737,6 +1740,21 @@
                             <div class="form-text text-danger">Le compte administrateur principal doit rester actif et garder le profil Super Administrateur.</div>
                           }
                         </div>
+
+                        <!-- Un seul cabinet : le compte y est rattaché d'office. -->
+                        @if (offices().length > 1 && userForm.controls.profileId.value !== superAdminId) {
+                          <fieldset class="col-12">
+                            <legend class="form-label fs-6 mb-1">Cabinets de cette personne</legend>
+                            @for (office of offices(); track office.id) {
+                              <div class="form-check">
+                                <input [id]="'user-office-' + office.id" type="checkbox" class="form-check-input"
+                                  [checked]="selectedUserOfficeIds().includes(office.id)" (change)="toggleUserOffice(office.id, $any($event.target).checked)" />
+                                <label class="form-check-label" [for]="'user-office-' + office.id">{{ office.name }}</label>
+                              </div>
+                            }
+                            <div class="form-text">Au moins un&nbsp;: elle ne verra que les patients et l'agenda de ces cabinets.</div>
+                          </fieldset>
+                        }
 
                       </div>
                     } @else if (userModalTab() === 'cabinet-rights') {
