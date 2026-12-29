@@ -1230,8 +1230,8 @@ export class SettingsPage implements OnDestroy {
       microsoft365: { value: microsoft ? `Connecté : ${microsoft.email}` : this.ms365Settings() ? 'Application enregistrée, compte non connecté' : 'Non connecté' },
       smtp: { value: smtp ? smtp.email : 'Non réglée' },
       sauvegarde: backup
-        ? { value: `Dernière sauvegarde : ${backup}` }
-        : { value: 'Aucune sauvegarde téléchargée', missing: this.hasLoadedGeneralSettings() },
+        ? { value: `Dernière sauvegarde chiffrée : ${backup}` }
+        : { value: 'Aucune sauvegarde chiffrée téléchargée', missing: this.hasLoadedGeneralSettings() },
       'mon-cabinet': { value: 'Tout votre cabinet dans un fichier chiffré' },
       rappel: { value: this.savedBackupReminderFrequency() || 'Non réglé' },
       restauration: { value: 'Après une panne ou un changement d\'ordinateur' },

@@ -13,7 +13,7 @@ const REMINDER_DAYS: Record<string, number> = {
  */
 export function backupReminder(lastBackupAt: string | null, frequency: string, now = Date.now()): string {
   const last = lastBackupAt ? Date.parse(lastBackupAt) : NaN;
-  if (Number.isNaN(last)) return 'Attention, vous n\'avez encore fait aucune sauvegarde.';
+  if (Number.isNaN(last)) return 'Attention, vous n\'avez encore fait aucune sauvegarde chiffrée.';
   const days = Math.floor((now - last) / DAY_MS);
-  return days >= (REMINDER_DAYS[frequency] ?? 30) ? `Attention, cela fait ${days} jours que vous n'avez pas fait de sauvegarde.` : '';
+  return days >= (REMINDER_DAYS[frequency] ?? 30) ? `Attention, cela fait ${days} jours que vous n'avez pas fait de sauvegarde chiffrée.` : '';
 }

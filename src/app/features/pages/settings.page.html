@@ -1329,7 +1329,7 @@
               @case ('sauvegarde') {
                 <p class="settings-card-copy mb-3">Une sauvegarde est une copie de toutes vos données (patients, consultations, factures…) dans un fichier. Téléchargez-en une régulièrement et rangez-la ailleurs que sur cet ordinateur (clé USB, disque externe).</p>
                 @if (isApplicationSuperAdmin()) {
-                  <p class="small text-secondary mb-3">{{ lastBackupAtFormatted() ? 'Dernière sauvegarde\u00a0: ' + lastBackupAtFormatted() : 'Aucune sauvegarde n\'a encore été téléchargée.' }}</p>
+                  <p class="small text-secondary mb-3">{{ lastBackupAtFormatted() ? 'Dernière sauvegarde chiffrée\u00a0: ' + lastBackupAtFormatted() : 'Aucune sauvegarde chiffrée n\'a encore été téléchargée.' }}</p>
                 <section class="border border-primary rounded p-3 mb-4" aria-labelledby="encrypted-backup-title" data-testid="encrypted-backup">
                 <h4 id="encrypted-backup-title" class="h6 mb-1">Sauvegarde chiffrée, protégée par une phrase de passe <span class="badge text-bg-primary ms-1">Recommandée</span></h4>
                 <p class="mb-2">C'est celle à faire régulièrement&nbsp;: elle permet de tout restaurer, même sur un nouveau serveur.</p>
