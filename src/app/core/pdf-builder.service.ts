@@ -368,7 +368,8 @@ export class PdfBuilderService {
       const w = image.width * scale;
       const h = image.height * scale;
       const x = align === 'right' ? box.x + box.w - w : box.x + (box.w - w) / 2;
-      pdf.addImage(data, image.fileType, x, box.y, w, h);
+      // Compressée : sinon une image PNG est copiée brute et le PDF pèse plusieurs Mo.
+      pdf.addImage(data, image.fileType, x, box.y, w, h, undefined, 'FAST');
       return true;
     } catch {
       return false;
