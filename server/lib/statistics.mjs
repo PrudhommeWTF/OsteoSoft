@@ -11,6 +11,7 @@
 //
 // db est typé de façon lâche (any) : better-sqlite3 n'expose pas de types.
 
+import { attendanceDetailSql, statusSql } from './attendance.mjs';
 import { SUPER_ADMIN_PROFILE_ID, getAccessibleBillingOfficeIds, hasOfficePermission } from './access.mjs';
 
 /** @typedef {any} Db */
@@ -339,8 +340,8 @@ export function createStatisticsService(db, {
       item.row.isFirst = !seen.has(item.patientId);
       seen.add(item.patientId);
     }
-    const appointment = all(`SELECT patient_id, starts_at, status, attendance_detail, office_id, practitioner, user_id
-                             FROM appointments WHERE is_private = 0 AND office_id IN ($OFFICES)`)
+    const appointment = all(`SELECT a.patient_id, a.starts_at, ${statusSql('a')} AS status, ${attendanceDetailSql('a')} AS attendance_detail, a.office_id, a.practitioner, a.user_id
+                             FROM appointments a WHERE a.is_private = 0 AND a.office_id IN ($OFFICES)`)
       .map((/** @type {any} */ row) => record(row, row.starts_at)).filter(dated);
     // Une facture appartient au praticien choisi en comptabilité, à défaut à celui de la consultation.
     const invoiceOwner = `COALESCE(m.owner_user_id, c.user_id) AS user_id, COALESCE(c.practitioner, '') AS practitioner`;

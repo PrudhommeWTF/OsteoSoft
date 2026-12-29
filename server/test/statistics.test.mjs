@@ -75,6 +75,8 @@ before(async () => {
   for (const [status, detail, isPrivate] of [['Termine', null, 0], ['Termine', 'late', 0], ['Absent', null, 0], ['Absent', 'excused', 0], ['Annule', null, 0], ['A confirmer', null, 0], ['Absent', null, 1]]) {
     appointment.run(ids.adulte, '2025-02-03T09:00:00.000Z', status, detail, offices[0], alix.id, isPrivate);
   }
+  // Noté absent, puis reçu le jour même (consultation du 6 janvier) : venu.
+  appointment.run(ids.adulte, '2025-01-06T08:30:00.000Z', 'Absent', null, offices[0], alix.id, 0);
 
   // 60 € payés, 50 € facturés jamais payés, 70 € annulés ; 25 € de dépenses.
   const invoice = db.prepare(`INSERT INTO invoices (patient_id, invoice_number, amount_cents, status, issued_at, due_at, notes_cipher, office_id, consultation_id)
@@ -96,7 +98,7 @@ describe('Calculs', () => {
     const measures = ['consultations', 'patients', 'newPatients', 'appointments', 'missed', 'missedRate', 'cancelled', 'collected', 'billed', 'averageInvoice', 'expenses', 'profit'];
     const { charts, comparedYears } = await ask(people.alix.client, measures.map((measure) => chart(measure, 'time', 'line', { compare: true })));
     assert.deepEqual(Object.fromEntries(measures.map((measure, index) => [measure, charts[index].total])), {
-      consultations: 3, patients: 2, newPatients: 1, appointments: 6, missed: 1, missedRate: 1 / 4, cancelled: 1,
+      consultations: 3, patients: 2, newPatients: 1, appointments: 7, missed: 1, missedRate: 1 / 5, cancelled: 1,
       collected: 6000, billed: 11000, averageInvoice: 5500, expenses: 2500, profit: 3500
     });
     assert.equal(comparedYears, 1);
@@ -125,7 +127,7 @@ describe('Calculs', () => {
     assert.deepEqual(asObject(charts[0]), { Suivi: 2, 'Première visite': 1 });
     assert.deepEqual(asObject(charts[1]), { Cervicalgie: 1, Lombalgie: 1, 'Non renseigné': 2 });
     assert.deepEqual(asObject(charts[2]), { 'alix Test': 2, 'camille Test': 1 });
-    assert.deepEqual(asObject(charts[3]), { Absent: 1, 'Absent excusé': 1, Annulé: 1, 'Présence non notée': 1, Venu: 1, 'Venu en retard': 1 });
+    assert.deepEqual(asObject(charts[3]), { Absent: 1, 'Absent excusé': 1, Annulé: 1, 'Présence non notée': 1, Venu: 2, 'Venu en retard': 1 });
     assert.deepEqual(asObject(charts[4]), { Chèque: 6000 });
     const bySex = Object.fromEntries(charts[5].series.map(({ name, values }) => [name, values]));
     assert.deepEqual(bySex, { Femme: [1, 0, 0, 0, 0, 0], Homme: [0, 0, 0, 0, 1, 0] });
