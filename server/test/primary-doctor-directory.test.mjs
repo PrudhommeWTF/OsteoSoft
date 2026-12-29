@@ -10,7 +10,8 @@ function setup() {
       id INTEGER PRIMARY KEY AUTOINCREMENT, office_id INTEGER NOT NULL, kind TEXT NOT NULL DEFAULT 'person',
       first_name TEXT NOT NULL DEFAULT '', last_name TEXT NOT NULL DEFAULT '', organization TEXT NOT NULL DEFAULT '',
       role TEXT NOT NULL DEFAULT '', is_active INTEGER NOT NULL DEFAULT 1, created_by INTEGER, updated_by INTEGER,
-      email TEXT NOT NULL DEFAULT '', mobile_phone TEXT NOT NULL DEFAULT '', landline_phone TEXT NOT NULL DEFAULT '', city TEXT NOT NULL DEFAULT '');
+      email TEXT NOT NULL DEFAULT '', mobile_phone TEXT NOT NULL DEFAULT '', landline_phone TEXT NOT NULL DEFAULT '', city TEXT NOT NULL DEFAULT '',
+      address_line1 TEXT NOT NULL DEFAULT '', address_line2 TEXT NOT NULL DEFAULT '', postal_code TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT '');
     CREATE TABLE patients (id INTEGER PRIMARY KEY, office_id INTEGER, cipher_medical_notes TEXT, is_deleted INTEGER NOT NULL DEFAULT 0);
   `);
   const audit = [];

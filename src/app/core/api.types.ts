@@ -1062,10 +1062,15 @@ export type PrimaryDoctorContact = {
   id: number;
   fullName: string;
   role: string;
+  organization: string;
   email: string;
   mobilePhone: string;
   landlinePhone: string;
+  address1: string;
+  address2: string;
+  postalCode: string;
   city: string;
+  notes: string;
 };
 
 export type PatientDetail = {
