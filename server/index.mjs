@@ -4681,6 +4681,15 @@ function resolveUserIdFromPractitionerText(practitionerText) {
   return null;
 }
 
+/**
+ * Compte du praticien quand on modifie une consultation. Un praticien désactivé n'est plus trouvé par
+ * son nom : tant que le nom ne change pas, la consultation (et sa facture) reste liée à son compte.
+ */
+function updatedPractitionerUserId(consultation, practitionerText) {
+  const sameName = normalizePersonNameKey(consultation.practitioner) === normalizePersonNameKey(practitionerText);
+  return resolveUserIdFromPractitionerText(practitionerText) ?? (sameName ? consultation.user_id : null);
+}
+
 function formatRelatedPeople(names) {
   return parseRelatedPeople(names.join(', ')).join(', ');
 }
@@ -9865,7 +9874,8 @@ app.get('/api/consultation-context', authMiddleware, requirePermission('create-c
       }
 
       const normalized = normalizeAccessRights(parsedRights, false);
-      return hasPermission(normalized, 'create-patient-record');
+      // Peut consulter : le secrétariat crée des fiches patients mais n'est pas praticien.
+      return hasPermission(normalized, 'create-consultation');
     })
     .map((row) => {
       const firstName = String(row.first_name ?? '').trim();
@@ -13174,7 +13184,7 @@ app.patch('/api/consultations/:id', authMiddleware, requirePermission('create-co
   }
 
   const consultation = db.prepare(
-    `SELECT id, patient_id
+    `SELECT id, patient_id, practitioner, user_id
      FROM consultations
      WHERE id = ?
      LIMIT 1`
@@ -13211,7 +13221,7 @@ app.patch('/api/consultations/:id', authMiddleware, requirePermission('create-co
   ).run(
     payload.startedAt,
     payload.practitioner.trim(),
-    resolveUserIdFromPractitionerText(payload.practitioner),
+    updatedPractitionerUserId(consultation, payload.practitioner),
     encryptSensitiveField(payload.title.trim()),
     payload.important ? 1 : 0,
     payload.heightCm,
@@ -15577,14 +15587,14 @@ app.patch('/api/appointments/:id/consultation-meta', authMiddleware, requirePerm
   let existingConsultation = null;
   if (appointment.consultation_id != null) {
     existingConsultation = db
-      .prepare('SELECT id, title, practitioner, started_at FROM consultations WHERE id = ?')
+      .prepare('SELECT id, title, practitioner, user_id, started_at FROM consultations WHERE id = ?')
       .get(appointment.consultation_id);
   }
 
   if (!existingConsultation) {
     existingConsultation = db
       .prepare(
-        `SELECT id, title, practitioner, started_at
+        `SELECT id, title, practitioner, user_id, started_at
          FROM consultations
          WHERE patient_id = ? AND date(started_at) = date(?)
          ORDER BY datetime(started_at) DESC, id DESC
@@ -15614,7 +15624,7 @@ app.patch('/api/appointments/:id/consultation-meta', authMiddleware, requirePerm
     db.prepare('UPDATE consultations SET title = ?, practitioner = ?, user_id = ? WHERE id = ?').run(
       encryptSensitiveField(title),
       practitioner,
-      resolveUserIdFromPractitionerText(practitioner),
+      updatedPractitionerUserId(existingConsultation, practitioner),
       consultationId
     );
     linkedToExisting = true;

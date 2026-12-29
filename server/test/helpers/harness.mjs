@@ -258,7 +258,24 @@ export async function setupHostedOffice({ baseUrl, dir, env, officeName = 'Cabin
   if (first.status !== 200) throw new Error(`première connexion refusée (${first.status}): ${first.raw?.slice(0, 300)}`);
   await changeTemporaryPassword(client, temporaryPassword, adminPassword);
   const { offices } = (await client.get('/api/offices')).body;
+  await waitForRequestTrace(resolve(dir, env.OSTEOSOFT_DATA_DIR?.trim() || join('server', 'data'), 'osteo.db'), '/api/offices');
   return { client, officeId: offices[0].id, adminPassword, adminUsername: username };
+}
+
+// Le serveur trace une requête juste après avoir répondu : sans attendre, cette ligne peut arriver
+// au milieu d'un test qui compare le journal d'audit avant et après.
+async function waitForRequestTrace(dbPath, route) {
+  const db = openTestDb({ dbPath });
+  try {
+    const trace = db.prepare("SELECT 1 FROM audit_logs WHERE action = 'REQUEST' AND metadata LIKE ? LIMIT 1");
+    for (const limit = Date.now() + 5000; Date.now() < limit;) {
+      if (trace.get(`%"route":"${route}"%`)) return;
+      await new Promise((done) => setTimeout(done, 10));
+    }
+    throw new Error(`trace d'audit absente pour ${route}`);
+  } finally {
+    db.close();
+  }
 }
 
 // Crée un cabinet (nécessite un client admin super-admin) et renvoie son id.
