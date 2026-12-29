@@ -4,7 +4,9 @@
 
 import { enableTotp } from './mfa.mjs';
 
-export const SEED_PATIENT = { lastName: 'Migration', firstName: 'Camille' };
+export const SEED_PATIENT = {
+  lastName: 'Migration', firstName: 'Camille', generalRemarks: 'Remarque générale', antecedentRemarks: 'Remarque sur les antécédents'
+};
 // Un vrai en-tête PDF : le serveur vérifie la signature du fichier.
 export const SEED_DOCUMENT_TEXT = '%PDF-1.4\n% Compte rendu fictif pour les tests de sauvegarde.\n%%EOF\n';
 

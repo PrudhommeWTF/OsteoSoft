@@ -312,6 +312,7 @@ export function computePatientRetentionDateIso(birthDateIso = null, options = {}
 export function buildDefaultPatientNotes() {
   return {
     generalRemarks: '',
+    antecedentRemarks: '',
     medicalHistory: '',
     consultationNote: '',
     relatedPeople: '',

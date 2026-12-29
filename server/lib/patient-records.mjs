@@ -801,6 +801,7 @@ export function createPatientRecords(db, {
       referredBy: 'Envoye par',
       manualPreference: 'Preference manuelle',
       generalRemarks: 'Remarques generales',
+      antecedentRemarks: 'Remarques sur les antecedents',
       relatedPeople: 'Liens de parente',
       medicalHistory: 'Antecedents medicaux'
     });

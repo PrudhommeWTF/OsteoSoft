@@ -269,6 +269,10 @@
               <label class="form-label" for="edit-remarks">Remarques générales</label>
               <textarea id="edit-remarks" rows="4" name="patient-general-remarks" class="form-control" autocomplete="off" formControlName="generalRemarks"></textarea>
             </div>
+            <div class="col-12">
+              <label class="form-label" for="edit-antecedent-remarks">Remarques sur les antécédents</label>
+              <textarea id="edit-antecedent-remarks" rows="4" name="patient-antecedent-remarks" class="form-control" autocomplete="off" formControlName="antecedentRemarks"></textarea>
+            </div>
           </div>
 
           <div class="row g-3 mb-4">
@@ -545,6 +549,15 @@
               </div>
             </div>
           }
+          @if (patient()!.generalRemarks) {
+            <div class="pd-info-row">
+              <i class="fa-solid fa-notes-medical pd-info-icon" aria-hidden="true"></i>
+              <div class="pd-info-content">
+                <span class="pd-info-label">Remarques générales</span>
+                <span class="pd-info-remark" data-testid="general-remarks">{{ patient()!.generalRemarks }}</span>
+              </div>
+            </div>
+          }
         </div>
       </div>
 
@@ -622,14 +635,6 @@
               </div>
             </div>
           }
-          @if (patient()!.generalRemarks) {
-            <div class="pd-info-row">
-              <i class="fa-solid fa-notes-medical pd-info-icon" aria-hidden="true"></i>
-              <div class="pd-info-content">
-                <span class="pd-info-remark">{{ patient()!.generalRemarks }}</span>
-              </div>
-            </div>
-          }
 
           <!-- Antecedents -->
           <div class="pd-antecedents">
@@ -642,6 +647,9 @@
                 </button>
               }
             </div>
+            @if (patient()!.antecedentRemarks) {
+              <p class="pd-info-remark mb-2" data-testid="antecedent-remarks">{{ patient()!.antecedentRemarks }}</p>
+            }
             @if (antecedents().length === 0) {
               <span class="pd-info-empty">Aucun antécédent enregistré</span>
             } @else {

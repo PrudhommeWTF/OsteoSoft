@@ -272,6 +272,7 @@ export class PatientDetailPage implements OnInit, OnDestroy {
     referredBy: ['', Validators.maxLength(160)],
     manualPreference: ['Non renseigne' as PatientDetail['manualPreference']],
     generalRemarks: ['', Validators.maxLength(5000)],
+    antecedentRemarks: ['', Validators.maxLength(5000)],
     relatedPeople: ['', Validators.maxLength(1000)],
     relatedPatientLinks: [[] as RelatedPatientLink[]],
     medicalHistory: ['', Validators.maxLength(5000)],
@@ -1504,6 +1505,7 @@ export class PatientDetailPage implements OnInit, OnDestroy {
       referredBy: patient.referredBy,
       manualPreference: patient.manualPreference,
       generalRemarks: patient.generalRemarks,
+      antecedentRemarks: patient.antecedentRemarks,
       relatedPeople: patient.relatedPeople,
       medicalHistory: patient.medicalHistory,
       isDeceased: patient.isDeceased

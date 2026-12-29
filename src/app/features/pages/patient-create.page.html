@@ -529,6 +529,14 @@
       </div>
       <div class="wizard-card-body">
 
+        <div class="mb-3">
+          <label class="form-label fw-semibold" for="antecedentRemarks">
+            Remarques sur les antécédents <span class="text-muted fw-normal">(facultatif)</span>
+          </label>
+          <textarea id="antecedentRemarks" rows="3" class="form-control" name="patient-antecedent-remarks" formControlName="antecedentRemarks"
+                    autocomplete="off"></textarea>
+        </div>
+
         <div class="d-flex justify-content-between align-items-center mb-3">
           <span class="form-label fw-semibold mb-0">Antécédents du patient</span>
           <button type="button" class="btn btn-primary btn-sm" (click)="openAntecedentModal()" title="Ajouter un antécédent médical" bsTooltip>

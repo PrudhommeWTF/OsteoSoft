@@ -12,7 +12,7 @@ test('une fiche patient complète est identique après redémarrage', async () =
     const { client: admin, adminUsername, adminPassword } = await setupCleanInstance(server.baseUrl);
     const filled = {
       occupationOrSchool: 'Menuisière', hobbies: 'Escalade', primaryDoctor: 'Dr Fictif', socialSecurityNumber: 'NSS-FICTIF',
-      insuranceNumber: 'MUT-42', referredBy: 'Une collègue', manualPreference: 'Gaucher', generalRemarks: 'Remarque', city: 'Nantes'
+      insuranceNumber: 'MUT-42', referredBy: 'Une collègue', manualPreference: 'Gaucher', generalRemarks: 'Remarque', antecedentRemarks: 'Remarque sur les antécédents', city: 'Nantes'
     };
     const created = await admin.post('/api/patients', { sex: 'Femme', lastName: 'Redemarrage', firstName: 'Test', consentSigned: true, ...filled });
     assert.equal(created.status, 201, created.raw);

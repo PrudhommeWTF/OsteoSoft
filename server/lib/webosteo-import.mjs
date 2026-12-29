@@ -173,6 +173,35 @@ export function weoHtmlToText(raw) {
 }
 
 /**
+ * Range les remarques sur les antécédents dans leur champ, sur une fiche déjà importée. Avant la
+ * rc.59, l'import les mettait en tête des remarques générales : le bloc y est retiré s'il est resté
+ * tel quel. S'il a été retouché à la main, les remarques générales ne bougent pas (mieux vaut un
+ * texte en double qu'un texte perdu).
+ * @param {any} notes fiche déchiffrée, modifiée sur place
+ * @param {string} imported texte de WebOsteo (weoHtmlToText)
+ * @returns {boolean} vrai si la fiche a changé
+ */
+export function placeAntecedentRemarks(notes, imported) {
+  const linesOf = (/** @type {any} */ text) => str(text).split('\n').map((line) => line.trim());
+  const wanted = linesOf(imported).filter(Boolean);
+  const current = str(notes.antecedentRemarks);
+  const known = new Set(linesOf(current));
+  const missing = wanted.filter((line) => !known.has(line));
+  if (!missing.length) return false;
+  notes.antecedentRemarks = current ? [current, ...missing].join('\n') : imported;
+
+  // Comparaison sans les lignes vides : un ancien « compléter » les avait retirées.
+  const general = str(notes.generalRemarks).split('\n');
+  const filled = general.map((line, index) => ({ line: line.trim(), index })).filter(({ line }) => line);
+  const start = filled.findIndex((_, i) => wanted.every((line, k) => filled[i + k]?.line === line));
+  if (start >= 0) {
+    general.splice(filled[start].index, filled[start + wanted.length - 1].index - filled[start].index + 1);
+    notes.generalRemarks = general.join('\n').trim();
+  }
+  return true;
+}
+
+/**
  * Traduit le sexe WebOsteo vers le vocabulaire OsteoSoft.
  * @param {any} raw
  * @returns {string}
@@ -804,10 +833,10 @@ export function createWebOsteoImport(db, {
           // Nom et prénom gardés séparément : un nom composé ne se recoupe pas au premier espace.
           lastName,
           firstName,
+          antecedentRemarks: weoHtmlToText(wp.remarques_antecedents),
           // Les commentaires de WebOsteo sur la situation familiale et les enfants n'ont pas de
           // champ propre : ils rejoignent les remarques, précédés de leur intitulé.
           generalRemarks: [
-            weoHtmlToText(wp.remarques_antecedents),
             weoHtmlToText(wp.remarques),
             str(wp.statut_marital).toLowerCase() === 'couple' && 'Situation familiale : en couple',
             str(wp.statut_marital_comment) && `Situation familiale : ${str(wp.statut_marital_comment)}`,
@@ -864,10 +893,11 @@ export function createWebOsteoImport(db, {
           }
           for (const [key, value] of Object.entries(medicalRecord)) {
             // Un nom lisible n'est jamais touché : la fiche OsteoSoft fait foi (il a pu être corrigé).
-            if (key === 'generalRemarks' || key === 'lastName' || key === 'firstName' || (named && key === 'webosteoListingCandidates') || isEmpty(value) || !isEmpty(notes[key])) continue;
+            if (key === 'generalRemarks' || key === 'antecedentRemarks' || key === 'lastName' || key === 'firstName' || (named && key === 'webosteoListingCandidates') || isEmpty(value) || !isEmpty(notes[key])) continue;
             notes[key] = value;
             changed = true;
           }
+          if (placeAntecedentRemarks(notes, medicalRecord.antecedentRemarks)) changed = true;
           // Remarques : les lignes WebOsteo absentes sont ajoutées à la suite.
           const remarks = str(notes.generalRemarks);
           const missingLines = medicalRecord.generalRemarks.split('\n').map((line) => line.trim()).filter((line) => line && !remarks.includes(line));
