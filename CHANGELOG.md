@@ -14,6 +14,7 @@ All notable changes to this project will be documented in this file. See [standa
 ### Corrections de bugs
 
 * le destinataire d'un nouveau courrier est rempli avec le nom et l'adresse postale du patient ([#44](https://github.com/PrudhommeWTF/OsteoSoft/issues/44)) ([647b8ee](https://github.com/PrudhommeWTF/OsteoSoft/commit/647b8eedfcadba5114a10486987528facc8bcf2d))
+* un rendez-vous placé entre minuit et 1 h (2 h en été) s'affiche au bon jour dans l'agenda ([#47](https://github.com/PrudhommeWTF/OsteoSoft/issues/47))
 
 ### [0.4.1-rc.60](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.59...v0.4.1-rc.60) (2026-12-29)
 
