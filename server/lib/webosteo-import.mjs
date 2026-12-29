@@ -673,6 +673,8 @@ export function createWebOsteoImport(db, {
     }
 
     // ---- Patients ----
+    /** @type {Set<string>} */
+    const primaryDoctors = new Set(); // ajoutés au répertoire après les contacts WebOsteo
     let weoPatients = [];
     try { weoPatients = weoDb.prepare('SELECT * FROM patient').all(); } catch { /* ignore */ }
 
@@ -809,7 +811,10 @@ export function createWebOsteoImport(db, {
           } catch { /* ignore decrypt error */ }
         }
         // En mode « compléter », la fiche existante reçoit plus bas les champs qui lui manquent.
-        if (existingId && !completing) continue;
+        if (existingId && !completing) {
+          primaryDoctors.add(str(wp.medecin));
+          continue;
+        }
 
         const sex = mapSex(wp.sexe);
         const maritalStatus = mapMaritalStatus(wp.statut_marital);
@@ -935,9 +940,9 @@ export function createWebOsteoImport(db, {
                  children_count = CASE WHEN children_count = 0 THEN ? ELSE children_count END
                WHERE id = ?`
             ).run(encryptSensitiveField(JSON.stringify(notes)), fillPhone ? encryptSensitiveField(phone) : row.cipher_phone, maritalStatus, childrenCount, existingId);
-            addPrimaryDoctorToDirectory(notes.primaryDoctor, officeId, userId);
             updatedPatients += 1;
           }
+          primaryDoctors.add(str(notes.primaryDoctor));
           continue;
         }
 
@@ -962,7 +967,7 @@ export function createWebOsteoImport(db, {
         );
 
         const newOsteoId = Number(inserted.lastInsertRowid);
-        addPrimaryDoctorToDirectory(medicalRecord.primaryDoctor, officeId, userId);
+        primaryDoctors.add(medicalRecord.primaryDoctor);
         weoPatientIdToOsteoId.set(pid, newOsteoId);
         webosteoIdByPatientId.set(newOsteoId, pid);
         importedPatients += 1;
@@ -1638,6 +1643,10 @@ export function createWebOsteoImport(db, {
         errors.push({ entity: 'contact', message: `ID ${str(wc.id)}: ${err instanceof Error ? err.message : 'Erreur'}` });
       }
     }
+
+    // Médecins traitants des patients, après les contacts : celui qui y figure déjà, avec ses
+    // coordonnées, n'est pas ajouté une seconde fois.
+    for (const name of primaryDoctors) addPrimaryDoctorToDirectory(name, officeId, userId);
 
     // ---- Documents patients (courriers entrants) ----
     // courrier_entrant stores metadata; the actual file bytes were extracted from the zip's

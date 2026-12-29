@@ -69,3 +69,11 @@ test('retrouve la fiche du médecin traitant dans le carnet, contact actif d abo
   assert.equal(directory.findPrimaryDoctorContact('Dr Inconnu', 1), null);
   assert.equal(directory.findPrimaryDoctorContact('', 1), null);
 });
+
+test('doublon sans coordonnées : la fiche joignable est choisie, même créée après', () => {
+  const { db, directory } = setup();
+  const insert = db.prepare('INSERT INTO directory_contacts (office_id, first_name, last_name, mobile_phone) VALUES (1, ?, ?, ?)');
+  insert.run('', 'Camille Martin', '');
+  insert.run('Camille', 'MARTIN', '06 00 00 00 00');
+  assert.equal(directory.findPrimaryDoctorContact('Dr Camille Martin', 1).mobilePhone, '06 00 00 00 00');
+});
