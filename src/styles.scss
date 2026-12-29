@@ -509,3 +509,14 @@ html[data-bs-theme='dark'] {
     font-size: 16px !important;
   }
 }
+
+/* Écran de consultation : c'est la page qui défile, sous des barres fixes. Les marges du haut et du bas
+   passent dans la page (les barres touchent le bord) et le champ actif ne se cache pas derrière elles. */
+#contenu:has(app-consultation-workspace-page) {
+  padding-block: 0;
+  scroll-padding-block: 127px 84px;
+
+  @media (max-width: 640px) {
+    scroll-padding-block: 65px 168px;
+  }
+}
