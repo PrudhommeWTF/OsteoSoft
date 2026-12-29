@@ -39,7 +39,7 @@ export const ACCESS_DOMAIN_DEFINITIONS = {
   ],
   'patients-list': ['read-patient-list', 'search-patient-list', 'export-patient-list'],
   agenda: ['read-agenda', 'create-appointment', 'edit-appointment', 'delete-appointment', 'export-agenda'],
-  billing: ['read-billing-kpis', 'create-invoice', 'customize-invoice-template', 'mark-payment', 'export-billing'],
+  billing: ['read-billing-kpis', 'create-invoice', 'mark-payment', 'export-billing'],
   statistics: ['read-dashboard', 'read-advanced-statistics', 'read-peer-statistics', 'export-statistics'],
   'contact-directory': ['read-directory', 'create-directory-contact', 'edit-directory-contact', 'delete-directory-contact', 'export-directory'],
   'office-management': [

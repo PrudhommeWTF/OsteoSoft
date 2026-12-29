@@ -213,12 +213,12 @@
           </div>
           <div class="cw-form-row">
             <label class="cw-label" for="cw-practitioner">Praticien</label>
-            <input id="cw-practitioner" type="text" name="consultation-practitioner" class="cw-input" formControlName="practitioner" list="cw-practitioner-list" placeholder="Ex.&nbsp;: Dr Martin…" autocomplete="off" spellcheck="false" />
-            <datalist id="cw-practitioner-list">
-              @for (opt of practitionerOptions(); track opt.username) {
-                <option [value]="opt.displayName">{{ opt.label }}</option>
+            <select id="cw-practitioner" name="consultation-practitioner" class="cw-select" formControlName="practitioner">
+              <option value="">— Choisir le praticien —</option>
+              @for (name of practitionerOptions(); track name) {
+                <option [value]="name">{{ name }}</option>
               }
-            </datalist>
+            </select>
           </div>
           <div class="cw-form-row">
             <label class="cw-label" for="cw-profile">Profil de consultation</label>

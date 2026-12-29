@@ -358,12 +358,14 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
       .filter((r, i, all) => Boolean(r) && all.indexOf(r) === i);
   });
 
-  readonly reasonItems = computed(() =>
-    this.profileReasons().map((reason) => {
-      const sel = this.reasonSelections()[reason] ?? { checked: false, value: '', important: false };
+  /** Motifs du profil, puis ceux de la consultation qui n'y sont pas (renommés, retirés des réglages, autre profil) : les taire les effacerait à l'enregistrement. */
+  readonly reasonItems = computed(() => {
+    const selections = this.reasonSelections();
+    return [...new Set([...this.profileReasons(), ...Object.keys(selections)])].map((reason) => {
+      const sel = selections[reason] ?? { checked: false, value: '', important: false };
       return { reason, checked: sel.checked, value: sel.value, important: sel.important };
-    })
-  );
+    });
+  });
 
   readonly selectedReasonItems = computed((): ConsultationReasonItem[] =>
     this.reasonItems()
@@ -396,12 +398,31 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     Math.max(0, Math.round((this.billingTotalTtc() - this.paymentSplitsTotal()) * 100) / 100)
   );
 
-  readonly practitionerOptions = computed(() =>
-    this.practitioners().map((p) => {
-      const displayName = String(p.displayName ?? '').trim() || p.username;
-      return { username: p.username, displayName, label: `${displayName} - ${p.role}` };
-    })
-  );
+  private readonly draftPractitioner = signal('');
+
+  /** Praticiens du cabinet, plus le nom déjà enregistré s'il n'y est plus (praticien parti, reprise de WebOsteo). */
+  readonly practitionerOptions = computed(() => {
+    const names = this.practitioners().map((p) => this.practitionerLabel(p));
+    const saved = [this.consultation()?.practitioner, this.draftPractitioner()].map((name) => String(name ?? '').trim());
+    return [...new Set([...names, ...saved])].filter(Boolean);
+  });
+
+  private practitionerLabel(practitioner: Practitioner): string {
+    return String(practitioner.displayName ?? '').trim() || practitioner.username;
+  }
+
+  private selectedPractitioner(): Practitioner | undefined {
+    // « Prénom Nom » ou « Nom Prénom » : le serveur reconnaît les deux.
+    const key = (name: string) => name.trim().toLowerCase().split(/\s+/).sort().join(' ');
+    const wanted = key(String(this.editForm.controls.practitioner.value ?? ''));
+    return this.practitioners().find((p) => key(this.practitionerLabel(p)) === wanted || key(p.username) === wanted);
+  }
+
+  /** Mentions habituelles du praticien de la consultation (réglées dans Mon profil), sauf si on en a saisi d'autres. */
+  private applyInvoiceMentions(): void {
+    const mentions = this.billingForm.controls.additionalMentions;
+    if (mentions.pristine) mentions.setValue(this.selectedPractitioner()?.invoiceMentions ?? '');
+  }
 
   readonly activeConsultationDocuments = computed(() => {
     const consultationId = this.consultation()?.id;
@@ -452,6 +473,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
   );
 
   ngOnInit(): void {
+    this.editForm.controls.practitioner.valueChanges.subscribe(() => this.applyInvoiceMentions());
     const patientIdRaw = Number(this.route.snapshot.paramMap.get('patientId'));
     const consultationIdRaw = this.route.snapshot.paramMap.get('consultationId');
     const consultationId = consultationIdRaw ? Number(consultationIdRaw) : null;
@@ -661,10 +683,9 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     this.editForm.controls.profile.setValue(selected);
     const available = new Set(this.profileReasons());
     this.reasonSelections.update((items) => {
-      const next: Record<string, ConsultationReasonSelection> = {};
-      for (const reason of available) {
-        next[reason] = items[reason] ?? { checked: false, value: '', important: false };
-      }
+      // Un motif coché reste coché, même absent du nouveau profil : c'est au praticien de le retirer.
+      const next = Object.fromEntries(Object.entries(items).filter(([reason, item]) => item.checked || available.has(reason)));
+      for (const reason of available) next[reason] ??= { checked: false, value: '', important: false };
       return next;
     });
     // Le profil peut être lié à une prestation : la proposition par défaut suit le profil.
@@ -1117,10 +1138,22 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
       return;
     }
 
+    if (!String(this.editForm.controls.practitioner.value ?? '').trim() && this.practitioners().length > 0) {
+      this.documentActionError.set('Choisissez le praticien de la consultation : la facture est établie à son nom.');
+      return;
+    }
+
     // In create mode, save the consultation first to get an ID
     if (this.mode() === 'create') {
       await this.createConsultation(false);
       if (!this.consultation()?.id) return;
+    } else if (this.hasUnsavedEdits()) {
+      // Le serveur établit la facture au nom du praticien enregistré : un changement en cours doit partir avant.
+      await this.save({ close: false });
+      if (this.hasUnsavedEdits()) {
+        this.documentActionError.set('La consultation n\'a pas pu être enregistrée : la facture n\'a pas été créée. Réessayez.');
+        return;
+      }
     }
 
     this.isGeneratingInvoice.set(true);
@@ -1700,10 +1733,9 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
 
     const defaultProfile = this.profileOptions()[0] ?? '';
     const nowIso = new Date().toISOString();
-    const defaultPractitioner = this.getDefaultPractitioner();
     this.editForm.reset({
       startedAtLocal: this.toDateTimeLocal(nowIso),
-      practitioner: defaultPractitioner?.displayName ?? defaultPractitioner?.username ?? '',
+      practitioner: this.getDefaultPractitioner(),
       title: '',
       important: false,
       heightCm: '',
@@ -1718,6 +1750,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
       const draft = await this.api.getNewConsultationDraft(patientId);
       if (draft?.payload) {
         const payload = draft.payload;
+        this.draftPractitioner.set(payload.practitioner);
         const draftStartedAt = this.fromDateTimeLocal(this.toDateTimeLocal(payload.startedAt)) ?? payload.startedAt;
         this.editForm.reset({
           startedAtLocal: this.toDateTimeLocal(draftStartedAt),
@@ -2023,26 +2056,14 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
   private applyDefaultPractitioner(force = false): void {
     const current = String(this.editForm.controls.practitioner.value ?? '').trim();
     if (!force && current) return;
-    const practitioner = this.getDefaultPractitioner();
-    this.editForm.controls.practitioner.setValue(practitioner?.displayName ?? '');
+    this.editForm.controls.practitioner.setValue(this.getDefaultPractitioner());
   }
 
-  private getDefaultPractitioner(): { username: string; displayName: string } | null {
-    const sessionUsername = this.authService.username().trim().toLowerCase();
-    const practitioners = this.practitioners();
-    if (sessionUsername) {
-      const match = practitioners.find((p) => p.username.trim().toLowerCase() === sessionUsername);
-      if (match) {
-        const displayName = String(match.displayName ?? '').trim() || match.username;
-        return { username: match.username, displayName };
-      }
-      return { username: this.authService.username().trim(), displayName: this.authService.username().trim() };
-    }
-    if (practitioners[0]) {
-      const displayName = String(practitioners[0].displayName ?? '').trim() || practitioners[0].username;
-      return { username: practitioners[0].username, displayName };
-    }
-    return null;
+  /** La personne connectée, si elle est praticienne du cabinet ; sinon c'est à elle de choisir. */
+  private getDefaultPractitioner(): string {
+    const username = this.authService.username().trim().toLowerCase();
+    const own = this.practitioners().find((p) => p.username.trim().toLowerCase() === username);
+    return own ? this.practitionerLabel(own) : '';
   }
 
   /**
@@ -2090,11 +2111,6 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
       socialSecurityNumber: patient?.socialSecurityNumber ?? '',
       insurance: patient?.insuranceNumber ?? ''
     });
-    // Mentions habituelles du praticien, réglées dans Mon profil.
-    this.api.getMyUserProfile().then((profile) => {
-      const mentions = this.billingForm.controls.additionalMentions;
-      if (mentions.pristine) mentions.setValue(profile.invoiceMentions ?? '');
-    }, () => { /* facultatif : le champ reste vide */ });
   }
 
   // ── Private: Billing state persistence ───────────────────────────────────
