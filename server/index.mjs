@@ -702,6 +702,7 @@ db.exec(`
     patient_remarks_display TEXT NOT NULL DEFAULT 'hidden',
     appointment_color_mode TEXT NOT NULL DEFAULT 'calendar',
     home_layout_json TEXT,
+    consultation_block_order_json TEXT,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
   );
@@ -4082,6 +4083,7 @@ async function ensureSeedData() {
   ensureColumn('user_preference', 'slot_duration_minutes', 'slot_duration_minutes INTEGER NOT NULL DEFAULT 15');
   ensureColumn('user_preference', 'display_height', 'display_height INTEGER NOT NULL DEFAULT 14');
   ensureColumn('user_preference', 'home_layout_json', 'home_layout_json TEXT');
+  ensureColumn('user_preference', 'consultation_block_order_json', 'consultation_block_order_json TEXT');
   ensureColumn('user_preference', 'theme_mode', "theme_mode TEXT NOT NULL DEFAULT 'system'");
 
   // These indexes depend on columns (user_id, series_id) added by ensureColumn above, so they must run after migrations.
@@ -5309,7 +5311,9 @@ const userAgendaPreferencesSchema = z.object({
   showPatientLandlinePhone: z.boolean(),
   showAppointmentComment: z.boolean(),
   patientRemarksDisplay: z.enum(['hidden', 'edit', 'readonly']),
-  appointmentColorMode: z.enum(['calendar', 'user'])
+  appointmentColorMode: z.enum(['calendar', 'user']),
+  // Le navigateur ignore les éléments qu'il ne connaît pas et ajoute ceux qui manquent. Absent : ordre gardé.
+  consultationBlockOrder: z.array(z.string().regex(/^[A-Za-z]{1,40}$/)).max(40).optional()
 });
 
 const createAppointmentSchema = z.object({

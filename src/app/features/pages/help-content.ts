@@ -452,7 +452,7 @@ export const HELP_GUIDES: readonly HelpScreenGuide[] = [
         manipulations: [
           'Rubrique «\u00a0Affichage\u00a0»\u00a0: choisissez des couleurs d’écran claires ou sombres.',
           'Rubrique «\u00a0Agenda\u00a0»\u00a0: choisissez la vue affichée à l’ouverture et ce qui apparaît sur les rendez-vous.',
-          'Rubrique «\u00a0Consultations\u00a0»\u00a0: choisissez l’ordre d’affichage des consultations.',
+          'Rubrique «\u00a0Consultations\u00a0»\u00a0: choisissez l’ordre d’affichage des consultations, et l’ordre des éléments à l’écran (motif principal, examen, techniques…) avec les flèches.',
           'Cliquez sur «\u00a0Enregistrer mon profil\u00a0».'
         ],
         useCases: [

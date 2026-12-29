@@ -847,6 +847,8 @@ export type UserAgendaPreferences = {
   showAppointmentComment: boolean;
   patientRemarksDisplay: 'hidden' | 'edit' | 'readonly';
   appointmentColorMode: 'calendar' | 'user';
+  /** Éléments de la consultation dans l'ordre choisi ; vide : ordre d'origine. */
+  consultationBlockOrder: string[];
 };
 
 export type MonthlyConsultationPoint = {

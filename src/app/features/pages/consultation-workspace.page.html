@@ -121,6 +121,10 @@
         <!-- Titre de la consultation -->
         <input id="cw-title" type="text" name="consultation-title" class="cw-title-input" formControlName="title" placeholder="Titre de la consultation (ex.&nbsp;: lombalgie, suivi…)" aria-label="Titre de la consultation" autocomplete="off" maxlength="200" />
 
+        <!-- Éléments dans l'ordre choisi par la personne (Mon compte) : c'est aussi l'ordre de tabulation. -->
+        @for (block of blockOrder(); track block) {
+        @switch (block) {
+        @case ('motifMainHtml') {
         <!-- Motif principal -->
         <div class="cw-card cw-editor-card">
           <div class="cw-editor-toolbar">
@@ -134,7 +138,9 @@
           </div>
           <div #motifMainEditor class="cw-editor" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Motif principal" placeholder="Ex.&nbsp;: douleur lombaire depuis trois semaines…" spellcheck="true" (input)="onRichTextInput('motifMainHtml', $event)"></div>
         </div>
+        }
 
+        @case ('testsHtml') {
         <!-- Tests -->
         <div class="cw-card cw-editor-card">
           <div class="cw-editor-toolbar">
@@ -147,7 +153,9 @@
           </div>
           <div #testsEditor class="cw-editor" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Examen clinique et tests" placeholder="Ex.&nbsp;: ce que vous avez observé et testé…" spellcheck="true" (input)="onRichTextInput('testsHtml', $event)"></div>
         </div>
+        }
 
+        @case ('dysfunctionHtml') {
         <!-- Schéma dysfonctionnel -->
         <div class="cw-card cw-editor-card">
           <div class="cw-editor-toolbar">
@@ -160,7 +168,9 @@
           </div>
           <div #dysfunctionEditor class="cw-editor" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Schéma dysfonctionnel" placeholder="Ex.&nbsp;: dysfonctions trouvées et liens entre elles…" spellcheck="true" (input)="onRichTextInput('dysfunctionHtml', $event)"></div>
         </div>
+        }
 
+        @case ('treatmentsHtml') {
         <!-- Traitements -->
         <div class="cw-card cw-editor-card">
           <div class="cw-editor-toolbar">
@@ -173,7 +183,9 @@
           </div>
           <div #treatmentsEditor class="cw-editor" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Techniques réalisées" placeholder="Ex.&nbsp;: ce que vous avez fait pendant la séance…" spellcheck="true" (input)="onRichTextInput('treatmentsHtml', $event)"></div>
         </div>
+        }
 
+        @case ('remarksHtml') {
         <!-- Remarques -->
         <div class="cw-card cw-editor-card">
           <div class="cw-editor-toolbar">
@@ -185,7 +197,9 @@
           </div>
           <div #remarksEditor class="cw-editor cw-editor--short" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Remarques" placeholder="Ex.&nbsp;: conseils donnés, suite à prévoir…" spellcheck="true" (input)="onRichTextInput('remarksHtml', $event)"></div>
         </div>
+        }
 
+        @case ('schemaHtml') {
         <!-- Schéma corporel (repliable) -->
         <div class="cw-schema-wrap">
           <button type="button" class="cw-schema-toggle" [attr.aria-expanded]="isSchemaExpanded()" aria-controls="cw-schema-panel" (click)="isSchemaExpanded.set(!isSchemaExpanded())">
@@ -207,6 +221,9 @@
             </div>
           }
         </div>
+        }
+        }
+        }
 
       </div>
 
