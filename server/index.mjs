@@ -2326,6 +2326,20 @@ function syncUserOffices(userId, officeIds) {
   replace();
 }
 
+/**
+ * Cabinets d'un compte créé ou modifié. Seul un administrateur de l'instance, qui agit partout, peut n'en
+ * avoir aucun ; avec un seul cabinet, le compte y est rattaché d'office.
+ * @param {number[]} officeIds cabinets demandés @param {string} profileId @param {string} role @param {number | null} userId
+ * @returns {number[] | null} null : un cabinet doit être choisi
+ */
+function requireAccountOffices(officeIds, profileId, role, userId) {
+  if (officeIds.length > 0 || profileId === SUPER_ADMIN_PROFILE_ID || role === 'admin') return officeIds;
+  if (userId !== null && db.prepare('SELECT 1 FROM office_user_delegations WHERE user_id = ?').get(userId)) return officeIds;
+  const offices = db.prepare('SELECT id FROM offices LIMIT 2').all();
+  return offices.length === 1 ? [Number(offices[0].id)] : null;
+}
+const OFFICE_REQUIRED_MESSAGE = 'Choisissez au moins un cabinet pour ce compte.';
+
 function getUserOfficeIds(userId) {
   const directRows = db
     .prepare('SELECT office_id FROM user_offices WHERE user_id = ?')
@@ -2390,7 +2404,8 @@ const {
   buildPatientAntecedentsMap,
   buildPatientUpdateChanges,
   parsePatientNotesFromCipher,
-  findOrCreateQuickPatientForAppointment,
+  findPatientsBySameName,
+  createQuickPatientForAppointment,
   findOrCreatePrivatePlaceholderPatient
 } = createPatientRecords(db, {
   encryptSensitiveField,
@@ -2404,7 +2419,6 @@ const {
   parseOfficeOpeningHours,
   resolveUserIdFromPractitionerText,
   normalizeAuditValue,
-  normalizePersonNameKey,
   retentionYears: PATIENT_RETENTION_YEARS,
   retentionMinorUntilAge: PATIENT_RETENTION_MINOR_UNTIL_AGE
 });
@@ -3923,152 +3937,6 @@ function ensureUserOfficeLinks() {
   }
 }
 
-function normalizeLegacySeedPatients() {
-  // Keep this migration strictly scoped to known demo data to avoid touching real patient records.
-  const seedProfiles = new Map([
-    ['Claire Dubois', { name: 'DUBOIS Claire', sex: 'F' }],
-    ['DUBOIS Claire', { name: 'DUBOIS Claire', sex: 'F' }],
-    ['Yanis Martin', { name: 'MARTIN Yanis', sex: 'M' }],
-    ['MARTIN Yanis', { name: 'MARTIN Yanis', sex: 'M' }],
-    ['Nora Kacem', { name: 'KACEM Nora', sex: 'F' }],
-    ['KACEME Nora', { name: 'KACEM Nora', sex: 'F' }],
-    ['KACEM Nora', { name: 'KACEM Nora', sex: 'F' }],
-    ['Lucas Bernard', { name: 'BERNARD Lucas', sex: 'M' }],
-    ['BERNARD Lucas', { name: 'BERNARD Lucas', sex: 'M' }],
-    ['Eva Morel', { name: 'MOREL Eva', sex: 'F' }],
-    ['MOREL Eva', { name: 'MOREL Eva', sex: 'F' }],
-    ['Mathis Giraud', { name: 'GIRAUD Mathis', sex: 'M' }],
-    ['GIRAUD Mathis', { name: 'GIRAUD Mathis', sex: 'M' }],
-    ['Selma Farhat', { name: 'FARHAT Selma', sex: 'F' }],
-    ['FARHAT Selma', { name: 'FARHAT Selma', sex: 'F' }],
-    ['Noe Lambert', { name: 'LAMBERT Noe', sex: 'M' }],
-    ['LAMBERT Noe', { name: 'LAMBERT Noe', sex: 'M' }],
-    ['Karim Ouali', { name: 'OUALI Karim', sex: 'M' }],
-    ['OUALI Karim', { name: 'OUALI Karim', sex: 'M' }],
-    ['Lea Roche', { name: 'ROCHE Lea', sex: 'F' }],
-    ['ROCHE Lea', { name: 'ROCHE Lea', sex: 'F' }],
-    ['Pierre Joly', { name: 'JOLY Pierre', sex: 'M' }],
-    ['JOLY Pierre', { name: 'JOLY Pierre', sex: 'M' }],
-    ['Ines Parent', { name: 'PARENT Ines', sex: 'F' }],
-    ['PARENT Ines', { name: 'PARENT Ines', sex: 'F' }],
-    ['Sofia Belkadi', { name: 'BELKADI Sofia', sex: 'F' }],
-    ['BELKADI Sofia', { name: 'BELKADI Sofia', sex: 'F' }]
-  ]);
-
-  const updateName = db.prepare(
-    `UPDATE patients
-     SET cipher_full_name = ?, updated_at = CURRENT_TIMESTAMP
-     WHERE id = ?`
-  );
-
-  const updateSex = db.prepare(
-    `UPDATE patients
-     SET sex = ?, updated_at = CURRENT_TIMESTAMP
-     WHERE id = ?`
-  );
-
-  const updateNotes = db.prepare(
-    `UPDATE patients
-     SET cipher_medical_notes = ?,
-         marital_status = ?,
-         children_count = ?,
-         updated_at = CURRENT_TIMESTAMP
-     WHERE id = ?`
-  );
-
-  const normalizeLegacyNotes = (notesRaw, phoneRaw) => {
-    const fallbackRemarks = String(notesRaw ?? '').trim();
-    let parsedNotes = {};
-
-    try {
-      const candidate = JSON.parse(notesRaw);
-      parsedNotes = candidate && typeof candidate === 'object' ? candidate : {};
-    } catch {
-      parsedNotes = {};
-    }
-
-    const mobilePhone = String(parsedNotes.mobilePhone ?? '').trim() || (phoneRaw !== 'Non renseigne' ? phoneRaw : '');
-    const landlinePhone = String(parsedNotes.landlinePhone ?? '').trim();
-    const maritalStatus = String(parsedNotes.maritalStatus ?? 'Non renseigne').trim() || 'Non renseigne';
-    const childrenCount = Math.max(0, Number.parseInt(String(parsedNotes.childrenCount ?? '0'), 10) || 0);
-
-    return {
-      // Garde tout le reste de la fiche : ce passage a lieu à chaque démarrage, sur tous les patients.
-      ...parsedNotes,
-      generalRemarks: String(parsedNotes.generalRemarks ?? fallbackRemarks).trim(),
-      medicalHistory: String(parsedNotes.medicalHistory ?? '').trim(),
-      consultationNote: String(parsedNotes.consultationNote ?? '').trim(),
-      relatedPeople: formatRelatedPeople(parseRelatedPeople(String(parsedNotes.relatedPeople ?? ''))),
-      mobilePhone,
-      landlinePhone,
-      email: String(parsedNotes.email ?? '').trim(),
-      address1: String(parsedNotes.address1 ?? '').trim(),
-      address2: String(parsedNotes.address2 ?? '').trim(),
-      postalCode: String(parsedNotes.postalCode ?? '').trim(),
-      city: String(parsedNotes.city ?? '').trim(),
-      country: String(parsedNotes.country ?? '').trim() || 'France',
-      maritalStatus,
-      childrenCount,
-      isDeceased: Boolean(parsedNotes.isDeceased)
-    };
-  };
-
-  const migrate = db.transaction(() => {
-    const rows = db.prepare(
-      `SELECT id, cipher_full_name, cipher_phone, cipher_medical_notes, sex,
-              marital_status, children_count
-       FROM patients
-       WHERE is_deleted = 0`
-    ).all();
-
-    for (const row of rows) {
-      let currentName;
-      let currentPhone;
-      let currentNotes;
-      try {
-        currentName = decryptSensitiveField(row.cipher_full_name);
-        currentPhone = decryptSensitiveField(row.cipher_phone);
-        currentNotes = decryptSensitiveField(row.cipher_medical_notes);
-      } catch {
-        continue;
-      }
-
-      const profile = seedProfiles.get(currentName);
-      if (profile) {
-        if (profile.name !== currentName) {
-          updateName.run(encryptSensitiveField(profile.name), row.id);
-        }
-
-        if (row.sex !== profile.sex) {
-          updateSex.run(profile.sex, row.id);
-        }
-      }
-
-      const normalizedNotes = normalizeLegacyNotes(currentNotes, currentPhone);
-      const normalizedNotesJson = JSON.stringify(normalizedNotes);
-      const normalizedMaritalStatus = String(normalizedNotes.maritalStatus ?? 'Non renseigne').trim() || 'Non renseigne';
-      const normalizedChildrenCount = Number.isFinite(Number(normalizedNotes.childrenCount))
-        ? Math.max(0, Number(normalizedNotes.childrenCount))
-        : 0;
-
-      if (
-        normalizedNotesJson !== currentNotes
-        || String(row.marital_status ?? '').trim() !== normalizedMaritalStatus
-        || Number(row.children_count ?? 0) !== normalizedChildrenCount
-      ) {
-        updateNotes.run(
-          encryptSensitiveField(normalizedNotesJson),
-          normalizedMaritalStatus,
-          normalizedChildrenCount,
-          row.id
-        );
-      }
-    }
-  });
-
-  migrate();
-}
-
 async function ensureSeedData() {
   migrateUserPreferenceTable();
 
@@ -4320,7 +4188,6 @@ async function ensureSeedData() {
   ensureColumn('patients', 'sex', "sex TEXT NOT NULL DEFAULT 'Non renseigne'");
   ensureColumn('patients', 'birth_date', 'birth_date TEXT');
   ensureColumn('patient_documents', 'document_type', "document_type TEXT NOT NULL DEFAULT 'document'");
-  normalizeLegacySeedPatients();
   ensureDefaultLocalCalendars();
 
   const superAdminProfileId = SUPER_ADMIN_PROFILE_ID;
@@ -5085,7 +4952,9 @@ const createPatientSchema = z.object({
       contentBase64: z.string().min(1).max(20_000_000)
     })
   ).optional().default([]),
-  consultationLinkStrategy: z.enum(['attach-existing', 'create-new']).optional()
+  consultationLinkStrategy: z.enum(['attach-existing', 'create-new']).optional(),
+  // Cabinet de la fiche ; à défaut, celui de la consultation, sinon le premier de la personne.
+  officeId: z.number().int().positive().nullish()
 });
 
 const updateConsultationSchema = z.object({
@@ -5381,6 +5250,8 @@ const createAppointmentSchema = z.object({
   officeId: z.number().int().positive().optional().nullable(),
   // Créneau venu de « Trouver un créneau » : refusé s'il a été pris entre-temps.
   onlyIfFree: z.boolean().optional().default(false),
+  // Nouveau patient confirmé alors qu'une fiche porte déjà ce nom (sinon : refus SAME_NAME_PATIENT).
+  createDespiteSameName: z.boolean().optional().default(false),
   // Empreinte du rendez-vous Doctolib, envoyée par l'extension : ignorée avec une session.
   doctolibRef: z.string().regex(/^[0-9a-f]{64}$/).optional()
 });
@@ -10167,12 +10038,15 @@ app.post('/api/users', authMiddleware, adminOnlyMiddleware, async (req, res) => 
   // Invitation : mot de passe aléatoire jamais montré, remplacé par celui que la personne choisit.
   const password = invite ? generateTemporaryPassword() : payload.password.trim();
   const profileId = payload.profileId.trim();
-  const officeIds = normalizeOfficeIds(payload.officeIds, payload.officeId);
-  const officeId = officeIds.length > 0 ? officeIds[0] : null;
 
   if (!username || !password || !profileId) {
     return res.status(400).json({ message: 'Champs requis manquants' });
   }
+  const officeIds = requireAccountOffices(normalizeOfficeIds(payload.officeIds, payload.officeId), profileId, (payload.role ?? '').trim(), null);
+  if (!officeIds) {
+    return res.status(400).json({ message: OFFICE_REQUIRED_MESSAGE, code: 'OFFICE_REQUIRED' });
+  }
+  const officeId = officeIds.length > 0 ? officeIds[0] : null;
   if (!isStrongPassword(password)) {
     return res.status(400).json({ message: WEAK_PASSWORD_MESSAGE });
   }
@@ -10347,7 +10221,10 @@ app.put('/api/users/:id', authMiddleware, adminOnlyMiddleware, async (req, res) 
     return res.status(404).json({ message: 'Profil introuvable' });
   }
 
-  const officeIds = normalizeOfficeIds(payload.officeIds, payload.officeId);
+  const officeIds = requireAccountOffices(normalizeOfficeIds(payload.officeIds, payload.officeId), profileId, (payload.role ?? targetUser.role).trim(), userId);
+  if (!officeIds) {
+    return res.status(400).json({ message: OFFICE_REQUIRED_MESSAGE, code: 'OFFICE_REQUIRED' });
+  }
   const officeId = officeIds.length > 0 ? officeIds[0] : null;
   for (const selectedOfficeId of officeIds) {
     const office = db.prepare('SELECT id FROM offices WHERE id = ?').get(selectedOfficeId);
@@ -12352,8 +12229,14 @@ app.post('/api/patients', authSessionOrToken, requirePermission('create-patient-
   // La consultation saisie avec la fiche peut nommer son cabinet : jamais un cabinet d'une autre personne.
   let noteOfficeId = null;
   try { noteOfficeId = Number(JSON.parse(String(payload.consultationNote ?? '')).officeId) || null; } catch { noteOfficeId = null; }
-  if (!isOfficeAccessible(req.userAccess, noteOfficeId)) {
+  const requestedOfficeId = payload.officeId ?? null;
+  if (!isOfficeAccessible(req.userAccess, noteOfficeId) || !isOfficeAccessible(req.userAccess, requestedOfficeId)) {
     return res.status(403).json({ message: 'Accès refusé - cabinet non autorisé' });
+  }
+  // Une fiche sans cabinet n'appartiendrait à personne : aucune n'est créée ainsi.
+  const homeOfficeId = requestedOfficeId ?? noteOfficeId ?? req.userAccess?.officeIds?.[0] ?? null;
+  if (homeOfficeId === null || !db.prepare('SELECT 1 FROM offices WHERE id = ?').get(homeOfficeId)) {
+    return res.status(403).json({ message: 'Votre compte n\'est rattaché à aucun cabinet : demandez à l\'administrateur de l\'y rattacher.', code: 'OFFICE_REQUIRED' });
   }
 
   let preValidatedDocuments = [];
@@ -12394,9 +12277,8 @@ app.post('/api/patients', authSessionOrToken, requirePermission('create-patient-
 
   // Assign a home office so the patient is scoped by cabinet from creation
   // (cross-cabinet isolation). Prefer the office of the consultation being
-  // created, else the creator's primary accessible office. NULL only if unknown.
-  const creatorOfficeId = Number.isInteger(req.userAccess?.officeIds?.[0]) ? req.userAccess.officeIds[0] : null;
-  const patientOfficeId = consultationScheduling?.consultationOfficeId ?? creatorOfficeId;
+  // created, else the requested office, else the creator's primary one. Never NULL.
+  const patientOfficeId = consultationScheduling?.consultationOfficeId ?? homeOfficeId;
   const { patientId, fullName, primaryDoctor } = insertPatientFile(payload, patientOfficeId, req.user.sub);
   const antecedentCategories = extractAntecedentCategories(payload.medicalHistory);
 
@@ -13533,11 +13415,13 @@ app.put('/api/patients/:id', authMiddleware, requirePermission('create-patient-r
     ...(data.medicalHistory !== undefined && { medicalHistory: data.medicalHistory.trim() })
   };
 
+  // Même repli que l'affichage de la fiche : le numéro principal ne sert de portable que si la fiche n'en a pas la case.
+  const existingMobilePhone = String(existingNotes.mobilePhone ?? (existingPhone !== 'Non renseigne' ? existingPhone : '')).trim();
   const beforeSnapshot = {
     fullName: existingFullName,
     sex: existing.sex === 'F' ? 'Femme' : existing.sex === 'M' ? 'Homme' : 'Non renseigne',
     birthDate: existing.birth_date ?? '',
-    mobilePhone: String(existingNotes.mobilePhone ?? '').trim() || (existingPhone !== 'Non renseigne' ? existingPhone : ''),
+    mobilePhone: existingMobilePhone,
     landlinePhone: String(existingNotes.landlinePhone ?? '').trim(),
     email: existingNotes.email ?? '',
     address1: existingNotes.address1 ?? '',
@@ -13571,11 +13455,14 @@ app.put('/api/patients/:id', authMiddleware, requirePermission('create-patient-r
 
   const nextMobilePhone = data.mobilePhone !== undefined
     ? data.mobilePhone.trim()
-    : String(existingNotes.mobilePhone ?? '').trim();
+    : existingMobilePhone;
   const nextLandlinePhone = data.landlinePhone !== undefined
     ? data.landlinePhone.trim()
     : String(existingNotes.landlinePhone ?? '').trim();
-  const newMainPhone = nextMobilePhone || nextLandlinePhone || existingPhone || 'Non renseigne';
+  // Les deux cases vidées : le numéro est effacé, il ne revient pas de l'ancienne valeur.
+  const newMainPhone = data.mobilePhone === undefined && data.landlinePhone === undefined
+    ? existingPhone
+    : nextMobilePhone || nextLandlinePhone || 'Non renseigne';
 
   const afterSnapshot = {
     fullName,
@@ -14837,11 +14724,12 @@ function resolveAppointmentPlace(req, { officeId, localCalendarId, patientId }, 
 }
 
 /**
- * Patient d'un nouveau rendez-vous : choisi, retrouvé ou créé par son nom, ou fiche technique d'un créneau personnel.
+ * Patient d'un nouveau rendez-vous : choisi, créé par son nom, ou fiche technique d'un créneau personnel.
+ * Un nom déjà porté par une fiche que la personne peut voir est refusé avec ces fiches : c'est à la personne de dire si c'est le même patient.
  * @param {any} req @param {any} data corps validé @param {boolean} isPrivateAppointment @param {number | null} effectiveOfficeId
  * @returns {{ refusal: { status: number, body: any }, patientId?: undefined } | { refusal?: undefined, patientId: number }}
  */
-function resolveAppointmentPatient(req, { patientId, patientFirstName, patientLastName }, isPrivateAppointment, effectiveOfficeId) {
+function resolveAppointmentPatient(req, { patientId, patientFirstName, patientLastName, createDespiteSameName }, isPrivateAppointment, effectiveOfficeId) {
   let effectivePatientId = null;
   if (isPrivateAppointment) {
     effectivePatientId = findOrCreatePrivatePlaceholderPatient(effectiveOfficeId);
@@ -14852,7 +14740,23 @@ function resolveAppointmentPatient(req, { patientId, patientFirstName, patientLa
     }
     effectivePatientId = Number(patientId);
   } else {
-    const quickPatientId = findOrCreateQuickPatientForAppointment(patientLastName, patientFirstName, effectiveOfficeId);
+    const sameName = createDespiteSameName ? []
+      : findPatientsBySameName(patientLastName, patientFirstName).filter((patient) => canUserAccessPatient(patient.id, req.userAccess));
+    if (sameName.length > 0) {
+      // Date de naissance et téléphone : seulement pour qui a le droit de consulter la liste des patients.
+      const patientListAccess = restrictAccessToPermissions(req.userAccess, ['read-patient-list']);
+      return {
+        refusal: {
+          status: 409,
+          body: {
+            code: 'SAME_NAME_PATIENT',
+            message: 'Une fiche existe déjà à ce nom. Rien n\'a été créé : dites s\'il s\'agit de la même personne.',
+            patients: sameName.map((patient) => canUserAccessPatient(patient.id, patientListAccess) ? patient : { ...patient, birthDate: '', phone: '' })
+          }
+        }
+      };
+    }
+    const quickPatientId = createQuickPatientForAppointment(patientLastName, patientFirstName, effectiveOfficeId);
     if (!Number.isInteger(quickPatientId) || quickPatientId <= 0) {
       return { refusal: { status: 400, body: { error: 'Patient information required' } } };
     }
@@ -14860,7 +14764,7 @@ function resolveAppointmentPatient(req, { patientId, patientFirstName, patientLa
   }
 
   // Un rendez-vous rattache le patient au cabinet de l'agenda : il ne se prend que pour un patient
-  // que la personne a déjà le droit de voir (patient choisi, ou retrouvé par son nom).
+  // que la personne a déjà le droit de voir (patient choisi, ou créé dans son cabinet).
   if (!isPrivateAppointment && !canUserAccessPatient(effectivePatientId, req.userAccess)) {
     return { refusal: { status: 403, body: { error: 'Patient access denied' } } };
   }
@@ -16900,6 +16804,17 @@ app.post('/api/billing/invoices', authMiddleware, requirePermission('invoice-con
       writeAuthSecurityLog(req, 'authorization_denied', { userId: req.user.sub, permissionId: 'invoice-consultation', consultationId: effectiveConsultationId, reason: 'consultation_scope_denied' });
       return res.status(403).json({ message: 'Cette consultation n\'est pas celle de ce patient dans vos cabinets.' });
     }
+  }
+  // Une seule facture en cours par séance : un second envoi (double clic, réponse perdue, autre écran) ne
+  // refacture pas. Une facture annulée ne bloque pas.
+  const activeInvoice = effectiveConsultationId === null ? undefined
+    : db.prepare("SELECT id, invoice_number FROM invoices WHERE consultation_id = ? AND status <> 'annulee' ORDER BY id DESC LIMIT 1").get(effectiveConsultationId);
+  if (activeInvoice) {
+    return res.status(409).json({
+      code: 'CONSULTATION_ALREADY_INVOICED',
+      message: `Cette séance a déjà une facture (n° ${activeInvoice.invoice_number}) : aucune autre n'a été créée. Pour la refaire, annulez-la d'abord.`,
+      invoiceId: Number(activeInvoice.id)
+    });
   }
   // Une facture naît émise : l'annulation passe par sa route (règlements retirés, trace d'audit).
   const effectiveStatus = computeInvoiceStatusFromPayments(amountCents, payments, status === 'annulee' ? '' : status);

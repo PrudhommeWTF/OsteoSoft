@@ -980,7 +980,7 @@ export class PatientCreatePage implements OnInit, OnDestroy {
     this.errorMessage.set('');
 
     try {
-      const created = await this.api.createPatient(this.buildPatientPayload());
+      const created = await this.api.createPatient({ ...this.buildPatientPayload(), officeId: this.authService.activeOfficeId() });
       this.draftClosed = true;
       this.clearLocalDraft();
       const patientId = created.patient.id;

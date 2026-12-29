@@ -270,7 +270,7 @@ describe('recherche par la route', () => {
     assert.equal(next.time, '10:00');
     assert.equal((await ctx.a.post('/api/appointments', { ...body, startsAt: next.startsAt, onlyIfFree: true })).status, 201);
     // La création ordinaire permet toujours un double rendez-vous volontaire.
-    assert.equal((await ctx.a.post('/api/appointments', body)).status, 201);
+    assert.equal((await ctx.a.post('/api/appointments', { ...body, createDespiteSameName: true })).status, 201);
   });
 
   test('aucun horaire réglé : le dit, sans rien proposer', async () => {

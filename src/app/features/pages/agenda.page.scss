@@ -427,6 +427,12 @@
   margin-left: 2px;
 }
 
+.ag-same-name {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+}
+
 .ag-form-hint {
   font-size: 12px;
   color: var(--text-soft);

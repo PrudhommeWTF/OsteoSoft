@@ -25,6 +25,7 @@ import {
 } from './patients.mjs';
 import { alignDateToOfficeSlot, getFirstOpeningMinute } from './agenda.mjs';
 import { parseStatisticsAntecedents } from './statistics.mjs';
+import { fold } from './patient-search.mjs';
 
 /** @typedef {any} Db */
 
@@ -43,7 +44,6 @@ import { parseStatisticsAntecedents } from './statistics.mjs';
  *   parseOfficeOpeningHours: (rawJson: any) => any,
  *   resolveUserIdFromPractitionerText: (text: any) => any,
  *   normalizeAuditValue: (value: any) => any,
- *   normalizePersonNameKey: (name: any) => any,
  *   retentionYears?: number,
  *   retentionMinorUntilAge?: number
  * }} deps
@@ -60,7 +60,6 @@ export function createPatientRecords(db, {
   parseOfficeOpeningHours,
   resolveUserIdFromPractitionerText,
   normalizeAuditValue,
-  normalizePersonNameKey,
   retentionYears = 10,
   retentionMinorUntilAge = 28
 }) {
@@ -825,33 +824,34 @@ export function createPatientRecords(db, {
     }
   }
 
-  function findOrCreateQuickPatientForAppointment(/** @type {any} */ lastName, /** @type {any} */ firstName, /** @type {any} */ officeId) {
-    const normalizedLastName = String(lastName ?? '').trim();
-    const normalizedFirstName = String(firstName ?? '').trim();
-    const fullName = `${normalizedLastName} ${normalizedFirstName}`.trim().replace(/\s+/g, ' ');
+  const quickPatientName = (/** @type {any} */ lastName, /** @type {any} */ firstName) =>
+    `${String(lastName ?? '').trim()} ${String(firstName ?? '').trim()}`.trim().replace(/\s+/g, ' ');
 
+  /**
+   * Fiches portant déjà ce nom (accents, casse, espaces et tirets ignorés), tous cabinets : l'appelant garde celles
+   * que la personne peut voir. Le cabinet d'une fiche est celui de sa création, pas forcément celui du rendez-vous.
+   * @param {any} lastName @param {any} firstName
+   * @returns {Array<{ id: number, fullName: string, birthDate: string, phone: string }>}
+   */
+  function findPatientsBySameName(lastName, firstName) {
+    const nameKey = fold(quickPatientName(lastName, firstName));
+    if (!nameKey) return [];
+    /** @type {any[]} */
+    const rows = db.prepare('SELECT id, cipher_full_name, cipher_phone, birth_date FROM patients WHERE is_deleted = 0 ORDER BY id').all();
+    return rows.flatMap((row) => {
+      const fullName = safeDecryptField(row.cipher_full_name);
+      if (fold(fullName) !== nameKey) return [];
+      const phone = safeDecryptField(row.cipher_phone);
+      return [{ id: Number(row.id), fullName, birthDate: String(row.birth_date ?? ''), phone: phone === 'Non renseigne' ? '' : phone }];
+    });
+  }
+
+  function createQuickPatientForAppointment(/** @type {any} */ lastName, /** @type {any} */ firstName, /** @type {any} */ officeId) {
+    const fullName = quickPatientName(lastName, firstName);
     if (!fullName) {
       return null;
     }
-
-    const fullNameKey = normalizePersonNameKey(fullName);
     const normalizedOfficeId = Number.isInteger(Number(officeId)) && Number(officeId) > 0 ? Number(officeId) : null;
-    const rows = normalizedOfficeId === null
-      ? db.prepare('SELECT id, cipher_full_name FROM patients WHERE is_deleted = 0').all()
-      : db.prepare('SELECT id, cipher_full_name FROM patients WHERE is_deleted = 0 AND office_id = ?').all(normalizedOfficeId);
-
-    for (const row of rows) {
-      let rowName = '';
-      try {
-        rowName = decryptSensitiveField(row.cipher_full_name);
-      } catch {
-        rowName = '';
-      }
-
-      if (normalizePersonNameKey(rowName) === fullNameKey) {
-        return Number(row.id);
-      }
-    }
 
     const notes = /** @type {Record<string, any>} */ (buildDefaultPatientNotes());
     const inserted = db
@@ -938,7 +938,8 @@ export function createPatientRecords(db, {
     buildPatientAntecedentsMap,
     buildPatientUpdateChanges,
     parsePatientNotesFromCipher,
-    findOrCreateQuickPatientForAppointment,
+    findPatientsBySameName,
+    createQuickPatientForAppointment,
     findOrCreatePrivatePlaceholderPatient
   };
 }
