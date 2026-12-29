@@ -245,7 +245,7 @@ export const HELP_GUIDES: readonly HelpScreenGuide[] = [
     title: 'Fiche patient',
     appRoute: '/patients/:id',
     screenshot: '/help/fiche-patient.png',
-    summary: 'Tout ce qui concerne un patient\u00a0: ses coordonnées, ses consultations, son suivi corporel et ses factures.',
+    summary: 'Tout ce qui concerne un patient\u00a0: ses coordonnées, ses consultations, ses antécédents, son suivi corporel et ses factures.',
     actions: [
       {
         title: 'Utiliser les boutons en haut de la fiche',
@@ -283,6 +283,7 @@ export const HELP_GUIDES: readonly HelpScreenGuide[] = [
         manipulations: [
           'Dans la fiche, ouvrez l’onglet «\u00a0Consultations\u00a0».',
           'Cliquez sur une consultation pour la relire ou la compléter.',
+          'L’onglet «\u00a0Antécédents\u00a0» les montre année par année, du plus récent au plus ancien. Ceux marqués importants sont aussi rappelés dans «\u00a0Informations médicales\u00a0».',
           'Les onglets «\u00a0Suivi corporel\u00a0» et «\u00a0Facturation\u00a0» montrent le reste du dossier.'
         ],
         useCases: [

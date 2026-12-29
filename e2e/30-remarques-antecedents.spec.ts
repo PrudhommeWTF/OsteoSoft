@@ -34,7 +34,7 @@ test('fiche patient : remarques sur les antécédents avant la liste, modifiable
       ])
     });
 
-    await page.goto(`${instance.baseUrl}/patients/${kept}`);
+    await page.goto(`${instance.baseUrl}/patients/${kept}?onglet=antecedents`);
     const general = page.getByTestId('general-remarks');
     const antecedent = page.getByTestId('antecedent-remarks');
     await expect(general).toHaveText('Préfère les rendez-vous le matin.');

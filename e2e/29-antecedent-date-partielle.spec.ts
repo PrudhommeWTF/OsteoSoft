@@ -46,6 +46,7 @@ async function onOwnInstance(browser: Browser, scenario: (page: Page) => Promise
 
 test('année seule, ou mois et année : la date partielle est gardée et enregistrée', ({ browser }) => onOwnInstance(browser, async (page) => {
   await createPatient(page, { lastName: LAST_NAME, firstName: 'Nour' });
+  await page.getByRole('tab', { name: 'Antécédents' }).click();
 
   const add = async (category: string, year: number, month: string | undefined, shown: string) => {
     await page.getByRole('button', { name: 'Ajouter un antécédent' }).click();
@@ -116,5 +117,6 @@ test('à la création de la fiche aussi', ({ browser }) => onOwnInstance(browser
   await page.getByRole('button', { name: "Ajouter l'antécédent" }).click();
   await page.getByRole('button', { name: 'Enregistrer la fiche', exact: true }).click();
   await page.waitForURL(/\/patients\/\d+\?nouveau=1$/);
+  await page.getByRole('tab', { name: 'Antécédents' }).click();
   await expect(page.locator('.pd-antecedent-date')).toHaveText(['Mois 02/2017']);
 }));

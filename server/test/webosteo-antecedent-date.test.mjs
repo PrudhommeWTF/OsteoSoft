@@ -31,7 +31,7 @@ function buildWeoBase64(column) {
     INSERT INTO patient VALUES (1, 'EXEMPLE', 'Alix', '19800203', 'f');
     INSERT INTO consultation VALUES (1, 1, '202401100900', 'Lombalgie', 'Dr Test');
     INSERT INTO antecedent VALUES (1, 'Chirurgie', 'x', 3), (2, 'Traumatologie', 'x', 4), (3, 'Allergie', 'x', 5);
-    INSERT INTO antecedent_patient VALUES (1, 1, 'Appendicectomie', 0, '2017'), (1, 2, 'Entorse', 0, '201802'), (1, 3, 'Pollen', 0, 'enfance');
+    INSERT INTO antecedent_patient VALUES (1, 1, 'Appendicectomie', 0, '2017'), (1, 2, 'Entorse', 1, '201802'), (1, 3, 'Pollen', 'oui', 'enfance');
   `);
   db.close();
   const b64 = readFileSync(p).toString('base64');
@@ -61,6 +61,9 @@ test('reprise puis « Compléter » : dates partielles gardées, sans doublon', 
     // Colonne inconnue : les antécédents arrivent sans date, comme avec les versions précédentes.
     assert.equal((await run('autre')).status, 200);
     assert.deepEqual((await read()).map(([, date]) => date), ['', '', '']);
+    // La marque « important » est reprise, écrite 1 ou « oui ».
+    const imported = (await admin.get(`/api/patients/${patientId()}/antecedents`)).body.antecedents;
+    assert.deepEqual(imported.filter((item) => item.important).map((item) => item.description).sort(), ['Entorse', 'Pollen']);
 
     // « Compléter » avec les dates : les lignes existantes les reçoivent ; une seconde fois ne change rien.
     for (let i = 0; i < 2; i += 1) {

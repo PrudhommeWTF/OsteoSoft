@@ -1054,7 +1054,8 @@ export function createWebOsteoImport(db, {
         const { precision, display: dateDisplay, unread } = parseWeoAntecedentDate(ap.date_debut ?? ap.date);
         // Une date illisible est gardée dans la description plutôt que perdue.
         const description = [str(ap.comment) || str(antecedent.nom), unread && `(date WebOsteo : ${unread})`].filter(Boolean).join(' ');
-        const important = Number(ap.important) === 1 ? 1 : 0;
+        // Même lecture que les motifs cochés : la fiche rappelle les antécédents importants, une marque « oui » ne doit pas se perdre.
+        const important = ['', '0', 'non'].includes(str(ap.important).toLowerCase()) ? 0 : 1;
         // Date au format d'OsteoSoft (JJ/MM/AAAA) et tri par date, comme un antécédent saisi à l'écran :
         // l'écran peut ensuite modifier la liste sans l'écarter.
         // Sans date (le cas de WebOsteo) : l'ordre des types d'antécédents de WebOsteo.
