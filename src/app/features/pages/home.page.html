@@ -31,9 +31,9 @@
     </div>
   </section>
 
-  @if (backupNotice()) {
+  @if (backup.notice()) {
     <div class="alert alert-warning d-flex flex-wrap align-items-center justify-content-between gap-2" role="status" data-testid="backup-reminder">
-      <span><i class="fa-solid fa-box-archive me-2" aria-hidden="true"></i>{{ backupNotice() }}</span>
+      <span><i class="fa-solid fa-box-archive me-2" aria-hidden="true"></i>{{ backup.notice() }}</span>
       <a class="btn btn-primary btn-sm" routerLink="/parametres" [queryParams]="{ section: 'data-management', reglage: 'sauvegarde' }">Faire une sauvegarde</a>
     </div>
   }

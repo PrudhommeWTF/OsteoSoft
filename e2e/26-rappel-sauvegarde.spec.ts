@@ -3,7 +3,7 @@ import { test, expect } from '@playwright/test';
 import { ADMIN_PASSWORD, ADMIN_USERNAME } from './helpers/app';
 import { createOffice, startInstance } from './helpers/instance';
 
-// Parcours 26 : le rappel de sauvegarde s'affiche sur l'accueil de l'administrateur, mene a la
+// Parcours 26 : le rappel de sauvegarde s'affiche sur l'accueil et dans la cloche de l'administrateur, mene a la
 // sauvegarde, disparait une fois celle-ci faite, puis revient au bout du delai regle (un mois).
 
 test('accueil : le rappel de sauvegarde disparait apres la sauvegarde et revient un mois plus tard', async ({ page }) => {
@@ -20,12 +20,21 @@ test('accueil : le rappel de sauvegarde disparait apres la sauvegarde et revient
     const reminder = page.getByTestId('backup-reminder');
     await expect(reminder).toContainText('aucune sauvegarde');
 
-    await reminder.getByRole('link', { name: 'Faire une sauvegarde' }).click();
+    // La cloche porte le meme rappel et mene au meme endroit.
+    const bell = page.getByTestId('notifications');
+    await bell.click();
+    await page.getByTestId('backup-notice').press('Escape');
+    await expect(page.getByTestId('backup-notice')).toHaveCount(0);
+    await expect(bell).toBeFocused();
+    await bell.press('Enter');
+    await page.getByTestId('backup-notice').click();
+    await expect(page).toHaveURL(/reglage=sauvegarde/);
     await page.getByLabel('Phrase de passe (au moins 12').first().fill('phrase-de-passe-longue');
     const download = page.waitForEvent('download');
     await page.getByRole('button', { name: 'Télécharger une sauvegarde chiffrée' }).click();
     expect((await download).suggestedFilename()).toMatch(/\.osteobackup$/);
     await expect(page.getByText('Sauvegarde chiffrée téléchargée.')).toBeVisible();
+    await expect(bell).toHaveCount(0);
 
     const openHome = async () => {
       await page.goto(`${instance.baseUrl}/accueil`);
@@ -59,6 +68,7 @@ test('accueil : le rappel de sauvegarde disparait apres la sauvegarde et revient
     await expect(reminder).toHaveCount(0);
     await setFrequency('Toutes les semaines');
     await expect(reminder).toContainText('cela fait 8 jours');
+    await expect(bell).toHaveAttribute('aria-label', /cela fait 8 jours/);
   } finally {
     instance.stop();
   }

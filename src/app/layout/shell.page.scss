@@ -673,6 +673,42 @@
   }
 }
 
+// Liste ouverte par la cloche : sous le bandeau, jamais plus large que l'écran.
+.notif-wrap {
+  position: relative;
+}
+
+.notif-list {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  z-index: 50;
+  width: min(320px, calc(100vw - 24px));
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow);
+
+  a {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    padding: 10px;
+    border-radius: var(--radius-sm);
+    color: var(--text);
+    font-size: 0.875rem;
+    text-decoration: none;
+
+    &:hover,
+    &:focus-visible {
+      background: var(--surface-2);
+    }
+  }
+}
+
 .notif-btn {
   position: relative;
   text-decoration: none;
@@ -794,6 +830,12 @@
   .topbar-actions {
     gap: 6px;
     flex-shrink: 0;
+  }
+
+  .notif-list {
+    position: fixed;
+    top: 56px;
+    right: 12px;
   }
 
   /* Sur téléphone, les deux actions principales restent accessibles, réduites à leur icône */

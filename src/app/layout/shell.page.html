@@ -230,19 +230,33 @@
           <i [class]="isDark() ? 'fa-solid fa-sun' : 'fa-solid fa-moon'" aria-hidden="true"></i>
         </button>
 
-        <!-- Notifications (nouvelle version disponible, administrateurs) -->
-        @if (updateNotice()) {
-          <a
-            class="topbar-icon-btn notif-btn has-notif"
-            routerLink="/parametres"
-            [queryParams]="{ section: 'mises-a-jour' }"
-            [title]="updateNotice()"
-            bsTooltip
-            [attr.aria-label]="'Notifications : ' + updateNotice()"
-            data-testid="update-notice"
-          >
-            <i class="fa-solid fa-bell" aria-hidden="true"></i>
-          </a>
+        <!-- Notifications (administrateurs) : nouvelle version, sauvegarde à faire -->
+        @if (notices().length) {
+          <div class="notif-wrap" (keydown.escape)="isNoticeListOpen.set(false); noticeButton.focus()">
+            <button
+              #noticeButton
+              type="button"
+              class="topbar-icon-btn notif-btn has-notif"
+              [attr.aria-expanded]="isNoticeListOpen()"
+              aria-controls="notif-list"
+              [attr.aria-label]="noticesLabel()"
+              data-testid="notifications"
+              (click)="toggleNoticeList($event)"
+            >
+              <i class="fa-solid fa-bell" aria-hidden="true"></i>
+            </button>
+            @if (isNoticeListOpen()) {
+              <ul class="notif-list" id="notif-list">
+                @for (notice of notices(); track notice.id) {
+                  <li>
+                    <a routerLink="/parametres" [queryParams]="notice.query" [attr.data-testid]="notice.id + '-notice'" (click)="isNoticeListOpen.set(false)">
+                      <i [class]="'fa-solid fa-fw ' + notice.icon" aria-hidden="true"></i>{{ notice.text }}
+                    </a>
+                  </li>
+                }
+              </ul>
+            }
+          </div>
         }
 
         <!-- Topbar page-specific actions (registered by child pages) -->
