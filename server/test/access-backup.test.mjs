@@ -32,11 +32,12 @@ test('sauvegarde : refusée sans cabinet, limitée à son cabinet sinon', async 
     assert.deepEqual(data.offices.map((office) => office.id), [officeA]);
     assert.equal(data.patients.length, 0, 'aucun patient du cabinet B');
 
-    // Rappel de sauvegarde : seule une sauvegarde complète compte.
+    // Rappel de sauvegarde : seule la sauvegarde chiffrée compte.
     const lastBackupAt = async () => (await admin.get('/api/dashboard')).body.lastBackupAt;
-    assert.equal(await lastBackupAt(), null, 'une sauvegarde partielle ne compte pas');
     assert.equal((await admin.getBinary('/api/data-management/backup')).status, 200);
-    assert.ok(await lastBackupAt(), 'une sauvegarde complète compte');
+    assert.equal(await lastBackupAt(), null, 'une sauvegarde .zip, partielle ou non, ne compte pas');
+    assert.equal((await admin.post('/api/data-management/backup/encrypted', { passphrase: 'phrase-de-passe-longue' })).status, 200);
+    assert.ok(await lastBackupAt(), 'une sauvegarde chiffrée compte');
   } finally {
     await server.stop();
   }

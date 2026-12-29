@@ -8319,9 +8319,6 @@ app.get('/api/data-management/backup', heavyOperationLimiter, authMiddleware, re
     compressionOptions: { level: 9 }
   });
 
-  // Une sauvegarde limitée à certains cabinets n'éteint pas le rappel : le reste n'est pas copié.
-  if (isApplicationSuperAdmin(req.userAccess)) markBackupDone();
-
   res.setHeader('Content-Type', 'application/zip');
   res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
   return res.status(200).send(archive);
@@ -8345,6 +8342,10 @@ async function buildEncryptedBackupArchive(snapshot, passphrase) {
   return encryptBackupArchive(archive, passphrase);
 }
 
+/**
+ * Remet à zéro le rappel de sauvegarde. Seulement après une sauvegarde chiffrée : elle seule contient
+ * la clé, donc se restaure sur un nouveau serveur. Le .zip, parfois limité à certains cabinets, ne compte pas.
+ */
 function markBackupDone() {
   db.prepare(
     `INSERT INTO config (key, value) VALUES (?, ?)

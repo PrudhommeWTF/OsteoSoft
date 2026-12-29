@@ -1328,19 +1328,10 @@
             @switch (row.id) {
               @case ('sauvegarde') {
                 <p class="settings-card-copy mb-3">Une sauvegarde est une copie de toutes vos données (patients, consultations, factures…) dans un fichier. Téléchargez-en une régulièrement et rangez-la ailleurs que sur cet ordinateur (clé USB, disque externe).</p>
-                @if (lastBackupAtFormatted()) {
-                  <p class="small text-secondary mb-3">Dernière sauvegarde&nbsp;: {{ lastBackupAtFormatted() }}</p>
-                } @else {
-                  <p class="small text-secondary mb-3">Aucune sauvegarde n'a encore été téléchargée.</p>
-                }
-                <button type="button" class="btn btn-primary" [disabled]="isDownloadingBackup()" [attr.aria-busy]="isDownloadingBackup() ? 'true' : null" (click)="downloadBackup()" bsTooltip>
-                  @if (isDownloadingBackup()) { <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Télécharger la sauvegarde… } @else { <i class="fa-solid fa-download me-1" aria-hidden="true"></i>Télécharger la sauvegarde }
-                </button>
-
                 @if (isApplicationSuperAdmin()) {
-                <hr class="my-3" />
+                  <p class="small text-secondary mb-3">{{ lastBackupAtFormatted() ? 'Dernière sauvegarde\u00a0: ' + lastBackupAtFormatted() : 'Aucune sauvegarde n\'a encore été téléchargée.' }}</p>
                 <p class="settings-card-status mb-1">Sauvegarde chiffrée (protégée par une phrase de passe)</p>
-                <p class="small text-secondary mb-2">Le chiffrement rend le fichier illisible sans votre phrase de passe&nbsp;: à choisir si la sauvegarde quitte le cabinet (clé USB, stockage en ligne). Notez la phrase de passe en lieu sûr, séparément du fichier&nbsp;: sans elle, la restauration est impossible.</p>
+                <p class="small text-secondary mb-2">C'est celle à faire régulièrement&nbsp;: elle permet de tout restaurer, même sur un nouveau serveur. Notez la phrase de passe en lieu sûr, séparément du fichier&nbsp;: sans elle, la restauration est impossible.</p>
                 <form (submit)="$event.preventDefault(); downloadEncryptedBackup()" novalidate>
                   <div class="mb-2">
                     <label class="form-label mb-1" for="backup-passphrase">Phrase de passe (au moins 12&nbsp;caractères)</label>
@@ -1360,11 +1351,17 @@
                       <div id="backup-passphrase-error" class="text-danger small mt-1" role="alert">La phrase de passe doit contenir au moins 12&nbsp;caractères.</div>
                     }
                   </div>
-                  <button type="submit" class="btn btn-outline-primary" [disabled]="isDownloadingBackup()">
+                  <button type="submit" class="btn btn-primary" [disabled]="isDownloadingBackup()">
                     <i class="fa-solid fa-lock me-1" aria-hidden="true"></i>Télécharger une sauvegarde chiffrée
                   </button>
                 </form>
+                <hr class="my-3" />
+                <p class="settings-card-status mb-1">Sauvegarde sans phrase de passe</p>
+                <p class="small text-secondary mb-2">Ce fichier n'est pas entièrement chiffré et ne se restaure que sur une installation qui a la même clé de chiffrement. Il n'arrête pas le rappel de sauvegarde.</p>
                 }
+                <button type="button" class="btn" [class.btn-primary]="!isApplicationSuperAdmin()" [class.btn-outline-primary]="isApplicationSuperAdmin()" [disabled]="isDownloadingBackup()" [attr.aria-busy]="isDownloadingBackup() ? 'true' : null" (click)="downloadBackup()" bsTooltip>
+                  @if (isDownloadingBackup()) { <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Télécharger la sauvegarde… } @else { <i class="fa-solid fa-download me-1" aria-hidden="true"></i>Télécharger la sauvegarde }
+                </button>
               }
               @case ('mon-cabinet') {
                 <p class="small text-secondary mb-2">Récupérez tout votre cabinet (patients, consultations, documents, agenda, factures, comptes) dans un seul fichier chiffré, pour l'installer chez vous. <a [href]="officeRestoreGuideUrl" target="_blank" rel="noopener noreferrer">Comment le restaurer chez vous<span class="visually-hidden"> (nouvel onglet)</span></a></p>
@@ -1387,7 +1384,7 @@
                 </form>
               }
               @case ('rappel') {
-                <p class="settings-card-copy mb-3">Si aucune sauvegarde complète n'a été téléchargée depuis ce délai, un rappel s'affiche sur l'accueil des administrateurs. Il disparaît après la sauvegarde.</p>
+                <p class="settings-card-copy mb-3">Si aucune sauvegarde chiffrée n'a été téléchargée depuis ce délai, un rappel s'affiche sur l'accueil des administrateurs. Il disparaît après la sauvegarde.</p>
 
                 @if (isLoadingGeneralSettings()) {
                   <p class="text-secondary small" role="status">Chargement…</p>

@@ -3022,7 +3022,6 @@ export class SettingsPage implements OnDestroy {
       URL.revokeObjectURL(url);
 
       this.dataManagementSuccess.set('Sauvegarde téléchargée. Rangez le fichier en lieu sûr, ailleurs que sur cet ordinateur.');
-      this.lastBackupAt.set(new Date().toISOString());
     } catch {
       this.dataManagementError.set('La sauvegarde n\'a pas pu être téléchargée. Vérifiez votre connexion puis réessayez.');
     } finally {

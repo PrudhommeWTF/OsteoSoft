@@ -21,10 +21,11 @@ test('accueil : le rappel de sauvegarde disparait apres la sauvegarde et revient
     await expect(reminder).toContainText('aucune sauvegarde');
 
     await reminder.getByRole('link', { name: 'Faire une sauvegarde' }).click();
+    await page.getByLabel('Phrase de passe (au moins 12').first().fill('phrase-de-passe-longue');
     const download = page.waitForEvent('download');
-    await page.getByRole('button', { name: 'Télécharger la sauvegarde' }).click();
-    expect((await download).suggestedFilename()).toMatch(/\.zip$/);
-    await expect(page.getByText('Sauvegarde téléchargée.')).toBeVisible();
+    await page.getByRole('button', { name: 'Télécharger une sauvegarde chiffrée' }).click();
+    expect((await download).suggestedFilename()).toMatch(/\.osteobackup$/);
+    await expect(page.getByText('Sauvegarde chiffrée téléchargée.')).toBeVisible();
 
     const openHome = async () => {
       await page.goto(`${instance.baseUrl}/accueil`);
@@ -42,6 +43,22 @@ test('accueil : le rappel de sauvegarde disparait apres la sauvegarde et revient
     await page.clock.setSystemTime(now + 31 * day);
     await openHome();
     await expect(reminder).toContainText('cela fait 31 jours');
+
+    // Le delai suit le reglage : 31 jours ne suffisent plus avec trois mois, 8 jours suffisent avec une semaine.
+    const setFrequency = async (frequency: string) => {
+      await page.goto(`${instance.baseUrl}/parametres?section=data-management&reglage=rappel`);
+      await page.getByLabel('Fréquence de rappel').selectOption(frequency);
+      await page.getByRole('button', { name: 'Enregistrer le rappel' }).click();
+      await expect(page.getByText('Rappel de sauvegarde enregistré.')).toBeVisible();
+      await openHome();
+    };
+    await setFrequency('Tous les 3 mois');
+    await expect(reminder).toHaveCount(0);
+    await page.clock.setSystemTime(now + 8 * day);
+    await openHome();
+    await expect(reminder).toHaveCount(0);
+    await setFrequency('Toutes les semaines');
+    await expect(reminder).toContainText('cela fait 8 jours');
   } finally {
     instance.stop();
   }

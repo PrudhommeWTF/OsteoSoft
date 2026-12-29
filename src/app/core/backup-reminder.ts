@@ -8,7 +8,7 @@ const REMINDER_DAYS: Record<string, number> = {
 };
 
 /**
- * Rappel à afficher quand la dernière sauvegarde complète dépasse le délai réglé ; vide sinon.
+ * Rappel à afficher quand la dernière sauvegarde chiffrée dépasse le délai réglé ; vide sinon.
  * Une fréquence inconnue vaut « Tous les mois », comme côté serveur.
  */
 export function backupReminder(lastBackupAt: string | null, frequency: string, now = Date.now()): string {
