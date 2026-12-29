@@ -72,17 +72,35 @@ function ageText(birthDate: string, today: Date): string {
   return `${days} jour${days > 1 ? 's' : ''}`;
 }
 
+/** « [Non dechiffre] » et autres noms de remplacement ne vont jamais dans un courrier. */
+function realName(value: string): string {
+  return value.trim().startsWith('[') ? '' : value.trim();
+}
+
+/** Destinataire proposé : « NOM Prénom », adresse, « code postal ville ». Une ligne sans information est omise. */
+export function patientPostalAddress(
+  patient: { lastName: string; firstName: string; fullName: string; address1: string; address2: string; postalCode: string; city: string } | null
+): string {
+  if (!patient) return '';
+  const split = splitPatientName(patient.fullName);
+  const join = (...parts: string[]) => parts.map((part) => part.trim()).filter(Boolean).join(' ');
+  return [
+    join(realName(patient.lastName || split.lastName).toUpperCase(), realName(patient.firstName || split.firstName)),
+    patient.address1.trim(),
+    patient.address2.trim(),
+    join(patient.postalCode, patient.city)
+  ].filter(Boolean).join('\n');
+}
+
 export function letterCodeValues(source: LetterCodeSource): LetterCodeValues {
   const { patient, consultation, invoice, today } = source;
   const split = splitPatientName(patient?.fullName ?? '');
-  // « [Non dechiffre] » et autres noms de remplacement ne vont jamais dans un courrier.
-  const name = (value: string) => (value.trim().startsWith('[') ? '' : value);
   const amount = invoice?.totalAmount ?? 0;
   return {
     DATE: frenchDate(today),
     CIVILITE: patient?.sex === 'Homme' ? 'Monsieur' : patient?.sex === 'Femme' ? 'Madame' : '',
-    NOM: name(patient?.lastName || split.lastName),
-    PRENOM: name(patient?.firstName || split.firstName),
+    NOM: realName(patient?.lastName || split.lastName),
+    PRENOM: realName(patient?.firstName || split.firstName),
     AGE: ageText(patient?.birthDate ?? '', today),
     DATE_NAISSANCE: frenchDate(patient?.birthDate ?? ''),
     DATE_DERNIERE_CONSULTATION: frenchDate(source.lastConsultationAt),
