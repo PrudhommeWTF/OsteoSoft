@@ -160,6 +160,8 @@ test('hosted : ni assistant ni clé ni mises à jour ; le cabinet vient du scrip
     await page.goto(`${instance.baseUrl}/parametres?section=audit-logs`);
     await expect(page.getByRole('group', { name: 'Historique des actions' })).toBeVisible();
     await expect(page.getByTestId('update-current')).toHaveCount(0);
+    await page.getByTestId('notifications').click();
+    await expect(page.getByTestId('backup-notice')).toBeVisible();
     await expect(page.getByTestId('update-notice')).toHaveCount(0);
     await expect(page.getByText('Mises à jour', { exact: false })).toHaveCount(0);
   } finally {

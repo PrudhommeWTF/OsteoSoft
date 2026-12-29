@@ -17,11 +17,13 @@ test('la cloche signale la nouvelle version et mene a l ecran Mises a jour', asy
   skipWhenHosted('navigateur-maj-cloche');
   await ensureLoggedIn(page);
 
-  const notice = page.getByTestId('update-notice');
-  await expect(notice).toBeVisible();
-  await expect(notice).toHaveAttribute('aria-label', /99\.0\.0 disponible/);
+  // La cloche annonce la version et la sauvegarde a faire, sans que l'une cache l'autre.
+  const bell = page.getByTestId('notifications');
+  await expect(bell).toHaveAttribute('aria-label', /aucune sauvegarde.*99\.0\.0 disponible/);
 
-  await notice.click();
+  await bell.click();
+  await expect(page.getByTestId('backup-notice')).toBeVisible();
+  await page.getByTestId('update-notice').click();
   await page.waitForURL(/\/parametres\?section=mises-a-jour$/);
 
   await expect(page.getByRole('heading', { name: 'Version', level: 3 })).toBeVisible();

@@ -48,6 +48,7 @@ import {
   UserAccountPayload,
   MfaPolicy
 } from '../../core/api.types';
+import { BackupReminderService } from '../../core/backup-reminder.service';
 import { PatientEmailService } from '../../core/patient-email.service';
 import { Microsoft365DeviceCode, Microsoft365Settings } from '../../core/api.service';
 import { apiErrorMessage } from '../../core/system-update.service';
@@ -166,6 +167,7 @@ export class SettingsPage implements OnDestroy {
   private readonly config = inject(ConfigService);
   private readonly pdfBuilder = inject(PdfBuilderService);
   private readonly auth = inject(AuthService);
+  private readonly backupReminder = inject(BackupReminderService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly hostElement = inject<ElementRef<HTMLElement>>(ElementRef);
@@ -2891,7 +2893,6 @@ export class SettingsPage implements OnDestroy {
       URL.revokeObjectURL(url);
 
       this.dataManagementSuccess.set('Sauvegarde téléchargée. Rangez le fichier en lieu sûr, ailleurs que sur cet ordinateur.');
-      this.lastBackupAt.set(new Date().toISOString());
     } catch {
       this.dataManagementError.set('La sauvegarde n\'a pas pu être téléchargée. Vérifiez votre connexion puis réessayez.');
     } finally {
@@ -2926,6 +2927,7 @@ export class SettingsPage implements OnDestroy {
       this.encryptedBackupPassphrase.set('');
       this.dataManagementSuccess.set('Sauvegarde chiffrée téléchargée. Conservez la phrase de passe en lieu sûr\u00a0: elle est indispensable pour restaurer.');
       this.lastBackupAt.set(new Date().toISOString());
+      void this.backupReminder.refresh();
     } catch {
       this.dataManagementError.set('La sauvegarde chiffrée n\'a pas pu être créée. Vérifiez votre connexion puis réessayez.');
     } finally {
@@ -2961,6 +2963,7 @@ export class SettingsPage implements OnDestroy {
       this.officeDownloadPassphrase.set('');
       this.dataManagementSuccess.set('Votre cabinet est téléchargé. Gardez la phrase de passe en lieu sûr, séparément du fichier\u00a0: elle est indispensable pour le restaurer.');
       this.lastBackupAt.set(new Date().toISOString());
+      void this.backupReminder.refresh();
     } catch (error) {
       this.dataManagementError.set(error instanceof HttpErrorResponse && error.status === 403
         ? 'Mot de passe incorrect.'
@@ -3106,6 +3109,7 @@ export class SettingsPage implements OnDestroy {
       await this.api.updateGeneralSettings({ backupReminderFrequency: this.selectedBackupReminderFrequency() });
       this.savedBackupReminderFrequency.set(this.selectedBackupReminderFrequency());
       this.backupReminderSuccess.set('Rappel de sauvegarde enregistré.');
+      void this.backupReminder.refresh();
     } catch {
       this.backupReminderError.set('Impossible d\'enregistrer la fréquence de rappel.');
     } finally {

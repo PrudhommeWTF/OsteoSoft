@@ -13,6 +13,7 @@ import { Router, RouterLink } from '@angular/router';
 
 import { ApiService, BillingMonthlyRevenue } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
+import { BackupReminderService } from '../../core/backup-reminder.service';
 import { DashboardEvent, DashboardPayload, StatisticsAgeSexPoint, StatisticsChartResult, StatisticsMeasure, StatisticsSavedChart } from '../../core/api.types';
 import { TopbarService } from '../../core/topbar.service';
 import { appointmentStatusLabel } from '../../core/appointment-status';
@@ -58,6 +59,7 @@ export class HomePage implements AfterViewInit, OnDestroy {
   private readonly api = inject(ApiService);
   private readonly authService = inject(AuthService);
   private readonly topbar = inject(TopbarService);
+  readonly backup = inject(BackupReminderService);
   private readonly router = inject(Router);
   private readonly injector = inject(Injector);
   private readonly eurFormatter = new Intl.NumberFormat('fr-FR', {
@@ -566,6 +568,8 @@ export class HomePage implements AfterViewInit, OnDestroy {
 
       const revenue = Math.round(Number(billing.amountCents ?? 0) / 100);
       this.monthlyRevenue.set(billing);
+
+      this.backup.set(dashboard.lastBackupAt, dashboard.backupReminderFrequency);
 
       this.pendingPayments.set(dashboard.pendingPayments);
       this.pendingPaymentsPage.set(1);

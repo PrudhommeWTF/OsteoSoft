@@ -18,6 +18,7 @@ import { ChangelogEntry, Patient } from '../core/api.types';
 import { AuthService } from '../core/auth.service';
 import { ConfigService } from '../core/config.service';
 import { SystemUpdateService } from '../core/system-update.service';
+import { BackupReminderService } from '../core/backup-reminder.service';
 import { ThemeService } from '../core/theme.service';
 import { TopbarService } from '../core/topbar.service';
 import { BsTooltipDirective } from '../core/bs-tooltip.directive';
@@ -54,9 +55,11 @@ export class ShellPage implements OnInit, OnDestroy {
   readonly topbar = inject(TopbarService);
   readonly themeService = inject(ThemeService);
   readonly updates = inject(SystemUpdateService);
+  private readonly backup = inject(BackupReminderService);
 
   readonly isMenuOpen = signal(false);
   readonly isOfficeDropdownOpen = signal(false);
+  readonly isNoticeListOpen = signal(false);
   readonly isCreditsModalOpen = signal(false);
   /** Dépendances listées dans « Crédits » (générées depuis package.json : npm run credits). */
   readonly creditGroups = [
@@ -143,11 +146,16 @@ export class ShellPage implements OnInit, OnDestroy {
 
   readonly isAdmin = computed(() => this.role() === 'admin' || this.authService.isSuperAdmin());
 
-  /** Libelle de la cloche quand une nouvelle version est publiee (administrateurs). */
-  readonly updateNotice = computed(() => {
+  /** Lignes de la cloche (administrateurs) : nouvelle version publiée, sauvegarde à faire. Vide : pas de cloche. */
+  readonly notices = computed(() => {
     const info = this.updates.info();
-    return this.isAdmin() && !this.configService.isHosted() && info?.updateAvailable ? `Version ${info.latest} disponible` : '';
+    const update = this.isAdmin() && !this.configService.isHosted() && info?.updateAvailable ? `Version ${info.latest} disponible` : '';
+    return [
+      { id: 'backup', text: this.backup.notice(), icon: 'fa-box-archive', query: { section: 'data-management', reglage: 'sauvegarde' } },
+      { id: 'update', text: update, icon: 'fa-rotate', query: { section: 'mises-a-jour' } }
+    ].filter((notice) => notice.text);
   });
+  readonly noticesLabel = computed(() => `Notifications : ${this.notices().map((notice) => notice.text).join(' ')}`);
 
   readonly visibleNavItems = computed(() => {
     const isAdmin = this.isAdmin();
@@ -195,6 +203,9 @@ export class ShellPage implements OnInit, OnDestroy {
     if (this.isAdmin() && !this.configService.isHosted()) {
       void this.updates.check();
     }
+    if (this.isAdmin()) {
+      void this.backup.refresh();
+    }
   }
 
   ngOnDestroy(): void {
@@ -205,6 +216,13 @@ export class ShellPage implements OnInit, OnDestroy {
   @HostListener('document:click')
   onDocumentClick(): void {
     this.isOfficeDropdownOpen.set(false);
+    this.isNoticeListOpen.set(false);
+  }
+
+  toggleNoticeList(event: Event): void {
+    event.stopPropagation();
+    this.isOfficeDropdownOpen.set(false);
+    this.isNoticeListOpen.update((v) => !v);
   }
 
   toggleOfficeDropdown(event: Event): void {
