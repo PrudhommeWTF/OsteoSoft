@@ -1,6 +1,5 @@
 // Rétrocession reprise de WebOsteo : le bénéficiaire habituel d'un praticien arrive avec son taux, et les
 // factures importées comptent dans ce que le bénéficiaire a reçu. Données entièrement fictives.
-// Le nom de la colonne du bénéficiaire (« retro_benef ») est inventé : l'import la reconnaît à son contenu.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,7 +9,7 @@ import { startTestServer, setupCleanInstance, createOffice, createUser, openTest
 function buildBase64(users) {
   const db = new Database(':memory:');
   db.exec(`
-    CREATE TABLE utilisateur (login TEXT, nom TEXT, prenom TEXT, retro_defaut REAL, retro_benef TEXT);
+    CREATE TABLE utilisateur (login TEXT, nom TEXT, prenom TEXT, retro_defaut REAL, retro_destinataire TEXT);
     CREATE TABLE patient (id INTEGER, nom TEXT, prenom TEXT, date_naissance TEXT, sexe TEXT);
     CREATE TABLE consultation (id INTEGER, patient INTEGER, date_consult TEXT, titre TEXT, motif TEXT, traitement TEXT, createdby TEXT);
     CREATE TABLE personne (id INTEGER, type_entite TEXT, id_entite INTEGER);

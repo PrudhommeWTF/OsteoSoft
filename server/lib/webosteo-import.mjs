@@ -601,8 +601,7 @@ export function createWebOsteoImport(db, {
       }
     }
 
-    // Bénéficiaire habituel, une fois tous les comptes créés (il peut suivre le praticien dans la liste). Le nom
-    // de sa colonne n'est pas documenté : toute colonne « retro… » qui désigne un compte du cabinet convient.
+    // Bénéficiaire habituel, une fois tous les comptes créés (il peut suivre le praticien dans la liste).
     // Un bénéficiaire déjà choisi dans OsteoSoft, ou un taux remis à zéro, est conservé.
     const retroWithoutRecipient = db.prepare(
       `SELECT id FROM users WHERE id = ? AND retrocession_percent > 0 AND retrocession_user_id IS NULL AND retrocession_recipient = ''`
@@ -615,11 +614,8 @@ export function createWebOsteoImport(db, {
     for (const wu of weoUsers) {
       const owner = num(wu.retro_defaut) > 0 ? findOfficeUser(str(wu.login)) : null;
       if (!owner || !retroWithoutRecipient.get(owner.id)) continue;
-      const recipientId = Object.keys(wu)
-        .filter((column) => /^retro/i.test(column) && column !== 'retro_defaut')
-        .map((column) => findRetroRecipient(wu[column]))
-        .find((id) => id != null && id !== Number(owner.id));
-      if (recipientId != null) {
+      const recipientId = findRetroRecipient(wu.retro_destinataire);
+      if (recipientId != null && recipientId !== Number(owner.id)) {
         setRetroRecipient.run({ recipientId, userId: owner.id });
       } else {
         errors.push({ entity: 'utilisateur', message: `Login ${str(wu.login)}: bénéficiaire de la rétrocession introuvable, à choisir sur sa fiche.` });
