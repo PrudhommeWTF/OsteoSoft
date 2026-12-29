@@ -88,7 +88,8 @@ export function createPrimaryDoctorDirectory(db, { writeAuditLog }) {
     if (!key) return null;
     const row = /** @type {any} */ (db
       .prepare(
-        `SELECT id, first_name, last_name, organization, role, email, mobile_phone, landline_phone, city
+        `SELECT id, first_name, last_name, organization, role, email, mobile_phone, landline_phone,
+                address_line1, address_line2, postal_code, city, notes
          FROM directory_contacts WHERE office_id = ?
          ORDER BY is_active DESC, (email <> '' OR mobile_phone <> '' OR landline_phone <> '') DESC, id`
       )
@@ -99,10 +100,15 @@ export function createPrimaryDoctorDirectory(db, { writeAuditLog }) {
       id: Number(row.id),
       fullName: `${row.last_name} ${row.first_name}`.trim() || row.organization,
       role: row.role,
+      organization: row.organization,
       email: row.email,
       mobilePhone: row.mobile_phone,
       landlinePhone: row.landline_phone,
-      city: row.city
+      address1: row.address_line1,
+      address2: row.address_line2,
+      postalCode: row.postal_code,
+      city: row.city,
+      notes: row.notes
     };
   }
 

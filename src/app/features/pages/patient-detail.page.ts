@@ -159,6 +159,7 @@ export class PatientDetailPage implements OnInit, OnDestroy {
   readonly isUploadingPatientDocuments = signal(false);
   readonly isPatientDocumentDragOver = signal(false);
   readonly showAuditModal = signal(false);
+  readonly showDoctorModal = signal(false);
   readonly isLoadingAuditLogs = signal(false);
   readonly auditLoadError = signal('');
   readonly auditLogs = signal<PatientAuditLog[]>([]);
@@ -316,6 +317,7 @@ export class PatientDetailPage implements OnInit, OnDestroy {
   readonly letterConsultationId = computed(() => this.consultations()
     .filter((item) => item.type === 'consultation')
     .reduce<ConsultationRecord | null>((latest, item) => (!latest || Date.parse(item.startedAt) > Date.parse(latest.startedAt) ? item : latest), null)?.id ?? null);
+  readonly canReadDirectory = computed(() => this.authService.hasPermission('read-directory'));
   readonly canEditPatient = computed(() => this.authService.hasPermission('create-patient-record'));
   readonly canCreateConsultation = computed(() => this.authService.hasPermission('create-consultation'));
   readonly canCreateAppointment = computed(() => this.authService.hasPermission('create-appointment') && this.authService.hasPermission('read-agenda'));

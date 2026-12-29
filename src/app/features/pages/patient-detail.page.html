@@ -607,7 +607,13 @@
             <div class="pd-info-row">
               <i class="fa-solid fa-user-doctor pd-info-icon" aria-hidden="true"></i>
               <div class="pd-info-content">
-                <span>{{ patient()!.primaryDoctor }}</span>
+                @if (patient()!.primaryDoctorContact) {
+                  <button type="button" class="pd-doctor-name" aria-haspopup="dialog" (click)="showDoctorModal.set(true)">
+                    {{ patient()!.primaryDoctor }}<span class="visually-hidden">, voir ses informations</span>
+                  </button>
+                } @else {
+                  <span>{{ patient()!.primaryDoctor }}</span>
+                }
                 <span class="pd-info-label">Médecin traitant</span>
                 @if (patient()!.primaryDoctorContact; as doctor) {
                   <div class="pd-doctor-contact">
@@ -632,6 +638,11 @@
                     <a routerLink="/repertoire" [queryParams]="{ q: doctor.fullName }" class="pd-info-link small">
                       {{ doctor.mobilePhone || doctor.landlinePhone || doctor.email ? 'Voir dans le répertoire' : 'Compléter dans le répertoire' }}
                     </a>
+                  </div>
+                } @else if (canReadDirectory()) {
+                  <div class="pd-doctor-contact">
+                    <span class="pd-info-empty">Aucun contact à ce nom dans le répertoire</span>
+                    <a routerLink="/repertoire" class="pd-info-link small">Ouvrir le répertoire</a>
                   </div>
                 }
               </div>
@@ -1066,6 +1077,60 @@
         }
       </div>
     </form>
+  }
+
+  @if (showDoctorModal() && patient()!.primaryDoctorContact; as doctor) {
+    <div class="modal fade show d-block" role="dialog" aria-modal="true" aria-labelledby="pd-doctor-modal-title" appDialogFocus (dialogEscape)="showDoctorModal.set(false)">
+      <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+          <div class="modal-header">
+            <h3 id="pd-doctor-modal-title" class="modal-title h5">{{ doctor.fullName }}</h3>
+            <button type="button" class="btn-close" aria-label="Fermer" (click)="showDoctorModal.set(false)"></button>
+          </div>
+          <div class="modal-body">
+            <dl class="pd-doctor-details">
+              @if (doctor.role) {
+                <dt>Fonction</dt>
+                <dd>{{ doctor.role }}</dd>
+              }
+              @if (doctor.organization) {
+                <dt>Organisation</dt>
+                <dd>{{ doctor.organization }}</dd>
+              }
+              <dt>Portable</dt>
+              <dd class="tabular-nums">
+                @if (doctor.mobilePhone) { <a class="pd-info-link" [href]="'tel:' + doctor.mobilePhone">{{ doctor.mobilePhone }}</a> } @else { <span class="pd-info-empty">Non renseigné</span> }
+              </dd>
+              <dt>Fixe</dt>
+              <dd class="tabular-nums">
+                @if (doctor.landlinePhone) { <a class="pd-info-link" [href]="'tel:' + doctor.landlinePhone">{{ doctor.landlinePhone }}</a> } @else { <span class="pd-info-empty">Non renseigné</span> }
+              </dd>
+              <dt>E-mail</dt>
+              <dd>
+                @if (doctor.email) { <a class="pd-info-link" [href]="'mailto:' + doctor.email">{{ doctor.email }}</a> } @else { <span class="pd-info-empty">Non renseigné</span> }
+              </dd>
+              <dt>Adresse</dt>
+              <dd>
+                @if (doctor.address1 || doctor.address2 || doctor.postalCode || doctor.city) {
+                  @if (doctor.address1) { <div>{{ doctor.address1 }}</div> }
+                  @if (doctor.address2) { <div>{{ doctor.address2 }}</div> }
+                  <div>{{ doctor.postalCode }} {{ doctor.city }}</div>
+                } @else { <span class="pd-info-empty">Non renseignée</span> }
+              </dd>
+              @if (doctor.notes && doctor.notes !== doctor.role) {
+                <dt>Notes</dt>
+                <dd class="pd-info-remark">{{ doctor.notes }}</dd>
+              }
+            </dl>
+          </div>
+          <div class="modal-footer">
+            <button type="button" class="btn btn-secondary" (click)="showDoctorModal.set(false)">Fermer</button>
+            <a routerLink="/repertoire" [queryParams]="{ q: doctor.fullName }" class="btn btn-primary">Voir dans le répertoire</a>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="modal-backdrop fade show" aria-hidden="true"></div>
   }
 
   @if (showAuditModal()) {
