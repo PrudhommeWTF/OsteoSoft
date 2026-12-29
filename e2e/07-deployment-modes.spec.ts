@@ -97,7 +97,7 @@ test('selfhosted : assistant, saisie de la clé et rubrique Mises à jour sont p
 
     await page.goto(`${instance.baseUrl}/parametres?section=mises-a-jour`);
     await expect(page.getByTestId('update-current')).toBeVisible();
-    await expect(page.getByText('Mises à jour, historique des actions')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Mises à jour', exact: true })).toBeVisible();
 
     // Sans adresse publique : pas de lien d'agenda pour le téléphone, mais le fichier.
     await page.goto(`${instance.baseUrl}/agenda`);
@@ -146,14 +146,14 @@ test('hosted : ni assistant ni clé ni mises à jour ; le cabinet vient du scrip
     await page.locator('#profile-current-password').fill(temporary);
     await page.locator('#profile-password').fill(ADMIN_PASSWORD);
     await page.locator('#profile-password-confirmation').fill(ADMIN_PASSWORD);
-    await page.getByRole('button', { name: 'Enregistrer mon profil' }).click();
+    await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
     await expect(page.getByText('Votre mot de passe est temporaire')).toHaveCount(0);
 
-    // L'ancienne adresse de la rubrique ouvre la vue d'ensemble ; Système n'a plus de mises à jour.
+    // L'ancienne adresse de la rubrique ouvre l'onglet Cabinet ; aucun onglet Mises à jour.
     await page.goto(`${instance.baseUrl}/parametres?section=mises-a-jour`);
-    await expect(page.getByRole('heading', { name: 'Vue d\'ensemble', level: 2 })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Cabinet/, exact: true }).and(page.locator('[aria-current="page"]'))).toBeVisible();
     await page.goto(`${instance.baseUrl}/parametres?section=audit-logs`);
-    await expect(page.getByRole('heading', { name: 'Système', exact: true, level: 2 })).toBeVisible();
+    await expect(page.getByRole('group', { name: 'Historique des actions' })).toBeVisible();
     await expect(page.getByTestId('update-current')).toHaveCount(0);
     await expect(page.getByTestId('update-notice')).toHaveCount(0);
     await expect(page.getByText('Mises à jour', { exact: false })).toHaveCount(0);

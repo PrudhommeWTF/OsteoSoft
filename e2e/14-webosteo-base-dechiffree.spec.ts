@@ -36,7 +36,8 @@ async function openImport(page: Page, instance: Instance): Promise<void> {
   await page.waitForURL('**/accueil');
 
   await page.goto(`${instance.baseUrl}/parametres`);
-  await page.getByRole('navigation', { name: 'Rubriques des paramètres' }).getByRole('button', { name: 'Import et reprise' }).click();
+  await page.getByRole('navigation', { name: 'Rubriques des paramètres' }).getByRole('button', { name: 'Données' }).click();
+  await page.getByRole('button', { name: 'Ouvrir : Depuis WebOsteo' }).click();
   await page.locator('#webosteo-import-office').selectOption({ label: 'Cabinet de reprise' });
 }
 

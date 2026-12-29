@@ -80,9 +80,9 @@
                 @case ('no-hours') {
                   Les horaires d’ouverture de ce cabinet ne sont pas réglés&nbsp;: impossible de savoir quand il est ouvert.
                   @if (settingsLink(); as link) {
-                    <a [routerLink]="link" [queryParams]="{ section: 'offices' }">Ouvrir les réglages du cabinet</a>, puis «&nbsp;Horaires et agenda&nbsp;».
+                    <a [routerLink]="link" [queryParams]="{ section: 'offices', reglage: 'horaires' }">Ouvrir les réglages du cabinet</a>, «&nbsp;Horaires d'ouverture&nbsp;».
                   } @else {
-                    La personne qui gère le cabinet peut les régler&nbsp;: Paramètres, «&nbsp;Horaires et agenda&nbsp;».
+                    La personne qui gère le cabinet peut les régler&nbsp;: Paramètres, «&nbsp;Horaires d'ouverture&nbsp;».
                   }
                 }
                 @case ('closed') {

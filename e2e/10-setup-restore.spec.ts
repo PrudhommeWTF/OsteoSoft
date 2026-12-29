@@ -53,7 +53,7 @@ test('nouvelle instance → restauration d\'une sauvegarde chiffrée → connexi
     await page.locator('#profile-current-password').fill(temporary);
     await page.locator('#profile-password').fill(ADMIN_PASSWORD);
     await page.locator('#profile-password-confirmation').fill(ADMIN_PASSWORD);
-    await page.getByRole('button', { name: 'Enregistrer mon profil' }).click();
+    await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
     await expect(page.getByText('Votre mot de passe est temporaire')).toHaveCount(0);
 
     // Les données restaurées se lisent avec la clé de la nouvelle installation.

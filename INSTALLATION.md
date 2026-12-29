@@ -63,7 +63,7 @@ node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
 
 L'écran de connexion propose « Mot de passe oublié ? » dès que l'application sait envoyer un e-mail. Elle envoie alors un lien valable 15 minutes, qui ne sert qu'une fois. Sinon, l'écran garde le message « demandez à l'administrateur de votre cabinet ».
 
-- **Expéditeur** : la boîte déjà connectée par un administrateur dans Paramètres › Système › Intégrations (Microsoft 365 ou SMTP). Aucune copie de ces e-mails n'est gardée dans sa boîte. Dans l'offre hébergée, le serveur SMTP de la plateforme est prioritaire (voir ci-dessous).
+- **Expéditeur** : la boîte déjà connectée par un administrateur dans Paramètres › Connexions (Microsoft 365 ou SMTP). Aucune copie de ces e-mails n'est gardée dans sa boîte. Dans l'offre hébergée, le serveur SMTP de la plateforme est prioritaire (voir ci-dessous).
 - `OSTEOSOFT_PUBLIC_URL` (facultatif) : adresse publique mise dans les liens, par exemple `https://osteo.mon-cabinet.fr`. Sans ce réglage, l'application reprend l'adresse utilisée par un administrateur lors de sa dernière connexion. **Recommandé dans l'offre hébergée.** Ce réglage, en `https://`, est aussi **obligatoire pour le lien d'agenda du téléphone** (voir [Lien d'agenda sur le téléphone](#lien-dagenda-sur-le-téléphone)) ; sans lui, seul le fichier à télécharger est proposé.
 
 Variables du serveur SMTP de la plateforme, **lues seulement en mode `hosted`** :
@@ -81,7 +81,7 @@ Le journal de démarrage indique seulement « configuré » ou « non configuré
 
 ### Double authentification
 
-Chaque utilisateur peut ajouter, depuis Mon profil › Sécurité, une application d'authentification (code à 6 chiffres) et/ou des passkeys ou clés de sécurité. Dix codes de secours sont donnés à la première activation. Dans Paramètres › Équipe et accès, l'administrateur choisit : désactivée, facultative (par défaut) ou obligatoire.
+Chaque utilisateur peut ajouter, depuis Mon profil › Votre double authentification, une application d'authentification (code à 6 chiffres) et/ou des passkeys ou clés de sécurité. Dix codes de secours sont donnés à la première activation. Dans Paramètres › Équipe › Double authentification, l'administrateur choisit : désactivée, facultative (par défaut) ou obligatoire.
 
 - **Passkeys** : les navigateurs ne les acceptent qu'en HTTPS ou sur `localhost`. Une installation utilisée en `http://` avec une adresse IP du réseau local n'en propose pas ; l'application d'authentification fonctionne partout. En HTTPS, réglez `OSTEOSOFT_PUBLIC_URL` sur l'adresse utilisée par les navigateurs : une passkey est liée au nom de domaine où elle a été créée.
 - **Administrateur qui a tout perdu** (mot de passe et second facteur), sans autre administrateur pour l'aider : sur le serveur, dans le dossier de l'application et avec le même environnement :
@@ -213,7 +213,7 @@ Toutes les données sont fictives :
 
 ## Changer d'installation sans perte : sauvegarde et restauration
 
-Un cabinet passe d'une installation chez lui à l'offre hébergée, ou l'inverse, avec **un seul fichier** : la sauvegarde chiffrée `.osteobackup` (Paramètres → Sauvegardes → sauvegarde chiffrée, avec une phrase de passe d'au moins 12 caractères). Elle contient toutes les données du cabinet et sa clé de chiffrement, protégée par la phrase de passe.
+Un cabinet passe d'une installation chez lui à l'offre hébergée, ou l'inverse, avec **un seul fichier** : la sauvegarde chiffrée `.osteobackup` (Paramètres → Données → Télécharger une sauvegarde, avec une phrase de passe d'au moins 12 caractères). Elle contient toutes les données du cabinet et sa clé de chiffrement, protégée par la phrase de passe.
 
 À la restauration, si la sauvegarde vient d'une installation qui a une autre clé, toutes les données chiffrées sont **rechiffrées avec la clé de l'installation qui reçoit**. La clé de cette installation ne change jamais. Si un seul élément ne se rechiffre pas, rien n'est modifié.
 
@@ -238,13 +238,13 @@ La restauration se fait en mémoire. Comptez environ **10 fois** la taille des d
 
 ### Quitter l'offre hébergée : « Télécharger mon cabinet »
 
-Dans l'offre hébergée, l'administrateur du cabinet trouve dans Paramètres → Sauvegardes le bouton **Télécharger mon cabinet**. Il confirme avec son mot de passe, choisit une phrase de passe (au moins 12 caractères), et reçoit le fichier `.osteobackup` de tout le cabinet. Le téléchargement est noté dans le journal d'audit. Il se restaure ensuite chez soi comme ci-dessous.
+Dans l'offre hébergée, l'administrateur du cabinet trouve dans Paramètres → Données le bouton **Télécharger mon cabinet**. Il confirme avec son mot de passe, choisit une phrase de passe (au moins 12 caractères), et reçoit le fichier `.osteobackup` de tout le cabinet. Le téléchargement est noté dans le journal d'audit. Il se restaure ensuite chez soi comme ci-dessous.
 
 ### Restaurer chez soi, au premier démarrage
 
 Installez OsteoSoft (options A, B ou C ci-dessous), ouvrez-le depuis la machine qui l'héberge, puis choisissez **Restaurer** sur l'écran d'installation. Déposez le fichier `.osteobackup`, saisissez sa phrase de passe, puis notez les mots de passe temporaires affichés.
 
-Cette restauration n'est possible que sur une installation encore vide. Pour remplacer les données d'une installation en service, utilisez Paramètres → Sauvegardes.
+Cette restauration n'est possible que sur une installation encore vide. Pour remplacer les données d'une installation en service, utilisez Paramètres → Données.
 
 ### Offre hébergée : reprendre le cabinet d'un client
 
@@ -329,7 +329,7 @@ docker compose up -d --build
 
 ### 3) Mise à jour
 
-1. **Faites une sauvegarde** : Paramètres → Sauvegardes, puis copiez le fichier hors de la machine. Au démarrage, une nouvelle version peut adapter la base de données : on ne revient pas en arrière en remettant l'ancien numéro, il faut restaurer la sauvegarde.
+1. **Faites une sauvegarde** : Paramètres → Données, puis copiez le fichier hors de la machine. Au démarrage, une nouvelle version peut adapter la base de données : on ne revient pas en arrière en remettant l'ancien numéro, il faut restaurer la sauvegarde.
 2. Mettez à jour, **depuis le même dossier** :
    - image publiée : changez `OSTEOSOFT_IMAGE_VERSION` dans `.env`, puis
 

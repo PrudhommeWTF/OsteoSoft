@@ -17,13 +17,13 @@ const dayName = (inDays: number): string => {
 };
 const [FIRST_DAY, SECOND_DAY, CLOSED_DAY] = [2, 3, 5].map(dayName);
 
-async function openOfficeAgendaSettings(page: Page, baseUrl: string): Promise<void> {
+async function openOfficeRow(page: Page, baseUrl: string, row: string): Promise<void> {
   await page.goto(`${baseUrl}/parametres`);
-  await page.getByRole('navigation', { name: 'Rubriques des paramètres' }).getByRole('button', { name: 'Horaires et agenda' }).click();
+  await page.getByRole('button', { name: `Modifier : ${row}` }).click();
 }
 
 async function saveOffice(page: Page): Promise<void> {
-  await page.getByRole('button', { name: 'Enregistrer le cabinet' }).click();
+  await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
   await expect(page.getByText('Cabinet enregistré.')).toBeVisible();
 }
 
@@ -51,8 +51,10 @@ test('trouver un creneau : reglage du cabinet, recherche, creation, creneau pris
     await expect(page).toHaveURL(/\/parametres\?section=offices/);
 
     // Ouvert deux jours par semaine, de 9 h a 12 h ; cabinet sur Doctolib : pas de bouton.
-    await openOfficeAgendaSettings(page, instance.baseUrl);
+    await openOfficeRow(page, instance.baseUrl, 'Horaires d\'ouverture');
     for (const day of [FIRST_DAY, SECOND_DAY]) await page.getByRole('button', { name: `Ajouter une plage horaire le ${day}` }).click();
+    await saveOffice(page);
+    await openOfficeRow(page, instance.baseUrl, 'Prise de rendez-vous');
     await page.getByLabel('Ce cabinet prend ses rendez-vous sur Doctolib').check();
     await saveOffice(page);
     await page.goto(`${instance.baseUrl}/agenda`);
@@ -61,7 +63,7 @@ test('trouver un creneau : reglage du cabinet, recherche, creation, creneau pris
     await expect(find).toHaveCount(0);
 
     // Reglage change : le bouton est la.
-    await openOfficeAgendaSettings(page, instance.baseUrl);
+    await openOfficeRow(page, instance.baseUrl, 'Prise de rendez-vous');
     await page.getByLabel('Ce cabinet prend ses rendez-vous sur Doctolib').uncheck();
     await saveOffice(page);
     await page.goto(`${instance.baseUrl}/agenda`);

@@ -1,17 +1,42 @@
-import { ChangeDetectionStrategy, Component, Injector, afterNextRender, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, Injector, afterNextRender, inject, input, signal, computed, WritableSignal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 
 import { ApiService } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
 import { Practitioner, UpdateMyUserProfilePayload } from '../../core/api.types';
+import { SettingRowComponent } from './setting-row.component';
 import { ThemeMode, ThemeService } from '../../core/theme.service';
-import { BsTooltipDirective } from '../../core/bs-tooltip.directive';
 import { MfaEnrollResult, MfaStatus } from '../../core/api.types';
 import { MfaEnrollComponent, apiMessage } from '../mfa/mfa-enroll.component';
 import { RecoveryCodesComponent } from '../mfa/recovery-codes.component';
 
-type ProfileTab = 'securite' | 'identite' | 'pro' | 'documents' | 'compta' | 'agenda' | 'consultation' | 'interface';
+type ProfileTab =
+  | 'identite' | 'pro' | 'documents' | 'banque'
+  | 'securite' | 'mfa' | 'sessions'
+  | 'agenda' | 'consultation' | 'compta' | 'interface';
+
+type AccountRow = { id: ProfileTab; group: string; label: string; keywords: string; action?: string; ownButtons?: boolean };
+
+/** Lignes de « Mon compte » (l'identifiant est aussi celui de l'adresse : ?rubrique=agenda). */
+export const ACCOUNT_ROWS: readonly AccountRow[] = [
+  { id: 'identite', group: 'Vous', label: 'Identité', keywords: 'nom prénom e-mail téléphone titre couleur agenda' },
+  { id: 'pro', group: 'Vous', label: 'Numéros professionnels', keywords: 'siret adeli rpps ape naf' },
+  { id: 'documents', group: 'Vous', label: 'Vos courriers et factures', keywords: 'signature en-tête pied de page mentions prestation par défaut' },
+  { id: 'banque', group: 'Vous', label: 'Banque et rétrocession', keywords: 'iban reversement pourcentage remplaçant' },
+  { id: 'securite', group: 'Connexion', label: 'Mot de passe', keywords: 'changer sécurité' },
+  { id: 'mfa', group: 'Connexion', label: 'Votre double authentification', keywords: 'code téléphone passkey codes de secours sécurité', ownButtons: true, action: 'Ouvrir' },
+  { id: 'sessions', group: 'Connexion', label: 'Sessions ouvertes', keywords: 'déconnecter appareils téléphone perdu', ownButtons: true, action: 'Ouvrir' },
+  { id: 'agenda', group: 'Affichage', label: 'Votre agenda', keywords: 'vue semaine jour week-end grille hauteur couleur rendez-vous' },
+  { id: 'consultation', group: 'Affichage', label: 'Consultations', keywords: 'ordre année enregistrement automatique fiche patient' },
+  { id: 'compta', group: 'Affichage', label: 'Statistiques', keywords: 'années gratuites heure des consultations' },
+  { id: 'interface', group: 'Affichage', label: 'Couleurs et remarques', keywords: 'thème sombre clair affichage remarques patient' }
+];
+const ACCOUNT_GROUPS = [
+  { title: 'Vous', summary: 'Identité et documents' },
+  { title: 'Connexion', summary: 'Mot de passe et appareils' },
+  { title: 'Affichage', summary: 'Agenda, statistiques et couleurs' }
+];
 
 // Rubrique où se trouve chaque champ : sert à y ramener l'utilisateur quand une saisie est refusée
 const ACCOUNT_CONTROL_TABS: Readonly<Record<string, ProfileTab>> = {
@@ -28,10 +53,10 @@ const ACCOUNT_CONTROL_TABS: Readonly<Record<string, ProfileTab>> = {
   adeliCode: 'pro',
   rppsCode: 'pro',
   apeNafCode: 'pro',
-  bankName: 'pro',
-  iban: 'pro',
-  retrocessionPercent: 'pro',
-  retrocessionUserId: 'pro',
+  bankName: 'banque',
+  iban: 'banque',
+  retrocessionPercent: 'banque',
+  retrocessionUserId: 'banque',
   letterHeader: 'documents',
   letterFooter: 'documents',
   signatureText: 'documents',
@@ -54,9 +79,9 @@ const PREFERENCES_CONTROL_TABS: Readonly<Record<string, ProfileTab>> = {
 
 @Component({
   selector: 'app-profile-page',
-  imports: [ReactiveFormsModule, BsTooltipDirective, MfaEnrollComponent, RecoveryCodesComponent],
+  imports: [ReactiveFormsModule, SettingRowComponent, MfaEnrollComponent, RecoveryCodesComponent],
   templateUrl: './profile.page.html',
-  styleUrl: './profile.page.scss',
+  styleUrls: ['./profile.page.scss', './settings-blocks.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush
 })
 export class ProfilePage {
@@ -70,18 +95,6 @@ export class ProfilePage {
   private readonly route = inject(ActivatedRoute);
   private readonly injector = inject(Injector);
 
-  // Rubriques, dans l'ordre d'affichage
-  readonly tabs: readonly { id: ProfileTab; label: string }[] = [
-    { id: 'identite', label: 'Identité' },
-    { id: 'pro', label: 'Informations professionnelles' },
-    { id: 'documents', label: 'Courriers et factures' },
-    { id: 'compta', label: 'Statistiques' },
-    { id: 'agenda', label: 'Agenda' },
-    { id: 'consultation', label: 'Consultations' },
-    { id: 'interface', label: 'Affichage' },
-    { id: 'securite', label: 'Mot de passe' }
-  ];
-
   readonly isLoading = signal(false);
   readonly isSaving = signal(false);
   readonly isRevokingSessions = signal(false);
@@ -94,7 +107,13 @@ export class ProfilePage {
   readonly sessionsMessage = signal('');
   readonly error = signal('');
   readonly success = signal('');
-  readonly activeTab = signal<ProfileTab>('identite');
+  readonly openRowId = signal<ProfileTab | null>(null);
+  /** Message bref (réglage modifié pas encore enregistré). */
+  readonly notice = signal('');
+  private toastTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Dernières valeurs enregistrées : ce que montrent les lignes, et ce que rend « Annuler ». */
+  private readonly savedAccount = signal<ReturnType<typeof this.accountForm.getRawValue> | null>(null);
+  private readonly savedPreferences = signal<ReturnType<typeof this.preferencesForm.getRawValue> | null>(null);
   readonly lockedRole = signal('');
   readonly lockedIsActive = signal(true);
   readonly lockedCabinets = signal<string[]>([]);
@@ -192,13 +211,11 @@ export class ProfilePage {
   });
 
   constructor() {
-    // Rubrique ouverte reprise depuis l'adresse de la page (?rubrique=agenda)
-    const requestedTab = this.route.snapshot.queryParamMap.get('rubrique');
-    if (this.tabs.some((tab) => tab.id === requestedTab)) {
-      this.activeTab.set(requestedTab as ProfileTab);
-    }
+    // Ligne ouverte reprise depuis l'adresse de la page (?rubrique=agenda)
+    const requestedRow = this.route.snapshot.queryParamMap.get('rubrique');
+    this.openRowId.set(ACCOUNT_ROWS.find((row) => row.id === requestedRow)?.id ?? null);
     if (this.authService.mustChangePassword()) {
-      this.activeTab.set('securite');
+      this.openRowId.set('securite');
     }
     void this.load();
     if (!this.authService.mustChangePassword()) {
@@ -273,7 +290,7 @@ export class ProfilePage {
       // Dire quel champ bloque et dans quelle rubrique le corriger
       this.error.set(
         this.accountForm.controls.email.invalid
-          ? 'L’adresse e-mail n’est pas complète (exemple\u00a0: nom@exemple.fr). Corrigez-la dans la rubrique Identité puis enregistrez à nouveau.'
+          ? 'L’adresse e-mail n’est pas complète (exemple\u00a0: nom@exemple.fr). Corrigez-la dans « Identité » puis enregistrez à nouveau.'
           : 'Un des champs contient une valeur incorrecte ou un texte trop long. Corrigez-le puis enregistrez à nouveau.'
       );
       this.focusFirstInvalidField();
@@ -281,7 +298,7 @@ export class ProfilePage {
     }
 
     if (this.hasPasswordMismatch()) {
-      this.error.set('Les deux mots de passe ne sont pas identiques. Retapez-les dans la rubrique Mot de passe, ou videz les deux champs pour garder l’actuel.');
+      this.error.set('Les deux mots de passe ne sont pas identiques. Retapez-les dans « Mot de passe », ou videz les deux champs pour garder l’actuel.');
       this.accountForm.controls.passwordConfirmation.markAsTouched();
       this.focusField('securite', 'passwordConfirmation');
       return;
@@ -292,7 +309,7 @@ export class ProfilePage {
     const passwordChanged = raw.password.trim() !== '';
     if ((emailChanged || passwordChanged) && !raw.currentPassword) {
       this.error.set(emailChanged
-        ? 'Pour changer d’adresse e-mail, saisissez votre mot de passe actuel dans la rubrique Sécurité.'
+        ? 'Pour changer d’adresse e-mail, saisissez votre mot de passe actuel ci-dessous, puis enregistrez.'
         : this.authService.mustChangePassword()
           ? 'Saisissez d’abord votre mot de passe temporaire, celui avec lequel vous venez de vous connecter.'
           : 'Pour changer de mot de passe, saisissez d’abord votre mot de passe actuel.');
@@ -321,9 +338,11 @@ export class ProfilePage {
         passwordConfirmation: ''
       });
       this.loadedEmail = profilePayload.email;
+      this.rememberSaved();
 
       await this.authService.refreshSession();
-      this.success.set('Votre profil est enregistré.');
+      this.collapseRow();
+      this.showToast(this.success, 'Votre profil est enregistré.');
     } catch (error) {
       this.error.set(apiMessage(error, 'Votre profil n’a pas pu être enregistré. Vérifiez votre connexion puis réessayez.'));
     } finally {
@@ -392,6 +411,7 @@ export class ProfilePage {
       if (preferences) {
         this.preferencesForm.reset(preferences);
       }
+      this.rememberSaved();
     } catch {
       this.error.set('Votre profil n’a pas pu s’afficher. Rechargez la page\u00a0; si le problème continue, vérifiez votre connexion.');
     } finally {
@@ -420,43 +440,155 @@ export class ProfilePage {
     return this.hasPasswordMismatch() && this.accountForm.controls.passwordConfirmation.touched;
   }
 
-  toggleTab(tab: ProfileTab): void {
-    this.activeTab.set(tab);
+  readonly groups = computed(() => ACCOUNT_GROUPS.map((group) => ({
+    ...group,
+    rows: ACCOUNT_ROWS.filter((row) => row.group === group.title && (row.id !== 'mfa' || this.mfaStatus() !== null))
+  })));
+
+  /** Valeur enregistrée montrée sur chaque ligne, sans l'ouvrir. */
+  readonly rowValues = computed((): Record<ProfileTab, { value: string; missing?: boolean }> => {
+    const account = this.savedAccount() ?? this.accountForm.getRawValue();
+    const preferences = this.savedPreferences() ?? this.preferencesForm.getRawValue();
+    const list = (...parts: string[]) => parts.filter(Boolean).join('\n');
+    const name = `${account.firstName} ${account.lastName}`.trim();
+    const numbers = list(
+      account.siret && `SIRET ${account.siret}`, account.adeliCode && `ADELI ${account.adeliCode}`,
+      account.rppsCode && `RPPS ${account.rppsCode}`, account.apeNafCode && `APE ${account.apeNafCode}`
+    );
+    const recipient = this.colleagues().find((person) => person.id === account.retrocessionUserId);
+    const mfa = this.mfaStatus();
+    return {
+      identite: { value: list(name || account.username, account.nameSuffixText, account.email, account.mobilePhone) },
+      pro: account.siret ? { value: numbers } : { value: list('Aucun numéro SIRET : il figure sur vos factures', numbers), missing: true },
+      documents: {
+        value: list(
+          account.signatureText ? 'Signature enregistrée' : 'Aucune signature',
+          account.invoiceMentions && 'Mentions ajoutées à vos factures',
+          account.defaultService !== 'Aucune prestation' ? `Prestation proposée : ${account.defaultService}` : ''
+        )
+      },
+      banque: {
+        value: list(
+          account.iban ? `IBAN enregistré${account.bankName ? ` (${account.bankName})` : ''}` : 'Aucun IBAN',
+          account.retrocessionPercent > 0
+            ? `Rétrocession de ${account.retrocessionPercent} % à ${recipient ? recipient.displayName || recipient.username : this.unknownRetrocessionRecipient() || 'personne'}`
+            : 'Aucune rétrocession'
+        )
+      },
+      securite: this.authService.mustChangePassword() ? { value: 'Temporaire : à changer maintenant', missing: true } : { value: 'Défini' },
+      mfa: {
+        value: mfa?.policy === 'disabled'
+          ? 'Désactivée pour ce cabinet'
+          : mfa?.enabled ? 'Active' : 'Pas encore activée'
+      },
+      sessions: { value: 'Fermer vos sessions sur les autres appareils' },
+      agenda: { value: `Vue ${account.defaultAgendaView.toLowerCase()}, grille de ${preferences.slotDurationMinutes} min, ${preferences.showWeekend ? 'avec' : 'sans'} le week-end` },
+      consultation: {
+        value: `${this.consultationOrderLabel(preferences.consultationOrder)}\nEnregistrement automatique de la fiche patient : ${preferences.patientAutoSaveFrequency.toLowerCase()}`
+      },
+      compta: { value: `Les ${account.defaultYearsForStatistics} dernières années, ${account.includeFreeConsultations ? 'avec' : 'sans'} les consultations gratuites` },
+      interface: { value: this.themeModeOptions.find((option) => option.value === preferences.themeMode)?.label ?? '' }
+    };
+  });
+
+  /** Ouvre une ligne (recherche des paramètres comprise), ou la referme. */
+  toggleRow(id: ProfileTab): void {
+    if (this.openRowId() === id) {
+      this.closeRow();
+    } else {
+      this.openRow(id);
+    }
+  }
+
+  openRow(id: string): void {
+    const row = ACCOUNT_ROWS.find((item) => item.id === id);
+    if (!row || row.id === this.openRowId()) {
+      return;
+    }
+    if (this.hasUnsavedChanges()) {
+      const current = ACCOUNT_ROWS.find((item) => item.id === this.openRowId());
+      this.showToast(this.notice, `« ${current?.label} » est modifié. Enregistrez ou annulez d'abord.`);
+      return;
+    }
+    this.error.set('');
+    this.setOpenRow(row.id);
+    afterNextRender(() => document.getElementById(`reglage-${row.id}`)?.scrollIntoView({ block: 'nearest' }), { injector: this.injector });
+  }
+
+  /** Referme la ligne ; une modification en cours n'est abandonnée qu'après confirmation. */
+  closeRow(): void {
+    if (this.discardChanges()) {
+      this.collapseRow();
+    }
+  }
+
+  /** Quitter la page ou l'onglet : faux si la personne préfère garder ses modifications. */
+  confirmLeave(): boolean {
+    return this.discardChanges();
+  }
+
+  submitRow(): void {
+    // Dans la double authentification et les sessions, Entrée ne doit pas enregistrer le profil.
+    if (!ACCOUNT_ROWS.find((row) => row.id === this.openRowId())?.ownButtons) {
+      void this.save();
+    }
+  }
+
+  hasUnsavedChanges(): boolean {
+    const [account, preferences] = [this.savedAccount(), this.savedPreferences()];
+    return !!account && !!preferences
+      && (JSON.stringify(account) !== JSON.stringify(this.accountForm.getRawValue())
+        || JSON.stringify(preferences) !== JSON.stringify(this.preferencesForm.getRawValue()));
+  }
+
+  private discardChanges(): boolean {
+    const [account, preferences] = [this.savedAccount(), this.savedPreferences()];
+    if (!account || !preferences || !this.hasUnsavedChanges()) {
+      return true;
+    }
+    if (!globalThis.confirm('Annuler les modifications ?\n\nVotre profil retrouvera ses derniers réglages enregistrés.')) {
+      return false;
+    }
+    this.accountForm.reset(account);
+    this.preferencesForm.reset(preferences);
+    // Le thème choisi était montré en aperçu.
+    this.themeService.setThemeMode(preferences.themeMode, { persist: false });
+    return true;
+  }
+
+  private rememberSaved(): void {
+    this.accountForm.markAsPristine();
+    this.accountForm.markAsUntouched();
+    this.savedAccount.set(this.accountForm.getRawValue());
+    this.savedPreferences.set(this.preferencesForm.getRawValue());
+  }
+
+  private collapseRow(): void {
+    const id = this.openRowId();
+    this.error.set('');
+    this.setOpenRow(null);
+    afterNextRender(() => document.getElementById(`reglage-bouton-${id}`)?.focus(), { injector: this.injector });
+  }
+
+  private setOpenRow(id: ProfileTab | null): void {
+    this.openRowId.set(id);
     void this.router.navigate([], {
       relativeTo: this.route,
-      queryParams: { rubrique: tab === 'identite' ? null : tab },
+      queryParams: { rubrique: id },
       queryParamsHandling: 'merge',
       replaceUrl: true
     });
   }
 
-  isTabActive(tab: ProfileTab): boolean {
-    return this.activeTab() === tab;
+  private showToast(target: WritableSignal<string>, message: string): void {
+    clearTimeout(this.toastTimer);
+    this.success.set('');
+    this.notice.set('');
+    target.set(message);
+    this.toastTimer = setTimeout(() => target.set(''), 5000);
   }
 
-  /** Clavier : flèches gauche / droite, Début et Fin passent d'une rubrique à l'autre. */
-  onTabKeydown(event: KeyboardEvent): void {
-    const index = this.tabs.findIndex((tab) => tab.id === this.activeTab());
-    let next = index;
-    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
-      next = (index + 1) % this.tabs.length;
-    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
-      next = (index - 1 + this.tabs.length) % this.tabs.length;
-    } else if (event.key === 'Home') {
-      next = 0;
-    } else if (event.key === 'End') {
-      next = this.tabs.length - 1;
-    } else {
-      return;
-    }
-
-    event.preventDefault();
-    const tab = this.tabs[next].id;
-    this.toggleTab(tab);
-    document.getElementById(`prof-tab-${tab}`)?.focus();
-  }
-
-  /** Ouvre la rubrique du premier champ refusé et y place le curseur. */
+  /** Ouvre la ligne du premier champ refusé et y place le curseur. */
   private focusFirstInvalidField(): void {
     const accountInvalid = Object.entries(this.accountForm.controls).find(([, control]) => control.invalid)?.[0];
     const preferencesInvalid = Object.entries(this.preferencesForm.controls).find(([, control]) => control.invalid)?.[0];
@@ -466,12 +598,12 @@ export class ProfilePage {
     }
 
     const tab = accountInvalid ? ACCOUNT_CONTROL_TABS[name] : PREFERENCES_CONTROL_TABS[name];
-    this.focusField(tab ?? this.activeTab(), name);
+    this.focusField(tab ?? this.openRowId() ?? 'identite', name);
   }
 
   private focusField(tab: ProfileTab, controlName: string): void {
-    if (this.activeTab() !== tab) {
-      this.toggleTab(tab);
+    if (this.openRowId() !== tab) {
+      this.setOpenRow(tab);
     }
     afterNextRender(
       () => document.querySelector<HTMLElement>(`#profile-form [formcontrolname="${controlName}"]`)?.focus(),
