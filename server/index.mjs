@@ -15296,7 +15296,7 @@ app.get('/api/dashboard', authMiddleware, requirePermission('read-dashboard'), (
         consultationType,
         isRecurring: row.series_id != null,
         consultationId: row.consultation_id != null ? Number(row.consultation_id) : null,
-        consultationTitle: String(row.consultation_title ?? '').trim(),
+        consultationTitle: safeDecryptField(row.consultation_title ?? '').trim(),
         consultationPractitioner: String(row.consultation_practitioner ?? '').trim() || String(row.practitioner ?? '').trim()
       };
     });
