@@ -1184,6 +1184,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     }
 
     this.isGeneratingInvoice.set(true);
+    let createdInvoiceNumber = '';
 
     try {
       const offices = await this.api.getOffices();
@@ -1246,6 +1247,29 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
         }))
       });
 
+      // La facture existe : l'écran la montre tout de suite. Si le PDF échoue, un nouveau clic ne refacture pas.
+      const showInvoice = (invoiceDocumentRef: string): void => {
+        if (!consultationId) return;
+        const newState: ConsultationBillingState = {
+          consultationId,
+          billingInvoiceId: invoiceId,
+          invoiceNumber,
+          totalAmount,
+          currency,
+          issuedAt: nowIso,
+          internalComment: String(raw.internalComment ?? '').trim(),
+          practitionerName: String(this.editForm.controls.practitioner.value ?? '').trim() || '-',
+          invoiceDocumentRef,
+          paymentStatus: status,
+          payments,
+          retrocession
+        };
+        this.billingState.set(newState);
+        this.persistBillingState(newState);
+      };
+      showInvoice('');
+      createdInvoiceNumber = invoiceNumber;
+
       const pdfBlob = this.pdfBuilder.buildConsultationInvoicePdf(
         { ...raw, paymentMethod: status === 'paid' ? primaryMethod : PAYMENT_PENDING_LABEL, payments },
         office,
@@ -1269,27 +1293,20 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
       });
 
       this.patientDocuments.update((items) => [created, ...items]);
-      if (consultationId) {
-        const practitionerName = String(this.editForm.controls.practitioner.value ?? '').trim() || '-';
-        const newState: ConsultationBillingState = {
-          consultationId,
-          billingInvoiceId: invoiceId,
-          invoiceNumber,
-          totalAmount,
-          currency,
-          issuedAt: nowIso,
-          internalComment: String(raw.internalComment ?? '').trim(),
-          practitionerName,
-          invoiceDocumentRef: created.documentRef,
-          paymentStatus: status,
-          payments,
-          retrocession
-        };
-        this.billingState.set(newState);
-        this.persistBillingState(newState);
+      showInvoice(created.documentRef);
+    } catch (error) {
+      const invoiced = this.consultation();
+      if (createdInvoiceNumber) {
+        this.documentActionError.set(`La facture n° ${createdInvoiceNumber} est enregistrée, mais son PDF n'a pas pu être ajouté au dossier. Ne refacturez pas : « Visualiser la facture » le reconstruit.`);
+      } else if (invoiced && error instanceof HttpErrorResponse && error.error?.code === 'CONSULTATION_ALREADY_INVOICED') {
+        // Déjà facturée (autre écran, ou réponse perdue au premier envoi) : on affiche cette facture.
+        const updated = { ...invoiced, billingInvoiceId: error.error.invoiceId };
+        this.consultation.set(updated);
+        await this.hydrateFromBillingState(updated);
+        this.documentActionError.set(error.error.message);
+      } else {
+        this.documentActionError.set(apiErrorMessage(error, 'Impossible de générer la facture PDF.'));
       }
-      } catch (error) {
-      this.documentActionError.set(apiErrorMessage(error, 'Impossible de générer la facture PDF.'));
     } finally {
       this.isGeneratingInvoice.set(false);
     }
@@ -2245,10 +2262,11 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     if (!docs.length) return '';
     const typed = docs.filter((d) => d.documentType === 'invoice');
     const candidates = typed.length > 0 ? typed : docs.filter((d) => String(d.title ?? '').toLowerCase().includes('facture') || String(d.fileName ?? '').toLowerCase().includes('facture'));
-    const final = candidates.length > 0 ? candidates : docs;
+    // Jamais un autre PDF de la séance (compte rendu, radio) : il serait ouvert, voire supprimé, à la place de la facture.
+    if (!candidates.length) return '';
     const issuedAtMs = new Date(issuedAtIso).getTime();
-    if (!Number.isFinite(issuedAtMs)) return String(final[0]?.documentRef ?? '');
-    const best = [...final].sort((a, b) => {
+    if (!Number.isFinite(issuedAtMs)) return String(candidates[0]?.documentRef ?? '');
+    const best = [...candidates].sort((a, b) => {
       const aMs = new Date(a.createdAt).getTime();
       const bMs = new Date(b.createdAt).getTime();
       return Math.abs((Number.isFinite(aMs) ? aMs : issuedAtMs) - issuedAtMs) - Math.abs((Number.isFinite(bMs) ? bMs : issuedAtMs) - issuedAtMs);

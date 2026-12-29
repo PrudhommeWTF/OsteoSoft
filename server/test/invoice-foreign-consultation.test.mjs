@@ -47,6 +47,19 @@ test('facture : la consultation citée doit être celle du patient de la facture
     // Sa propre consultation se facture normalement.
     const legit = await invoice(own.consultationId);
     assert.equal(legit.status, 201, legit.raw);
+
+    // Une seule facture en cours par séance : le second envoi est refusé et dit laquelle existe.
+    const again = await invoice(own.consultationId);
+    assert.equal(again.status, 409, again.raw);
+    assert.equal(again.body.code, 'CONSULTATION_ALREADY_INVOICED');
+    assert.equal(again.body.invoiceId, legit.body.invoiceId);
+    assert.ok(again.body.message.includes(legit.body.invoiceNumber));
+    const numbers = openTestDb(server);
+    try {
+      assert.equal(numbers.prepare('SELECT COUNT(*) n FROM invoices WHERE consultation_id = ?').get(own.consultationId).n, 1);
+    } finally {
+      numbers.close();
+    }
   } finally {
     await server.stop();
   }

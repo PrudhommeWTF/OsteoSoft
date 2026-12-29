@@ -229,7 +229,12 @@ export type CreateAppointmentPayload = {
   officeId?: number | null;
   /** Créneau venu de « Trouver un créneau » : refusé (409 SLOT_TAKEN) s'il a été pris entre-temps. */
   onlyIfFree?: boolean;
+  /** Nouveau patient confirmé malgré une fiche au même nom ; sans lui, refus 409 SAME_NAME_PATIENT. */
+  createDespiteSameName?: boolean;
 };
+
+/** Fiche portant déjà le nom du nouveau patient (refus SAME_NAME_PATIENT). */
+export type SameNamePatient = { id: number; fullName: string; birthDate: string; phone: string };
 
 /** Recherche du premier créneau disponible. */
 export type FreeSlotSearch = {

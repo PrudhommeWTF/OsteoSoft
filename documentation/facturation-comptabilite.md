@@ -48,6 +48,9 @@ L'annulation est conservatrice : la facture passe au statut `annulee`, elle n'es
 pas supprimee, et ses paiements sont retires. Le numero n'est jamais reattribue,
 la sequence continue sans trou.
 
+Une seance n'a qu'une facture en cours : une seconde demande est refusee (409
+`CONSULTATION_ALREADY_INVOICED`) tant que la premiere n'est pas annulee.
+
 ## Livre de recettes (micro-BNC)
 
 Journal chronologique des recettes ENCAISSEES, tenu en tresorerie.

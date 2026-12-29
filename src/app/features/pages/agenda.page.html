@@ -471,6 +471,14 @@
             @if (nextFreeSlot(); as next) {
               <button type="button" class="ag-link-btn" (click)="useNextFreeSlot(next)">Prendre le suivant&nbsp;: {{ freeSlotLabel(next.slot) }}</button>
             }
+            @if (sameNamePatients().length > 0) {
+              <span class="ag-same-name">
+                @for (patient of sameNamePatients(); track patient.id) {
+                  <button type="button" class="ag-link-btn" (click)="useSameNamePatient(patient)">C’est cette personne&nbsp;: {{ sameNameLabel(patient) }}</button>
+                }
+                <button type="button" class="ag-link-btn" (click)="createAppointment(true)">C’est une autre personne&nbsp;: créer une nouvelle fiche</button>
+              </span>
+            }
           </span>
         </div>
       }
