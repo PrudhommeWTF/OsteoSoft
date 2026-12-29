@@ -40,7 +40,10 @@ test('fiche patient : consultations recentes en premier, annee visible', async (
     }
 
     await page.goto(`${instance.baseUrl}/patients/${patient.id}`);
-    // Les plus de dix ans restent repliees sous leur annee, en bas de la liste.
+    // Trois ans et plus : repliees sous leur annee, en bas de la liste.
+    await expect(page.locator('.pd-consult-title')).toHaveText(['Soir B', 'Soir A', 'Matin', 'Milieu']);
+    if (process.env['CAPTURE']) await page.screenshot({ path: process.env['CAPTURE'].replace('.png', '-replie.png') });
+    await page.getByRole('button', { name: String(year - 3) }).click();
     await page.getByRole('button', { name: String(year - 13) }).click();
     const titles = page.locator('.pd-consult-title');
     await expect(titles).toHaveText(['Soir B', 'Soir A', 'Matin', 'Milieu', 'Ancienne', 'Tres ancienne']);

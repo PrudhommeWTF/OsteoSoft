@@ -19,6 +19,7 @@ describe('normalizeUserAgendaPreferences', () => {
     assert.equal(p.displayHeight, 14);
     assert.equal(p.themeMode, 'system');
     assert.equal(p.consultationOrder, 'Antichronologique');
+    assert.equal(p.groupConsultationsByYearFrom, 3);
     assert.equal(p.showWeekend, false);
   });
 

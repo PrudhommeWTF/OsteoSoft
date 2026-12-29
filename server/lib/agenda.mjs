@@ -21,6 +21,9 @@ import { SUPER_ADMIN_PROFILE_ID } from './access.mjs';
 // Clés de jours d'ouverture, du lundi au dimanche (index ISO).
 export const OFFICE_OPENING_DAY_KEYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
 
+// Fiche patient : les consultations d'il y a au moins N années civiles sont repliées par année.
+export const DEFAULT_GROUP_CONSULTATIONS_BY_YEAR_FROM = 3;
+
 export function normalizeUserAgendaPreferences(/** @type {any} */ rawValue) {
   const source = rawValue && typeof rawValue === 'object' ? rawValue : {};
 
@@ -46,7 +49,7 @@ export function normalizeUserAgendaPreferences(/** @type {any} */ rawValue) {
 
   const groupConsultationsByYearFrom = Number.isInteger(source.groupConsultationsByYearFrom)
     ? Math.min(Math.max(source.groupConsultationsByYearFrom, 0), 200)
-    : 10;
+    : DEFAULT_GROUP_CONSULTATIONS_BY_YEAR_FROM;
 
   const patientAutoSaveFrequency = ['Jamais', 'Toutes les 2 minutes', 'Toutes les 5 minutes', 'Toutes les 10 minutes'].includes(source.patientAutoSaveFrequency)
     ? source.patientAutoSaveFrequency
@@ -150,7 +153,7 @@ export function createAgendaService(db, {
         themeMode: getConfigValue('settings_theme_mode', 'system'),
         pdfDisplayMode: getConfigValue('settings_pdf_display_mode', 'browser'),
         consultationOrder: getConfigValue('settings_consultation_order', 'Antichronologique'),
-        groupConsultationsByYearFrom: getConfigInteger('settings_group_consultations_by_year_from', 10),
+        groupConsultationsByYearFrom: DEFAULT_GROUP_CONSULTATIONS_BY_YEAR_FROM,
         patientAutoSaveFrequency: getConfigValue('settings_patient_auto_save_frequency', 'Toutes les 2 minutes'),
         showWeekend: getConfigBoolean('agenda_show_weekend', false),
         showPatientSex: getConfigBoolean('agenda_show_patient_sex', true),

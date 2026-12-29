@@ -192,7 +192,7 @@ export class ProfilePage {
     themeMode: ['system' as ThemeMode, [Validators.required]],
     pdfDisplayMode: ['browser' as 'browser' | 'download', [Validators.required]],
     consultationOrder: ['Antichronologique' as 'Chronologique' | 'Antichronologique', [Validators.required]],
-    groupConsultationsByYearFrom: [10, [Validators.required, Validators.min(0), Validators.max(200)]],
+    groupConsultationsByYearFrom: [3, [Validators.required, Validators.min(0), Validators.max(200)]],
     patientAutoSaveFrequency: [
       'Toutes les 2 minutes' as 'Jamais' | 'Toutes les 2 minutes' | 'Toutes les 5 minutes' | 'Toutes les 10 minutes',
       [Validators.required]

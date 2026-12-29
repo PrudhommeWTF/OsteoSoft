@@ -397,7 +397,7 @@ export class PatientDetailPage implements OnInit, OnDestroy {
   readonly consultationTimelineGroups = computed((): ConsultationTimelineGroup[] => {
     const preferences = this.preferences();
     const order = preferences?.consultationOrder ?? 'Antichronologique';
-    const threshold = Math.max(0, preferences?.groupConsultationsByYearFrom ?? 10);
+    const threshold = Math.max(0, preferences?.groupConsultationsByYearFrom ?? 3);
     const currentYear = new Date().getFullYear();
 
     const sorted = [...this.consultationRecords()].sort((left, right) => {
