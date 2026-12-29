@@ -78,7 +78,7 @@ test('rétrocession : chacune sa comptabilité, pointage, exception par facture'
     assert.equal(forSophie.stats.retrocessionReceivedCents, 3300);
     assert.equal(forSophie.stats.creditCents, 6500);
     assert.equal(await badge(sophie.client), 9800);
-    for (const path of ['operations', 'insights', 'forecast', 'alerts', 'export', 'recettes']) {
+    for (const path of ['operations', 'insights', 'forecast', 'export', 'recettes']) {
       const r = await sophie.client.get(`/api/billing/${path}?from=${day}&to=${day}&officeId=${officeId}`);
       assert.equal(r.status, 200, path);
       assert.doesNotMatch(r.raw, /Roux|Moreau/i, path);

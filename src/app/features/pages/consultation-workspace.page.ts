@@ -456,8 +456,6 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     if (!consultationId) return [];
     return this.patientDocuments().filter((d) => d.consultationId === consultationId && d.documentType === 'letter');
   });
-
-  readonly pendingLetters = computed(() => this.pendingDocuments().filter((d) => d.documentType === 'letter'));
   readonly pendingNonLetterDocuments = computed(() => this.pendingDocuments().filter((d) => d.documentType !== 'letter'));
 
   readonly autosaveStatusText = computed(() => {
@@ -488,10 +486,6 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     if (elapsed < 60) return `Enregistré il y a ${elapsed}\u00a0s`;
     return `Enregistré il y a ${Math.floor(elapsed / 60)}\u00a0min`;
   });
-
-  readonly isPaymentMethodChequeSelected = computed(() =>
-    this.isChequeMethod(String(this.paymentForm.controls.method.value ?? '').trim())
-  );
 
   ngOnInit(): void {
     this.editForm.controls.practitioner.valueChanges.subscribe(() => this.applyInvoiceMentions());
@@ -826,11 +820,6 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     }
   }
 
-  async saveDraftNow(): Promise<void> {
-    if (this.mode() !== 'create') return;
-    await this.persistDraft({ manual: true });
-  }
-
   // ── PDF ───────────────────────────────────────────────────────────────────
 
   async generatePdf(sendByEmail = false): Promise<void> {
@@ -1081,13 +1070,6 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     } finally {
       this.isSavingLetterPdf.set(false);
     }
-  }
-
-  // ── Billing ───────────────────────────────────────────────────────────────
-
-  markAsFreeAct(): void {
-    this.billingChoice.set('free');
-    void this.persistBillingChoice();
   }
 
   // Enregistre « gratuite » / « à facturer » sur la consultation. Sans consultation
@@ -1477,13 +1459,6 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     } catch (error) {
       this.documentActionError.set(apiErrorMessage(error, 'Impossible de générer la facture PDF.'));
     }
-  }
-
-  isPaymentPending(): boolean {
-    if (this.billingChoice() === 'free') return false;
-    const billing = this.billingState();
-    if (!billing) return true;
-    return billing.paymentStatus !== 'paid';
   }
 
   formatAmount(amount: number): string {

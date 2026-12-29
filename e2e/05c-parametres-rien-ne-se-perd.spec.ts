@@ -80,8 +80,7 @@ const ACCOUNT_ROWS: Array<[label: string, fields: Array<[string, string]>, keys:
   ['Banque et rétrocession', [['#profile-bank', 'Banque Essai'], ['#profile-iban', 'FR7630006000011234567890189'], ['#profile-retro-percent', '20']], ['bankName', 'iban', 'retrocessionPercent']],
   ['Votre agenda', [['#profile-default-agenda-view', ''], ['#profile-slot-duration', '20'], ['#profile-display-height', '20'], ['#profile-appointment-color-mode', ''], ['#profile-show-weekend', ''], ['#profile-show-sex', ''], ['#profile-show-mobile', ''], ['#profile-show-landline', ''], ['#profile-show-comment', '']], ['appointmentColorMode', 'defaultAgendaView', 'displayHeight', 'showAppointmentComment', 'showPatientLandlinePhone', 'showPatientMobilePhone', 'showPatientSex', 'showWeekend', 'slotDurationMinutes']],
   ['Consultations', [['#profile-consultation-order', ''], ['#profile-group-by-year', '12'], ['#profile-patient-auto-save', '']], ['consultationOrder', 'groupConsultationsByYearFrom', 'patientAutoSaveFrequency']],
-  // Le nombre d'années n'est pas testé : le serveur ne l'enregistre pas (défaut antérieur à cette page).
-  ['Statistiques', [['#profile-include-free-consultations', ''], ['#profile-show-consultation-hour', '']], ['includeFreeConsultations', 'showConsultationHour']],
+  ['Statistiques', [['#profile-include-free-consultations', ''], ['#profile-show-consultation-hour', ''], ['#profile-default-years-statistics', '']], ['defaultYearsForStatistics', 'includeFreeConsultations', 'showConsultationHour']],
   ['Couleurs et remarques', [['#profile-theme-mode', ''], ['#profile-patient-remarks-display', '']], ['patientRemarksDisplay', 'themeMode']]
 ];
 

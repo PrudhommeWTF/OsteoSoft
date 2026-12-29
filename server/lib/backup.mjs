@@ -614,7 +614,7 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex,
                 letter_header, letter_footer, signature_text, color_hex,
                 bank_name_cipher, iban_cipher, retrocession_percent, retrocession_recipient, retrocession_user_id,
                 default_agenda_view, visible_calendars, default_service, invoice_mentions,
-                include_free_consultations, show_consultation_hour, created_at
+                include_free_consultations, show_consultation_hour, default_years_for_statistics, created_at
          FROM users
          ORDER BY id ASC`
       ).all(),
@@ -895,8 +895,8 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex,
            letter_header, letter_footer, signature_text, color_hex,
            bank_name_cipher, iban_cipher, retrocession_percent, retrocession_recipient, retrocession_user_id,
            default_agenda_view, visible_calendars, default_service, invoice_mentions,
-           created_at, must_change_password, include_free_consultations, show_consultation_hour
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+           created_at, must_change_password, include_free_consultations, show_consultation_hour, default_years_for_statistics
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       );
       const insertPatient = db.prepare(
         `INSERT INTO patients (
@@ -1095,7 +1095,8 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex,
           1,
           // Absents des sauvegardes antérieures : valeurs par défaut de la table.
           row.include_free_consultations == null ? 1 : (Number(row.include_free_consultations) ? 1 : 0),
-          row.show_consultation_hour == null ? 1 : (Number(row.show_consultation_hour) ? 1 : 0)
+          row.show_consultation_hour == null ? 1 : (Number(row.show_consultation_hour) ? 1 : 0),
+          Number(row.default_years_for_statistics) || 5
         );
       }
 

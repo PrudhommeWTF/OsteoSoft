@@ -96,17 +96,19 @@ export function mapBackupCiphers(data, transform) {
  * Re-signe la chaîne d'intégrité du journal d'audit avec la clé cible. Un maillon valide avec la
  * clé de la sauvegarde reste valide ; un maillon déjà rompu reste rompu (la preuve d'une
  * altération passée n'est pas effacée).
- * @param {any[]} rows @param {Buffer} sourceKey @param {Buffer} targetKey
+ * @param {any[]} rows lignes rechiffrées @param {any[]} sourceRows les mêmes, telles que dans la sauvegarde
+ * (un détail signé, « v3: », se vérifie avant rechiffrement) @param {Buffer} sourceKey @param {Buffer} targetKey
  */
-function resignAuditChain(rows, sourceKey, targetKey) {
+function resignAuditChain(rows, sourceRows, sourceKey, targetKey) {
+  const sourceById = new Map(sourceRows.map((row) => [row.id, row]));
   const signed = rows.filter((row) => row.integrity_hash != null).sort((a, b) => Number(a.id) - Number(b.id));
   /** @type {Map<unknown, string>} */
   const newHashes = new Map();
   let previousOld = '';
   let previousNew = '';
   for (const row of signed) {
-    // Même format de maillon que la ligne d'origine (« v2: » : auteur compris).
-    const valid = auditRowIntegrityHash(sourceKey, previousOld, row) === row.integrity_hash;
+    // Même format de maillon que la ligne d'origine (« v2: », « v3: »).
+    const valid = auditRowIntegrityHash(sourceKey, previousOld, sourceById.get(row.id)) === row.integrity_hash;
     const next = valid ? auditRowIntegrityHash(targetKey, previousNew, row) : String(row.integrity_hash);
     newHashes.set(row.id, next);
     previousOld = row.integrity_hash;
@@ -137,7 +139,7 @@ export function rekeyBackupData(data, sourceKey, targetKey) {
     return to.encryptSensitiveField(plain);
   });
   if (Array.isArray(rekeyed.auditLogs)) {
-    rekeyed.auditLogs = resignAuditChain(rekeyed.auditLogs, sourceKey, targetKey);
+    rekeyed.auditLogs = resignAuditChain(rekeyed.auditLogs, data.auditLogs, sourceKey, targetKey);
   }
   return rekeyed;
 }

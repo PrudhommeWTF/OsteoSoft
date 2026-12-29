@@ -2,7 +2,7 @@ import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 
 import { ApiService } from '../../core/api.service';
-import { BillingAlertsPayload, BillingForecastPayload, BillingInsightsPayload, BillingOperation, BillingOperationsPayload } from '../../core/api.types';
+import { BillingForecastPayload, BillingInsightsPayload, BillingOperation, BillingOperationsPayload } from '../../core/api.types';
 import { AuthService } from '../../core/auth.service';
 import { BillingPage } from './billing.page';
 
@@ -18,7 +18,6 @@ describe('BillingPage export history alignments', () => {
       'getBillingOperations',
       'getBillingInsights',
       'getBillingForecast',
-      'getBillingAlerts',
       'setBillingOperationPointed'
     ]);
     // activeOfficeId / username : signaux lus par la page (cabinet actif, auteur des exports).
@@ -31,7 +30,6 @@ describe('BillingPage export history alignments', () => {
     apiSpy.getBillingOperations.and.resolveTo(buildOperationsPayload());
     apiSpy.getBillingInsights.and.resolveTo({} as unknown as BillingInsightsPayload);
     apiSpy.getBillingForecast.and.resolveTo({} as unknown as BillingForecastPayload);
-    apiSpy.getBillingAlerts.and.resolveTo(buildAlertsPayload());
 
     TestBed.overrideComponent(BillingPage, {
       set: {
@@ -146,18 +144,6 @@ describe('BillingPage export history alignments', () => {
     expect(component.errorMessage()).toContain('Cochez au moins un paiement');
   });
 
-  it('prunes incompatible selections when switching template type', () => {
-    component.depositCandidates.set([
-      buildDepositCandidate('op1', 'Cheque'),
-      buildDepositCandidate('op2', 'Especes')
-    ]);
-    component.depositEditorCandidateIds.set(['op1', 'op2']);
-
-    component.applyDepositTemplate('cheque');
-
-    expect(component.depositEditorCandidateIds()).toEqual(['op1']);
-  });
-
   it('unticks the operation again when the server refuses', async () => {
     component.operations.set([{ id: 'invoice:1', isPointed: false } as BillingOperation]);
     apiSpy.setBillingOperationPointed.and.rejectWith(new Error('refus'));
@@ -200,22 +186,6 @@ function buildOperationsPayload(): BillingOperationsPayload {
     selectedOfficeId: null,
     from: '2026-01-01',
     to: '2026-01-31'
-  };
-}
-
-function buildAlertsPayload(): BillingAlertsPayload {
-  return {
-    generatedAt: new Date().toISOString(),
-    summary: {
-      overdueCriticalCount: 0,
-      dueSoonCount: 0,
-      highExpensesCount: 0,
-      unassignedOwnerCount: 0
-    },
-    overdueCritical: [],
-    dueSoon: [],
-    highExpenses: [],
-    unassignedOwnerOperations: []
   };
 }
 

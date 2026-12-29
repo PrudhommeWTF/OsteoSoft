@@ -23,8 +23,7 @@ Chaque entree porte un HMAC-SHA256 sur ses champs IMMUABLES
 (`action`, `entity`, `entity_id`, `created_at`) plus le hash de l'entree
 precedente, signe avec la cle serveur. Toute alteration (edition d'une ligne,
 suppression au milieu de la chaine) est detectable et infalsifiable sans la cle.
-`user_id` et `metadata` sont volontairement exclus car mutes legitimement ensuite
-(anonymisation, chiffrement retroactif). Le separateur des champs avant le HMAC
+`user_id` est volontairement exclu car efface ensuite (anonymisation). Le separateur des champs avant le HMAC
 est l'octet NUL. `verifyAuditLogChain` recalcule la chaine et signale les liens
 rompus.
 
@@ -42,6 +41,10 @@ garde son ancien nom sur ses anciennes entrees.
 - Entrees ecrites depuis l'ajout de la colonne : hash prefixe `v2:`, qui couvre
   aussi l'auteur. Retirer ou ajouter le prefixe change le hash que l'entree
   suivante a enchaine : la rupture se voit.
+- Entrees ecrites depuis la 0.4.1-rc.58 : hash prefixe `v3:`, qui couvre l'auteur
+  et le detail (`metadata`). Une migration ne doit donc plus modifier le detail
+  d'une de ces entrees. Les entrees d'avant ne sont pas resignees : leur detail
+  reste non couvert.
 - Entrees plus anciennes : auteur rempli une fois par la migration, depuis les
   comptes existants (nom actuel du compte a ce moment-la). Leur hash reste
   calcule sans l'auteur et se verifie comme avant. Les entrees deja sans compte

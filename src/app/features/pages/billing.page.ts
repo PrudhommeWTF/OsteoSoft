@@ -9,7 +9,6 @@ import {
   BillingDepositListItem,
   BillingForecastPayload,
   BillingInsightsPayload,
-  BillingInvoiceDetail,
   BillingOperation,
   BillingOperationsPayload,
   BillingUserOption,
@@ -126,7 +125,6 @@ export class BillingPage implements OnDestroy {
   readonly isDeleteExportConfirmVisible = signal(false);
   readonly deleteExportConfirmCount = signal(0);
   readonly exportTrash = signal<TrashExportItem[]>([]);
-  readonly showExportTrash = signal(false);
   readonly isTrashActionConfirmVisible = signal(false);
   readonly trashActionType = signal<'restore-all' | 'empty' | null>(null);
 
@@ -148,7 +146,6 @@ export class BillingPage implements OnDestroy {
   readonly depositCode = signal('');
   readonly depositBankName = signal('');
   readonly depositAccountLabel = signal('');
-  readonly isDepositModalOpen = signal(false);
   readonly isDepositListModalOpen = signal(false);
   readonly isDepositEditorModalOpen = signal(false);
   readonly depositModalType = signal<'cheque' | 'especes'>('cheque');
@@ -182,15 +179,6 @@ export class BillingPage implements OnDestroy {
     this.selectedUserId.set(null);
     this.debtorPage.set(1);
     void this.load();
-  });
-
-  readonly activeBillingOffice = computed(() => {
-    const selectedOfficeId = this.selectedOfficeId();
-    const offices = this.offices();
-    if (selectedOfficeId != null) {
-      return offices.find((office) => office.id === selectedOfficeId) ?? null;
-    }
-    return offices.length === 1 ? offices[0] : null;
   });
 
   // Premier champ à corriger dans la fenêtre « dépense » (mêmes règles que saveExpense).
@@ -468,12 +456,6 @@ export class BillingPage implements OnDestroy {
     }
     const selected = this.selectedExportIds();
     return Array.from(visible).every((id) => selected.has(id));
-  });
-
-  readonly hasAnyVisibleSelected = computed(() => {
-    const visible = this.visibleExportIds();
-    const selected = this.selectedExportIds();
-    return Array.from(visible).some((id) => selected.has(id));
   });
 
   readonly selectedExportCount = computed(() => {
@@ -822,10 +804,6 @@ export class BillingPage implements OnDestroy {
     await this.loadDeposits(type);
   }
 
-  closeDepositModal(): void {
-    this.isDepositModalOpen.set(false);
-  }
-
   closeDepositListModal(): void {
     this.isDepositListModalOpen.set(false);
   }
@@ -897,26 +875,6 @@ export class BillingPage implements OnDestroy {
 
     this.depositEditorBaseline = null;
     this.isDepositEditorModalOpen.set(false);
-  }
-
-  applyDepositTemplate(type: 'cheque' | 'especes'): void {
-    this.depositType.set(type);
-    if (type === 'especes') {
-      this.depositTitle.set('Remise d\'especes');
-      if (!this.editingDepositId()) {
-        this.applyCreateDepositUserDefaults();
-      }
-      this.pruneIncompatibleDepositSelections();
-      this.syncDepositAmountFromCandidates();
-      return;
-    }
-
-    this.depositTitle.set('Remise de cheques');
-    if (!this.editingDepositId()) {
-      this.applyCreateDepositUserDefaults();
-    }
-    this.pruneIncompatibleDepositSelections();
-    this.syncDepositAmountFromCandidates();
   }
 
   onDepositOccurredAtInput(value: string): void {
@@ -1107,10 +1065,6 @@ export class BillingPage implements OnDestroy {
     } catch {
       this.errorMessage.set('Le PDF du bordereau n\'a pas pu être créé. Réessayez dans un instant.');
     }
-  }
-
-  async saveDeposit(): Promise<void> {
-    await this.saveDepositEditor();
   }
 
   private async loadDeposits(type: 'cheque' | 'especes'): Promise<void> {
@@ -1307,14 +1261,6 @@ export class BillingPage implements OnDestroy {
     }
   }
 
-  async exportAlertsCsv(): Promise<void> {
-    // removed
-  }
-
-  async exportAlertsJson(): Promise<void> {
-    // removed
-  }
-
   async exportSnapshotPack(format: 'json' | 'excel'): Promise<void> {
     this.closeActionMenus();
     if (!this.canExportBilling()) {
@@ -1370,10 +1316,6 @@ export class BillingPage implements OnDestroy {
       this.isSnapshotExporting.set(false);
       this.isSaving.set(false);
     }
-  }
-
-  async exportSnapshotPackMixed(): Promise<void> {
-    // removed - alerts no longer available
   }
 
   onDebtorSearchInput(value: string): void {
@@ -1515,13 +1457,6 @@ export class BillingPage implements OnDestroy {
   onExportHistorySearchInput(value: string): void {
     this.exportHistorySearch.set(String(value ?? ''));
     this.exportHistoryPage.set(1);
-  }
-
-  goToExportHistoryPage(page: number): void {
-    const total = this.totalExportHistoryPages();
-    if (page >= 1 && page <= total) {
-      this.exportHistoryPage.set(page);
-    }
   }
 
   nextExportHistoryPage(): void {
@@ -1682,10 +1617,6 @@ export class BillingPage implements OnDestroy {
     this.selectedExportIds.set(new Set());
     this.cancelDeleteExportConfirm();
     this.showExportToast(`${removed} export(s) dans la corbeille. Récupérables pendant 7 jours.`, 'success');
-  }
-
-  toggleExportTrash(): void {
-    this.showExportTrash.set(!this.showExportTrash());
   }
 
   showTrashActionConfirm(action: 'restore-all' | 'empty'): void {

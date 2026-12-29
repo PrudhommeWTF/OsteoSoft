@@ -1182,7 +1182,7 @@ const AUDIT_TITLES_MIGRATION = {
   version: 9,
   name: 'journal d\'audit: titres de séance retirés',
   // Le titre d'une séance est une donnée de santé, chiffrée dans le dossier. metadata est hors du
-  // hash d'intégrité (server/lib/audit.mjs) : la chaîne du journal reste valide.
+  // hash d'intégrité de ces anciennes lignes (server/lib/audit.mjs) : la chaîne reste valide.
   up: () => {
     db.prepare(
       `UPDATE audit_logs SET metadata = json_remove(metadata, '$.title')
@@ -4023,6 +4023,7 @@ async function ensureSeedData() {
   ensureColumn('users', 'invoice_mentions', "invoice_mentions TEXT NOT NULL DEFAULT ''");
   ensureColumn('users', 'include_free_consultations', 'include_free_consultations INTEGER NOT NULL DEFAULT 1');
   ensureColumn('users', 'show_consultation_hour', 'show_consultation_hour INTEGER NOT NULL DEFAULT 1');
+  ensureColumn('users', 'default_years_for_statistics', 'default_years_for_statistics INTEGER NOT NULL DEFAULT 5');
   ensureColumn('users', 'failed_login_attempts', 'failed_login_attempts INTEGER NOT NULL DEFAULT 0');
   ensureColumn('users', 'locked_until', 'locked_until TEXT');
   ensureColumn('appointments', 'local_calendar_id', 'local_calendar_id INTEGER');
@@ -5158,7 +5159,9 @@ const userAccountFieldsSchema = z.object({
   defaultService: z.string().max(120).optional(),
   invoiceMentions: z.string().max(2000).optional().default(''),
   includeFreeConsultations: z.boolean().optional().default(true),
-  showConsultationHour: z.boolean().optional().default(true)
+  showConsultationHour: z.boolean().optional().default(true),
+  // Absent de la requête : la valeur enregistrée est conservée.
+  defaultYearsForStatistics: z.number().int().min(2).max(10).optional()
 });
 
 const createUserAccountSchema = userAccountFieldsSchema.extend({
@@ -6009,7 +6012,7 @@ app.get('/api/profile/me', authMiddleware, (req, res) => {
               u.letter_header, u.letter_footer, u.signature_text, u.color_hex,
               u.bank_name_cipher, u.iban_cipher, u.retrocession_percent, u.retrocession_recipient, u.retrocession_user_id,
               u.default_agenda_view, u.visible_calendars, u.default_service, u.invoice_mentions,
-              u.include_free_consultations, u.show_consultation_hour,
+              u.include_free_consultations, u.show_consultation_hour, u.default_years_for_statistics,
               (
                 SELECT json_group_array(uo.office_id)
                 FROM user_offices uo
@@ -6115,7 +6118,8 @@ app.put('/api/profile/me', authMiddleware, async (req, res) => {
          default_service = COALESCE(?, default_service),
          invoice_mentions = ?,
          include_free_consultations = ?,
-         show_consultation_hour = ?
+         show_consultation_hour = ?,
+         default_years_for_statistics = COALESCE(?, default_years_for_statistics)
      WHERE id = ?`
   ).run(
     username,
@@ -6141,6 +6145,7 @@ app.put('/api/profile/me', authMiddleware, async (req, res) => {
     payload.invoiceMentions.trim(),
     payload.includeFreeConsultations ? 1 : 0,
     payload.showConsultationHour ? 1 : 0,
+    payload.defaultYearsForStatistics ?? null,
     req.user.sub
   );
 
@@ -10046,7 +10051,8 @@ function mapUserAccountRow(row) {
     defaultService: row.default_service ?? 'Aucune prestation',
     invoiceMentions: row.invoice_mentions ?? '',
     includeFreeConsultations: Boolean(row.include_free_consultations ?? 1),
-    showConsultationHour: Boolean(row.show_consultation_hour ?? 1)
+    showConsultationHour: Boolean(row.show_consultation_hour ?? 1),
+    defaultYearsForStatistics: Number(row.default_years_for_statistics ?? 5)
   };
 }
 
@@ -10059,6 +10065,7 @@ app.get('/api/users', authMiddleware, adminOnlyMiddleware, (_req, res) => {
               u.letter_header, u.letter_footer, u.signature_text, u.color_hex,
               u.bank_name_cipher, u.iban_cipher, u.retrocession_percent, u.retrocession_recipient, u.retrocession_user_id,
               u.default_agenda_view, u.visible_calendars, u.default_service, u.invoice_mentions,
+              u.include_free_consultations, u.show_consultation_hour, u.default_years_for_statistics,
               (
                 SELECT json_group_array(uo.office_id)
                 FROM user_offices uo
@@ -10157,8 +10164,8 @@ app.post('/api/users', authMiddleware, adminOnlyMiddleware, async (req, res) => 
       letter_header, letter_footer, signature_text, color_hex,
       bank_name_cipher, iban_cipher,
       default_agenda_view, visible_calendars, default_service, invoice_mentions,
-      include_free_consultations, show_consultation_hour
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      include_free_consultations, show_consultation_hour, default_years_for_statistics
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(
     username,
     passwordHash,
@@ -10187,7 +10194,8 @@ app.post('/api/users', authMiddleware, adminOnlyMiddleware, async (req, res) => 
     payload.defaultService?.trim() || 'Aucune prestation',
     payload.invoiceMentions.trim(),
     payload.includeFreeConsultations ? 1 : 0,
-    payload.showConsultationHour ? 1 : 0
+    payload.showConsultationHour ? 1 : 0,
+    payload.defaultYearsForStatistics ?? 5
   );
 
   const createdUserId = Number(result.lastInsertRowid);
@@ -10207,6 +10215,7 @@ app.post('/api/users', authMiddleware, adminOnlyMiddleware, async (req, res) => 
               u.letter_header, u.letter_footer, u.signature_text, u.color_hex,
               u.bank_name_cipher, u.iban_cipher, u.retrocession_percent, u.retrocession_recipient, u.retrocession_user_id,
               u.default_agenda_view, u.visible_calendars, u.default_service, u.invoice_mentions,
+              u.include_free_consultations, u.show_consultation_hour, u.default_years_for_statistics,
               (
                 SELECT json_group_array(uo.office_id)
                 FROM user_offices uo
@@ -10347,7 +10356,8 @@ app.put('/api/users/:id', authMiddleware, adminOnlyMiddleware, async (req, res) 
          default_service = COALESCE(?, default_service),
          invoice_mentions = ?,
          include_free_consultations = ?,
-         show_consultation_hour = ?
+         show_consultation_hour = ?,
+         default_years_for_statistics = COALESCE(?, default_years_for_statistics)
      WHERE id = ?`
   ).run(
     username,
@@ -10377,6 +10387,7 @@ app.put('/api/users/:id', authMiddleware, adminOnlyMiddleware, async (req, res) 
     payload.invoiceMentions.trim(),
     payload.includeFreeConsultations ? 1 : 0,
     payload.showConsultationHour ? 1 : 0,
+    payload.defaultYearsForStatistics ?? null,
     userId
   );
 
@@ -16409,434 +16420,6 @@ app.get('/api/billing/forecast', authMiddleware, requirePermission('read-billing
   });
 });
 
-app.get('/api/billing/alerts', authMiddleware, requirePermission('read-billing-kpis'), (req, res) => {
-  const requestedCategories = String(req.query.categories ?? '')
-    .split(',')
-    .map((item) => item.trim())
-    .filter(Boolean);
-  const allowedCategories = new Set(['overdue', 'dueSoon', 'highExpenses', 'unassigned']);
-  if (requestedCategories.some((category) => !allowedCategories.has(category))) {
-    return res.status(400).json({ message: 'Categorie d\'alerte invalide' });
-  }
-  const includeAllCategories = requestedCategories.length === 0;
-  const includeOverdue = includeAllCategories || requestedCategories.includes('overdue');
-  const includeDueSoon = includeAllCategories || requestedCategories.includes('dueSoon');
-  const includeHighExpenses = includeAllCategories || requestedCategories.includes('highExpenses');
-  const includeUnassigned = includeAllCategories || requestedCategories.includes('unassigned');
-
-  const availableOfficeIds = getAccessibleBillingOfficeIds(req.userAccess);
-  const filterOfficeIds = getScopedBillingOfficeIds(req.userAccess, req.query.officeId);
-  const requestedOfficeId = Number(req.query.officeId);
-
-  if (Number.isInteger(requestedOfficeId) && requestedOfficeId > 0 && filterOfficeIds.length === 0) {
-    return res.status(403).json({ message: 'Cabinet inaccessible' });
-  }
-
-  const effectiveOfficeIds = filterOfficeIds.length > 0 ? filterOfficeIds : availableOfficeIds;
-  const scope = billingOwnerOrRespond(req, res, effectiveOfficeIds);
-  if (!scope) {
-    return;
-  }
-  const ownerOfInvoice = invoiceOwnerFinder();
-  const isInScope = (row) => scope.ownerUserId == null || ownerOfInvoice(row.id) === scope.ownerUserId;
-  const now = Date.now();
-  const dayMs = 24 * 60 * 60 * 1000;
-
-  let overdueCritical = [];
-  let dueSoon = [];
-  let highExpenses = [];
-
-  if (effectiveOfficeIds.length > 0) {
-    const unpaidRows = db
-      .prepare(
-        `SELECT i.id, i.invoice_number, i.amount_cents, i.issued_at, i.due_at, i.office_id,
-                p.cipher_full_name,
-                COALESCE(pay.paid_cents, 0) AS paid_cents
-         FROM invoices i
-         INNER JOIN patients p ON p.id = i.patient_id
-         LEFT JOIN (
-           SELECT invoice_id, SUM(amount_cents) AS paid_cents
-           FROM invoice_payments
-           GROUP BY invoice_id
-         ) pay ON pay.invoice_id = i.id
-         WHERE i.status NOT IN ('payee', 'annulee')
-         ORDER BY datetime(COALESCE(i.due_at, i.issued_at)) ASC, i.id ASC`
-      )
-      .all()
-      .filter((row) => {
-        const officeId = row.office_id != null ? Number(row.office_id) : null;
-        return officeId != null && effectiveOfficeIds.includes(officeId) && isInScope(row);
-      });
-
-    for (const row of unpaidRows) {
-      const remainingAmountCents = Math.max(0, Number(row.amount_cents ?? 0) - Number(row.paid_cents ?? 0));
-      if (remainingAmountCents <= 0) {
-        continue;
-      }
-
-      const dueAtMs = new Date(String(row.due_at ?? row.issued_at ?? '')).getTime();
-      if (!Number.isFinite(dueAtMs)) {
-        continue;
-      }
-
-      const daysLate = Math.floor((now - dueAtMs) / dayMs);
-      if (daysLate > 60) {
-        overdueCritical.push({
-          invoiceId: Number(row.id),
-          invoiceNumber: String(row.invoice_number ?? '').trim(),
-          patientName: decryptSensitiveField(row.cipher_full_name),
-          dueAt: String(row.due_at ?? row.issued_at ?? ''),
-          daysLate,
-          remainingAmountCents,
-          officeId: row.office_id != null ? Number(row.office_id) : null
-        });
-      } else if (daysLate <= 0 && dueAtMs <= now + (7 * dayMs)) {
-        dueSoon.push({
-          invoiceId: Number(row.id),
-          invoiceNumber: String(row.invoice_number ?? '').trim(),
-          patientName: decryptSensitiveField(row.cipher_full_name),
-          dueAt: String(row.due_at ?? row.issued_at ?? ''),
-          remainingAmountCents,
-          officeId: row.office_id != null ? Number(row.office_id) : null
-        });
-      }
-    }
-
-    overdueCritical = overdueCritical
-      .sort((left, right) => right.daysLate - left.daysLate || right.remainingAmountCents - left.remainingAmountCents)
-      .slice(0, 20);
-    dueSoon = dueSoon
-      .sort((left, right) => new Date(left.dueAt).getTime() - new Date(right.dueAt).getTime() || right.remainingAmountCents - left.remainingAmountCents)
-      .slice(0, 20);
-
-    const expensesRows = db
-      .prepare(
-        `SELECT id, occurred_at, office_id, COALESCE(owner_user_id, created_by) AS owner_user_id, title, amount_cents, currency
-         FROM accounting_expenses
-         WHERE is_deleted = 0
-           AND datetime(occurred_at) >= datetime(?)
-         ORDER BY datetime(occurred_at) DESC, id DESC`
-      )
-      .all(new Date(now - (30 * dayMs)).toISOString())
-      .filter((row) => {
-        const officeId = row.office_id != null ? Number(row.office_id) : null;
-        return officeId != null && effectiveOfficeIds.includes(officeId)
-          && (scope.ownerUserId == null || Number(row.owner_user_id) === scope.ownerUserId);
-      });
-
-    const avgExpenseCents = expensesRows.length > 0
-      ? Math.round(expensesRows.reduce((sum, row) => sum + Number(row.amount_cents ?? 0), 0) / expensesRows.length)
-      : 0;
-    const thresholdCents = avgExpenseCents > 0 ? Math.max(avgExpenseCents * 2, 50000) : 50000;
-
-    highExpenses = expensesRows
-      .filter((row) => Number(row.amount_cents ?? 0) >= thresholdCents)
-      .slice(0, 20)
-      .map((row) => ({
-        expenseId: Number(row.id),
-        occurredAt: String(row.occurred_at ?? ''),
-        title: String(row.title ?? '').trim() || 'Depense',
-        amountCents: Number(row.amount_cents ?? 0),
-        currency: String(row.currency ?? 'EUR').trim() || 'EUR',
-        officeId: row.office_id != null ? Number(row.office_id) : null
-      }));
-  }
-
-  const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString();
-  const monthEnd = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0, 23, 59, 59, 999).toISOString();
-  const operationsPayload = getBillingOperationsData({
-    userId: req.user.sub,
-    access: req.userAccess,
-    fromIso: monthStart,
-    toIso: monthEnd,
-    availableOfficeIds,
-    filterOfficeIds,
-    ownerUserId: scope.ownerUserId
-  });
-  const unassignedOwnerOperations = operationsPayload.operations
-    .filter((operation) => operation.ownerUserId == null)
-    .slice(0, 30)
-    .map((operation) => ({
-      id: operation.id,
-      sourceType: operation.sourceType,
-      occurredAt: operation.occurredAt,
-      title: operation.title,
-      officeId: operation.officeId
-    }));
-
-  writeAuditLog(req.user.sub, 'READ_DASHBOARD', 'billing-alerts', null, {
-    overdueCriticalCount: includeOverdue ? overdueCritical.length : 0,
-    dueSoonCount: includeDueSoon ? dueSoon.length : 0,
-    highExpensesCount: includeHighExpenses ? highExpenses.length : 0,
-    unassignedOwnerCount: includeUnassigned ? unassignedOwnerOperations.length : 0
-  });
-
-  return res.json({
-    generatedAt: new Date().toISOString(),
-    summary: {
-      overdueCriticalCount: includeOverdue ? overdueCritical.length : 0,
-      dueSoonCount: includeDueSoon ? dueSoon.length : 0,
-      highExpensesCount: includeHighExpenses ? highExpenses.length : 0,
-      unassignedOwnerCount: includeUnassigned ? unassignedOwnerOperations.length : 0
-    },
-    overdueCritical: includeOverdue ? overdueCritical : [],
-    dueSoon: includeDueSoon ? dueSoon : [],
-    highExpenses: includeHighExpenses ? highExpenses : [],
-    unassignedOwnerOperations: includeUnassigned ? unassignedOwnerOperations : []
-  });
-});
-
-app.get('/api/billing/alerts/export', authMiddleware, requirePermission('export-billing'), (req, res) => {
-  const format = String(req.query.format ?? 'excel').trim().toLowerCase();
-  if (!['json', 'excel'].includes(format)) {
-    return res.status(400).json({ message: 'Format invalide' });
-  }
-  const requestedCategories = String(req.query.categories ?? '')
-    .split(',')
-    .map((item) => item.trim().toLowerCase())
-    .filter(Boolean);
-  const allowedCategories = new Set(['overdue', 'dueSoon', 'highExpenses', 'unassigned']);
-  if (requestedCategories.some((category) => !allowedCategories.has(category))) {
-    return res.status(400).json({ message: 'Categorie d\'alerte invalide' });
-  }
-  const includeAllCategories = requestedCategories.length === 0;
-  const includeOverdue = includeAllCategories || requestedCategories.includes('overdue');
-  const includeDueSoon = includeAllCategories || requestedCategories.includes('dueSoon');
-  const includeHighExpenses = includeAllCategories || requestedCategories.includes('highExpenses');
-  const includeUnassigned = includeAllCategories || requestedCategories.includes('unassigned');
-
-  const availableOfficeIds = getAccessibleBillingOfficeIds(req.userAccess);
-  const filterOfficeIds = getScopedBillingOfficeIds(req.userAccess, req.query.officeId);
-  const requestedOfficeId = Number(req.query.officeId);
-
-  if (Number.isInteger(requestedOfficeId) && requestedOfficeId > 0 && filterOfficeIds.length === 0) {
-    return res.status(403).json({ message: 'Cabinet inaccessible' });
-  }
-
-  const effectiveOfficeIds = filterOfficeIds.length > 0 ? filterOfficeIds : availableOfficeIds;
-  const scope = billingOwnerOrRespond(req, res, effectiveOfficeIds);
-  if (!scope) {
-    return;
-  }
-  const ownerOfInvoice = invoiceOwnerFinder();
-  const isInScope = (row) => scope.ownerUserId == null || ownerOfInvoice(row.id) === scope.ownerUserId;
-  const now = Date.now();
-  const dayMs = 24 * 60 * 60 * 1000;
-
-  let overdueCritical = [];
-  let dueSoon = [];
-  let highExpenses = [];
-
-  if (effectiveOfficeIds.length > 0) {
-    const unpaidRows = db
-      .prepare(
-        `SELECT i.id, i.invoice_number, i.amount_cents, i.issued_at, i.due_at, i.office_id,
-                p.cipher_full_name,
-                COALESCE(pay.paid_cents, 0) AS paid_cents
-         FROM invoices i
-         INNER JOIN patients p ON p.id = i.patient_id
-         LEFT JOIN (
-           SELECT invoice_id, SUM(amount_cents) AS paid_cents
-           FROM invoice_payments
-           GROUP BY invoice_id
-         ) pay ON pay.invoice_id = i.id
-         WHERE i.status NOT IN ('payee', 'annulee')
-         ORDER BY datetime(COALESCE(i.due_at, i.issued_at)) ASC, i.id ASC`
-      )
-      .all()
-      .filter((row) => {
-        const officeId = row.office_id != null ? Number(row.office_id) : null;
-        return officeId != null && effectiveOfficeIds.includes(officeId) && isInScope(row);
-      });
-
-    for (const row of unpaidRows) {
-      const remainingAmountCents = Math.max(0, Number(row.amount_cents ?? 0) - Number(row.paid_cents ?? 0));
-      if (remainingAmountCents <= 0) {
-        continue;
-      }
-
-      const dueAtMs = new Date(String(row.due_at ?? row.issued_at ?? '')).getTime();
-      if (!Number.isFinite(dueAtMs)) {
-        continue;
-      }
-
-      const daysLate = Math.floor((now - dueAtMs) / dayMs);
-      if (daysLate > 60) {
-        overdueCritical.push({
-          invoiceId: Number(row.id),
-          invoiceNumber: String(row.invoice_number ?? '').trim(),
-          patientName: decryptSensitiveField(row.cipher_full_name),
-          dueAt: String(row.due_at ?? row.issued_at ?? ''),
-          daysLate,
-          remainingAmountCents,
-          officeId: row.office_id != null ? Number(row.office_id) : null
-        });
-      } else if (daysLate <= 0 && dueAtMs <= now + (7 * dayMs)) {
-        dueSoon.push({
-          invoiceId: Number(row.id),
-          invoiceNumber: String(row.invoice_number ?? '').trim(),
-          patientName: decryptSensitiveField(row.cipher_full_name),
-          dueAt: String(row.due_at ?? row.issued_at ?? ''),
-          remainingAmountCents,
-          officeId: row.office_id != null ? Number(row.office_id) : null
-        });
-      }
-    }
-
-    overdueCritical = overdueCritical
-      .sort((left, right) => right.daysLate - left.daysLate || right.remainingAmountCents - left.remainingAmountCents)
-      .slice(0, 20);
-    dueSoon = dueSoon
-      .sort((left, right) => new Date(left.dueAt).getTime() - new Date(right.dueAt).getTime() || right.remainingAmountCents - left.remainingAmountCents)
-      .slice(0, 20);
-
-    const expensesRows = db
-      .prepare(
-        `SELECT id, occurred_at, office_id, COALESCE(owner_user_id, created_by) AS owner_user_id, title, amount_cents, currency
-         FROM accounting_expenses
-         WHERE is_deleted = 0
-           AND datetime(occurred_at) >= datetime(?)
-         ORDER BY datetime(occurred_at) DESC, id DESC`
-      )
-      .all(new Date(now - (30 * dayMs)).toISOString())
-      .filter((row) => {
-        const officeId = row.office_id != null ? Number(row.office_id) : null;
-        return officeId != null && effectiveOfficeIds.includes(officeId)
-          && (scope.ownerUserId == null || Number(row.owner_user_id) === scope.ownerUserId);
-      });
-
-    const avgExpenseCents = expensesRows.length > 0
-      ? Math.round(expensesRows.reduce((sum, row) => sum + Number(row.amount_cents ?? 0), 0) / expensesRows.length)
-      : 0;
-    const thresholdCents = avgExpenseCents > 0 ? Math.max(avgExpenseCents * 2, 50000) : 50000;
-
-    highExpenses = expensesRows
-      .filter((row) => Number(row.amount_cents ?? 0) >= thresholdCents)
-      .slice(0, 20)
-      .map((row) => ({
-        expenseId: Number(row.id),
-        occurredAt: String(row.occurred_at ?? ''),
-        title: String(row.title ?? '').trim() || 'Depense',
-        amountCents: Number(row.amount_cents ?? 0),
-        currency: String(row.currency ?? 'EUR').trim() || 'EUR',
-        officeId: row.office_id != null ? Number(row.office_id) : null
-      }));
-  }
-
-  const monthStart = new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString();
-  const monthEnd = new Date(new Date().getFullYear(), new Date().getMonth() + 1, 0, 23, 59, 59, 999).toISOString();
-  const operationsPayload = getBillingOperationsData({
-    userId: req.user.sub,
-    access: req.userAccess,
-    fromIso: monthStart,
-    toIso: monthEnd,
-    availableOfficeIds,
-    filterOfficeIds,
-    ownerUserId: scope.ownerUserId
-  });
-  const unassignedOwnerOperations = operationsPayload.operations
-    .filter((operation) => operation.ownerUserId == null)
-    .slice(0, 30)
-    .map((operation) => ({
-      id: operation.id,
-      sourceType: operation.sourceType,
-      occurredAt: operation.occurredAt,
-      title: operation.title,
-      officeId: operation.officeId
-    }));
-
-  const payload = {
-    generatedAt: new Date().toISOString(),
-    summary: {
-      overdueCriticalCount: includeOverdue ? overdueCritical.length : 0,
-      dueSoonCount: includeDueSoon ? dueSoon.length : 0,
-      highExpensesCount: includeHighExpenses ? highExpenses.length : 0,
-      unassignedOwnerCount: includeUnassigned ? unassignedOwnerOperations.length : 0
-    },
-    overdueCritical: includeOverdue ? overdueCritical : [],
-    dueSoon: includeDueSoon ? dueSoon : [],
-    highExpenses: includeHighExpenses ? highExpenses : [],
-    unassignedOwnerOperations: includeUnassigned ? unassignedOwnerOperations : []
-  };
-
-  writeAuditLog(req.user.sub, 'EXPORT', 'billing-alerts', null, {
-    format,
-    overdueCriticalCount: overdueCritical.length,
-    dueSoonCount: dueSoon.length,
-    highExpensesCount: highExpenses.length,
-    unassignedOwnerCount: unassignedOwnerOperations.length
-  });
-
-  const datePart = localDateKey(new Date());
-  if (format === 'json') {
-    const fileName = `billing-alerts-${datePart}.json`;
-    res.setHeader('Content-Type', 'application/json; charset=utf-8');
-    res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
-    return res.status(200).send(JSON.stringify(payload, null, 2));
-  }
-
-  const header = ['Category', 'Id', 'Reference', 'Patient', 'Date', 'MetricA', 'AmountCents', 'OfficeId'];
-  const rows = [];
-
-  for (const item of payload.overdueCritical) {
-    rows.push([
-      'overdue-critical',
-      String(item.invoiceId),
-      item.invoiceNumber,
-      item.patientName,
-      item.dueAt,
-      String(item.daysLate),
-      String(item.remainingAmountCents),
-      item.officeId != null ? String(item.officeId) : ''
-    ]);
-  }
-  for (const item of payload.dueSoon) {
-    rows.push([
-      'due-soon',
-      String(item.invoiceId),
-      item.invoiceNumber,
-      item.patientName,
-      item.dueAt,
-      '',
-      String(item.remainingAmountCents),
-      item.officeId != null ? String(item.officeId) : ''
-    ]);
-  }
-  for (const item of payload.highExpenses) {
-    rows.push([
-      'high-expense',
-      String(item.expenseId),
-      '',
-      '',
-      item.occurredAt,
-      item.title,
-      String(item.amountCents),
-      item.officeId != null ? String(item.officeId) : ''
-    ]);
-  }
-  for (const item of payload.unassignedOwnerOperations) {
-    rows.push([
-      'unassigned-owner',
-      String(item.id),
-      item.sourceType,
-      '',
-      item.occurredAt,
-      item.title,
-      '',
-      item.officeId != null ? String(item.officeId) : ''
-    ]);
-  }
-
-  const csv = [header, ...rows]
-    .map((line) => line.map((value) => serializeCsvCell(value, ';')).join(';'))
-    .join('\n');
-
-  const fileName = `billing-alerts-${datePart}.csv`;
-  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-  res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);
-  return res.status(200).send(`\ufeff${csv}`);
-});
-
 app.get('/api/billing/invoices/:id', authMiddleware, requirePermission('read-billing-kpis'), (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isInteger(id) || id <= 0) {
@@ -17283,137 +16866,6 @@ app.put('/api/billing/invoices/:id/payments', authMiddleware, requirePermission(
   });
 
   return res.json({ invoice: detail });
-});
-
-app.post('/api/billing/invoice-payments/grouped', authMiddleware, requirePermission('mark-payment'), (req, res) => {
-  const invoiceIds = Array.isArray(req.body?.invoiceIds)
-    ? [...new Set(req.body.invoiceIds.map((id) => Number(id)).filter((id) => Number.isInteger(id) && id > 0))]
-    : [];
-
-  const amountCents = Math.round(Number(req.body?.payment?.amountCents ?? 0));
-  const paidAt = String(req.body?.payment?.paidAt ?? new Date().toISOString()).trim() || new Date().toISOString();
-  const currency = String(req.body?.payment?.currency ?? 'EUR').trim() || 'EUR';
-  const paymentMethod = String(req.body?.payment?.paymentMethod ?? '').trim();
-  const bankName = String(req.body?.payment?.bankName ?? '').trim();
-  const chequeNumber = String(req.body?.payment?.chequeNumber ?? '').trim();
-  const reference = String(req.body?.payment?.reference ?? '').trim();
-  const notes = String(req.body?.payment?.notes ?? '').trim();
-
-  if (invoiceIds.length === 0) {
-    return res.status(400).json({ message: 'Selectionnez au moins une facture.' });
-  }
-  if (!Number.isFinite(amountCents) || amountCents <= 0) {
-    return res.status(400).json({ message: 'Montant invalide.' });
-  }
-  if (!paymentMethod) {
-    return res.status(400).json({ message: 'Moyen de paiement requis.' });
-  }
-  if (inferPaymentMethodSystemKey(paymentMethod) === 'cheque' && (!bankName || !chequeNumber)) {
-    return res.status(400).json({ message: 'La banque et le numero de chèque sont obligatoires pour un paiement par chèque.' });
-  }
-
-  const placeholders = invoiceIds.map(() => '?').join(', ');
-  const invoices = db.prepare(
-    `SELECT id, invoice_number, amount_cents, office_id, issued_at, status
-     FROM invoices
-     WHERE id IN (${placeholders})
-     ORDER BY datetime(issued_at) ASC, id ASC`
-  ).all(...invoiceIds);
-
-  if (invoices.length !== invoiceIds.length) {
-    return res.status(404).json({ message: 'Une ou plusieurs factures sont introuvables.' });
-  }
-  const cancelledInvoice = invoices.find((invoice) => invoice.status === 'annulee');
-  if (cancelledInvoice) {
-    return res.status(409).json({ message: `${CANCELLED_INVOICE_PAYMENT_MESSAGE} (${String(cancelledInvoice.invoice_number ?? '').trim()})` });
-  }
-
-  const isAdmin = req.userAccess?.role === 'admin' || req.userAccess?.profileId === SUPER_ADMIN_PROFILE_ID;
-  if (!isAdmin) {
-    const accessibleOfficeIds = getAccessibleBillingOfficeIds(req.userAccess);
-    for (const invoice of invoices) {
-      const officeId = invoice.office_id != null ? Number(invoice.office_id) : null;
-      if (officeId !== null && !accessibleOfficeIds.includes(officeId)) {
-        return res.status(403).json({ message: 'Acces refuse - facture d\'un autre cabinet' });
-      }
-    }
-  }
-
-  const ownerOfInvoice = invoiceOwnerFinder();
-  if (invoices.some((invoice) => !canActOnBillingOf(req, invoice.office_id, ownerOfInvoice(invoice.id)))) {
-    return res.status(403).json({ message: PEER_ACCOUNTING_MESSAGE });
-  }
-
-  const groupRef = `GP-${Date.now()}`;
-  const allocateGroupedPayment = db.transaction(() => {
-    let remainingCents = amountCents;
-    const allocations = [];
-
-    for (const invoice of invoices) {
-      if (remainingCents <= 0) {
-        break;
-      }
-
-      const alreadyPaidCents = Number(db.prepare(
-        `SELECT COALESCE(SUM(amount_cents), 0) AS paid
-         FROM invoice_payments
-         WHERE invoice_id = ?`
-      ).get(invoice.id)?.paid ?? 0);
-
-      const invoiceAmountCents = Number(invoice.amount_cents ?? 0);
-      const remainingForInvoice = Math.max(0, invoiceAmountCents - alreadyPaidCents);
-      const allocatedAmountCents = Math.min(remainingForInvoice, remainingCents);
-
-      if (allocatedAmountCents <= 0) {
-        continue;
-      }
-
-      appendInvoicePayment(invoice.id, {
-        paidAt,
-        amountCents: allocatedAmountCents,
-        currency,
-        paymentMethod,
-        bankName,
-        chequeNumber,
-        reference,
-        notes: [notes, `[encaissement groupe ${groupRef}]`].filter(Boolean).join(' | ')
-      }, req.user.sub);
-      refreshInvoicePaymentState(invoice.id);
-
-      allocations.push({
-        invoiceId: Number(invoice.id),
-        invoiceNumber: String(invoice.invoice_number ?? '').trim(),
-        allocatedAmountCents
-      });
-
-      remainingCents -= allocatedAmountCents;
-    }
-
-    return {
-      allocations,
-      remainingCents
-    };
-  });
-
-  const result = allocateGroupedPayment();
-  const allocatedAmountCents = result.allocations.reduce((sum, item) => sum + Number(item.allocatedAmountCents ?? 0), 0);
-
-  writeAuditLog(req.user.sub, 'CREATE', 'grouped-invoice-payment', groupRef, {
-    invoiceCount: invoices.length,
-    totalAmountCents: amountCents,
-    allocatedAmountCents,
-    unallocatedAmountCents: Math.max(0, result.remainingCents)
-  });
-
-  return res.status(201).json({
-    groupedPayment: {
-      reference: groupRef,
-      totalAmountCents: amountCents,
-      allocatedAmountCents,
-      unallocatedAmountCents: Math.max(0, result.remainingCents),
-      allocations: result.allocations
-    }
-  });
 });
 
 app.post('/api/billing/expenses', authMiddleware, requirePermission('mark-payment'), (req, res) => {
@@ -18102,140 +17554,6 @@ app.put('/api/billing/operations/:id/pointage', authMiddleware, requirePermissio
   ).run({ type: operation.sourceType, id: operation.sourceId, at: req.body.pointed ? new Date().toISOString() : null });
   writeAuditLog(req.user.sub, 'UPDATE', 'billing-operations', String(req.params.id), { pointed: req.body.pointed });
   return res.status(204).end();
-});
-
-app.patch('/api/billing/operations/bulk', authMiddleware, requirePermission('mark-payment'), (req, res) => {
-  const operationIds = Array.isArray(req.body?.operationIds) ? req.body.operationIds : [];
-  const parsed = operationIds
-    .map((value) => parseBillingOperationId(value))
-    .filter(Boolean);
-
-  if (parsed.length === 0) {
-    return res.status(400).json({ message: 'Aucune operation selectionnee' });
-  }
-
-  const ownerUserId = req.body?.ownerUserId == null ? undefined : Number(req.body.ownerUserId);
-  const retrocessionPercent = req.body?.retrocessionPercent == null ? undefined : Number(req.body.retrocessionPercent);
-  const retrocessionRecipient = req.body?.retrocessionRecipient == null ? undefined : String(req.body.retrocessionRecipient ?? '').trim();
-  const shouldDelete = req.body?.delete === true;
-  if (ownerUserId !== undefined && !(Number.isInteger(ownerUserId) && ownerUserId > 0)) {
-    return res.status(400).json({ message: 'Praticien invalide' });
-  }
-  if (retrocessionPercent !== undefined && !(retrocessionPercent >= 0 && retrocessionPercent <= 100)) {
-    return res.status(400).json({ message: 'Indiquez un taux de rétrocession entre 0 et 100.' });
-  }
-  // Une facture émise ne se supprime pas (obligation comptable) : la voie légale est l'annulation.
-  if (shouldDelete && parsed.some((item) => item.sourceType === 'invoice')) {
-    return res.status(400).json({ message: 'Une facture émise ne peut pas être supprimée : annulez-la depuis la fiche du patient. Décochez les factures pour supprimer les autres opérations.' });
-  }
-
-  // Les réglages d'une facture vivent dans accounting_operation_meta : la ligne est créée au besoin.
-  const ensureInvoiceMeta = db.prepare(
-    `INSERT OR IGNORE INTO accounting_operation_meta (source_type, source_id) VALUES ('invoice', ?)`
-  );
-
-  const tx = db.transaction(() => {
-    const isAdmin = req.userAccess?.role === 'admin' || req.userAccess?.profileId === SUPER_ADMIN_PROFILE_ID;
-    const accessibleOfficeIds = isAdmin ? null : getAccessibleBillingOfficeIds(req.userAccess);
-    const ownerOfInvoice = invoiceOwnerFinder();
-    const newOwnerOfficeIds = ownerUserId === undefined ? [] : getUserOfficeIds(ownerUserId);
-
-    for (const item of parsed) {
-      let row = null;
-      if (item.sourceType === 'invoice') {
-        row = db.prepare('SELECT office_id FROM invoices WHERE id = ?').get(item.sourceId);
-      } else if (item.sourceType === 'expense') {
-        row = db.prepare('SELECT office_id, COALESCE(owner_user_id, created_by) AS owner_user_id FROM accounting_expenses WHERE id = ?').get(item.sourceId);
-      } else {
-        row = db.prepare('SELECT office_id, COALESCE(owner_user_id, created_by) AS owner_user_id FROM accounting_deposits WHERE id = ?').get(item.sourceId);
-      }
-
-      if (!row) {
-        throw new Error('Operation introuvable');
-      }
-
-      const officeId = row.office_id != null ? Number(row.office_id) : null;
-      if (!isAdmin && (officeId == null || !accessibleOfficeIds.includes(officeId))) {
-        throw new Error('Cabinet inaccessible');
-      }
-
-      // Même règle que le reste de la comptabilité : seul le responsable du cabinet agit pour un autre
-      // praticien, que l'opération soit à lui ou qu'on la lui attribue.
-      const currentOwner = item.sourceType === 'invoice' ? ownerOfInvoice(item.sourceId) : row.owner_user_id;
-      for (const requested of [currentOwner ?? 'all', ...(ownerUserId === undefined ? [] : [ownerUserId])]) {
-        if (resolveOwnerScope({ userId: req.user.sub, access: req.userAccess, officeIds: officeId == null ? [] : [officeId], requested }).denied) {
-          throw new Error('Praticien reserve');
-        }
-      }
-      if (ownerUserId !== undefined && !newOwnerOfficeIds.includes(officeId)) {
-        throw new Error('Praticien hors cabinet');
-      }
-
-      // Seuls les champs envoyés changent : changer le propriétaire ne remet pas la rétrocession à zéro.
-      const updates = [];
-      const params = [];
-
-      if (Number.isInteger(ownerUserId) && ownerUserId > 0) {
-        updates.push('owner_user_id = ?');
-        params.push(ownerUserId);
-      }
-      if (Number.isFinite(retrocessionPercent)) {
-        updates.push('retrocession_percent = ?');
-        params.push(retrocessionPercent);
-      }
-      if (typeof retrocessionRecipient === 'string') {
-        updates.push('retrocession_recipient = ?');
-        params.push(retrocessionRecipient);
-        if (item.sourceType === 'invoice') {
-          updates.push('retrocession_user_id = NULL');
-        }
-      }
-      if (shouldDelete) {
-        updates.push('is_deleted = 1');
-      }
-
-      if (updates.length === 0) {
-        continue;
-      }
-
-      if (item.sourceType === 'invoice') {
-        ensureInvoiceMeta.run(item.sourceId);
-        updates.push('updated_at = CURRENT_TIMESTAMP');
-        params.push(item.sourceId);
-        db.prepare(`UPDATE accounting_operation_meta SET ${updates.join(', ')} WHERE source_type = 'invoice' AND source_id = ?`).run(...params);
-        continue;
-      }
-      const tableName = item.sourceType === 'expense' ? 'accounting_expenses' : 'accounting_deposits';
-      params.push(item.sourceId);
-      db.prepare(`UPDATE ${tableName} SET ${updates.join(', ')} WHERE id = ?`).run(...params);
-    }
-  });
-
-  try {
-    tx();
-  } catch (error) {
-    const message = String(error?.message ?? '');
-    if (message === 'Operation introuvable') {
-      return res.status(404).json({ message: 'Operation introuvable' });
-    }
-    if (message === 'Cabinet inaccessible') {
-      return res.status(403).json({ message: 'Cabinet inaccessible' });
-    }
-    if (message === 'Praticien reserve') {
-      return res.status(403).json({ message: PEER_ACCOUNTING_MESSAGE });
-    }
-    if (message === 'Praticien hors cabinet') {
-      return res.status(400).json({ message: 'Choisissez un praticien du même cabinet que l\'opération.' });
-    }
-    throw error;
-  }
-
-  writeAuditLog(req.user.sub, 'UPDATE', 'billing-operations', null, {
-    count: parsed.length,
-    delete: shouldDelete
-  });
-
-  return res.status(204).send();
 });
 
 app.get('/api/billing/export', authMiddleware, requirePermission('export-billing'), (req, res) => {
