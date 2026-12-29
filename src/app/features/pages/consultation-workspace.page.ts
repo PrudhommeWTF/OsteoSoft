@@ -16,6 +16,7 @@ import {
   viewChild
 } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
+import { HttpErrorResponse } from '@angular/common/http';
 import { Location } from '@angular/common';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -347,6 +348,16 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
       if (!this.safetySaveArmed || this.mode() !== 'create' || officeId === null || officeId === this.officeId()) return;
       void this.followOfficeChange();
     });
+  });
+
+  /** Séance facturée : la facture est au nom du praticien, qui ne change plus tant qu'elle n'est pas annulée. */
+  readonly isPractitionerLocked = computed(() =>
+    this.billingState()?.billingInvoiceId != null && Boolean(this.consultation()?.practitioner.trim())
+  );
+  private readonly practitionerLockEffect = effect(() => {
+    const control = this.editForm.controls.practitioner;
+    if (this.isPractitionerLocked()) control.disable({ emitEvent: false });
+    else control.enable({ emitEvent: false });
   });
 
   /** Vrai quand on arrive ici juste après la création de la fiche patient. */
@@ -801,8 +812,14 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
       if (isAutoSave) this.showToast('Consultation enregistrée automatiquement');
       else if (!close) this.showToast('Consultation enregistrée');
       if (close) this.goBack();
-    } catch {
-      if (!isAutoSave) this.saveError.set('La consultation n\'a pas pu être enregistrée. Vérifiez votre connexion, puis réessayez.');
+    } catch (error) {
+      if (error instanceof HttpErrorResponse && error.error?.code === 'PRACTITIONER_INVOICED') {
+        // Facturée entre-temps, sur un autre écran : on remet son praticien, le reste de la saisie est gardé.
+        this.editForm.controls.practitioner.setValue(active.practitioner);
+        this.saveError.set(`${error.error.message} Le praticien d'origine est rétabli : enregistrez à nouveau vos autres modifications.`);
+      } else if (!isAutoSave) {
+        this.saveError.set('La consultation n\'a pas pu être enregistrée. Vérifiez votre connexion, puis réessayez.');
+      }
       this.autosaveState.set('error');
     } finally {
       this.isSaving.set(false);
@@ -1841,7 +1858,8 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     }
 
     const persisted = this.readPersistedBillingState();
-    if (persisted) {
+    // Sans facture en cours côté serveur, un état gardé ici avec une facture date d'avant son annulation.
+    if (persisted && (hasInvoice || persisted.billingInvoiceId == null)) {
       this.billingState.set(persisted);
       this.billingChoice.set('bill');
     } else if (consultation.notBillable) {
