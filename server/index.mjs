@@ -1173,14 +1173,37 @@ runMigrations(db, [{
   }
 }, ANTECEDENT_DATES_MIGRATION], { log: (message) => console.log(message) });
 
+// Jouées plus bas, après createPatientRecords (extendMinorRetention).
+const AUDIT_TITLES_MIGRATION = {
+  version: 9,
+  name: 'journal d\'audit: titres de séance retirés',
+  // Le titre d'une séance est une donnée de santé, chiffrée dans le dossier. metadata est hors du
+  // hash d'intégrité (server/lib/audit.mjs) : la chaîne du journal reste valide.
+  up: () => {
+    db.prepare(
+      `UPDATE audit_logs SET metadata = json_remove(metadata, '$.title')
+       WHERE entity = 'consultations'
+         AND CASE WHEN json_valid(metadata) THEN json_type(metadata, '$.title') END IS NOT NULL`
+    ).run();
+  }
+};
+const MINOR_RETENTION_MIGRATION = {
+  version: 10,
+  name: 'dossiers de mineurs: échéance de conservation prolongée',
+  // Fiches dont la naissance a été saisie après la création : l'échéance n'en tenait pas compte.
+  up: () => { extendMinorRetention(); }
+};
+
 // Migrations de données rejouées après une restauration, pour une sauvegarde faite avant elles
 // (voir migrationsToReplayAfterRestore). shippedAt : publication de la version qui l'a apportée
-// (0.4.1-rc.18 et 0.4.1-rc.33). La migration 5 est déjà rejouée après chaque restauration
+// (0.4.1-rc.18, 0.4.1-rc.33 et 0.4.1-rc.57). La migration 5 est déjà rejouée après chaque restauration
 // (restoreBackupPayload), et la numérotation des factures (2) repart toujours du plus grand
 // numéro existant.
 const MIGRATIONS_REPLAYED_ON_RESTORE = [
   { ...PRIMARY_DOCTORS_MIGRATION, shippedAt: '2026-12-13T22:58:22Z' },
-  { ...ANTECEDENT_DATES_MIGRATION, shippedAt: '2026-12-16T00:10:13Z' }
+  { ...ANTECEDENT_DATES_MIGRATION, shippedAt: '2026-12-16T00:10:13Z' },
+  { ...AUDIT_TITLES_MIGRATION, shippedAt: '2026-12-29T12:00:00Z' },
+  { ...MINOR_RETENTION_MIGRATION, shippedAt: '2026-12-29T12:00:00Z' }
 ];
 
 // Contrôle d'accès lié à la base (server/lib/access.mjs) : contexte utilisateur,
@@ -2391,6 +2414,7 @@ const {
   anonymizeExpiredPatients,
   resolveConsultationSchedulingContextFromRaw,
   updatePatientRetentionFields,
+  extendMinorRetention,
   insertConsultationFromNote,
   storeAntecedentTypes,
   replacePatientAntecedents,
@@ -2422,6 +2446,7 @@ const {
   retentionYears: PATIENT_RETENTION_YEARS,
   retentionMinorUntilAge: PATIENT_RETENTION_MINOR_UNTIL_AGE
 });
+runMigrations(db, [AUDIT_TITLES_MIGRATION, MINOR_RETENTION_MIGRATION], { log: (message) => console.log(message) });
 
 function mapDirectoryContactRow(row) {
   const firstName = String(row.first_name ?? '').trim();
@@ -13265,8 +13290,7 @@ app.post('/api/patients/:id/consultations', authMiddleware, requirePermission('c
   );
 
   writeAuditLog(req.user.sub, 'CREATE', 'consultations', String(consultationId), {
-    patientId,
-    title: payload.title.trim()
+    patientId
   });
 
   return res.status(201).json({
@@ -13519,6 +13543,7 @@ app.put('/api/patients/:id', authMiddleware, requirePermission('create-patient-r
       Number.isFinite(Number(updatedNotes.childrenCount)) ? Math.max(0, Number(updatedNotes.childrenCount)) : 0,
     id
   );
+  if (newBirthDate !== existing.birth_date) extendMinorRetention(id);
 
   if (data.relatedPatients !== undefined) {
     // Un proche déjà lié reste gardé même hors des cabinets de l'utilisateur ; un nouveau doit lui être accessible.
@@ -15401,7 +15426,7 @@ app.get('/api/dashboard', authMiddleware, requirePermission('read-dashboard'), (
          AND NOT EXISTS (
            SELECT 1
            FROM invoices i
-           WHERE i.consultation_id = c.id
+           WHERE i.consultation_id = c.id AND i.status <> 'annulee'
          )
        ORDER BY datetime(c.started_at) DESC`
     )
@@ -15584,7 +15609,6 @@ app.patch('/api/appointments/:id/consultation-meta', authMiddleware, requirePerm
   writeAuditLog(req.user.sub, 'UPDATE', 'consultations', String(consultationId), {
     source: 'agenda-modal',
     appointmentId: id,
-    title,
     practitioner
   });
 
@@ -17022,7 +17046,7 @@ app.delete('/api/billing/invoices/:id', authMiddleware, requirePermission('cance
     return res.status(400).json({ message: 'ID invalide' });
   }
 
-  const row = db.prepare('SELECT id, office_id FROM invoices WHERE id = ?').get(id);
+  const row = db.prepare('SELECT id, office_id, invoice_number FROM invoices WHERE id = ?').get(id);
   if (!row) {
     return res.status(404).json({ message: 'Facture introuvable' });
   }
@@ -17052,16 +17076,33 @@ app.delete('/api/billing/invoices/:id', authMiddleware, requirePermission('cance
   // comptable, numérotation continue). On la conserve avec le statut annulee, on
   // retire ses paiements (l'argent réellement encaissé est reporté sur la facture
   // de remplacement), ce qui garde les totaux encaissés justes sans double compte.
+  // Le journal garde les paiements retirés, écrit dans la même transaction : pas d'effacement sans trace.
   const cancelInvoice = db.transaction(() => {
+    const payments = db.prepare(
+      `SELECT paid_at AS paidAt, amount_cents AS amountCents, currency, payment_method AS paymentMethod,
+              cheque_number AS chequeNumber, reference
+       FROM invoice_payments WHERE invoice_id = ? ORDER BY datetime(paid_at), id`
+    ).all(id);
     db.prepare("UPDATE invoices SET status = 'annulee' WHERE id = ?").run(id);
     db.prepare('DELETE FROM invoice_payments WHERE invoice_id = ?').run(id);
+    // « résumé » est lu tel quel par l'écran du journal, « payments » garde le détail.
+    const summary = payments.map((payment) => [
+      formatEuroCents(payment.amountCents),
+      String(payment.paymentMethod ?? '').trim() || 'mode non précisé',
+      payment.chequeNumber ? `n° ${payment.chequeNumber}` : '',
+      `le ${formatDateFr(payment.paidAt)}`
+    ].filter(Boolean).join(' ')).join(' ; ');
+    writeAuditLog(req.user.sub, 'CANCEL', 'invoices', String(id), {
+      résumé: `Facture ${row.invoice_number} annulée, ${summary ? `règlement retiré : ${summary}` : 'sans règlement'}`,
+      payments
+    });
   });
   cancelInvoice();
 
-  writeAuditLog(req.user.sub, 'CANCEL', 'invoices', String(id), {});
-
   return res.json({ ok: true });
 });
+
+const formatEuroCents = (/** @type {number} */ cents) => `${(Number(cents ?? 0) / 100).toFixed(2).replace('.', ',')} €`;
 
 // L'application ne gère pas de trop-perçu (ni avoir, ni solde patient) : un total réglé supérieur au
 // montant de la facture est une faute de frappe, qui gonflerait le livre des recettes.
@@ -17070,8 +17111,7 @@ function describeOverpayment(/** @type {{ amountCents: number }[]} */ payments, 
   if (paidCents <= invoiceAmountCents) {
     return null;
   }
-  const euros = (/** @type {number} */ cents) => `${(cents / 100).toFixed(2).replace('.', ',')} €`;
-  return `Le total réglé (${euros(paidCents)}) dépasse le montant de la facture (${euros(invoiceAmountCents)}). Vérifiez les montants saisis.`;
+  return `Le total réglé (${formatEuroCents(paidCents)}) dépasse le montant de la facture (${formatEuroCents(invoiceAmountCents)}). Vérifiez les montants saisis.`;
 }
 
 const CANCELLED_INVOICE_PAYMENT_MESSAGE = 'Facture annulée : elle ne peut plus recevoir de règlement.';

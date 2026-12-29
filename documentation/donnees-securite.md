@@ -28,6 +28,9 @@ suppression au milieu de la chaine) est detectable et infalsifiable sans la cle.
 est l'octet NUL. `verifyAuditLogChain` recalcule la chaine et signale les liens
 rompus.
 
+Le titre d'une seance est une donnee de sante : il n'est jamais ecrit dans
+`metadata`. La migration 9 le retire des anciennes entrees, sans rompre la chaine.
+
 ### Auteur des actions (`actor_name`)
 
 Chaque entree garde le nom de son auteur au moment de l'action : identifiant,

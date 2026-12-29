@@ -48,6 +48,11 @@ L'annulation est conservatrice : la facture passe au statut `annulee`, elle n'es
 pas supprimee, et ses paiements sont retires. Le numero n'est jamais reattribue,
 la sequence continue sans trou.
 
+Les paiements retires sont recopies dans le journal d'audit (action `CANCEL`,
+dans la meme transaction) : date, montant, mode, numero de cheque, reference. Le nom de
+la banque, chiffre dans la facture, n'y est pas recopie. La seance redevient
+« a facturer » (accueil et filtre « impaye » des patients).
+
 Une seance n'a qu'une facture en cours : une seconde demande est refusee (409
 `CONSULTATION_ALREADY_INVOICED`) tant que la premiere n'est pas annulee.
 
