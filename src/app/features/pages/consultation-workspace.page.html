@@ -472,7 +472,7 @@
           <div class="cw-letter-compose-grid">
             <div class="cw-form-row">
               <label class="cw-label" for="cw-letter-recipient">Destinataire</label>
-              <input id="cw-letter-recipient" type="text" name="letter-recipient" autocomplete="off" class="cw-input" formControlName="recipient" placeholder="Ex.&nbsp;: Dr Dupont, médecin traitant…" />
+              <textarea id="cw-letter-recipient" name="letter-recipient" autocomplete="off" class="cw-textarea" formControlName="recipient" rows="3" placeholder="Ex.&nbsp;: Dr Dupont, puis son adresse à la ligne…"></textarea>
             </div>
             <div class="cw-form-row">
               <label class="cw-label" for="cw-letter-subject">Objet</label>
@@ -500,7 +500,7 @@
           }
           <div class="cw-letter-actions">
             <button type="button" class="cw-btn-outline" (click)="closeLetterCompose()">Annuler</button>
-            <button type="button" class="cw-btn-outline" (click)="saveLetterAsPdf()" [disabled]="isSavingLetterPdf()">Aperçu</button>
+            <button type="button" class="cw-btn-outline" (click)="previewLetter()" [disabled]="isSavingLetterPdf()">Aperçu</button>
             <button type="button" class="cw-btn-ok" (click)="saveLetterAsPdf()" [disabled]="isSavingLetterPdf()" [attr.aria-busy]="isSavingLetterPdf()">
               <i class="fa-solid" [class.fa-file-pdf]="!isSavingLetterPdf()" [class.fa-circle-notch]="isSavingLetterPdf()" [class.fa-spin]="isSavingLetterPdf()" aria-hidden="true"></i>
               Enregistrer en PDF

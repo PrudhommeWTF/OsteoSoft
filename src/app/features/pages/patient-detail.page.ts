@@ -81,12 +81,6 @@ type ConsultationPaymentEntry = {
   paidAt: string;
 };
 
-type OfficePatientLetterTemplate = {
-  kind: 'payment-reminder' | 'patient-template';
-  title: string;
-  content: string;
-};
-
 type ConsultationBillingState = {
   consultationId: number;
   billingInvoiceId: number | null;
@@ -102,12 +96,6 @@ type ConsultationBillingState = {
 };
 
 const CONSULTATION_BILLING_STORAGE_KEY = 'osteosoft:consultation-billing:v1';
-const DEFAULT_PAYMENT_REMINDER_LETTER_TITLE = 'Relance de règlement';
-const DEFAULT_PAYMENT_REMINDER_LETTER_CONTENT = `{$CIVILITE},
-
-Suite à la consultation ostéopathique du {$DATECONSULTATION}, il apparaît que la somme de {$MONTANTCONSULTATION} {$DEVISE} n'a pas été réglée à ce jour. Si ceci n'est pas une erreur de ma part, je vous prie de bien vouloir régulariser cette situation par retour de courrier.
-
-Je vous remercie par avance, et vous prie d'agréer mes sincères salutations.`;
 
 type PatientTab = 'consultations' | 'corps' | 'facturation';
 
@@ -188,9 +176,6 @@ export class PatientDetailPage implements OnInit, OnDestroy {
   readonly consultationBillingServiceOptions = signal<Array<{ label: string; amountHt: number; tvaRate: number }>>([]);
   readonly consultationBillingPaymentMethodOptions = signal<string[]>([]);
   readonly consultationBillingStates = signal<Record<number, ConsultationBillingState>>({});
-  readonly consultationOfficePatientLetterTemplates = signal<OfficePatientLetterTemplate[]>([]);
-  readonly isPatientLetterComposeModalOpen = signal(false);
-  readonly patientLetterComposeError = signal('');
   readonly autosaveToastVisible = signal(false);
   readonly autosaveToastMessage = signal('');
 
@@ -327,14 +312,10 @@ export class PatientDetailPage implements OnInit, OnDestroy {
     paymentMethod: [PAYMENT_PENDING_LABEL]
   });
 
-  readonly patientLetterComposeForm = this.fb.nonNullable.group({
-    date: [''],
-    templateIndex: [''],
-    subject: ['', [Validators.maxLength(200)]],
-    recipient: ['', [Validators.maxLength(1000)]],
-    content: ['', [Validators.maxLength(20000)]]
-  });
-
+  /** Un courrier s'écrit depuis une consultation : la plus récente, dont il reprend les textes. */
+  readonly letterConsultationId = computed(() => this.consultations()
+    .filter((item) => item.type === 'consultation')
+    .reduce<ConsultationRecord | null>((latest, item) => (!latest || Date.parse(item.startedAt) > Date.parse(latest.startedAt) ? item : latest), null)?.id ?? null);
   readonly canEditPatient = computed(() => this.authService.hasPermission('create-patient-record'));
   readonly canCreateConsultation = computed(() => this.authService.hasPermission('create-consultation'));
   readonly canCreateAppointment = computed(() => this.authService.hasPermission('create-appointment') && this.authService.hasPermission('read-agenda'));
@@ -1284,25 +1265,6 @@ export class PatientDetailPage implements OnInit, OnDestroy {
     this.consultationEditForm.controls.practitioner.setValue(nextValue);
   }
 
-  async openPatientLetterComposeModal(): Promise<void> {
-    await this.loadConsultationContext();
-
-    const currentPatient = this.patient();
-    if (!currentPatient) {
-      return;
-    }
-
-    this.patientLetterComposeForm.reset({
-      date: this.toDateInputValue(new Date().toISOString()),
-      templateIndex: '',
-      subject: '',
-      recipient: this.buildPatientLetterRecipient(currentPatient),
-      content: ''
-    });
-    this.patientLetterComposeError.set('');
-    this.isPatientLetterComposeModalOpen.set(true);
-  }
-
   /** Ouvre (ou télécharge) le compte rendu PDF d'une consultation enregistrée. */
   async generateConsultationSummaryPdf(consultation: ConsultationRecord, sendByEmail = false): Promise<void> {
     const patient = this.patient();
@@ -1933,7 +1895,6 @@ export class PatientDetailPage implements OnInit, OnDestroy {
         } else {
           await this.loadConsultationBillingCatalog(context.officeId ?? preferredOfficeId ?? null);
         }
-        await this.loadConsultationOfficePatientLetterTemplates(context.officeId ?? preferredOfficeId ?? null);
       } catch {
         this.consultationOfficeId.set(null);
         this.consultationOfficeName.set(null);
@@ -1941,7 +1902,6 @@ export class PatientDetailPage implements OnInit, OnDestroy {
         this.consultationOfficeProfiles.set([]);
         this.consultationBillingServiceOptions.set([]);
         this.consultationBillingPaymentMethodOptions.set([]);
-        this.consultationOfficePatientLetterTemplates.set([]);
       } finally {
         this.isLoadingConsultationContext.set(false);
         this.loadConsultationContextPromise = null;
@@ -2012,38 +1972,6 @@ export class PatientDetailPage implements OnInit, OnDestroy {
     this.consultationBillingServiceOptions.set(serviceOptions);
     this.consultationBillingPaymentMethodOptions.set(paymentMethods);
     this.applyConsultationBillingDefaults();
-  }
-
-  private async loadConsultationOfficePatientLetterTemplates(contextOfficeId: number | null): Promise<void> {
-    try {
-      const offices = await this.api.getOffices();
-      const requestedOfficeId = Number.isInteger(contextOfficeId) && Number(contextOfficeId) > 0
-        ? Number(contextOfficeId)
-        : null;
-      const office = requestedOfficeId === null
-        ? null
-        : (offices.find((item) => item.id === requestedOfficeId) ?? null);
-
-      const patientTemplates = (office?.patientLetterTemplates ?? [])
-        .map((item) => ({
-          kind: 'patient-template' as const,
-          title: String(item?.title ?? '').trim(),
-          content: String(item?.content ?? '').trim()
-        }))
-        .filter((item) => Boolean(item.title) || Boolean(item.content));
-
-      const paymentReminderTemplate: OfficePatientLetterTemplate = {
-        kind: 'payment-reminder',
-        title: String(office?.paymentReminderLetterTemplate?.title ?? '').trim() || DEFAULT_PAYMENT_REMINDER_LETTER_TITLE,
-        content: String(office?.paymentReminderLetterTemplate?.content ?? '').trim() || DEFAULT_PAYMENT_REMINDER_LETTER_CONTENT
-      };
-
-      const templates = [paymentReminderTemplate, ...patientTemplates];
-
-      this.consultationOfficePatientLetterTemplates.set(templates);
-    } catch {
-      this.consultationOfficePatientLetterTemplates.set([]);
-    }
   }
 
   private applyConsultationBillingDefaults(): void {
@@ -2180,32 +2108,6 @@ export class PatientDetailPage implements OnInit, OnDestroy {
       clearTimeout(this.autosaveToastHideTimer);
       this.autosaveToastHideTimer = null;
     }
-  }
-
-  private toDateInputValue(iso: string): string {
-    const date = new Date(iso);
-    if (Number.isNaN(date.getTime())) {
-      return '';
-    }
-
-    const year = date.getFullYear();
-    const month = String(date.getMonth() + 1).padStart(2, '0');
-    const day = String(date.getDate()).padStart(2, '0');
-    return `${year}-${month}-${day}`;
-  }
-
-  private buildPatientLetterRecipient(patient: PatientDetail): string {
-    const lastName = String(patient.lastName ?? '').trim().toUpperCase();
-    const firstName = String(patient.firstName ?? '').trim();
-    const nameLine = `${lastName} ${firstName}`.trim() || String(patient.fullName ?? '').trim();
-    const address1 = String(patient.address1 ?? '').trim();
-    const address2 = String(patient.address2 ?? '').trim();
-    const postalCode = String(patient.postalCode ?? '').trim();
-    const city = String(patient.city ?? '').trim();
-    const cityLine = [postalCode, city].filter(Boolean).join(' ').trim();
-    const country = String(patient.country ?? '').trim();
-
-    return [nameLine, address1, address2, cityLine, country].filter(Boolean).join('\n');
   }
 
   private base64ToBlob(contentBase64: string, mimeType: string): Blob {

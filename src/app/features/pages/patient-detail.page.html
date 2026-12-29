@@ -103,10 +103,12 @@
             Prendre rendez-vous
           </button>
         }
-        <button type="button" class="pd-btn-outline" (click)="openPatientLetterComposeModal()">
-          <i class="fa-solid fa-pen-fancy" aria-hidden="true"></i>
-          Courrier
-        </button>
+        @if (canCreateConsultation() && letterConsultationId(); as consultationId) {
+          <a [routerLink]="['/patients', patient()?.id, 'consultations', consultationId]" [queryParams]="{ onglet: 'courriers', nouveau: 1 }" class="pd-btn-outline">
+            <i class="fa-solid fa-pen-fancy" aria-hidden="true"></i>
+            Courrier
+          </a>
+        }
         <button type="button" class="pd-btn-outline" (click)="openAuditModal()">
           <i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i>
           Historique

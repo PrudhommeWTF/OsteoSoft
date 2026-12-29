@@ -516,6 +516,8 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     if (tabFromUrl && tabFromUrl !== 'consultation' && WORKSPACE_TABS.includes(tabFromUrl)) {
       this.activeTab.set(tabFromUrl);
     }
+    // « Courrier » de la fiche patient : le nouveau courrier est déjà ouvert.
+    if (tabFromUrl === 'courriers' && this.route.snapshot.queryParamMap.get('nouveau') === '1') this.openLetterCompose();
 
     this.topbar.set([]);
     this.editForm.valueChanges
@@ -1078,6 +1080,37 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     return dates.filter((date) => !Number.isNaN(Date.parse(date))).sort((a, b) => Date.parse(b) - Date.parse(a))[0] ?? null;
   }
 
+  private async renderLetterPdf(): Promise<Blob> {
+    const [profile, offices] = await Promise.all([
+      this.api.getMyUserProfile(),
+      this.api.getOffices().catch(() => [] as Office[])
+    ]);
+    return this.buildLetterPdf(this.resolveOffice(offices), profile);
+  }
+
+  /** Montre le PDF dans un onglet ; rien n'est ajouté au dossier du patient. */
+  async previewLetter(): Promise<void> {
+    if (this.isSavingLetterPdf()) return;
+    this.letterComposeError.set('');
+    // Ouvert dès le clic : après un appel au serveur, le navigateur bloquerait l'onglet.
+    const tab = window.open('about:blank', '_blank');
+    if (!tab) {
+      this.letterComposeError.set('Votre navigateur a bloqué l\'aperçu. Autorisez les fenêtres pour ce site, puis réessayez.');
+      return;
+    }
+    this.isSavingLetterPdf.set(true);
+    try {
+      const url = URL.createObjectURL(await this.renderLetterPdf());
+      tab.location.href = url;
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch {
+      tab.close();
+      this.letterComposeError.set('Impossible de préparer l\'aperçu du courrier.');
+    } finally {
+      this.isSavingLetterPdf.set(false);
+    }
+  }
+
   async saveLetterAsPdf(): Promise<void> {
     const patientId = this.patientId();
     if (!patientId || this.isSavingLetterPdf()) return;
@@ -1090,12 +1123,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     this.letterComposeError.set('');
 
     try {
-      const [profile, offices] = await Promise.all([
-        this.api.getMyUserProfile(),
-        this.api.getOffices().catch(() => [] as Office[])
-      ]);
-      const office = this.resolveOffice(offices);
-      const pdfBlob = this.buildLetterPdf(office, profile);
+      const pdfBlob = await this.renderLetterPdf();
       const base64 = await this.blobToBase64(pdfBlob);
       const raw = this.letterForm.getRawValue();
       const subject = String(raw.subject ?? '').trim() || 'Courrier';
@@ -2413,9 +2441,14 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     const content = this.normalizeText(String(raw.content ?? '').trim());
 
     let y = this.pdfBuilder.writeUnifiedHeader(pdf, { office, profile, officeFallbackName: this.officeName() });
-    y += 20;
     pdf.setFont('helvetica', 'normal');
     pdf.setFontSize(11);
+    // Destinataire à droite, sous l'en-tête, comme sur une lettre.
+    const recipient = this.normalizeText(String(raw.recipient ?? ''));
+    const recipientX = 110;
+    const recipientLines = recipient ? pdf.splitTextToSize(recipient, pageWidth - margin - recipientX) as string[] : [];
+    if (recipientLines.length > 0) pdf.text(recipientLines, recipientX, y + 4);
+    y += Math.max(20, 4 + recipientLines.length * 4.6 + 6);
     pdf.text(`Date : ${this.formatShortDate(dateIso)}`, margin + 2, y);
     y += 8;
     pdf.setFont('helvetica', 'bold');
