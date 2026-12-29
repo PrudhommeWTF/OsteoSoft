@@ -4019,6 +4019,7 @@ async function ensureSeedData() {
   ensureColumn('users', 'invoice_mentions', "invoice_mentions TEXT NOT NULL DEFAULT ''");
   ensureColumn('users', 'include_free_consultations', 'include_free_consultations INTEGER NOT NULL DEFAULT 1');
   ensureColumn('users', 'show_consultation_hour', 'show_consultation_hour INTEGER NOT NULL DEFAULT 1');
+  ensureColumn('users', 'default_years_for_statistics', 'default_years_for_statistics INTEGER NOT NULL DEFAULT 5');
   ensureColumn('users', 'failed_login_attempts', 'failed_login_attempts INTEGER NOT NULL DEFAULT 0');
   ensureColumn('users', 'locked_until', 'locked_until TEXT');
   ensureColumn('appointments', 'local_calendar_id', 'local_calendar_id INTEGER');
@@ -5134,7 +5135,9 @@ const userAccountFieldsSchema = z.object({
   defaultService: z.string().max(120).optional(),
   invoiceMentions: z.string().max(2000).optional().default(''),
   includeFreeConsultations: z.boolean().optional().default(true),
-  showConsultationHour: z.boolean().optional().default(true)
+  showConsultationHour: z.boolean().optional().default(true),
+  // Absent de la requête : la valeur enregistrée est conservée.
+  defaultYearsForStatistics: z.number().int().min(2).max(10).optional()
 });
 
 const createUserAccountSchema = userAccountFieldsSchema.extend({
@@ -5985,7 +5988,7 @@ app.get('/api/profile/me', authMiddleware, (req, res) => {
               u.letter_header, u.letter_footer, u.signature_text, u.color_hex,
               u.bank_name_cipher, u.iban_cipher, u.retrocession_percent, u.retrocession_recipient, u.retrocession_user_id,
               u.default_agenda_view, u.visible_calendars, u.default_service, u.invoice_mentions,
-              u.include_free_consultations, u.show_consultation_hour,
+              u.include_free_consultations, u.show_consultation_hour, u.default_years_for_statistics,
               (
                 SELECT json_group_array(uo.office_id)
                 FROM user_offices uo
@@ -6091,7 +6094,8 @@ app.put('/api/profile/me', authMiddleware, async (req, res) => {
          default_service = COALESCE(?, default_service),
          invoice_mentions = ?,
          include_free_consultations = ?,
-         show_consultation_hour = ?
+         show_consultation_hour = ?,
+         default_years_for_statistics = COALESCE(?, default_years_for_statistics)
      WHERE id = ?`
   ).run(
     username,
@@ -6117,6 +6121,7 @@ app.put('/api/profile/me', authMiddleware, async (req, res) => {
     payload.invoiceMentions.trim(),
     payload.includeFreeConsultations ? 1 : 0,
     payload.showConsultationHour ? 1 : 0,
+    payload.defaultYearsForStatistics ?? null,
     req.user.sub
   );
 
@@ -10016,7 +10021,8 @@ function mapUserAccountRow(row) {
     defaultService: row.default_service ?? 'Aucune prestation',
     invoiceMentions: row.invoice_mentions ?? '',
     includeFreeConsultations: Boolean(row.include_free_consultations ?? 1),
-    showConsultationHour: Boolean(row.show_consultation_hour ?? 1)
+    showConsultationHour: Boolean(row.show_consultation_hour ?? 1),
+    defaultYearsForStatistics: Number(row.default_years_for_statistics ?? 5)
   };
 }
 
@@ -10029,6 +10035,7 @@ app.get('/api/users', authMiddleware, adminOnlyMiddleware, (_req, res) => {
               u.letter_header, u.letter_footer, u.signature_text, u.color_hex,
               u.bank_name_cipher, u.iban_cipher, u.retrocession_percent, u.retrocession_recipient, u.retrocession_user_id,
               u.default_agenda_view, u.visible_calendars, u.default_service, u.invoice_mentions,
+              u.include_free_consultations, u.show_consultation_hour, u.default_years_for_statistics,
               (
                 SELECT json_group_array(uo.office_id)
                 FROM user_offices uo
@@ -10127,8 +10134,8 @@ app.post('/api/users', authMiddleware, adminOnlyMiddleware, async (req, res) => 
       letter_header, letter_footer, signature_text, color_hex,
       bank_name_cipher, iban_cipher,
       default_agenda_view, visible_calendars, default_service, invoice_mentions,
-      include_free_consultations, show_consultation_hour
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      include_free_consultations, show_consultation_hour, default_years_for_statistics
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
   ).run(
     username,
     passwordHash,
@@ -10157,7 +10164,8 @@ app.post('/api/users', authMiddleware, adminOnlyMiddleware, async (req, res) => 
     payload.defaultService?.trim() || 'Aucune prestation',
     payload.invoiceMentions.trim(),
     payload.includeFreeConsultations ? 1 : 0,
-    payload.showConsultationHour ? 1 : 0
+    payload.showConsultationHour ? 1 : 0,
+    payload.defaultYearsForStatistics ?? 5
   );
 
   const createdUserId = Number(result.lastInsertRowid);
@@ -10177,6 +10185,7 @@ app.post('/api/users', authMiddleware, adminOnlyMiddleware, async (req, res) => 
               u.letter_header, u.letter_footer, u.signature_text, u.color_hex,
               u.bank_name_cipher, u.iban_cipher, u.retrocession_percent, u.retrocession_recipient, u.retrocession_user_id,
               u.default_agenda_view, u.visible_calendars, u.default_service, u.invoice_mentions,
+              u.include_free_consultations, u.show_consultation_hour, u.default_years_for_statistics,
               (
                 SELECT json_group_array(uo.office_id)
                 FROM user_offices uo
@@ -10317,7 +10326,8 @@ app.put('/api/users/:id', authMiddleware, adminOnlyMiddleware, async (req, res) 
          default_service = COALESCE(?, default_service),
          invoice_mentions = ?,
          include_free_consultations = ?,
-         show_consultation_hour = ?
+         show_consultation_hour = ?,
+         default_years_for_statistics = COALESCE(?, default_years_for_statistics)
      WHERE id = ?`
   ).run(
     username,
@@ -10347,6 +10357,7 @@ app.put('/api/users/:id', authMiddleware, adminOnlyMiddleware, async (req, res) 
     payload.invoiceMentions.trim(),
     payload.includeFreeConsultations ? 1 : 0,
     payload.showConsultationHour ? 1 : 0,
+    payload.defaultYearsForStatistics ?? null,
     userId
   );
 
