@@ -31,6 +31,13 @@
     </div>
   </section>
 
+  @if (backupNotice()) {
+    <div class="alert alert-warning d-flex flex-wrap align-items-center justify-content-between gap-2" role="status" data-testid="backup-reminder">
+      <span><i class="fa-solid fa-box-archive me-2" aria-hidden="true"></i>{{ backupNotice() }}</span>
+      <a class="btn btn-primary btn-sm" routerLink="/parametres" [queryParams]="{ section: 'data-management', reglage: 'sauvegarde' }">Faire une sauvegarde</a>
+    </div>
+  }
+
   <!-- ── 4 KPI cards ── -->
   <section class="kpi-grid" aria-label="Indicateurs clés">
     <article class="kpi-card">

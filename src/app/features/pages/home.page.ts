@@ -13,6 +13,7 @@ import { Router, RouterLink } from '@angular/router';
 
 import { ApiService, BillingMonthlyRevenue } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
+import { backupReminder } from '../../core/backup-reminder';
 import { DashboardEvent, DashboardPayload, StatisticsAgeSexPoint, StatisticsChartResult, StatisticsMeasure, StatisticsSavedChart } from '../../core/api.types';
 import { TopbarService } from '../../core/topbar.service';
 import { appointmentStatusLabel } from '../../core/appointment-status';
@@ -75,6 +76,8 @@ export class HomePage implements AfterViewInit, OnDestroy {
   readonly nextAppointment = signal<DashboardEvent | null>(null);
   readonly teamMembers = signal<TeamMember[]>([]);
   readonly agendaSessionMinutes = signal(60);
+  /** Rappel de sauvegarde (administrateurs) ; vide : rien à rappeler. */
+  readonly backupNotice = signal('');
 
 
   /* KPI counters (animated) */
@@ -566,6 +569,9 @@ export class HomePage implements AfterViewInit, OnDestroy {
 
       const revenue = Math.round(Number(billing.amountCents ?? 0) / 100);
       this.monthlyRevenue.set(billing);
+
+      const canBackUpAll = this.authService.role() === 'admin' || this.authService.isSuperAdmin();
+      this.backupNotice.set(canBackUpAll ? backupReminder(dashboard.lastBackupAt, dashboard.backupReminderFrequency) : '');
 
       this.pendingPayments.set(dashboard.pendingPayments);
       this.pendingPaymentsPage.set(1);

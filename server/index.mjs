@@ -8319,10 +8319,8 @@ app.get('/api/data-management/backup', heavyOperationLimiter, authMiddleware, re
     compressionOptions: { level: 9 }
   });
 
-  db.prepare(
-    `INSERT INTO config (key, value) VALUES (?, ?)
-     ON CONFLICT(key) DO UPDATE SET value = excluded.value`
-  ).run('settings_last_backup_at', new Date().toISOString());
+  // Une sauvegarde limitée à certains cabinets n'éteint pas le rappel : le reste n'est pas copié.
+  if (isApplicationSuperAdmin(req.userAccess)) markBackupDone();
 
   res.setHeader('Content-Type', 'application/zip');
   res.setHeader('Content-Disposition', `attachment; filename="${fileName}"`);

@@ -13,7 +13,7 @@ const RIGHTS = ['manage-data-backup-restore', 'read-patient-record', 'create-pat
 test('sauvegarde : refusée sans cabinet, limitée à son cabinet sinon', async () => {
   const server = await startTestServer();
   try {
-    const { a, b, orphan, officeA } = await twoOffices(server, RIGHTS);
+    const { admin, a, b, orphan, officeA } = await twoOffices(server, RIGHTS);
     assert.equal((await b.post('/api/patients', { sex: 'Femme', lastName: 'Sauvegardee', firstName: 'Berthe', consentSigned: true })).status, 201);
 
     // Compte sans cabinet : ni sauvegarde .zip, ni sauvegarde chiffrée.
@@ -31,6 +31,12 @@ test('sauvegarde : refusée sans cabinet, limitée à son cabinet sinon', async 
     assert.deepEqual(manifest.scopedOfficeIds, [officeA]);
     assert.deepEqual(data.offices.map((office) => office.id), [officeA]);
     assert.equal(data.patients.length, 0, 'aucun patient du cabinet B');
+
+    // Rappel de sauvegarde : seule une sauvegarde complète compte.
+    const lastBackupAt = async () => (await admin.get('/api/dashboard')).body.lastBackupAt;
+    assert.equal(await lastBackupAt(), null, 'une sauvegarde partielle ne compte pas');
+    assert.equal((await admin.getBinary('/api/data-management/backup')).status, 200);
+    assert.ok(await lastBackupAt(), 'une sauvegarde complète compte');
   } finally {
     await server.stop();
   }
