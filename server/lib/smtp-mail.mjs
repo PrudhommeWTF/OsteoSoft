@@ -73,6 +73,10 @@ export function createSmtpMail(db, deps) {
     if (!username || username.length > 320) throw new SmtpMailError('invalid_username');
     // Mot de passe laissé vide à la modification : on garde celui qui est enregistré.
     const typed = String(input?.password ?? '');
+    // Jamais vers un autre serveur ou un autre compte : il faut alors le saisir à nouveau.
+    if (!typed && existing && (host !== existing.host || port !== Number(existing.port) || security !== existing.security || username !== existing.username)) {
+      throw new SmtpMailError('password_required');
+    }
     const password = typed || (existing ? decrypt(String(existing.password_cipher)) : '');
     if (!password || password.length > 1024) throw new SmtpMailError('invalid_password');
     const fromEmail = String(input?.email ?? '').trim();

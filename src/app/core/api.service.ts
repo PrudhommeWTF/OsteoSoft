@@ -704,6 +704,7 @@ export class ApiService {
     from?: string;
     to?: string;
     officeId?: number | null;
+    userId?: number | 'all' | null;
   }): Promise<Blob> {
     let params = new HttpParams().set('format', 'csv');
     if (filters?.from?.trim()) {
@@ -714,6 +715,9 @@ export class ApiService {
     }
     if (Number.isInteger(filters?.officeId) && Number(filters?.officeId) > 0) {
       params = params.set('officeId', String(filters?.officeId));
+    }
+    if (filters?.userId) {
+      params = params.set('userId', String(filters?.userId));
     }
 
     return firstValueFrom(
