@@ -1294,7 +1294,8 @@ export class BillingPage implements OnDestroy {
       const blob = await this.api.exportRecettesJournal({
         from: filters.from,
         to: filters.to,
-        officeId: filters.officeId
+        officeId: filters.officeId,
+        userId: filters.userId
       });
       const fileName = `livre-recettes-${new Date().toISOString().slice(0, 10)}.csv`;
       this.downloadBlob(blob, fileName);
