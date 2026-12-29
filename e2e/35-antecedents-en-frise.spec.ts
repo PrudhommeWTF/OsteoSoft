@@ -3,7 +3,7 @@ import { test, expect } from '@playwright/test';
 import { login } from './helpers/app';
 import { createOffice, startInstance } from './helpers/instance';
 
-// Parcours 34 : les antécédents ont leur onglet, entre Consultations et Suivi corporel, en frise de haut en
+// Parcours 35 : les antécédents ont leur onglet, entre Consultations et Suivi corporel, en frise de haut en
 // bas (une étape par année, sans date à la fin). Seuls ceux marqués importants restent rappelés dans
 // « Informations médicales ». Patient fictif.
 
