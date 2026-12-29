@@ -2754,6 +2754,8 @@ export class SettingsPage implements OnDestroy {
     }
 
     this.userForm.patchValue(patch as Parameters<typeof this.userForm.patchValue>[0]);
+    // Annulés, ces champs ne comptent plus comme changés : la rétrocession n'est envoyée que si elle l'est.
+    fields.forEach((field) => this.userForm.get(field)?.markAsPristine());
 
     if (this.userModalTab() === 'cabinet-rights') {
       this.selectedUserOfficeIds.set([...this.userModalBaselineOfficeIds()]);
@@ -4310,7 +4312,9 @@ export class SettingsPage implements OnDestroy {
 
   private captureUserModalBaseline(): void {
     const baseline = this.buildUserAccountPayload();
-    this.userModalBaselinePayload.set({ ...baseline, officeIds: [...baseline.officeIds] });
+    // La rétrocession n'est dans l'envoi que si elle a changé : il faut ici sa valeur de départ.
+    const { retrocessionPercent, retrocessionUserId } = this.userForm.getRawValue();
+    this.userModalBaselinePayload.set({ ...baseline, retrocessionPercent, retrocessionUserId, officeIds: [...baseline.officeIds] });
     this.userModalBaselineOfficeIds.set([...baseline.officeIds]);
   }
 
