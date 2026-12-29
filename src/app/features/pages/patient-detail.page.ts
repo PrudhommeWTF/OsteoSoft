@@ -4264,7 +4264,8 @@ export class PatientDetailPage implements OnInit, OnDestroy {
 
       const persisted = this.readPersistedConsultationBillingStates();
       const state = persisted[consultationId];
-      if (!state) {
+      // Sans facture en cours côté serveur, un état gardé ici avec une facture date d'avant son annulation.
+      if (!state || (!hasValidInvoiceId && state.billingInvoiceId != null)) {
         return;
       }
 

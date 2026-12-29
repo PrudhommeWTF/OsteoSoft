@@ -77,6 +77,22 @@ test('facture au nom du praticien choisi, pas de la personne connectee', async (
     expect(pdf).toContain('Mentions de Sophie');
     expect(pdf).not.toMatch(/Morel/i);
     expect(pdf).not.toContain(own);
+
+    // Facturee : le praticien ne se change plus, meme apres rechargement ; annuler la facture le libere.
+    const consultationTab = page.getByRole('tab', { name: 'Consultation' });
+    await consultationTab.click();
+    await expect(list).toBeDisabled();
+    await page.goto(`${instance.baseUrl}/patients/${patient.id}/consultations/${consultation.id}`);
+    await expect(list).toBeDisabled();
+    await expect(list).toHaveValue('Sophie Lambert');
+    await expect(page.getByText('Séance facturée au nom de ce praticien')).toBeVisible();
+    const { consultations } = await (await page.request.get(`${instance.baseUrl}/api/patients/${patient.id}/consultations`)).json();
+    const cancelled = await page.request.delete(`${instance.baseUrl}/api/billing/invoices/${consultations[0].billingInvoiceId}`, { headers });
+    expect(cancelled.ok(), await cancelled.text()).toBe(true);
+    await page.reload();
+    await expect(list).toBeEnabled();
+    await page.getByRole('tab', { name: 'Paiement' }).click();
+    await expect(page.getByRole('button', { name: 'Facturer la consultation' })).toBeVisible();
   } finally {
     instance.stop();
   }

@@ -213,12 +213,18 @@
           </div>
           <div class="cw-form-row">
             <label class="cw-label" for="cw-practitioner">Praticien</label>
-            <select id="cw-practitioner" name="consultation-practitioner" class="cw-select" formControlName="practitioner">
+            <select id="cw-practitioner" name="consultation-practitioner" class="cw-select" formControlName="practitioner"
+              [attr.aria-describedby]="isPractitionerLocked() ? 'cw-practitioner-locked' : null">
               <option value="">— Choisir le praticien —</option>
               @for (name of practitionerOptions(); track name) {
                 <option [value]="name">{{ name }}</option>
               }
             </select>
+            @if (isPractitionerLocked()) {
+              <p id="cw-practitioner-locked" class="cw-field-note">
+                Séance facturée au nom de ce praticien. Pour en changer, annulez d’abord la facture dans l’onglet Paiement.
+              </p>
+            }
           </div>
           <div class="cw-form-row">
             <label class="cw-label" for="cw-profile">Profil de consultation</label>
