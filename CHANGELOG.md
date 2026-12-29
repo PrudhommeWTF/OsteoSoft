@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [0.4.1-rc.56](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.55...v0.4.1-rc.56) (2026-12-29)
+
+
+### Corrections de bugs
+
+* chaque praticien voit et gère ses propres remises en banque, et ne se voit proposer que ses propres paiements à déposer ([#12](https://github.com/PrudhommeWTF/OsteoSoft/issues/12)) ([adeceb6](https://github.com/PrudhommeWTF/OsteoSoft/commit/adeceb6f5b7a0a600b7dbb6eed989cc515c74304))
+* enregistrer ou modifier un règlement, encaisser plusieurs factures, facturer une séance, annuler une facture et enregistrer une dépense au nom d'un praticien sont réservés à ce praticien, au responsable du cabinet et aux comptes qui ne consultent pas, comme le secrétariat, si leur profil le permet
+* la fenêtre des remises suit le praticien choisi en haut de la page Comptabilité ; « Tous les praticiens » montre tout
+
 ### [0.4.1-rc.55](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.54...v0.4.1-rc.55) (2026-12-29)
 
 
