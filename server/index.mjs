@@ -5033,6 +5033,8 @@ const updateConsultationSchema = z.object({
   ).optional().default([]),
   motifMainHtml: z.string().max(50_000).optional().default(''),
   testsHtml: z.string().max(50_000).optional().default(''),
+  // Sans valeur par défaut : absent, le texte enregistré est gardé. Même limite que le schéma, où l'import le rangeait.
+  dysfunctionHtml: z.string().max(500_000).optional(),
   schemaHtml: z.string().max(500_000).optional().default(''),
   treatmentsHtml: z.string().max(50_000).optional().default(''),
   remarksHtml: z.string().max(50_000).optional().default('')
@@ -7066,6 +7068,7 @@ const DATA_IMPORT_CONSULTATION_HEADERS = [
   'evaAfter',
   'motifMainHtml',
   'testsHtml',
+  'dysfunctionHtml',
   'schemaHtml',
   'treatmentsHtml',
   'remarksHtml'
@@ -7105,6 +7108,7 @@ const DATA_IMPORT_CONSULTATION_SAMPLE = {
   evaAfter: '2',
   motifMainHtml: 'Lombalgie persistante',
   testsHtml: '',
+  dysfunctionHtml: '',
   schemaHtml: '',
   treatmentsHtml: '',
   remarksHtml: 'Bonne evolution'
@@ -8181,6 +8185,7 @@ app.post('/api/data-management/import', heavyOperationLimiter, authMiddleware, r
         reasonItems: [],
         motifMainHtml: getDataImportFieldValue(row, ['motifMainHtml', 'motif']),
         testsHtml: getDataImportFieldValue(row, ['testsHtml', 'tests']),
+        dysfunctionHtml: getDataImportFieldValue(row, ['dysfunctionHtml', 'schemaDysfonctionnel']),
         schemaHtml: getDataImportFieldValue(row, ['schemaHtml', 'schema']),
         treatmentsHtml: getDataImportFieldValue(row, ['treatmentsHtml', 'traitements']),
         remarksHtml: getDataImportFieldValue(row, ['remarksHtml', 'remarques']),
@@ -8230,6 +8235,7 @@ app.post('/api/data-management/import', heavyOperationLimiter, authMiddleware, r
         replaceConsultationSections(consultationId, {
           motifMainHtml: consultation.motifMainHtml,
           testsHtml: consultation.testsHtml,
+          dysfunctionHtml: consultation.dysfunctionHtml,
           schemaHtml: consultation.schemaHtml,
           treatmentsHtml: consultation.treatmentsHtml,
           remarksHtml: consultation.remarksHtml
@@ -13137,6 +13143,7 @@ app.get('/api/patients/:id/consultations', authMiddleware, requirePermission('re
       profile: row.profile ?? 'Adulte',
       motifMainHtml: sections.motifMainHtml,
       testsHtml: sections.testsHtml,
+      dysfunctionHtml: sections.dysfunctionHtml,
       schemaHtml: sections.schemaHtml,
       treatmentsHtml: sections.treatmentsHtml,
       remarksHtml: sections.remarksHtml,
@@ -13164,6 +13171,7 @@ app.get('/api/patients/:id/consultations', authMiddleware, requirePermission('re
       profile: 'Adulte',
       motifMainHtml: '',
       testsHtml: '',
+      dysfunctionHtml: '',
       schemaHtml: '',
       treatmentsHtml: '',
       remarksHtml: '',
@@ -13262,6 +13270,7 @@ app.patch('/api/consultations/:id', authMiddleware, requirePermission('create-co
   replaceConsultationSections(consultationId, {
     motifMainHtml: payload.motifMainHtml,
     testsHtml: payload.testsHtml,
+    dysfunctionHtml: payload.dysfunctionHtml,
     schemaHtml: payload.schemaHtml,
     treatmentsHtml: payload.treatmentsHtml,
     remarksHtml: payload.remarksHtml
@@ -13287,6 +13296,7 @@ app.patch('/api/consultations/:id', authMiddleware, requirePermission('create-co
       reasonItems: normalizedReasonItems,
       motifMainHtml: payload.motifMainHtml,
       testsHtml: payload.testsHtml,
+      dysfunctionHtml: payload.dysfunctionHtml ?? getConsultationSections(consultationId).dysfunctionHtml,
       schemaHtml: payload.schemaHtml,
       treatmentsHtml: payload.treatmentsHtml,
       remarksHtml: payload.remarksHtml,
@@ -13380,6 +13390,7 @@ app.post('/api/patients/:id/consultations', authMiddleware, requirePermission('c
     replaceConsultationSections(consultationId, {
       motifMainHtml: payload.motifMainHtml,
       testsHtml: payload.testsHtml,
+      dysfunctionHtml: payload.dysfunctionHtml,
       schemaHtml: payload.schemaHtml,
       treatmentsHtml: payload.treatmentsHtml,
       remarksHtml: payload.remarksHtml
@@ -13422,6 +13433,7 @@ app.post('/api/patients/:id/consultations', authMiddleware, requirePermission('c
       reasonItems: normalizedReasonItems,
       motifMainHtml: payload.motifMainHtml,
       testsHtml: payload.testsHtml,
+      dysfunctionHtml: payload.dysfunctionHtml ?? getConsultationSections(consultationId).dysfunctionHtml,
       schemaHtml: payload.schemaHtml,
       treatmentsHtml: payload.treatmentsHtml,
       remarksHtml: payload.remarksHtml,
@@ -13783,6 +13795,7 @@ app.get('/api/patients/:id/export', authMiddleware, requireAnyPermission(['expor
       reasonItems,
       motifMain: sections.motifMainHtml,
       tests: sections.testsHtml,
+      dysfunction: sections.dysfunctionHtml,
       schema: sections.schemaHtml,
       treatments: sections.treatmentsHtml,
       remarks: sections.remarksHtml

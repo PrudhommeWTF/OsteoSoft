@@ -1208,6 +1208,7 @@ export function createWebOsteoImport(db, {
         replaceConsultationSections(consultationId, {
           motifMainHtml: str(wc.remarques_motifs ?? wc.motif),
           testsHtml: str(wc.tests),
+          // Rangé dans dysfunctionHtml à l'écriture ; seul un dessin reste avec le schéma corporel (placeDysfunctionText).
           schemaHtml: str(wc.schemadysfonctionnel),
           treatmentsHtml: str(wc.traitement),
           remarksHtml: str(wc.remarques)

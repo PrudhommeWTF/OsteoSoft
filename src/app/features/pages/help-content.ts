@@ -267,7 +267,7 @@ export const HELP_GUIDES: readonly HelpScreenGuide[] = [
         title: 'Faire une consultation',
         manipulations: [
           'Cliquez sur «\u00a0Nouvelle consultation\u00a0» (ou sur «\u00a0Commencer\u00a0» depuis l’Accueil).',
-          'Remplissez ce qui vous est utile\u00a0: motif, examen, techniques réalisées, remarques. Tout est facultatif.',
+          'Remplissez ce qui vous est utile\u00a0: motif, examen, schéma dysfonctionnel, techniques réalisées, remarques. Tout est facultatif.',
           'Dans «\u00a0Douleur ressentie\u00a0», notez la douleur de 0 (aucune) à 10 (maximale) «\u00a0Avant la séance\u00a0» puis «\u00a0Après la séance\u00a0».',
           'Votre saisie est gardée automatiquement en brouillon\u00a0: si la page se ferme par erreur, vous la retrouverez.',
           'En bas de l’écran\u00a0: «\u00a0Enregistrer et continuer\u00a0» enregistre sans quitter, «\u00a0Enregistrer et fermer\u00a0» enregistre et revient à la fiche, «\u00a0Annuler\u00a0» quitte sans enregistrer.'

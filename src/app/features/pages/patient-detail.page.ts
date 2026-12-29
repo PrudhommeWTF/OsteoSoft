@@ -1339,6 +1339,7 @@ export class PatientDetailPage implements OnInit, OnDestroy {
         reasons: consultation.reasonItems,
         motifMain: this.htmlToPlainText(consultation.motifMainHtml),
         tests: this.htmlToPlainText(consultation.testsHtml),
+        dysfunction: this.htmlToPlainText(consultation.dysfunctionHtml),
         schema: bodyChartToText(consultation.schemaHtml, (html) => this.htmlToPlainText(html)),
         treatments: this.htmlToPlainText(consultation.treatmentsHtml),
         remarks: this.htmlToPlainText(consultation.remarksHtml)

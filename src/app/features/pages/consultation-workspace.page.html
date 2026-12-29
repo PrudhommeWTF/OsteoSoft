@@ -170,6 +170,19 @@
           <div #testsEditor class="cw-editor" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Examen clinique et tests" placeholder="Ex.&nbsp;: ce que vous avez observé et testé…" spellcheck="true" (input)="onRichTextInput('testsHtml', $event)"></div>
         </div>
 
+        <!-- Schéma dysfonctionnel -->
+        <div class="cw-card cw-editor-card">
+          <div class="cw-editor-toolbar">
+            <span class="cw-editor-label">Schéma dysfonctionnel</span>
+            <div class="cw-toolbar-btns" role="group" aria-label="Mise en forme">
+              <button type="button" class="cw-toolbar-btn" (click)="applyEditorCommand('dysfunctionHtml', 'bold')" aria-label="Gras" title="Gras"><i class="fa-solid fa-bold" aria-hidden="true"></i></button>
+              <button type="button" class="cw-toolbar-btn" (click)="applyEditorCommand('dysfunctionHtml', 'italic')" aria-label="Italique" title="Italique"><i class="fa-solid fa-italic" aria-hidden="true"></i></button>
+              <button type="button" class="cw-toolbar-btn" (click)="applyEditorCommand('dysfunctionHtml', 'insertUnorderedList')" aria-label="Liste à puces" title="Liste à puces"><i class="fa-solid fa-list-ul" aria-hidden="true"></i></button>
+            </div>
+          </div>
+          <div #dysfunctionEditor class="cw-editor" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Schéma dysfonctionnel" placeholder="Ex.&nbsp;: dysfonctions trouvées et liens entre elles…" spellcheck="true" (input)="onRichTextInput('dysfunctionHtml', $event)"></div>
+        </div>
+
         <!-- Traitements -->
         <div class="cw-card cw-editor-card">
           <div class="cw-editor-toolbar">

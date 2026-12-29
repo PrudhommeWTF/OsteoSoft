@@ -82,6 +82,7 @@ export interface ConsultationReportData {
   reasons: { label: string; value?: string | null; important?: boolean }[];
   motifMain: string;
   tests: string;
+  dysfunction: string;
   schema: string;
   treatments: string;
   remarks: string;
@@ -373,7 +374,8 @@ export class PdfBuilderService {
     }).join('\n'));
     writeSection('Remarques sur le motif de la consultation', data.motifMain);
     writeSection('Tests', data.tests);
-    writeSection('Schéma', data.schema);
+    writeSection('Schéma dysfonctionnel', data.dysfunction);
+    writeSection('Schéma corporel', data.schema);
     writeSection('Traitement effectué', data.treatments);
     writeSection('Remarques', data.remarks);
 
