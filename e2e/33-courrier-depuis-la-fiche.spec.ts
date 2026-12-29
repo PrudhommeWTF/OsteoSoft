@@ -48,10 +48,13 @@ test('courrier depuis la fiche patient, aperçu sans enregistrement, destinatair
     await page.locator('#cw-letter-content').fill('Bonjour,\nTexte du courrier.');
 
     // Aperçu : un onglet avec le PDF, le courrier reste ouvert, le dossier ne change pas.
+    // Sans lecteur de PDF (navigateur des contrôles GitHub), l'onglet télécharge le fichier au lieu de l'afficher.
+    let downloaded = '';
+    page.once('popup', (tab) => tab.on('download', (download) => { downloaded = download.url(); }));
     const popup = page.waitForEvent('popup');
     await page.getByRole('button', { name: 'Aperçu' }).click();
     const preview = await popup;
-    await expect.poll(() => preview.url()).toMatch(/^blob:/);
+    await expect.poll(() => downloaded || preview.url()).toMatch(/^blob:/);
     await expect(page.getByRole('button', { name: 'Aperçu' })).toBeEnabled();
     await expect(page.locator('#cw-letter-content')).toHaveValue(/Texte du courrier/);
     expect(posts).toEqual([]);
