@@ -12,6 +12,6 @@ describe('rappel de sauvegarde', () => {
   });
 
   it('prévient tant qu’aucune sauvegarde n’a été faite', () => {
-    expect(backupReminder(null, 'Tous les 3 mois', now)).toContain('aucune sauvegarde');
+    expect(backupReminder(null, 'Tous les 3 mois', now)).toContain('aucune sauvegarde chiffrée');
   });
 });

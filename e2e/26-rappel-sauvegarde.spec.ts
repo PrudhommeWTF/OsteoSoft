@@ -18,7 +18,7 @@ test('accueil : le rappel de sauvegarde disparait apres la sauvegarde et revient
     await page.waitForURL('**/accueil');
 
     const reminder = page.getByTestId('backup-reminder');
-    await expect(reminder).toContainText('aucune sauvegarde');
+    await expect(reminder).toContainText('aucune sauvegarde chiffrée');
 
     // La cloche porte le meme rappel et mene au meme endroit.
     const bell = page.getByTestId('notifications');
@@ -29,6 +29,14 @@ test('accueil : le rappel de sauvegarde disparait apres la sauvegarde et revient
     await bell.press('Enter');
     await page.getByTestId('backup-notice').click();
     await expect(page).toHaveURL(/reglage=sauvegarde/);
+    // La sauvegarde chiffree passe en premier ; l'autre annonce sa limite et n'arrete pas le rappel.
+    await expect(page.getByTestId('encrypted-backup')).toContainText('Phrase de passe perdue, sauvegarde perdue');
+    await expect(page.getByTestId('plain-backup-limits')).toContainText('Restaurable uniquement sur le serveur actuel');
+    const plain = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Télécharger sans phrase de passe' }).click();
+    expect((await plain).suggestedFilename()).toMatch(/\.zip$/);
+    await expect(page.getByText('Elle ne se restaure que sur le serveur actuel.')).toBeVisible();
+    await expect(bell).toBeVisible();
     await page.getByLabel('Phrase de passe (au moins 12').first().fill('phrase-de-passe-longue');
     const download = page.waitForEvent('download');
     await page.getByRole('button', { name: 'Télécharger une sauvegarde chiffrée' }).click();
@@ -51,7 +59,7 @@ test('accueil : le rappel de sauvegarde disparait apres la sauvegarde et revient
     await expect(reminder).toHaveCount(0);
     await page.clock.setSystemTime(now + 31 * day);
     await openHome();
-    await expect(reminder).toContainText('cela fait 31 jours');
+    await expect(reminder).toContainText('cela fait 31 jours que vous n\'avez pas fait de sauvegarde chiffrée');
 
     // Le delai suit le reglage : 31 jours ne suffisent plus avec trois mois, 8 jours suffisent avec une semaine.
     const setFrequency = async (frequency: string) => {
