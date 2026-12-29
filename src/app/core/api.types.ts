@@ -784,6 +784,9 @@ export type BillingDepositDetail = {
   }>;
 };
 
+/** Période demandée au serveur ; sans « to », tout ce qui suit. */
+export type AppointmentPeriod = { from: string; to?: string };
+
 export type DashboardEvent = {
   /** Fait partie d'une série de rendez-vous récurrents. */
   isRecurring: boolean;
@@ -1197,6 +1200,8 @@ export type ConsultationUpdatePayload = {
 };
 
 export type CreatePatientConsultationPayload = ConsultationUpdatePayload & {
+  /** Identique à chaque nouvel essai d'une même séance : évite un doublon. */
+  creationKey?: string;
   officeId?: number | null;
   consultationDocuments?: ConsultationDocumentUploadPayload[];
 };

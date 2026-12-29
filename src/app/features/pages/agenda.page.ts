@@ -21,10 +21,14 @@ import { apiErrorMessage } from '../../core/system-update.service';
 import { OccurrenceList } from './occurrence-list';
 import { WeekCalendar } from './week-calendar';
 import { DialogFocusDirective } from '../../core/dialog-focus.directive';
+import { localDay } from '../../core/local-day';
 import { sanitizeCellValue } from '../../core/xlsx-export.utils';
 import { splitPatientName } from '../../core/patient-name';
 import { PhoneCalendarDialog } from './phone-calendar-dialog';
 import { PickedSlot, SlotSearchDialog, freeSlotLabel } from './slot-search-dialog';
+
+/** Rang d'un mois : new Date(0, rang) redonne ce mois (année 1900 + rang / 12). */
+const monthIndex = (date: Date): number => (date.getFullYear() - 1900) * 12 + date.getMonth();
 
 @Component({
   selector: 'app-agenda-page',
@@ -61,12 +65,22 @@ export class AgendaPage implements OnDestroy {
     { label: 'Taux de remplissage (30 jours glissants)', value: '0%' }
   ]);
 
+  /** Rendez-vous du jour choisi dans la fenêtre de création, quand il est hors de la période chargée. */
   readonly appointments = signal<Appointment[]>([]);
   readonly officeOptions = signal<OfficeOption[]>([]);
   readonly selectedOfficeId = signal<number | null>(this.authService.activeOfficeId());
   readonly isAllOfficesOverride = signal(false);
   readonly defaultAgendaView = signal<string>('Jour');
   readonly events = signal<DashboardEvent[]>([]);
+  /**
+   * Mois (année × 12 + mois) affiché, et mois autour duquel les rendez-vous sont chargés. Le mois d'avant
+   * et le mois d'après sont chargés avec lui : passer au mois voisin n'affiche jamais un agenda vide.
+   */
+  private readonly displayedMonth = signal(monthIndex(new Date()));
+  private readonly loadedMonth = signal<number | null>(null);
+  readonly periodFailed = signal(false);
+  readonly isPeriodMissing = computed(() => this.loadedMonth() !== null && !this.isMonthLoaded(this.displayedMonth()));
+  private loadRequestId = 0;
   readonly officeOpeningHoursById = signal<Record<number, OfficeOpeningHours>>({});
   readonly agendaSettings = signal<AgendaSettings | null>(null);
   readonly visibleEvents = signal<DashboardEvent[]>([]);
@@ -142,7 +156,8 @@ export class AgendaPage implements OnDestroy {
   /** Même règle que le serveur (server/lib/appointment-series.mjs) : seul l'agenda visé compte, un rendez-vous annulé ou manqué libère sa place. */
   private isSlotTaken(slotStart: Date, sessionMin: number): boolean {
     const calendarId = this.createCalendar()?.id ?? null;
-    return this.appointments().some((appt) => !!appt.startsAt
+    const loaded = [...this.events().map(({ start, calendarId, status }) => ({ startsAt: start, calendarId, status })), ...this.appointments()];
+    return loaded.some((appt) => !!appt.startsAt
       && (calendarId === null || appt.calendarId === calendarId)
       && !['Annule', 'Annulé', 'Absent'].includes(appt.status)
       && Math.abs(new Date(appt.startsAt).getTime() - slotStart.getTime()) < sessionMin * 60_000);
@@ -284,6 +299,18 @@ export class AgendaPage implements OnDestroy {
     void this.load();
   }
 
+  onReferenceDateChange(date: Date): void {
+    const month = monthIndex(date);
+    if (month === this.displayedMonth()) return;
+    this.displayedMonth.set(month);
+    void this.load();
+  }
+
+  private isMonthLoaded(month: number): boolean {
+    const loaded = this.loadedMonth();
+    return loaded !== null && Math.abs(month - loaded) <= 1;
+  }
+
   async onSelectedOfficeChange(value: string): Promise<void> {
     const parsed = Number(value);
     const nextOfficeId = Number.isInteger(parsed) && parsed > 0 ? parsed : null;
@@ -315,6 +342,16 @@ export class AgendaPage implements OnDestroy {
   }
 
   private async load(): Promise<void> {
+    const requestId = ++this.loadRequestId;
+    this.periodFailed.set(false);
+    try {
+      await this.loadPeriod(requestId, this.displayedMonth());
+    } catch {
+      if (requestId === this.loadRequestId) this.periodFailed.set(true);
+    }
+  }
+
+  private async loadPeriod(requestId: number, month: number): Promise<void> {
     if (!this.defaultsLoaded) {
       this.defaultsLoaded = true;
       const profile = await this.api.getMyUserProfile();
@@ -333,12 +370,17 @@ export class AgendaPage implements OnDestroy {
     }
 
     const officeId = this.selectedOfficeId();
+    const today = localDay(new Date());
+    // Marges : la grille d'un mois déborde sur les semaines voisines.
+    const period = { from: localDay(new Date(0, month - 1, -6)), to: localDay(new Date(0, month + 2, 14)) };
     const [appointmentsPayload, dashboardPayload] = await Promise.all([
-      this.api.getAppointments(officeId),
-      this.api.getDashboard(officeId)
+      this.api.getAppointments(officeId, { from: today, to: today }),
+      this.api.getDashboard(officeId, period)
     ]);
+    // Un autre mois ou un autre cabinet a été demandé entre-temps.
+    if (requestId !== this.loadRequestId) return;
 
-    this.appointments.set(appointmentsPayload.appointments);
+    this.loadedMonth.set(month);
     this.stats.set([
       { label: 'Consultations du jour', value: String(appointmentsPayload.stats.consultationsToday) },
       { label: 'Nouveaux patients dans le mois', value: String(appointmentsPayload.stats.newPatients) },
@@ -365,6 +407,7 @@ export class AgendaPage implements OnDestroy {
     } else {
       this.selectedCalendarIds.set(Array.from(availableCalendarIds));
     }
+    void this.loadSlotDay(this.selectedSlotDate());
   }
 
   onVisibleEventsChange(events: DashboardEvent[]): void {
@@ -611,8 +654,21 @@ export class AgendaPage implements OnDestroy {
     this.selectedSlotEndTime.set(range.endTime);
   }
 
+  /** Jour hors de la période chargée : ses rendez-vous sont demandés, pour ne pas proposer une heure déjà prise. */
+  private async loadSlotDay(date: string): Promise<void> {
+    this.appointments.set([]);
+    if (!date || this.isMonthLoaded(monthIndex(new Date(`${date}T00:00`)))) return;
+    try {
+      const { appointments } = await this.api.getAppointments(this.selectedOfficeId(), { from: date, to: date });
+      if (this.selectedSlotDate() === date) this.appointments.set(appointments);
+    } catch {
+      if (this.selectedSlotDate() === date) this.createAppointmentError.set('Les horaires déjà pris ce jour-là n\'ont pas pu être vérifiés. Choisissez à nouveau la date.');
+    }
+  }
+
   onSlotDateChange(date: string): void {
     this.selectedSlotDate.set(date);
+    void this.loadSlotDay(date);
     this.selectedSlotTime.set('');
     this.nextFreeSlot.set(null);
     this.createAppointmentForm.controls.startsAt.setValue(date ? `${date}T00:00` : '');

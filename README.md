@@ -71,7 +71,7 @@ Chaque utilisateur a son profil et ses droits, module par module. Les données s
 
 ### Intégrations
 
-Toutes facultatives, elles se règlent dans *Paramètres → Système → Intégrations*.
+Toutes facultatives, elles se règlent dans *Paramètres → Connexions*.
 
 - **Doctolib.** Une extension ajoute un menu « OsteoSoft » sur vos rendez-vous Doctolib Pro. Sur Chrome et Edge, elle s'installe une fois et reste en place. Sur Firefox et Safari, il faut la réactiver à chaque ouverture du navigateur, car elle n'est pas encore signée. Elle indique si le patient existe déjà et crée le patient, le rendez-vous ou la consultation sans ressaisie. Sur l'agenda Doctolib, un bouton met à jour en une fois les rendez-vous de la période affichée, après un résumé à confirmer. Rien n'est écrit dans Doctolib. Aucun identifiant Doctolib n'est stocké par OsteoSoft.
 - **Microsoft 365.** Envoyez une facture, un compte rendu ou un document au patient depuis votre propre adresse : l'e-mail part de votre boîte et se retrouve dans vos éléments envoyés. Le cabinet déclare sa propre application Microsoft Entra, puis chaque praticien connecte son compte. OsteoSoft peut envoyer en votre nom, pas lire votre boîte.
@@ -101,7 +101,7 @@ cd OsteoSoft/deploy/lxc
 ./proxmox-create-lxc.sh
 ```
 
-L'application se met ensuite à jour depuis son propre écran *Paramètres → Système → Mises à jour*, sur le canal stable ou préversions. Détails : [deploy/lxc/README.md](deploy/lxc/README.md).
+L'application se met ensuite à jour depuis son propre écran *Paramètres → Mises à jour*, sur le canal stable ou préversions. Détails : [deploy/lxc/README.md](deploy/lxc/README.md).
 
 ### Docker
 
@@ -117,7 +117,7 @@ Deux méthodes, détaillées dans [INSTALLATION.md](INSTALLATION.md#option-b---i
   docker compose up -d --build
   ```
 
-Avant chaque mise à jour, faites une sauvegarde (Paramètres → Sauvegardes). Une installation existante garde son volume de données.
+Avant chaque mise à jour, faites une sauvegarde (Paramètres → Données). Une installation existante garde son volume de données.
 
 ### Premier démarrage
 

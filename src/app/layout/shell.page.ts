@@ -23,6 +23,7 @@ import { TopbarService } from '../core/topbar.service';
 import { BsTooltipDirective } from '../core/bs-tooltip.directive';
 import { SendEmailDialogComponent } from '../shared/send-email-dialog/send-email-dialog.component';
 import { RUNTIME_CREDITS, TOOLING_CREDITS } from './credits.generated';
+import { localDay } from '../core/local-day';
 import { patientInitials, splitPatientName } from '../core/patient-name';
 
 type NavItem = {
@@ -359,7 +360,9 @@ export class ShellPage implements OnInit, OnDestroy {
 
   private async refreshAgendaBadge(): Promise<void> {
     try {
-      const payload = await this.api.getAppointments(this.activeOfficeId());
+      // Seul le nombre du jour est affiché.
+      const today = localDay(new Date());
+      const payload = await this.api.getAppointments(this.activeOfficeId(), { from: today, to: today });
       const value = Math.max(0, Math.trunc(Number(payload?.stats?.consultationsToday ?? 0)));
       this.updateNavBadge('Agenda', value > 0 ? String(value) : '');
     } catch {

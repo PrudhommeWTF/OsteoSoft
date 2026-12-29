@@ -775,3 +775,16 @@
   .ag-slot-grid { grid-template-columns: repeat(3, 1fr); }
   .ag-patient-toggle { grid-template-columns: 1fr 1fr; }
 }
+
+/* Période pas encore chargée : l'agenda vide ne doit pas passer pour un agenda libre. */
+.ag-period-notice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--text);
+}

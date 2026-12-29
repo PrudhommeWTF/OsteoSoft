@@ -60,15 +60,11 @@ test('mot de passe oublié : demande, e-mail, nouveau mot de passe, connexion', 
     await page.getByRole('button', { name: 'Se connecter' }).click();
     await page.waitForURL(/\/accueil$/);
 
-    // Seul administrateur actif : conseil d'en ajouter un second, masquable durablement.
-    await page.goto(`${base}/parametres`);
-    const hint = page.getByRole('note').filter({ hasText: 'qu’un seul administrateur' });
-    await expect(hint).toBeVisible();
-    await hint.getByRole('button', { name: 'Masquer ce conseil' }).click();
-    await expect(hint).toBeHidden();
-    await page.reload();
-    await expect(page.getByRole('heading').first()).toBeVisible();
-    await expect(hint).toBeHidden();
+    // Seul administrateur actif : la ligne « Administrateurs » invite à en ajouter un second.
+    await page.goto(`${base}/parametres?section=user-management`);
+    await expect(page.getByText('Un seul administrateur. Ajoutez-en un second')).toBeVisible();
+    await page.getByRole('button', { name: 'Ajouter : Administrateurs' }).click();
+    await expect(page.locator('.settings-user-modal #user-username')).toBeVisible();
 
     // Le même lien ne sert pas deux fois.
     await page.goto(`${base}/mot-de-passe#jeton=${token}`);

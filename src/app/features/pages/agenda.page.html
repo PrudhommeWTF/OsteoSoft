@@ -37,6 +37,17 @@
   </div>
 </div>
 
+@if (isPeriodMissing()) {
+  <div class="ag-period-notice" role="status">
+    @if (periodFailed()) {
+      <span>Les rendez-vous de cette période n'ont pas pu être chargés : l'agenda ci-dessous paraît vide à tort.</span>
+      <button type="button" class="ag-btn-outline" (click)="reloadAppointments()">Réessayer</button>
+    } @else {
+      <span>Chargement des rendez-vous de cette période…</span>
+    }
+  </div>
+}
+
 @if (agendaSettings()) {
   <app-week-calendar
     [events]="filteredEvents()"
@@ -48,6 +59,7 @@
     (freeSlotClick)="onFreeSlotClick($event)"
     (slotRangeSelect)="onSlotRangeSelect($event)"
     (appointmentChanged)="reloadAppointments()"
+    (referenceDateChange)="onReferenceDateChange($event)"
   ></app-week-calendar>
 }
 

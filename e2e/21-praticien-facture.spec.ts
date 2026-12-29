@@ -36,15 +36,13 @@ test('facture au nom du praticien choisi, pas de la personne connectee', async (
 
     // Couleur des factures, choisie dans les reglages du cabinet.
     await page.goto(`${instance.baseUrl}/parametres`);
-    await page.getByRole('navigation', { name: 'Rubriques des paramètres' }).getByRole('button', { name: 'Factures et paiements' }).click();
-    await page.getByRole('button', { name: 'Numérotation et présentation des factures' }).click();
+    await page.getByRole('button', { name: 'Modifier : Présentation des factures' }).click();
     await page.getByLabel('Couleur des factures').fill('#1f4e79');
     await expect(page.getByRole('button', { name: 'Revenir au noir et gris' })).toBeVisible();
-    await page.getByRole('button', { name: 'Enregistrer le cabinet' }).click();
+    await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
     await expect(page.getByText('Cabinet enregistré.')).toBeVisible();
     await page.reload();
-    await page.getByRole('navigation', { name: 'Rubriques des paramètres' }).getByRole('button', { name: 'Factures et paiements' }).click();
-    await page.getByRole('button', { name: 'Numérotation et présentation des factures' }).click();
+    await page.getByRole('button', { name: 'Modifier : Présentation des factures' }).click();
     await expect(page.getByLabel('Couleur des factures')).toHaveValue('#1f4e79');
 
     // Nouvelle consultation : la personne connectee est proposee, pas la premiere de la liste.

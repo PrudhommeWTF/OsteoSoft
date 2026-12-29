@@ -4051,6 +4051,8 @@ async function ensureSeedData() {
   ensureColumn('offices', 'consultation_profiles_json', "consultation_profiles_json TEXT NOT NULL DEFAULT '[]'");
   // Consultation gratuite ou non facturable : elle ne compte pas parmi les paiements en attente.
   ensureColumn('consultations', 'not_billable', 'not_billable INTEGER NOT NULL DEFAULT 0');
+  // Envoi d'où vient la séance (voir creationKey) : un second envoi la complète au lieu d'en créer une autre.
+  ensureColumn('consultations', 'creation_key', 'creation_key TEXT');
   ensureColumn('offices', 'payment_reminder_letter_title', "payment_reminder_letter_title TEXT NOT NULL DEFAULT ''");
   ensureColumn('offices', 'payment_reminder_letter_content', "payment_reminder_letter_content TEXT NOT NULL DEFAULT ''");
   ensureColumn('offices', 'patient_letters_json', "patient_letters_json TEXT NOT NULL DEFAULT '[]'");
@@ -4081,6 +4083,7 @@ async function ensureSeedData() {
     CREATE INDEX IF NOT EXISTS idx_appointments_user_id ON appointments(user_id);
     CREATE INDEX IF NOT EXISTS idx_appointments_series_id ON appointments(series_id) WHERE series_id IS NOT NULL;
     CREATE INDEX IF NOT EXISTS idx_consultations_user_id ON consultations(user_id);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_consultations_creation_key ON consultations(patient_id, creation_key) WHERE creation_key IS NOT NULL;
   `);
 
   const fallbackOffice = db.prepare('SELECT id FROM offices ORDER BY display_order ASC, id ASC LIMIT 1').get();
@@ -5007,6 +5010,8 @@ const updateConsultationSchema = z.object({
 });
 
 const createPatientConsultationSchema = updateConsultationSchema.extend({
+  // Choisie par l'écran et gardée quand il renvoie la même séance après une erreur.
+  creationKey: z.string().min(8).max(80).optional(),
   officeId: z.number().int().positive().nullable().optional().default(null),
   consultationDocuments: z.array(
     z.object({
@@ -6462,7 +6467,7 @@ app.put('/api/offices/:id', authMiddleware, requirePermission('update-office-set
           vat_number = ?, logo_data = ?, opening_hours_json = ?, consultation_profiles_json = ?,
           payment_reminder_letter_title = ?, payment_reminder_letter_content = ?,
           patient_letters_json = ?, uses_doctolib = ?, invoice_color = coalesce(?, invoice_color),
-          is_active = ?, updated_at = CURRENT_TIMESTAMP
+          is_active = coalesce(?, is_active), updated_at = CURRENT_TIMESTAMP
       WHERE id = ?
     `);
 
@@ -6478,7 +6483,8 @@ app.put('/api/offices/:id', authMiddleware, requirePermission('update-office-set
       normalizedPatientLettersJson, nextUsesDoctolib ? 1 : 0,
       // Sans le champ, la couleur reste telle quelle.
       invoiceColor === undefined ? null : normalizeOfficeInvoiceColor(invoiceColor),
-      isActive ? 1 : 0,
+      // Sans le champ, l'état du cabinet reste tel quel (l'écran ne l'envoie pas).
+      isActive === undefined ? null : isActive ? 1 : 0,
       officeId
     );
 
@@ -8494,7 +8500,7 @@ async function readBackupArchive(buffer, passphrase) {
 
 /**
  * Restaure une sauvegarde sur cette instance, en remplaçant toutes ses données. Partagé par
- * Paramètres → Sauvegardes, la restauration au premier démarrage et server/scripts/import-backup.mjs.
+ * Paramètres → Données, la restauration au premier démarrage et server/scripts/import-backup.mjs.
  *
  * Si la sauvegarde vient d'une instance qui a une autre clé (clé embarquée dans un .osteobackup),
  * toutes ses données chiffrées sont rechiffrées avec la clé de CETTE instance, qui ne change
@@ -8952,7 +8958,7 @@ function isInstanceEmpty() {
 }
 
 const INSTANCE_NOT_EMPTY_MESSAGE = 'Cette installation contient déjà des données : la restauration au premier démarrage est impossible. '
-  + 'Pour remplacer les données, utilisez Paramètres → Sauvegardes.';
+  + 'Pour remplacer les données, utilisez Paramètres → Données.';
 
 // Premier démarrage d'une installation chez soi : restaurer une sauvegarde (.zip, ou .osteobackup
 // avec sa phrase de passe) au lieu de créer un cabinet. Même protection que l'assistant
@@ -9004,7 +9010,7 @@ app.post('/api/setup/restore', setupLimiter, setupBootstrapGuard, parseLargeBody
  * @returns {Promise<{ imported: false } | { imported: true, tempPasswords: Array<{ userId: number, username: string, tempPassword: string }>, rekeyed: boolean }>}
  */
 export async function importBackupArchive(buffer, passphrase, confirm) {
-  if (!isInstanceEmpty()) throw new BackupRestoreError(403, INSTANCE_NOT_EMPTY_MESSAGE.replace('Paramètres → Sauvegardes', 'une instance vide'));
+  if (!isInstanceEmpty()) throw new BackupRestoreError(403, INSTANCE_NOT_EMPTY_MESSAGE.replace('Paramètres → Données', 'une instance vide'));
   const { payload, embeddedKey, encrypted } = await readBackupArchive(buffer, passphrase);
   const data = payload.data ?? {};
   const count = (/** @type {string} */ key) => (Array.isArray(data[key]) ? data[key].length : 0);
@@ -11274,7 +11280,7 @@ export async function resetAdminAccess(username) {
   if (!user) throw new Error('Aucun compte ne porte cet identifiant.');
   if (!user.is_active) throw new Error('Ce compte est désactivé : rien n\'a été modifié.');
   if (user.role !== 'admin' && user.profile_id !== SUPER_ADMIN_PROFILE_ID) {
-    throw new Error('Ce compte n\'est pas administrateur : un administrateur du cabinet peut le réinitialiser depuis Paramètres › Équipe et accès.');
+    throw new Error('Ce compte n\'est pas administrateur : un administrateur du cabinet peut le réinitialiser depuis Paramètres › Équipe.');
   }
   const temporaryPassword = generateTemporaryPassword();
   const passwordHash = await argon2.hash(temporaryPassword, { type: argon2.argon2id, memoryCost: 2 ** 16, timeCost: 3, parallelism: 1 });
@@ -13249,49 +13255,71 @@ app.post('/api/patients/:id/consultations', authMiddleware, requirePermission('c
     return res.status(403).json({ message: 'Accès refusé - cabinet non autorisé' });
   }
 
-  const inserted = db.prepare(
-    `INSERT INTO consultations
-      (patient_id, started_at, office_id, practitioner, user_id, title, important,
-       height_cm, weight_kg, eva_before, eva_after, profile)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(
-    patientId,
-    payload.startedAt,
-    officeId,
-    payload.practitioner.trim(),
-    resolveUserIdFromPractitionerText(payload.practitioner),
-    encryptSensitiveField(payload.title.trim()),
-    payload.important ? 1 : 0,
-    payload.heightCm,
-    payload.weightKg,
-    payload.evaBefore,
-    payload.evaAfter,
-    payload.profile.trim() || 'Adulte'
-  );
+  // Tout ou rien : une séance n'est jamais écrite sans ses motifs, son texte et ses documents.
+  const saved = db.transaction(() => {
+    const existing = payload.creationKey
+      ? db.prepare('SELECT id, practitioner, user_id FROM consultations WHERE patient_id = ? AND creation_key = ?').get(patientId, payload.creationKey)
+      : undefined;
+    const refusal = existing ? invoicedPractitionerRefusal(existing, payload.practitioner) : null;
+    if (refusal) return { refusal };
 
-  const consultationId = Number(inserted.lastInsertRowid);
-  replaceConsultationReasonItems(consultationId, normalizedReasonItems);
-  replaceConsultationSections(consultationId, {
-    motifMainHtml: payload.motifMainHtml,
-    testsHtml: payload.testsHtml,
-    schemaHtml: payload.schemaHtml,
-    treatmentsHtml: payload.treatmentsHtml,
-    remarksHtml: payload.remarksHtml
-  });
+    const values = [
+      payload.startedAt,
+      officeId,
+      payload.practitioner.trim(),
+      existing ? updatedPractitionerUserId(existing, payload.practitioner) : resolveUserIdFromPractitionerText(payload.practitioner),
+      encryptSensitiveField(payload.title.trim()),
+      payload.important ? 1 : 0,
+      payload.heightCm,
+      payload.weightKg,
+      payload.evaBefore,
+      payload.evaAfter,
+      payload.profile.trim() || 'Adulte'
+    ];
+    // Même envoi reçu une seconde fois (réponse perdue) : la séance déjà créée prend la dernière saisie.
+    if (existing) {
+      db.prepare(
+        `UPDATE consultations SET started_at = ?, office_id = ?, practitioner = ?, user_id = ?, title = ?, important = ?,
+                height_cm = ?, weight_kg = ?, eva_before = ?, eva_after = ?, profile = ?
+         WHERE id = ?`
+      ).run(...values, existing.id);
+    }
+    const consultationId = existing ? Number(existing.id) : Number(db.prepare(
+      `INSERT INTO consultations
+        (started_at, office_id, practitioner, user_id, title, important,
+         height_cm, weight_kg, eva_before, eva_after, profile, patient_id, creation_key)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(...values, patientId, payload.creationKey ?? null).lastInsertRowid);
 
-  updatePatientRetentionFields(patientId, payload.startedAt);
+    replaceConsultationReasonItems(consultationId, normalizedReasonItems);
+    replaceConsultationSections(consultationId, {
+      motifMainHtml: payload.motifMainHtml,
+      testsHtml: payload.testsHtml,
+      schemaHtml: payload.schemaHtml,
+      treatmentsHtml: payload.treatmentsHtml,
+      remarksHtml: payload.remarksHtml
+    });
 
-  insertNormalizedDocuments(
-    patientId,
-    consultationId,
-    officeId,
-    req.user.sub,
-    preValidatedDocuments
-  );
+    updatePatientRetentionFields(patientId, payload.startedAt);
 
-  writeAuditLog(req.user.sub, 'CREATE', 'consultations', String(consultationId), {
-    patientId
-  });
+    const knownRefs = new Set(existing
+      ? db.prepare('SELECT document_ref FROM patient_documents WHERE consultation_id = ?').all(consultationId).map((row) => row.document_ref)
+      : []);
+    insertNormalizedDocuments(
+      patientId,
+      consultationId,
+      officeId,
+      req.user.sub,
+      preValidatedDocuments.filter((doc) => !knownRefs.has(doc.documentRef))
+    );
+
+    writeAuditLog(req.user.sub, existing ? 'UPDATE' : 'CREATE', 'consultations', String(consultationId), {
+      patientId
+    });
+    return { consultationId };
+  })();
+  if (saved.refusal) return res.status(409).json(saved.refusal);
+  const { consultationId } = saved;
 
   return res.status(201).json({
     consultation: {
@@ -14011,7 +14039,28 @@ function resolveAppointmentCalendarId(row, calendars) {
   return officeId !== null ? (calendars.byOffice.get(officeId) ?? null) : null;
 }
 
+/**
+ * Période demandée par l'écran (?from=AAAA-MM-JJ&to=AAAA-MM-JJ, bornes comprises), en bornes de
+ * starts_at. Un jour de marge de chaque côté : starts_at est en UTC, l'écran en heure locale.
+ * Sans paramètre : tout l'historique. Date invalide : null.
+ * @param {any} query
+ */
+function readAppointmentPeriod(query) {
+  const bound = (/** @type {unknown} */ value, /** @type {number} */ days, /** @type {string} */ open) => {
+    if (value === undefined) return open;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(value)) || Number.isNaN(Date.parse(String(value)))) return null;
+    const date = new Date(String(value));
+    date.setUTCDate(date.getUTCDate() + days);
+    return date.toISOString().slice(0, 10);
+  };
+  const from = bound(query.from, -1, '');
+  const to = bound(query.to, 2, '9999');
+  return from === null || to === null ? null : { from, to };
+}
+
 app.get('/api/appointments', authMiddleware, requirePermission('read-agenda'), (req, res) => {
+  const period = readAppointmentPeriod(req.query);
+  if (!period) return res.status(400).json({ message: 'Période invalide' });
   const requestedOfficeId = Number(req.query.officeId);
   const officeIdFilter = Number.isInteger(requestedOfficeId) && requestedOfficeId > 0 ? requestedOfficeId : null;
   if (!isOfficeAccessible(req.userAccess, officeIdFilter)) {
@@ -14022,6 +14071,8 @@ app.get('/api/appointments', authMiddleware, requirePermission('read-agenda'), (
   const userOffices = getUserOfficeOptions(req.user.sub);
   const firstCalendarByOffice = firstCalendarIdByOffice();
 
+  // Les 30 derniers jours et aujourd'hui servent aux chiffres, même hors de la période demandée.
+  const statsDay = (/** @type {number} */ days) => new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
   const rows = db
     .prepare(
       // Même règle que le tableau de bord : « À confirmer » devient « Terminé » dès qu'une consultation existe.
@@ -14033,16 +14084,18 @@ app.get('/api/appointments', authMiddleware, requirePermission('read-agenda'), (
               p.cipher_full_name
        FROM appointments a
        LEFT JOIN patients p ON p.id = a.patient_id
-       WHERE a.is_private = 1 OR (p.id IS NOT NULL AND p.is_deleted = 0)
+       WHERE (a.is_private = 1 OR (p.id IS NOT NULL AND p.is_deleted = 0))
+         AND ((a.starts_at >= ? AND a.starts_at < ?) OR (a.starts_at >= ? AND a.starts_at < ?))
        ORDER BY a.starts_at ASC`
     )
-    .all();
+    .all(period.from, period.to, statsDay(-32), statsDay(2));
 
   const currentUser = db.prepare('SELECT id, color_hex FROM users WHERE id = ?').get(req.user.sub);
   const practitionerColor = normalizeColorHex(currentUser?.color_hex, '#4d92d1');
 
   const appointments = rows
     .filter((row) => {
+      if (row.starts_at < period.from || row.starts_at >= period.to) return false;
       const effectiveCalendarId = resolveAppointmentCalendarId(row, firstCalendarByOffice);
       if (effectiveCalendarId == null) {
         return false;
@@ -14316,8 +14369,8 @@ const MICROSOFT365_MESSAGES = {
   https_required: [400, 'La connexion par redirection exige qu\'OsteoSoft soit servi en HTTPS. Utilisez la connexion par code.'],
   invalid_state: [400, 'Connexion Microsoft expirée ou invalide. Recommencez.'],
   not_configured: [409, 'Microsoft 365 n\'est pas configuré pour ce cabinet.'],
-  not_connected: [409, 'Aucun compte Microsoft 365 connecté. Connectez-le dans Paramètres > Intégrations.'],
-  reconnect: [409, 'La connexion Microsoft 365 a expiré. Reconnectez votre compte dans Paramètres > Intégrations.'],
+  not_connected: [409, 'Aucun compte Microsoft 365 connecté. Connectez-le dans Paramètres > Connexions.'],
+  reconnect: [409, 'La connexion Microsoft 365 a expiré. Reconnectez votre compte dans Paramètres > Connexions.'],
   no_refresh_token: [502, 'Microsoft n\'a pas accordé de connexion durable. Vérifiez les autorisations de l\'application.'],
   too_large: [413, 'Pièces jointes trop volumineuses : 3 Mo au maximum par e-mail.'],
   network: [502, 'Microsoft 365 est injoignable depuis le serveur OsteoSoft.'],
@@ -14343,7 +14396,7 @@ const SMTP_MESSAGES = {
   invalid_password: [400, 'Mot de passe requis.'],
   password_required: [400, 'Saisissez à nouveau le mot de passe : il est demandé dès que le serveur, le port, le chiffrement ou l\'identifiant change.'],
   invalid_email: [400, 'Adresse d\'expédition invalide.'],
-  not_configured: [409, 'Aucune boîte d\'envoi configurée. Renseignez-la dans Paramètres > Intégrations.'],
+  not_configured: [409, 'Aucune boîte d\'envoi configurée. Renseignez-la dans Paramètres > Connexions.'],
   too_large: [413, 'Pièces jointes trop volumineuses : 15 Mo au maximum par e-mail.'],
   auth_failed: [502, 'Le serveur d\'envoi refuse l\'identifiant ou le mot de passe. Chez Gmail, Yahoo ou iCloud, il faut un mot de passe d\'application.'],
   network: [502, 'Serveur d\'envoi injoignable depuis le serveur OsteoSoft : vérifiez le nom du serveur, le port et le chiffrement.'],
@@ -15143,6 +15196,8 @@ app.post('/api/appointments/series', authMiddleware, requirePermission('create-a
 
 
 app.get('/api/dashboard', authMiddleware, requirePermission('read-dashboard'), (req, res) => {
+  const period = readAppointmentPeriod(req.query);
+  if (!period) return res.status(400).json({ message: 'Période invalide' });
   const requestedOfficeId = Number(req.query.officeId);
   const officeIdFilter = Number.isInteger(requestedOfficeId) && requestedOfficeId > 0 ? requestedOfficeId : null;
   // Cloisonnement : seulement les cabinets de la personne, et rien du tout sans cabinet.
@@ -15189,7 +15244,12 @@ app.get('/api/dashboard', authMiddleware, requirePermission('read-dashboard'), (
               a.is_private, a.private_label_cipher, a.practitioner, a.series_id, ${attendanceDetailSql('a')} AS attendance_detail,
               a.patient_id,
               p.cipher_full_name, p.cipher_phone, p.cipher_medical_notes, p.sex,
-              c.id AS consultation_id, c.title AS consultation_title, c.practitioner AS consultation_practitioner
+              c.id AS consultation_id, c.title AS consultation_title, c.practitioner AS consultation_practitioner,
+              NOT EXISTS (
+                SELECT 1 FROM appointments f
+                WHERE f.patient_id = a.patient_id AND f.is_private = 0
+                  AND (f.starts_at < a.starts_at OR (f.starts_at = a.starts_at AND f.id < a.id))
+              ) AS is_first
        FROM appointments a
        LEFT JOIN patients p ON p.id = a.patient_id
        LEFT JOIN consultations c ON c.id = COALESCE(
@@ -15202,10 +15262,11 @@ app.get('/api/dashboard', authMiddleware, requirePermission('read-dashboard'), (
            LIMIT 1
          )
        )
-       WHERE a.is_private = 1 OR (p.id IS NOT NULL AND p.is_deleted = 0)
+       WHERE (a.is_private = 1 OR (p.id IS NOT NULL AND p.is_deleted = 0))
+         AND a.starts_at >= ? AND a.starts_at < ?
        ORDER BY a.starts_at ASC, a.id ASC`
     )
-    .all();
+    .all(period.from, period.to);
 
   const currentUser = db.prepare('SELECT id, color_hex FROM users WHERE id = ?').get(req.user.sub);
   const practitionerColor = normalizeColorHex(currentUser?.color_hex, '#4d92d1');
@@ -15218,21 +15279,6 @@ app.get('/api/dashboard', authMiddleware, requirePermission('read-dashboard'), (
     }
     return accessibleCalendarIds.has(effectiveCalendarId);
   });
-
-  const firstAppointmentIdByPatient = new Map();
-  for (const row of appointmentRows) {
-    const isPrivate = Number(row.is_private) === 1;
-    if (isPrivate) {
-      continue;
-    }
-
-    const patientId = Number(row.patient_id);
-    if (!Number.isInteger(patientId) || patientId <= 0 || firstAppointmentIdByPatient.has(patientId)) {
-      continue;
-    }
-
-    firstAppointmentIdByPatient.set(patientId, Number(row.id));
-  }
 
   const events = filteredAppointmentRows
     .map((row) => {
@@ -15253,7 +15299,7 @@ app.get('/api/dashboard', authMiddleware, requirePermission('read-dashboard'), (
       const isNewPatient = !isPrivate
         && Number.isInteger(patientId)
         && patientId > 0
-        && Number(firstAppointmentIdByPatient.get(patientId)) === Number(row.id);
+        && Number(row.is_first) === 1;
 
       return {
         id: Number(row.id),
@@ -15278,7 +15324,7 @@ app.get('/api/dashboard', authMiddleware, requirePermission('read-dashboard'), (
         consultationType,
         isRecurring: row.series_id != null,
         consultationId: row.consultation_id != null ? Number(row.consultation_id) : null,
-        consultationTitle: String(row.consultation_title ?? '').trim(),
+        consultationTitle: safeDecryptField(row.consultation_title ?? '').trim(),
         consultationPractitioner: String(row.consultation_practitioner ?? '').trim() || String(row.practitioner ?? '').trim()
       };
     });
