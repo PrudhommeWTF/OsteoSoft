@@ -2,6 +2,22 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [0.4.1-rc.55](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.54...v0.4.1-rc.55) (2026-12-29)
+
+
+### Nouvelles fonctionnalités
+
+* le praticien se choisit dans une liste de la consultation, la personne connectée par défaut ; la facture est à son nom, avec ses mentions habituelles ([#3](https://github.com/PrudhommeWTF/OsteoSoft/issues/3)) ([23f2bb1](https://github.com/PrudhommeWTF/OsteoSoft/commit/23f2bb1e59d140d9973eef6892fcb7557316ce88))
+* l'éditeur de mise en page des factures est retiré : il n'agissait que sur son propre aperçu
+
+
+### Corrections de bugs
+
+* une facture dont le praticien n'a pas de compte ne porte plus le nom, les codes ni la signature de la personne connectée
+* une consultation modifiée est enregistrée avant d'être facturée
+* les motifs de consultation absents du profil ne sont plus effacés à l'enregistrement
+* un lien vers une consultation n'ouvre plus l'ancienne fenêtre de modification, qui pouvait effacer des données
+
 ### [0.4.1-rc.54](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.53...v0.4.1-rc.54) (2026-12-29)
 
 
