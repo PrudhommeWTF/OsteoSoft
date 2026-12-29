@@ -9,6 +9,7 @@ import {
   parseOfficeOpeningHours,
   normalizeOfficeDefaultSessionDurationMinutes,
   normalizeOfficeDevise,
+  normalizeOfficeInvoiceColor,
   normalizeOfficeInvoiceNumberFormat,
   normalizeOfficeInvoiceNumberingConfiguration,
   inferPaymentMethodSystemKey,
@@ -52,6 +53,11 @@ describe('Réglages simples', () => {
     assert.equal(normalizeOfficeDevise('usd'), 'USD');
     assert.equal(normalizeOfficeDevise('CHF'), 'CHF');
     assert.equal(normalizeOfficeDevise('yen'), 'EUR');
+  });
+
+  test('couleur des factures : #rrggbb seulement, sinon présentation d\'origine', () => {
+    assert.equal(normalizeOfficeInvoiceColor(' #1F4E79 '), '#1f4e79');
+    for (const value of ['', null, undefined, 'rouge', '#fff', '#12345g', '#1f4e79;']) assert.equal(normalizeOfficeInvoiceColor(value), '');
   });
 
   test('format de numéro de facture limité, défaut AAAA-XXXXXX', () => {

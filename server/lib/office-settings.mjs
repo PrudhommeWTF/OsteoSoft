@@ -85,6 +85,12 @@ export function normalizeOfficeDevise(/** @type {any} */ rawValue) {
   return ['EUR', 'USD', 'CHF', 'GBP', 'CAD'].includes(value) ? value : 'EUR';
 }
 
+/** Couleur des factures du cabinet (« #rrggbb ») ; vide : présentation d'origine, en noir et gris. */
+export function normalizeOfficeInvoiceColor(/** @type {any} */ rawValue) {
+  const value = String(rawValue ?? '').trim().toLowerCase();
+  return /^#[0-9a-f]{6}$/.test(value) ? value : '';
+}
+
 export function normalizeOfficeInvoiceNumberFormat(/** @type {any} */ rawValue) {
   const value = String(rawValue ?? '').trim();
   return [

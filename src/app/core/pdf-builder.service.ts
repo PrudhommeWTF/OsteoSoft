@@ -32,6 +32,40 @@ export interface ConsultationInvoiceFormData {
   includeSignature?: boolean;
 }
 
+type Rgb = [number, number, number];
+
+/** Rapport de contraste WCAG entre deux couleurs, de 1 à 21. */
+function contrastRatio(a: Rgb, b: Rgb): number {
+  const luminance = (color: Rgb): number => {
+    const [r, g, bl] = color.map((channel) => {
+      const value = channel / 255;
+      return value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4;
+    });
+    return 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+  };
+  const [light, dark] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (light + 0.05) / (dark + 0.05);
+}
+
+/**
+ * Couleurs de la facture : le fond est la couleur choisie ; son texte est noir ou blanc, le plus
+ * lisible des deux ; le nom du cabinet, sur fond blanc, est foncé jusqu'à un contraste de 4,5.
+ */
+export function invoiceColors(color: string | null | undefined): { fill: Rgb; onFill: Rgb; heading: Rgb } {
+  const black: Rgb = [0, 0, 0];
+  const white: Rgb = [255, 255, 255];
+  const hex = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(String(color ?? '').trim());
+  if (!hex) {
+    return { fill: [220, 220, 220], onFill: black, heading: black };
+  }
+  const fill = hex.slice(1).map((part) => parseInt(part, 16)) as Rgb;
+  let heading = fill;
+  while (contrastRatio(heading, white) < 4.5) {
+    heading = heading.map((channel) => Math.floor(channel * 0.95)) as Rgb;
+  }
+  return { fill, onFill: contrastRatio(fill, black) >= contrastRatio(fill, white) ? black : white, heading };
+}
+
 /** Contenu d'un compte rendu de consultation ; les textes sont déjà en clair (sans HTML). */
 export interface ConsultationReportData {
   patientName: string;
@@ -451,9 +485,12 @@ export class PdfBuilderService {
     const headerWidth = (hasLogo ? logoBox.x - lineH : right) - textX;
     const officeName = clean(office?.name ?? officeFallbackName) || 'Cabinet';
     const officeHeading = officeName.toLowerCase().startsWith('cabinet') ? officeName : `Cabinet de ${officeName}`;
+    const colors = invoiceColors(office?.invoiceColor);
     setFont('normal', 15);
+    pdf.setTextColor(...colors.heading);
     const headingLines = wrap(officeHeading, headerWidth);
     headingLines.forEach((line, index) => pdf.text(line, textX, 47.02 + index * 17));
+    pdf.setTextColor(0, 0, 0);
     setFont('normal');
     writeLines([
       [clean(issuer.lastName).toUpperCase(), clean(issuer.firstName), clean(issuer.nameSuffixText)].filter(Boolean).join(' '),
@@ -505,10 +542,12 @@ export class PdfBuilderService {
 
     // ── Prestation ──
     const columns = [{ x: left, w: 425.2 }, { x: 453.55, w: 42.52 }, { x: 496.07, w: 70.87 }];
-    // Écrire du texte remet la couleur de fond à noir : le gris est redonné à chaque case.
+    // Écrire du texte remet la couleur de fond à noir : la couleur est redonnée à chaque case.
     const drawCell = (x: number, y: number, w: number, h: number, shaded: boolean): void => {
-      pdf.setFillColor(220, 220, 220);
+      pdf.setFillColor(...colors.fill);
       pdf.rect(x, y, w, h, shaded ? 'FD' : 'S');
+      const text = shaded ? colors.onFill : [0, 0, 0] as Rgb;
+      pdf.setTextColor(...text);
     };
     const drawRow = (y: number, h: number, cells: string[][], header: boolean): void => {
       cells.forEach((lines, index) => {
