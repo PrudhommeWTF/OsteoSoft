@@ -90,6 +90,8 @@ import {
   buildMonthToDateRanges,
   normalizeInvoiceLineItems,
   normalizeInvoicePayments,
+  isRealDate,
+  INVALID_DATE_MESSAGE,
   computeInvoiceStatusFromPayments,
   createBillingService
 } from './lib/billing.mjs';
@@ -16876,6 +16878,9 @@ app.post('/api/billing/invoices', authMiddleware, requirePermission('invoice-con
   const currency = String(req.body?.currency ?? 'EUR').trim() || 'EUR';
   const lineItems = normalizeInvoiceLineItems(req.body?.lineItems, amountCents);
   const payments = normalizeInvoicePayments(req.body?.payments, paymentMethod, currency, amountCents, issuedAt);
+  if (!isRealDate(issuedAt) || payments.some((payment) => !isRealDate(payment.paidAt))) {
+    return res.status(400).json({ message: INVALID_DATE_MESSAGE });
+  }
   if (payments.some((payment) => inferPaymentMethodSystemKey(payment.paymentMethod) === 'cheque' && (!String(payment.bankName ?? '').trim() || !String(payment.chequeNumber ?? '').trim()))) {
     return res.status(400).json({ message: 'La banque et le numero de chèque sont obligatoires pour un paiement par chèque.' });
   }
@@ -17249,6 +17254,9 @@ app.put('/api/billing/invoices/:id/payments', authMiddleware, requirePermission(
     0,
     new Date().toISOString()
   );
+  if (payments.some((payment) => !isRealDate(payment.paidAt))) {
+    return res.status(400).json({ message: INVALID_DATE_MESSAGE });
+  }
   if (payments.some((payment) => inferPaymentMethodSystemKey(payment.paymentMethod) === 'cheque' && (!String(payment.bankName ?? '').trim() || !String(payment.chequeNumber ?? '').trim()))) {
     return res.status(400).json({ message: 'La banque et le numero de chèque sont obligatoires pour un paiement par chèque.' });
   }
@@ -17410,6 +17418,9 @@ app.post('/api/billing/invoice-payments/grouped', authMiddleware, requirePermiss
 
 app.post('/api/billing/expenses', authMiddleware, requirePermission('mark-payment'), (req, res) => {
   const occurredAt = String(req.body?.occurredAt ?? '').trim() || new Date().toISOString();
+  if (!isRealDate(occurredAt)) {
+    return res.status(400).json({ message: INVALID_DATE_MESSAGE });
+  }
   const title = String(req.body?.title ?? '').trim();
   const amount = Number(req.body?.amount ?? 0);
   const currency = String(req.body?.currency ?? 'EUR').trim() || 'EUR';
@@ -17554,6 +17565,9 @@ function depositItemIds(/** @type {number | null} */ depositId) {
 
 app.post('/api/billing/deposits', authMiddleware, requirePermission('mark-payment'), (req, res) => {
   const occurredAt = String(req.body?.occurredAt ?? '').trim() || new Date().toISOString();
+  if (!isRealDate(occurredAt)) {
+    return res.status(400).json({ message: INVALID_DATE_MESSAGE });
+  }
   const type = String(req.body?.type ?? 'cheque').trim().toLowerCase() === 'especes' ? 'especes' : 'cheque';
   const title = type === 'especes' ? 'Remise d\'especes' : 'Remise de cheques';
   const amountRaw = Number(req.body?.amount ?? NaN);
@@ -17864,6 +17878,9 @@ app.patch('/api/billing/deposits/:id', authMiddleware, requirePermission('mark-p
   }
 
   const occurredAt = String(req.body?.occurredAt ?? '').trim() || new Date().toISOString();
+  if (!isRealDate(occurredAt)) {
+    return res.status(400).json({ message: INVALID_DATE_MESSAGE });
+  }
   const code = String(req.body?.code ?? '').trim();
   const bankName = String(req.body?.bankName ?? '').trim();
   const accountLabel = String(req.body?.accountLabel ?? '').trim();
