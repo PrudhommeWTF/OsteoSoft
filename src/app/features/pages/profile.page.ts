@@ -6,6 +6,7 @@ import { ApiService } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
 import { Practitioner, UpdateMyUserProfilePayload } from '../../core/api.types';
 import { SettingRowComponent } from './setting-row.component';
+import { SignatureFieldComponent } from './signature-field.component';
 import { ThemeMode, ThemeService } from '../../core/theme.service';
 import { MfaEnrollResult, MfaStatus } from '../../core/api.types';
 import { MfaEnrollComponent, apiMessage } from '../mfa/mfa-enroll.component';
@@ -79,7 +80,7 @@ const PREFERENCES_CONTROL_TABS: Readonly<Record<string, ProfileTab>> = {
 
 @Component({
   selector: 'app-profile-page',
-  imports: [ReactiveFormsModule, SettingRowComponent, MfaEnrollComponent, RecoveryCodesComponent],
+  imports: [ReactiveFormsModule, SettingRowComponent, SignatureFieldComponent, MfaEnrollComponent, RecoveryCodesComponent],
   templateUrl: './profile.page.html',
   styleUrls: ['./profile.page.scss', './settings-blocks.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush

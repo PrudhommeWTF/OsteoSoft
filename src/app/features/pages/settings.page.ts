@@ -15,6 +15,7 @@ import { BsTooltipDirective } from '../../core/bs-tooltip.directive';
 import { UpdatePanelComponent } from '../updates/update-panel.component';
 import { ProfilePage } from './profile.page';
 import { SettingRowComponent } from './setting-row.component';
+import { SignatureFieldComponent } from './signature-field.component';
 import {
   DataManagementTabId, OFFICE_CONTROL_ROW, OfficeModalTabId, SECTION_TAB, SETTING_GROUPS, SettingGroup, SettingRow,
   SettingsSectionId, SettingsTabId, TAB_LABELS, TAB_SECTION, normalizeSearchText
@@ -153,7 +154,7 @@ Je vous remercie par avance, et vous prie d'agréer mes sincères salutations.`;
 
 @Component({
   selector: 'app-settings-page',
-  imports: [ReactiveFormsModule, BsTooltipDirective, UpdatePanelComponent, ProfilePage, SettingRowComponent, WebosteoReconciliationDialog, PatientDuplicatesPanel],
+  imports: [ReactiveFormsModule, BsTooltipDirective, UpdatePanelComponent, ProfilePage, SettingRowComponent, SignatureFieldComponent, WebosteoReconciliationDialog, PatientDuplicatesPanel],
   templateUrl: './settings.page.html',
   styleUrls: ['./settings.page.scss', './settings-blocks.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -486,7 +487,6 @@ export class SettingsPage implements OnDestroy {
   readonly resetPasswordTempResult = signal<{ userId: number; tempPassword: string } | null>(null);
   readonly userProfileLinkError = signal('');
   readonly userProfileLinkSuccess = signal('');
-  readonly userSignatureError = signal('');
   readonly dataManagementError = signal('');
   readonly dataManagementSuccess = signal('');
   readonly auditLogsError = signal('');
@@ -584,8 +584,6 @@ export class SettingsPage implements OnDestroy {
   readonly rgpdPatientSearch = signal('');
   readonly rgpdSearchResults = signal<Patient[]>([]);
   readonly selectedRgpdPatient = signal<Patient | null>(null);
-  readonly selectedUserSignatureFileName = signal('');
-  readonly userSignatureValue = signal('');
   readonly selectedUserOfficeIds = signal<number[]>([]);
   readonly userModalBaselinePayload = signal<UserAccountPayload | null>(null);
   readonly userModalBaselineOfficeIds = signal<number[]>([]);
@@ -1473,8 +1471,6 @@ export class SettingsPage implements OnDestroy {
   confirmLeave(): boolean {
     return this.leaveCurrentRow();
   }
-
-  readonly isUserSignatureImage = computed(() => this.userSignatureValue().startsWith('data:image/'));
 
   readonly agendaUserVisibilityOptions = computed(() => {
     return this.users()
@@ -2622,9 +2618,6 @@ export class SettingsPage implements OnDestroy {
     });
     this.userProfileLinkError.set('');
     this.userProfileLinkSuccess.set('');
-    this.userSignatureError.set('');
-    this.selectedUserSignatureFileName.set('');
-    this.userSignatureValue.set(user.signatureText || '');
     const officeIds = Array.isArray(user.officeIds) && user.officeIds.length > 0
       ? [...new Set(user.officeIds.map((id) => Number(id)).filter((id) => Number.isInteger(id) && id > 0))]
       : (user.officeId != null ? [user.officeId] : []);
@@ -2675,9 +2668,6 @@ export class SettingsPage implements OnDestroy {
     });
     this.userProfileLinkError.set('');
     this.userProfileLinkSuccess.set('');
-    this.userSignatureError.set('');
-    this.selectedUserSignatureFileName.set('');
-    this.userSignatureValue.set('');
     this.selectedUserOfficeIds.set([]);
   }
 
@@ -2734,7 +2724,6 @@ export class SettingsPage implements OnDestroy {
     this.isUserModalOpen.set(false);
     this.userModalTab.set('identity');
     this.userProfileLinkError.set('');
-    this.userSignatureError.set('');
     this.userModalBaselinePayload.set(null);
     this.userModalBaselineOfficeIds.set([]);
   }
@@ -2769,13 +2758,6 @@ export class SettingsPage implements OnDestroy {
     if (this.userModalTab() === 'cabinet-rights') {
       this.selectedUserOfficeIds.set([...this.userModalBaselineOfficeIds()]);
     }
-
-    if (this.userModalTab() === 'professional') {
-      const signature = String(patch['signatureText'] ?? '');
-      this.userSignatureValue.set(signature);
-      this.selectedUserSignatureFileName.set('');
-      this.userSignatureError.set('');
-    }
   }
 
   isUserModalTabDirty(tabId: UserModalTabId): boolean {
@@ -2806,73 +2788,6 @@ export class SettingsPage implements OnDestroy {
   getUserDisplayName(user: AccessManagedUser): string {
     const fullName = `${user.lastName || ''} ${user.firstName || ''}`.trim();
     return fullName || user.username;
-  }
-
-  async onUserSignatureFileSelected(event: Event): Promise<void> {
-    const input = event.target as HTMLInputElement | null;
-    const file = input?.files?.item(0) ?? null;
-
-    this.userSignatureError.set('');
-
-    if (!file) {
-      this.selectedUserSignatureFileName.set('');
-      return;
-    }
-
-    if (file.size > 1_500_000) {
-      this.userSignatureError.set('Le fichier de signature est trop volumineux (maximum 1.5 Mo).');
-      if (input) {
-        input.value = '';
-      }
-      return;
-    }
-
-    try {
-      const dataUrl = await this.readFileAsDataUrl(file);
-      this.userForm.controls.signatureText.setValue(dataUrl);
-      this.selectedUserSignatureFileName.set(file.name);
-      this.userSignatureValue.set(dataUrl);
-    } catch {
-      this.userSignatureError.set('Impossible de lire le fichier de signature.');
-      if (input) {
-        input.value = '';
-      }
-    }
-  }
-
-  clearUserSignature(): void {
-    const hasSignature = !!this.userSignatureValue()
-      || !!this.selectedUserSignatureFileName()
-      || String(this.userForm.controls.signatureText.value ?? '').trim() !== '';
-    if (hasSignature) {
-      const confirmation = globalThis.confirm(
-        'Effacer la signature\u00a0?\n\n'
-        + 'Elle sera retirée une fois la fiche enregistrée. '
-        + 'Pour la remettre, il faudra choisir à nouveau le fichier de signature.'
-      );
-      if (!confirmation) {
-        return;
-      }
-    }
-
-    this.userForm.controls.signatureText.setValue('');
-    this.selectedUserSignatureFileName.set('');
-    this.userSignatureValue.set('');
-    this.userSignatureError.set('');
-  }
-
-  getUserSignaturePreviewText(): string {
-    if (!this.userSignatureValue()) {
-      return '';
-    }
-
-    if (this.isUserSignatureImage()) {
-      return 'Signature image enregistrée';
-    }
-
-    const value = this.userSignatureValue();
-    const compact = value.length > 96 ? `${value.slice(0, 96)}...` : value;
-    return compact;
   }
 
   async downloadBackup(): Promise<void> {
@@ -3869,11 +3784,6 @@ export class SettingsPage implements OnDestroy {
       return;
     }
 
-    if (this.userSignatureError()) {
-      this.userProfileLinkError.set('Veuillez corriger le champ signature avant d\'enregistrer.');
-      return;
-    }
-
     const userId = this.selectedUserId();
     const payload = this.buildUserAccountPayload();
     const isCreate = this.isCreatingUserMode() || !userId;
@@ -3968,8 +3878,6 @@ export class SettingsPage implements OnDestroy {
 
         this.userForm.controls.password.setValue('');
         this.userForm.controls.confirmPassword.setValue('');
-        this.userSignatureValue.set(payload.signatureText);
-        this.selectedUserSignatureFileName.set('');
         this.userProfileLinkSuccess.set('Compte utilisateur mis à jour.');
         this.closeUserModal(true);
       }
@@ -4436,25 +4344,6 @@ export class SettingsPage implements OnDestroy {
       .sort((a, b) => a - b);
 
     return this.areJsonValuesEqual(normalizedLeft, normalizedRight);
-  }
-
-  private readFileAsDataUrl(file: File): Promise<string> {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-
-      reader.onload = () => {
-        const result = reader.result;
-        if (typeof result === 'string') {
-          resolve(result);
-          return;
-        }
-
-        reject(new Error('INVALID_FILE_RESULT'));
-      };
-
-      reader.onerror = () => reject(reader.error ?? new Error('FILE_READ_ERROR'));
-      reader.readAsDataURL(file);
-    });
   }
 
   private isRecord(value: unknown): value is Record<string, unknown> {

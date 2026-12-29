@@ -3717,45 +3717,8 @@
                 </div>
 
                 <div class="col-12 col-md-6">
-                  <label class="form-label mb-1" for="user-signature-upload">Signature</label>
-
-                  @if (!isCreatingUserMode() && userSignatureValue()) {
-                    <div class="border rounded p-2 mb-2 bg-light-subtle">
-                      <div class="small text-secondary mb-1">Signature actuelle</div>
-                      @if (isUserSignatureImage()) {
-                        <img
-                          [src]="userSignatureValue()"
-                          alt="Signature actuelle"
-                          width="320"
-                          height="120"
-                          decoding="async"
-                          class="img-fluid rounded border settings-signature-preview"
-                        />
-                      } @else {
-                        <div class="small text-break">{{ getUserSignaturePreviewText() }}</div>
-                      }
-                    </div>
-                  }
-
-                  <input
-                    id="user-signature-upload"
-                    type="file"
-                    class="form-control"
-                    accept="image/*,.pdf"
-                    (change)="onUserSignatureFileSelected($event)"
-                  />
-
-                  @if (selectedUserSignatureFileName()) {
-                    <p class="small text-secondary mt-1 mb-0">Nouveau fichier&nbsp;: {{ selectedUserSignatureFileName() }}</p>
-                  }
-
-                  <button type="button" class="btn btn-sm btn-outline-secondary mt-2" (click)="clearUserSignature()" bsTooltip>
-                    Effacer la signature
-                  </button>
-
-                  @if (userSignatureError()) {
-                    <div class="small text-danger mt-1" role="alert">{{ userSignatureError() }}</div>
-                  }
+                  <span class="form-label d-block">Signature</span>
+                  <app-signature-field inputId="user-signature" formControlName="signatureText" />
                 </div>
 
                 <div class="col-12 col-md-6">
