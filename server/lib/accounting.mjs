@@ -92,11 +92,12 @@ export function createAccountingService(db, { decryptSensitiveField, normalizePe
    * ENCAISSÉES, en trésorerie (une ligne par encaissement, daté par la date de
    * paiement, pas par la date d'émission de la facture). Les factures annulées
    * ont leurs paiements supprimés, donc elles sont naturellement absentes du
-   * livre (recette non conservée). Restreint aux cabinets accessibles.
-   * @param {{ fromIso: any, toIso: any, scopedOfficeIds: any }} params
+   * livre (recette non conservée). Restreint aux cabinets accessibles, et aux factures
+   * d'un praticien si ownerUserId est donné.
+   * @param {{ fromIso: any, toIso: any, scopedOfficeIds: any, ownerUserId?: number | null }} params
    * @returns {{ entries: any[], totalCents: number, count: number }}
    */
-  function getRecettesJournal({ fromIso, toIso, scopedOfficeIds }) {
+  function getRecettesJournal({ fromIso, toIso, scopedOfficeIds, ownerUserId = null }) {
     const officeIds = (Array.isArray(scopedOfficeIds) ? scopedOfficeIds : [])
       .map((/** @type {any} */ id) => Number(id))
       .filter((/** @type {any} */ id) => Number.isInteger(id) && id > 0);
@@ -107,7 +108,7 @@ export function createAccountingService(db, { decryptSensitiveField, normalizePe
     const placeholders = officeIds.map(() => '?').join(', ');
     const rows = db
       .prepare(
-        `SELECT ip.id, ip.paid_at, ip.amount_cents, ip.currency, ip.payment_method,
+        `SELECT ip.id, ip.invoice_id, ip.paid_at, ip.amount_cents, ip.currency, ip.payment_method,
                 i.invoice_number, i.office_id, p.cipher_full_name
          FROM invoice_payments ip
          INNER JOIN invoices i ON i.id = ip.invoice_id
@@ -119,8 +120,11 @@ export function createAccountingService(db, { decryptSensitiveField, normalizePe
       )
       .all(...officeIds, fromIso, toIso);
 
+    const ownerOfInvoice = ownerUserId == null ? null : invoiceOwnerFinder();
+    const kept = ownerOfInvoice ? rows.filter((/** @type {any} */ row) => ownerOfInvoice(row.invoice_id) === ownerUserId) : rows;
+
     let totalCents = 0;
-    const entries = rows.map((/** @type {any} */ row) => {
+    const entries = kept.map((/** @type {any} */ row) => {
       const amountCents = Number(row.amount_cents ?? 0);
       totalCents += amountCents;
       return {

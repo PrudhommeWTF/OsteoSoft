@@ -4184,7 +4184,7 @@
                 <div class="col-md-6">
                   <label class="form-label" for="smtp-password">Mot de passe{{ smtpPresetId() === 'ovh' || smtpPresetId() === 'other' ? '' : ' d\'application' }}</label>
                   <input id="smtp-password" type="password" class="form-control" autocomplete="new-password" spellcheck="false"
-                    [placeholder]="email.smtpAccount() ? 'Laisser vide pour conserver l\'actuel…' : ''"
+                    [placeholder]="email.smtpAccount() ? 'Vide : garder l\'actuel, si la connexion ne change pas…' : ''"
                     [value]="smtpPassword()" (input)="smtpPassword.set($any($event.target).value)" />
                 </div>
                 <div class="col-md-6">
