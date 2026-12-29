@@ -8,6 +8,8 @@ All notable changes to this project will be documented in this file. See [standa
 ### Nouvelles fonctionnalités
 
 * le praticien se choisit dans une liste de la consultation, la personne connectée par défaut ; la facture est à son nom, avec ses mentions habituelles ([#3](https://github.com/PrudhommeWTF/OsteoSoft/issues/3)) ([23f2bb1](https://github.com/PrudhommeWTF/OsteoSoft/commit/23f2bb1e59d140d9973eef6892fcb7557316ce88))
+* couleur des factures au choix de chaque cabinet (Paramètres > Factures et paiements) ; sans choix, la facture reste en noir et gris ([#6](https://github.com/PrudhommeWTF/OsteoSoft/issues/6)) ([b4e8bd5](https://github.com/PrudhommeWTF/OsteoSoft/commit/b4e8bd5395e33fbdca602a3139428cbd4a3a928b))
+* nouveau style du tableau de facture : bandeau d'en-tête arrondi, colonnes séparées par de fins traits, total final en pastille claire
 * l'éditeur de mise en page des factures est retiré : il n'agissait que sur son propre aperçu
 
 
@@ -17,6 +19,9 @@ All notable changes to this project will be documented in this file. See [standa
 * une consultation modifiée est enregistrée avant d'être facturée
 * les motifs de consultation absents du profil ne sont plus effacés à l'enregistrement
 * un lien vers une consultation n'ouvre plus l'ancienne fenêtre de modification, qui pouvait effacer des données
+* la liste des praticiens d'une consultation suit le cabinet choisi et ne propose plus le secrétariat ([#4](https://github.com/PrudhommeWTF/OsteoSoft/issues/4)) ([33c1dbf](https://github.com/PrudhommeWTF/OsteoSoft/commit/33c1dbfd0ca6d969ffbc090a8009ddd43961d898))
+* une nouvelle consultation est enregistrée dans le cabinet affiché, plus dans celui de départ
+* modifier la séance d'un praticien désactivé ne la détache plus de son compte
 
 ### [0.4.1-rc.54](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.53...v0.4.1-rc.54) (2026-12-29)
 
