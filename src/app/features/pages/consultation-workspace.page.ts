@@ -12,6 +12,7 @@ import {
   effect,
   inject,
   signal,
+  untracked,
   viewChild
 } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
@@ -337,6 +338,15 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     this.reasonSelections();
     this.pendingDocuments();
     this.scheduleSafetySave();
+  });
+
+  /** Changer de cabinet pendant une nouvelle consultation : la liste des praticiens doit suivre. */
+  private readonly officeChangeEffect = effect(() => {
+    const officeId = this.authService.activeOfficeId();
+    untracked(() => {
+      if (!this.safetySaveArmed || this.mode() !== 'create' || officeId === null || officeId === this.officeId()) return;
+      void this.followOfficeChange();
+    });
   });
 
   /** Vrai quand on arrive ici juste après la création de la fiche patient. */
@@ -1635,13 +1645,29 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     }
   }
 
-  private async loadContext(): Promise<void> {
+  private async followOfficeChange(): Promise<void> {
+    let requested: number | null;
+    do {
+      requested = this.authService.activeOfficeId();
+      await this.loadContext();
+    } while (requested !== this.authService.activeOfficeId());
+    if (this.officeId() !== requested) return; // chargement échoué : on reste sur le cabinet précédent
+
+    // Le praticien choisi est gardé s'il travaille aussi dans ce cabinet ; sinon, retour à la personne connectée.
+    this.draftPractitioner.set('');
+    if (!this.selectedPractitioner()) this.applyDefaultPractitioner(true);
+    const profile = String(this.editForm.controls.profile.value ?? '').trim();
+    this.setProfile(this.profileOptions().includes(profile) ? profile : this.profileOptions()[0] ?? '');
+    this.scheduleSafetySave();
+  }
+
+  private async loadContext(officeId?: number): Promise<void> {
     if (this.loadContextPromise) return this.loadContextPromise;
 
     this.isLoadingContext.set(true);
     this.loadContextPromise = (async () => {
       try {
-        const preferredOfficeId = this.resolvePreferredOfficeId();
+        const preferredOfficeId = officeId ?? this.resolvePreferredOfficeId();
         const context: ConsultationContextPayload = await this.api.getConsultationContext(preferredOfficeId);
         this.officeId.set(context.officeId ?? null);
         this.officeName.set(context.officeName ?? null);
@@ -1763,7 +1789,8 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
           evaAfter: payload.evaAfter,
           profile: payload.profile || defaultProfile
         });
-        this.officeId.set(payload.officeId ?? this.officeId());
+        // Brouillon commencé dans un autre cabinet : la liste des praticiens est celle de ce cabinet.
+        if (payload.officeId && payload.officeId !== this.officeId()) await this.loadContext(payload.officeId);
         this.setProfile(payload.profile || defaultProfile);
         this.hydrateReasonsFromRecord(payload.reasonItems ?? []);
         this.motifMainHtml.set(payload.motifMainHtml ?? '');

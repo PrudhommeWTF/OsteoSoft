@@ -144,6 +144,7 @@ import {
   parseOfficeOpeningHours,
   normalizeOfficeDefaultSessionDurationMinutes,
   normalizeOfficeDevise,
+  normalizeOfficeInvoiceColor,
   normalizeOfficeInvoiceNumberFormat,
   normalizeOfficeInvoiceNumberingConfiguration,
   normalizeOfficeLetterTitle,
@@ -630,6 +631,7 @@ db.exec(`
     invoice_numbering_configuration TEXT NOT NULL DEFAULT 'Numérotation globale au cabinet',
     invoice_show_insurance_fields INTEGER NOT NULL DEFAULT 0,
     invoice_hide_vat_mention INTEGER NOT NULL DEFAULT 0,
+    invoice_color TEXT NOT NULL DEFAULT '',
     invoice_template_layout_json TEXT NOT NULL DEFAULT '{}',
     address_line1 TEXT,
     address_line2 TEXT,
@@ -2207,6 +2209,7 @@ function mapOfficeRow(row) {
     numberingConfiguration: normalizeOfficeInvoiceNumberingConfiguration(officeFields.invoiceNumberingConfiguration),
     alwaysShowSocialSecurityAndMutuelle: Boolean(officeFields.invoiceShowInsuranceFields),
     hideVatMention: Boolean(officeFields.invoiceHideVatMention),
+    invoiceColor: normalizeOfficeInvoiceColor(officeFields.invoiceColor),
     paymentReminderLetterTemplate: {
       title: normalizeOfficeLetterTitle(paymentReminderLetterTitle),
       content: normalizeOfficeLetterContent(paymentReminderLetterContent)
@@ -4150,6 +4153,7 @@ async function ensureSeedData() {
   ensureColumn('offices', 'invoice_numbering_configuration', "invoice_numbering_configuration TEXT NOT NULL DEFAULT 'Numérotation globale au cabinet'");
   ensureColumn('offices', 'invoice_show_insurance_fields', 'invoice_show_insurance_fields INTEGER NOT NULL DEFAULT 0');
   ensureColumn('offices', 'invoice_hide_vat_mention', 'invoice_hide_vat_mention INTEGER NOT NULL DEFAULT 0');
+  ensureColumn('offices', 'invoice_color', "invoice_color TEXT NOT NULL DEFAULT ''");
   ensureColumn('offices', 'opening_hours_json', `opening_hours_json TEXT NOT NULL DEFAULT '{"monday":[],"tuesday":[],"wednesday":[],"thursday":[],"friday":[],"saturday":[],"sunday":[]}'`);
   ensureColumn('offices', 'consultation_profiles_json', "consultation_profiles_json TEXT NOT NULL DEFAULT '[]'");
   // Consultation gratuite ou non facturable : elle ne compte pas parmi les paiements en attente.
@@ -4679,6 +4683,15 @@ function resolveUserIdFromPractitionerText(practitionerText) {
   }
 
   return null;
+}
+
+/**
+ * Compte du praticien quand on modifie une consultation. Un praticien désactivé n'est plus trouvé par
+ * son nom : tant que le nom ne change pas, la consultation (et sa facture) reste liée à son compte.
+ */
+function updatedPractitionerUserId(consultation, practitionerText) {
+  const sameName = normalizePersonNameKey(consultation.practitioner) === normalizePersonNameKey(practitionerText);
+  return resolveUserIdFromPractitionerText(practitionerText) ?? (sameName ? consultation.user_id : null);
 }
 
 function formatRelatedPeople(names) {
@@ -6281,7 +6294,7 @@ app.get('/api/offices', authMiddleware, requirePermission('read-office-settings'
   const selectOfficesSql = `
     SELECT id, name, default_session_duration_minutes as defaultSessionDurationMinutes, country, devise,
            invoice_number_format as invoiceNumberFormat, invoice_numbering_configuration as invoiceNumberingConfiguration,
-           invoice_show_insurance_fields as invoiceShowInsuranceFields, invoice_hide_vat_mention as invoiceHideVatMention,
+           invoice_show_insurance_fields as invoiceShowInsuranceFields, invoice_hide_vat_mention as invoiceHideVatMention, invoice_color as invoiceColor,
            address_line1 as addressLine1, address_line2 as addressLine2,
            postal_code as postalCode, city, phone_mobile as phoneMobile,
            phone_landline as phoneLandline, phone_fax as phoneFax, email, website,
@@ -6326,6 +6339,7 @@ app.post('/api/offices', authMiddleware, requirePermission('create-office'), par
     numberingConfiguration,
     alwaysShowSocialSecurityAndMutuelle,
     hideVatMention,
+    invoiceColor,
     addressLine1,
     addressLine2,
     postalCode,
@@ -6376,8 +6390,8 @@ app.post('/api/offices', authMiddleware, requirePermission('create-office'), par
                            invoice_show_insurance_fields, invoice_hide_vat_mention, address_line1, address_line2, postal_code, city, phone_mobile,
                            phone_landline, phone_fax, email, website, vat_number, logo_data, opening_hours_json,
                            consultation_profiles_json, payment_reminder_letter_title, payment_reminder_letter_content,
-                           patient_letters_json, display_order)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                           patient_letters_json, display_order, invoice_color)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `);
 
     const result = insert.run(
@@ -6390,7 +6404,8 @@ app.post('/api/offices', authMiddleware, requirePermission('create-office'), par
       normalizedPaymentReminderLetterTitle,
       normalizedPaymentReminderLetterContent,
       normalizedPatientLettersJson,
-      displayOrder
+      displayOrder,
+      normalizeOfficeInvoiceColor(invoiceColor)
     );
 
     const createdOfficeId = Number(result.lastInsertRowid);
@@ -6413,7 +6428,7 @@ app.post('/api/offices', authMiddleware, requirePermission('create-office'), par
     const office = db.prepare(`
           SELECT id, name, default_session_duration_minutes as defaultSessionDurationMinutes, country, devise,
             invoice_number_format as invoiceNumberFormat, invoice_numbering_configuration as invoiceNumberingConfiguration,
-            invoice_show_insurance_fields as invoiceShowInsuranceFields, invoice_hide_vat_mention as invoiceHideVatMention,
+            invoice_show_insurance_fields as invoiceShowInsuranceFields, invoice_hide_vat_mention as invoiceHideVatMention, invoice_color as invoiceColor,
             address_line1 as addressLine1, address_line2 as addressLine2,
              postal_code as postalCode, city, phone_mobile as phoneMobile,
              phone_landline as phoneLandline, phone_fax as phoneFax, email, website,
@@ -6469,6 +6484,7 @@ app.put('/api/offices/:id', authMiddleware, requirePermission('update-office-set
     numberingConfiguration,
     alwaysShowSocialSecurityAndMutuelle,
     hideVatMention,
+    invoiceColor,
     addressLine1,
     addressLine2,
     postalCode,
@@ -6534,7 +6550,7 @@ app.put('/api/offices/:id', authMiddleware, requirePermission('update-office-set
           phone_mobile = ?, phone_landline = ?, phone_fax = ?, email = ?, website = ?,
           vat_number = ?, logo_data = ?, opening_hours_json = ?, consultation_profiles_json = ?,
           payment_reminder_letter_title = ?, payment_reminder_letter_content = ?,
-          patient_letters_json = ?, uses_doctolib = ?,
+          patient_letters_json = ?, uses_doctolib = ?, invoice_color = coalesce(?, invoice_color),
           is_active = ?, updated_at = CURRENT_TIMESTAMP
       WHERE id = ?
     `);
@@ -6549,6 +6565,8 @@ app.put('/api/offices/:id', authMiddleware, requirePermission('update-office-set
       normalizedPaymentReminderLetterTitle,
       normalizedPaymentReminderLetterContent,
       normalizedPatientLettersJson, nextUsesDoctolib ? 1 : 0,
+      // Sans le champ, la couleur reste telle quelle.
+      invoiceColor === undefined ? null : normalizeOfficeInvoiceColor(invoiceColor),
       isActive ? 1 : 0,
       officeId
     );
@@ -6568,7 +6586,7 @@ app.put('/api/offices/:id', authMiddleware, requirePermission('update-office-set
     const office = db.prepare(`
           SELECT id, name, default_session_duration_minutes as defaultSessionDurationMinutes, country, devise,
             invoice_number_format as invoiceNumberFormat, invoice_numbering_configuration as invoiceNumberingConfiguration,
-            invoice_show_insurance_fields as invoiceShowInsuranceFields, invoice_hide_vat_mention as invoiceHideVatMention,
+            invoice_show_insurance_fields as invoiceShowInsuranceFields, invoice_hide_vat_mention as invoiceHideVatMention, invoice_color as invoiceColor,
             address_line1 as addressLine1, address_line2 as addressLine2,
              postal_code as postalCode, city, phone_mobile as phoneMobile,
              phone_landline as phoneLandline, phone_fax as phoneFax, email, website,
@@ -6679,7 +6697,7 @@ app.post('/api/offices/reorder', authMiddleware, requirePermission('reorder-offi
     const offices = db.prepare(`
           SELECT id, name, default_session_duration_minutes as defaultSessionDurationMinutes, country, devise,
             invoice_number_format as invoiceNumberFormat, invoice_numbering_configuration as invoiceNumberingConfiguration,
-            invoice_show_insurance_fields as invoiceShowInsuranceFields, invoice_hide_vat_mention as invoiceHideVatMention,
+            invoice_show_insurance_fields as invoiceShowInsuranceFields, invoice_hide_vat_mention as invoiceHideVatMention, invoice_color as invoiceColor,
             address_line1 as addressLine1, address_line2 as addressLine2,
              postal_code as postalCode, city, phone_mobile as phoneMobile,
              phone_landline as phoneLandline, phone_fax as phoneFax, email, website,
@@ -9865,7 +9883,8 @@ app.get('/api/consultation-context', authMiddleware, requirePermission('create-c
       }
 
       const normalized = normalizeAccessRights(parsedRights, false);
-      return hasPermission(normalized, 'create-patient-record');
+      // Peut consulter : le secrétariat crée des fiches patients mais n'est pas praticien.
+      return hasPermission(normalized, 'create-consultation');
     })
     .map((row) => {
       const firstName = String(row.first_name ?? '').trim();
@@ -13174,7 +13193,7 @@ app.patch('/api/consultations/:id', authMiddleware, requirePermission('create-co
   }
 
   const consultation = db.prepare(
-    `SELECT id, patient_id
+    `SELECT id, patient_id, practitioner, user_id
      FROM consultations
      WHERE id = ?
      LIMIT 1`
@@ -13211,7 +13230,7 @@ app.patch('/api/consultations/:id', authMiddleware, requirePermission('create-co
   ).run(
     payload.startedAt,
     payload.practitioner.trim(),
-    resolveUserIdFromPractitionerText(payload.practitioner),
+    updatedPractitionerUserId(consultation, payload.practitioner),
     encryptSensitiveField(payload.title.trim()),
     payload.important ? 1 : 0,
     payload.heightCm,
@@ -15577,14 +15596,14 @@ app.patch('/api/appointments/:id/consultation-meta', authMiddleware, requirePerm
   let existingConsultation = null;
   if (appointment.consultation_id != null) {
     existingConsultation = db
-      .prepare('SELECT id, title, practitioner, started_at FROM consultations WHERE id = ?')
+      .prepare('SELECT id, title, practitioner, user_id, started_at FROM consultations WHERE id = ?')
       .get(appointment.consultation_id);
   }
 
   if (!existingConsultation) {
     existingConsultation = db
       .prepare(
-        `SELECT id, title, practitioner, started_at
+        `SELECT id, title, practitioner, user_id, started_at
          FROM consultations
          WHERE patient_id = ? AND date(started_at) = date(?)
          ORDER BY datetime(started_at) DESC, id DESC
@@ -15614,7 +15633,7 @@ app.patch('/api/appointments/:id/consultation-meta', authMiddleware, requirePerm
     db.prepare('UPDATE consultations SET title = ?, practitioner = ?, user_id = ? WHERE id = ?').run(
       encryptSensitiveField(title),
       practitioner,
-      resolveUserIdFromPractitionerText(practitioner),
+      updatedPractitionerUserId(existingConsultation, practitioner),
       consultationId
     );
     linkedToExisting = true;

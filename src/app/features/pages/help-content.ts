@@ -334,7 +334,7 @@ export const HELP_GUIDES: readonly HelpScreenGuide[] = [
     title: 'Comptabilité',
     appRoute: '/facturation',
     screenshot: '/help/facturation.png',
-    summary: 'Vos recettes, vos dépenses et vos rétrocessions, le pointage de vos opérations et le modèle de vos factures.',
+    summary: 'Vos recettes, vos dépenses, vos rétrocessions et le pointage de vos opérations.',
     actions: [
       {
         title: 'Suivre les recettes et les dépenses',
