@@ -61,7 +61,7 @@ function buildWebosteoBase64(mutate = null) {
     ['objet_lettre_relance_2', '2ème relance'], ['contenu_lettre_relance_2', 'Deuxième relance'],
     ['objet_lettre_patient_1', 'Exemple de lettre type'], ['contenu_lettre_patient_1', 'Modèle de démonstration'],
     ['agenda_duree_defaut', '45'], ['facture_force_secu', '1'], ['format_num_facture', 'AAAAMM'], ['devise', 'EUR'],
-    ['agenda_duree_creneau', '20'], ['consult_tri_decroissant', '0'], ['agenda_weekend', '1'], ['agenda_remarques_patient', 'write']
+    ['agenda_duree_creneau', '20'], ['consult_tri_decroissant', '0'], ['group_consult', '7'], ['agenda_weekend', '1'], ['agenda_remarques_patient', 'write']
   ]) db.prepare('INSERT INTO config VALUES (?,?)').run(nom, valeur);
   db.prepare('INSERT INTO prestation VALUES (?,?,?,?,?,?)').run('base', 'Consultation WebOsteo', 60, 0, 0, 0);
   db.prepare('INSERT INTO prestation VALUES (?,?,?,?,?,?)').run('enf', 'Consultation WebOsteo pour enfant', 55, 0, 1, 0);
@@ -339,11 +339,11 @@ describe('Import WebOsteo', () => {
     db.close();
     const dbs = openTestDb(server);
     const office = dbs.prepare('SELECT default_session_duration_minutes d, invoice_show_insurance_fields s, invoice_hide_vat_mention v, invoice_number_format f FROM offices WHERE id = ?').get(officeId);
-    const prefs = dbs.prepare("SELECT slot_duration_minutes s, consultation_order o, show_weekend w, patient_remarks_display r FROM user_preference WHERE user_id = (SELECT id FROM users WHERE username = 'Dr Test')").get();
+    const prefs = dbs.prepare("SELECT slot_duration_minutes s, consultation_order o, group_consultations_by_year_from g, show_weekend w, patient_remarks_display r FROM user_preference WHERE user_id = (SELECT id FROM users WHERE username = 'Dr Test')").get();
     const service = dbs.prepare("SELECT default_service s FROM users WHERE username = 'Dr Test'").get().s;
     dbs.close();
     assert.deepEqual({ ...office }, { d: 45, s: 1, v: 0, f: 'AAAAMM-XXXX : RAZ mensuelle (déconseillé)' });
-    assert.deepEqual({ ...prefs }, { s: 20, o: 'Chronologique', w: 1, r: 'edit' });
+    assert.deepEqual({ ...prefs }, { s: 20, o: 'Antichronologique', g: 3, w: 1, r: 'edit' });
     assert.equal(service, 'Consultation WebOsteo');
     assert.deepEqual({ ...user }, {
       letter_footer: 'Pied de page test', name_suffix_text: 'Ostéopathe D.O.', default_agenda_view: '3 jours', country: 'France', bank: 1, iban: 1

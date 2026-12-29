@@ -112,6 +112,7 @@ import {
 import { createStatisticsService, isValidChartDefinition } from './lib/statistics.mjs';
 import { createAccountingService } from './lib/accounting.mjs';
 import {
+  DEFAULT_GROUP_CONSULTATIONS_BY_YEAR_FROM,
   OFFICE_OPENING_DAY_KEYS,
   getCalendarColorByIndex,
   getFirstOpeningMinute,
@@ -691,7 +692,7 @@ db.exec(`
     theme_mode TEXT NOT NULL DEFAULT 'system',
     pdf_display_mode TEXT NOT NULL DEFAULT 'browser',
     consultation_order TEXT NOT NULL DEFAULT 'Antichronologique',
-    group_consultations_by_year_from INTEGER NOT NULL DEFAULT 10,
+    group_consultations_by_year_from INTEGER NOT NULL DEFAULT 3,
     patient_auto_save_frequency TEXT NOT NULL DEFAULT 'Toutes les 2 minutes',
     show_weekend INTEGER NOT NULL DEFAULT 0,
     show_patient_sex INTEGER NOT NULL DEFAULT 1,
@@ -3762,7 +3763,7 @@ function migrateUserPreferenceTable() {
       ${columnExpr('theme_mode', "'system'")},
       ${columnExpr('pdf_display_mode', "'browser'")},
       ${columnExpr('consultation_order', "'Antichronologique'")},
-      ${columnExpr('group_consultations_by_year_from', '10')},
+      ${columnExpr('group_consultations_by_year_from', '3')},
       ${columnExpr('patient_auto_save_frequency', "'Toutes les 2 minutes'")},
       ${columnExpr('show_weekend', '0')},
       ${columnExpr('show_patient_sex', '1')},
@@ -4127,11 +4128,10 @@ async function ensureSeedData() {
 
   ensureColumn('user_preference', 'pdf_display_mode', "pdf_display_mode TEXT NOT NULL DEFAULT 'browser'");
   ensureColumn('user_preference', 'consultation_order', "consultation_order TEXT NOT NULL DEFAULT 'Antichronologique'");
-  ensureColumn('user_preference', 'group_consultations_by_year_from', 'group_consultations_by_year_from INTEGER NOT NULL DEFAULT 10');
+  ensureColumn('user_preference', 'group_consultations_by_year_from', 'group_consultations_by_year_from INTEGER NOT NULL DEFAULT 3');
   ensureColumn('user_preference', 'patient_auto_save_frequency', "patient_auto_save_frequency TEXT NOT NULL DEFAULT 'Toutes les 2 minutes'");
 
   const defaultConsultationOrder = getConfigValue('settings_consultation_order', 'Antichronologique');
-  const defaultGroupConsultationsByYearFrom = getConfigInteger('settings_group_consultations_by_year_from', 10);
   const defaultPatientAutoSaveFrequency = getConfigValue('settings_patient_auto_save_frequency', 'Toutes les 2 minutes');
 
   db.prepare(`
@@ -4168,7 +4168,7 @@ async function ensureSeedData() {
            'hidden',
            'calendar'
     FROM users
-  `).run(defaultConsultationOrder, defaultGroupConsultationsByYearFrom, defaultPatientAutoSaveFrequency);
+  `).run(defaultConsultationOrder, DEFAULT_GROUP_CONSULTATIONS_BY_YEAR_FROM, defaultPatientAutoSaveFrequency);
 
   db.prepare(`
     UPDATE user_preference
@@ -4389,7 +4389,6 @@ async function ensureSeedData() {
     ['settings_pdf_display_mode', 'browser'],
     ['settings_backup_reminder_frequency', 'Tous les mois'],
     ['settings_consultation_order', 'Antichronologique'],
-    ['settings_group_consultations_by_year_from', '10'],
     ['settings_patient_auto_save_frequency', 'Toutes les 2 minutes'],
     ['settings_include_free_consultations', '1'],
     ['settings_show_consultation_hour', '1']
@@ -6238,9 +6237,9 @@ app.put('/api/profile/home-layout', authMiddleware, requirePermission('read-dash
   if (!parsed.success) {
     return res.status(400).json({ message: 'Disposition invalide' });
   }
-  db.prepare(`INSERT INTO user_preference (user_id, home_layout_json) VALUES (?, ?)
+  db.prepare(`INSERT INTO user_preference (user_id, home_layout_json, group_consultations_by_year_from) VALUES (?, ?, ?)
               ON CONFLICT(user_id) DO UPDATE SET home_layout_json = excluded.home_layout_json, updated_at = CURRENT_TIMESTAMP`)
-    .run(req.user.sub, JSON.stringify(parsed.data));
+    .run(req.user.sub, JSON.stringify(parsed.data), DEFAULT_GROUP_CONSULTATIONS_BY_YEAR_FROM);
   writeAuditLog(req.user.sub, 'UPDATE', 'user_preference', String(req.user.sub), { homeLayout: true });
   return res.status(204).end();
 });

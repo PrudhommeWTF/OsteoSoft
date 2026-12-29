@@ -403,13 +403,13 @@ export class PatientDetailPage implements OnInit, OnDestroy {
   readonly consultationTimelineGroups = computed((): ConsultationTimelineGroup[] => {
     const preferences = this.preferences();
     const order = preferences?.consultationOrder ?? 'Antichronologique';
-    const threshold = Math.max(0, preferences?.groupConsultationsByYearFrom ?? 10);
+    const threshold = Math.max(0, preferences?.groupConsultationsByYearFrom ?? 3);
     const currentYear = new Date().getFullYear();
 
     const sorted = [...this.consultationRecords()].sort((left, right) => {
-      const leftValue = new Date(left.startedAt).getTime();
-      const rightValue = new Date(right.startedAt).getTime();
-      return order === 'Chronologique' ? leftValue - rightValue : rightValue - leftValue;
+      // Même heure : l'identifiant départage, pour un ordre stable dans les deux sens.
+      const difference = new Date(left.startedAt).getTime() - new Date(right.startedAt).getTime() || left.id - right.id;
+      return order === 'Chronologique' ? difference : -difference;
     });
 
     const ungrouped: ConsultationRecord[] = [];
@@ -743,12 +743,13 @@ export class PatientDetailPage implements OnInit, OnDestroy {
     });
   }
 
-  getConsultationDateParts(startedAt: string): { day: string; mon: string; time: string } {
+  getConsultationDateParts(startedAt: string): { day: string; mon: string; year: string; time: string } {
     const d = new Date(startedAt);
-    if (Number.isNaN(d.getTime())) return { day: '?', mon: '?', time: '' };
+    if (Number.isNaN(d.getTime())) return { day: '?', mon: '?', year: '', time: '' };
     return {
       day: String(d.getDate()),
       mon: this.MONTH_SHORT[d.getMonth()],
+      year: String(d.getFullYear()),
       time: d.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })
     };
   }

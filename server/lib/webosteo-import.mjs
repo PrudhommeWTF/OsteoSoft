@@ -12,6 +12,7 @@
 
 import crypto from 'node:crypto';
 import argon2 from 'argon2';
+import { DEFAULT_GROUP_CONSULTATIONS_BY_YEAR_FROM } from './agenda.mjs';
 import { parseOfficeConsultationProfiles, normalizeOfficeConsultationProfiles, UNDECIPHERED_NAME, DELETED_PATIENTS_HOLDER_NAME, splitPatientName, antecedentSortKeyOrZero } from './patients.mjs';
 
 /** @typedef {any} Db */
@@ -2014,8 +2015,10 @@ export function createWebOsteoImport(db, {
             id,
             bounded('agenda_duree_creneau', 5, 50, 15),
             bounded('agenda_hauteur_creneau', 14, 35, 14),
-            weoConfig.has('consult_tri_decroissant') && !flag('consult_tri_decroissant') ? 'Chronologique' : 'Antichronologique',
-            bounded('group_consult', 0, 200, 10),
+            // Le tri de WebOsteo (consult_tri_decroissant) n'est volontairement pas repris : récentes d'abord.
+            'Antichronologique',
+            // group_consult compte des consultations, ce réglage-ci des années : pas repris non plus.
+            DEFAULT_GROUP_CONSULTATIONS_BY_YEAR_FROM,
             shown('agenda_weekend', 0),
             shown('agenda_display_sexe', 1),
             shown('agenda_display_telephone', 1),

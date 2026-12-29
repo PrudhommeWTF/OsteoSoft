@@ -118,6 +118,9 @@ sans lien avec un compte reel.
   exception sur une consultation ;
 - Signature (`28-signature-image.spec.ts`, sur sa propre instance) : apercu en image dans Mon
   compte et dans la fiche utilisateur, remplacement, fichiers refuses, retrait, facture PDF ;
+- Consultations de la fiche patient (`30-consultations-recentes.spec.ts`, sur sa propre
+  instance) : de la plus recente a la plus ancienne, meme jour compris, annee dans le carre
+  de date ;
 - Premier creneau disponible (`12-trouver-un-creneau.spec.ts`, sur sa propre
   instance) : reglage Doctolib du cabinet, recherche a la souris et au clavier,
   filtres sans resultat, saisie conservee, creneau pris avant la validation,
