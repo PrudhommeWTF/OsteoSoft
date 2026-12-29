@@ -4988,6 +4988,7 @@ const createPatientSchema = z.object({
   referredBy: z.string().max(160).optional().default(''),
   manualPreference: z.enum(['Non renseigne', 'Droitier', 'Gaucher']).optional().default('Non renseigne'),
   generalRemarks: z.string().max(5000).optional().default(''),
+  antecedentRemarks: z.string().max(5000).optional().default(''),
   relatedPeople: z.string().max(1000).optional().default(''),
   // fullName ne sert qu'au brouillon (réafficher le proche) : le lien s'enregistre par numéro de fiche.
   relatedPatients: z.array(z.object({ id: z.number().int().positive(), relation: z.string().max(200).optional().default(''), fullName: z.string().max(300).optional() })).max(200).optional(),
@@ -5095,6 +5096,7 @@ const updatePatientSchema = z.object({
   referredBy: z.string().max(160).optional(),
   manualPreference: z.enum(['Non renseigne', 'Droitier', 'Gaucher']).optional(),
   generalRemarks: z.string().max(5000).optional(),
+  antecedentRemarks: z.string().max(5000).optional(),
   relatedPeople: z.string().max(1000).optional(),
   relatedPatients: z.array(z.object({ id: z.number().int().positive(), relation: z.string().max(200).optional().default('') })).max(200).optional(),
   medicalHistory: z.string().max(5000).optional()
@@ -12269,6 +12271,7 @@ function insertPatientFile(payload, officeId, userId) {
     lastName,
     firstName,
     generalRemarks: payload.generalRemarks.trim(),
+    antecedentRemarks: payload.antecedentRemarks.trim(),
     medicalHistory: payload.medicalHistory.trim(),
     consultationNote: payload.consultationNote.trim(),
     relatedPeople: normalizedRelatedPeople,
@@ -13057,6 +13060,7 @@ app.get('/api/patients/:id', authMiddleware, requirePermission('read-patient-rec
       referredBy: notes.referredBy ?? '',
       manualPreference: normalizeManualPreference(notes.manualPreference),
       generalRemarks: notes.generalRemarks ?? '',
+      antecedentRemarks: notes.antecedentRemarks ?? '',
       medicalHistory: notes.medicalHistory ?? '',
       relatedPeople: notes.relatedPeople ?? '',
       relatedPatients: patientRelations.list(row.id).map(({ birthDate, ...person }) => ({ ...person, age: getAgeFromBirthDate(birthDate) })),
@@ -13541,6 +13545,7 @@ app.put('/api/patients/:id', authMiddleware, requirePermission('create-patient-r
     ...(data.referredBy !== undefined && { referredBy: data.referredBy.trim() }),
     ...(data.manualPreference !== undefined && { manualPreference: normalizeManualPreference(data.manualPreference) }),
     ...(data.generalRemarks !== undefined && { generalRemarks: data.generalRemarks.trim() }),
+    ...(data.antecedentRemarks !== undefined && { antecedentRemarks: data.antecedentRemarks.trim() }),
     ...(data.relatedPeople !== undefined && { relatedPeople: formatRelatedPeople(parseRelatedPeople(data.relatedPeople)) }),
     ...(data.medicalHistory !== undefined && { medicalHistory: data.medicalHistory.trim() })
   };
@@ -13571,6 +13576,7 @@ app.put('/api/patients/:id', authMiddleware, requirePermission('create-patient-r
     referredBy: existingNotes.referredBy ?? '',
     manualPreference: normalizeManualPreference(existingNotes.manualPreference),
     generalRemarks: existingNotes.generalRemarks ?? '',
+    antecedentRemarks: existingNotes.antecedentRemarks ?? '',
     relatedPeople: existingNotes.relatedPeople ?? '',
     medicalHistory: existingNotes.medicalHistory ?? ''
   };
@@ -13616,6 +13622,7 @@ app.put('/api/patients/:id', authMiddleware, requirePermission('create-patient-r
     referredBy: updatedNotes.referredBy ?? '',
     manualPreference: normalizeManualPreference(updatedNotes.manualPreference),
     generalRemarks: updatedNotes.generalRemarks ?? '',
+    antecedentRemarks: updatedNotes.antecedentRemarks ?? '',
     relatedPeople: updatedNotes.relatedPeople ?? '',
     medicalHistory: updatedNotes.medicalHistory ?? ''
   };
@@ -13919,6 +13926,7 @@ app.get('/api/patients/:id/export', authMiddleware, requireAnyPermission(['expor
       city: notes.city ?? '',
       country: notes.country ?? 'France',
       generalRemarks: notes.generalRemarks ?? '',
+      antecedentRemarks: notes.antecedentRemarks ?? '',
       medicalHistory: notes.medicalHistory ?? '',
       consultationNote: notes.consultationNote ?? '',
       relatedPeople: notes.relatedPeople ?? '',

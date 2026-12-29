@@ -401,6 +401,8 @@ export type CreatePatientPayload = {
   referredBy: string;
   manualPreference: 'Non renseigne' | 'Droitier' | 'Gaucher';
   generalRemarks: string;
+  /** Remarque d'ensemble affichée avant la liste des antécédents. */
+  antecedentRemarks: string;
   relatedPeople: string;
   relatedPatients?: Array<{ id: number; relation: string }>;
   isDeceased: boolean;
@@ -1097,6 +1099,8 @@ export type PatientDetail = {
   referredBy: string;
   manualPreference: 'Non renseigne' | 'Droitier' | 'Gaucher';
   generalRemarks: string;
+  /** Remarque d'ensemble affichée avant la liste des antécédents. */
+  antecedentRemarks: string;
   medicalHistory: string;
   /** Proches seulement écrits en texte (« NOM Prénom (lien) »), sans fiche liée. */
   relatedPeople: string;
@@ -1447,6 +1451,7 @@ export type UpdatePatientPayload = {
   referredBy?: string;
   manualPreference?: 'Non renseigne' | 'Droitier' | 'Gaucher';
   generalRemarks?: string;
+  antecedentRemarks?: string;
   relatedPeople?: string;
   relatedPatients?: Array<{ id: number; relation: string }>;
   medicalHistory?: string;
