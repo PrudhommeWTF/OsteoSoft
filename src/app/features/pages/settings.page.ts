@@ -6,6 +6,9 @@ import { WebosteoReconciliationDialog } from './webosteo-reconciliation-dialog';
 import { PatientDuplicatesPanel } from './patient-duplicates-panel';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
+import {
+  DEFAULT_PAYMENT_REMINDER_LETTER_CONTENT, DEFAULT_PAYMENT_REMINDER_LETTER_TITLE, LETTER_COMMON_CODES, LETTER_CONSULTATION_CODES
+} from '../../core/letter-codes';
 import { ApiService, SmtpAccount, SmtpSecurity } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
 import { ConfigService } from '../../core/config.service';
@@ -145,12 +148,6 @@ type UserModalTabDefinition = {
   id: UserModalTabId;
   label: string;
 };
-const DEFAULT_PAYMENT_REMINDER_LETTER_TITLE = 'Relance de règlement';
-const DEFAULT_PAYMENT_REMINDER_LETTER_CONTENT = `{$CIVILITE},
-
-Suite à la consultation ostéopathique du {$DATECONSULTATION}, il apparaît que la somme de {$MONTANTCONSULTATION} {$DEVISE} n'a pas été réglée à ce jour. Si ceci n'est pas une erreur de ma part, je vous prie de bien vouloir régulariser cette situation par retour de courrier.
-
-Je vous remercie par avance, et vous prie d'agréer mes sincères salutations.`;
 
 @Component({
   selector: 'app-settings-page',
@@ -670,25 +667,8 @@ export class SettingsPage implements OnDestroy {
   ];
   readonly numberingConfigurationOptions = ['Numérotation globale au cabinet', 'Numérotation par praticien'] as const;
   readonly vatRateOptions = [0, 5.5, 10, 20];
-  readonly officeLetterCommonVariables: Array<{ token: string; description: string }> = [
-    { token: '{$DATE}', description: 'Date du jour' },
-    { token: '{$CIVILITE}', description: 'Civilité du patient (Monsieur ou Madame)' },
-    { token: '{$NOM}', description: 'Nom du patient' },
-    { token: '{$PRENOM}', description: 'Prénom du patient' },
-    { token: '{$AGE}', description: 'Âge du patient' },
-    { token: '{$DATE_NAISSANCE}', description: 'Date de naissance du patient' },
-    { token: '{$DATE_DERNIERE_CONSULTATION}', description: 'Date de la dernière consultation enregistrée' },
-    { token: '{$NOMPRATICIEN}', description: 'Nom du praticien connecté' },
-    { token: '{$PRENOMPRATICIEN}', description: 'Prénom du praticien connecté' }
-  ];
-  readonly officeLetterConsultationVariables: Array<{ token: string; description: string }> = [
-    { token: '{$DATECONSULTATION}', description: 'Date de la consultation' },
-    { token: '{$MOTIFSCONSULTATION}', description: 'Motifs de la consultation' },
-    { token: '{$TESTCONSULTATION}', description: 'Tests effectués lors de la consultation' },
-    { token: '{$SCHEMADYSFONCTIONNEL}', description: 'Schéma dysfonctionnel de la consultation' },
-    { token: '{$TRAITEMENTCONSULTATION}', description: 'Traitement effectué lors de la consultation' },
-    { token: '{$REMARQUECONSULTATION}', description: 'Remarques et conseils sur la consultation' }
-  ];
+  readonly officeLetterCommonVariables = LETTER_COMMON_CODES;
+  readonly officeLetterConsultationVariables = LETTER_CONSULTATION_CODES;
   readonly officeWeekDays: OfficeWeekDay[] = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
   readonly isCreatingOfficeMode = computed(() => this.isOfficeModalOpen() && !this.editingOfficeId());
 

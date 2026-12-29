@@ -50,6 +50,9 @@ import { BodyChartComponent } from '../body-chart/body-chart.component';
 import { DatePickerComponent } from '../../shared/date-picker/date-picker.component';
 import { PatientEmailService } from '../../core/patient-email.service';
 import { patientInitials } from '../../core/patient-name';
+import {
+  DEFAULT_PAYMENT_REMINDER_LETTER_CONTENT, DEFAULT_PAYMENT_REMINDER_LETTER_TITLE, fillLetterCodes, letterCodeValues, remainingLetterCodes
+} from '../../core/letter-codes';
 import { canOpenInBrowser } from '../../core/document-open';
 
 type ConsultationEditorSection = 'motifMainHtml' | 'testsHtml' | 'dysfunctionHtml' | 'schemaHtml' | 'treatmentsHtml' | 'remarksHtml';
@@ -176,6 +179,9 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
   readonly billingServiceOptions = signal<Array<{ label: string; amountHt: number; tvaRate: number; isChild: boolean }>>([]);
   readonly billingPaymentMethodOptions = signal<string[]>([]);
   readonly letterTemplates = signal<OfficePatientLetterTemplate[]>([]);
+  private readonly connectedProfile = signal<MyUserProfile | null>(null);
+  /** Consultations du patient au chargement, pour la date de la dernière. */
+  private patientVisits: ReadonlyArray<{ id: number; startedAt: string }> = [];
   readonly isLoadingContext = signal(false);
 
   // UI state
@@ -227,6 +233,8 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
   readonly isLetterComposeOpen = signal(false);
   readonly isSavingLetterPdf = signal(false);
   readonly letterComposeError = signal('');
+  /** Codes du modèle choisi pour lesquels le dossier n'a rien. */
+  readonly letterEmptyCodes = signal<string[]>([]);
 
   // Edit form
   readonly editForm = this.fb.nonNullable.group({
@@ -281,6 +289,10 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     recipient: ['', [Validators.maxLength(1000)]],
     content: ['', [Validators.maxLength(20000)]]
   });
+
+  private readonly letterValue = toSignal(this.letterForm.valueChanges, { initialValue: this.letterForm.value });
+  /** Codes encore dans le courrier : il ne peut pas être enregistré, donc ni envoyé, avec eux. */
+  readonly letterRemainingCodes = computed(() => remainingLetterCodes(`${this.letterValue().subject ?? ''}\n${this.letterValue().content ?? ''}`));
 
   // Signals derived from form changes
   private readonly profileValue = toSignal(
@@ -1014,6 +1026,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     const todayIso = new Date().toISOString().slice(0, 10);
     this.letterForm.reset({ date: todayIso, templateIndex: '', subject: '', recipient: '', content: '' });
     this.letterComposeError.set('');
+    this.letterEmptyCodes.set([]);
     this.isLetterComposeOpen.set(true);
   }
 
@@ -1034,12 +1047,44 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     if (!Number.isFinite(idx)) return;
     const template = this.letterTemplates()[idx];
     if (!template) return;
-    this.letterForm.patchValue({ subject: template.title, content: template.content });
+    const values = letterCodeValues({
+      today: new Date(),
+      patient: this.patient(),
+      practitioner: this.connectedProfile(),
+      lastConsultationAt: this.lastConsultationAt(),
+      consultation: {
+        startedAt: this.editForm.controls.startedAtLocal.value,
+        reasons: this.selectedReasonItems(),
+        motif: this.htmlToPlain(this.motifMainHtml()),
+        tests: this.htmlToPlain(this.testsHtml()),
+        dysfunction: this.htmlToPlain(this.dysfunctionHtml()),
+        treatments: this.htmlToPlain(this.treatmentsHtml()),
+        remarks: this.htmlToPlain(this.remarksHtml())
+      },
+      invoice: this.billingState()
+    });
+    const subject = fillLetterCodes(template.title, values);
+    const content = fillLetterCodes(template.content, values);
+    this.letterForm.patchValue({ subject: subject.text.replace(/\s+/g, ' ').trim(), content: content.text });
+    this.letterEmptyCodes.set([...new Set([...subject.empty, ...content.empty])]);
+    this.letterComposeError.set('');
+  }
+
+  /** La consultation ouverte compte dès qu'elle est enregistrée, à la date affichée. */
+  private lastConsultationAt(): string | null {
+    const openId = this.mode() === 'edit' ? this.consultation()?.id ?? null : null;
+    const dates = this.patientVisits.filter((visit) => visit.id !== openId).map((visit) => visit.startedAt);
+    if (openId !== null) dates.push(this.editForm.controls.startedAtLocal.value);
+    return dates.filter((date) => !Number.isNaN(Date.parse(date))).sort((a, b) => Date.parse(b) - Date.parse(a))[0] ?? null;
   }
 
   async saveLetterAsPdf(): Promise<void> {
     const patientId = this.patientId();
     if (!patientId || this.isSavingLetterPdf()) return;
+    if (this.letterRemainingCodes().length > 0) {
+      this.letterComposeError.set('Courrier non enregistré : remplacez d\'abord les codes signalés par votre texte, ou effacez-les.');
+      return;
+    }
 
     this.isSavingLetterPdf.set(true);
     this.letterComposeError.set('');
@@ -1629,6 +1674,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
       ]);
 
       this.patient.set(patient);
+      this.patientVisits = consultations.filter((item) => item.type === 'consultation');
       this.populateBillingForm();
       this.patientDocuments.set(documents);
       this.preferences.set(preferences);
@@ -1733,12 +1779,18 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
 
   private async loadLetterTemplates(contextOfficeId: number | null): Promise<void> {
     try {
-      const offices = await this.api.getOffices();
+      const [offices, profile] = await Promise.all([this.api.getOffices(), this.api.getMyUserProfile().catch(() => null)]);
+      this.connectedProfile.set(profile);
       const office = offices.find((o) => o.id === contextOfficeId) ?? null;
       const patientTemplates = (office?.patientLetterTemplates ?? [])
         .filter((t) => Boolean(String(t?.title ?? '').trim()))
         .map((t): OfficePatientLetterTemplate => ({ kind: 'patient-template', title: String(t.title ?? '').trim(), content: String(t.content ?? '').trim() }));
-      this.letterTemplates.set(patientTemplates);
+      const reminder = office?.paymentReminderLetterTemplate;
+      this.letterTemplates.set([...patientTemplates, {
+        kind: 'payment-reminder',
+        title: String(reminder?.title ?? '').trim() || DEFAULT_PAYMENT_REMINDER_LETTER_TITLE,
+        content: String(reminder?.content ?? '').trim() || DEFAULT_PAYMENT_REMINDER_LETTER_CONTENT
+      }]);
     } catch { /* non-fatal */ }
   }
 
@@ -2367,14 +2419,25 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     pdf.text(`Date : ${this.formatShortDate(dateIso)}`, margin + 2, y);
     y += 8;
     pdf.setFont('helvetica', 'bold');
-    pdf.text(subject, margin + 2, y);
-    y += 8;
+    const subjectLines = pdf.splitTextToSize(subject, contentWidth - 4) as string[];
+    pdf.text(subjectLines, margin + 2, y);
+    y += 8 + (subjectLines.length - 1) * 4.6;
     pdf.setFont('helvetica', 'normal');
     pdf.setFontSize(10.8);
-    const lines = pdf.splitTextToSize(content, contentWidth - 4) as string[];
-    pdf.text(lines, margin + 2, y);
+    // Ligne par ligne : les textes de la consultation peuvent dépasser une page.
+    for (const line of pdf.splitTextToSize(content, contentWidth - 4) as string[]) {
+      if (y > pageHeight - 20) {
+        pdf.addPage();
+        y = margin + 4;
+      }
+      pdf.text(line, margin + 2, y);
+      y += 4.4;
+    }
 
-    this.pdfBuilder.writeUnifiedFooter(pdf, { margin, pageWidth, pageHeight, profile, office });
+    for (let page = 1; page <= pdf.getNumberOfPages(); page += 1) {
+      pdf.setPage(page);
+      this.pdfBuilder.writeUnifiedFooter(pdf, { margin, pageWidth, pageHeight, profile, office });
+    }
     return pdf.output('blob');
   }
 
