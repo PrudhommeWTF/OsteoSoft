@@ -38,7 +38,7 @@ test('fiche utilisateur : rien de « Modifié » à l\'ouverture, la rétrocessi
 
     await page.goto('/parametres');
     await page.getByRole('button', { name: /^Équipe/ }).click();
-    const edit = page.getByRole('button', { name: 'Modifier le compte camille' });
+    const edit = page.getByRole('button', { name: 'Modifier le compte camille', exact: true });
     const dialog = page.getByRole('dialog');
     const save = dialog.getByRole('button', { name: 'Enregistrer les modifications' });
     await edit.click();
