@@ -88,6 +88,7 @@ import {
   OfficeUserDelegation,
   PatientDetail,
   PatientAuditLog,
+  InvoiceIssuer,
   InvoiceRetrocession,
   Practitioner,
   PractitionersPayload,
@@ -955,9 +956,9 @@ export class ApiService {
     return response.consultation;
   }
 
-  async createBillingInvoice(payload: BillingInvoiceCreatePayload): Promise<{ invoiceId: number; invoiceNumber: string; retrocession: InvoiceRetrocession }> {
+  async createBillingInvoice(payload: BillingInvoiceCreatePayload): Promise<{ invoiceId: number; invoiceNumber: string; retrocession: InvoiceRetrocession; issuer: InvoiceIssuer | null }> {
     const response = await firstValueFrom(
-      this.http.post<{ invoiceId: number; invoiceNumber: string; retrocession: InvoiceRetrocession }>(`${this.baseUrl}/billing/invoices`, payload)
+      this.http.post<{ invoiceId: number; invoiceNumber: string; retrocession: InvoiceRetrocession; issuer: InvoiceIssuer | null }>(`${this.baseUrl}/billing/invoices`, payload)
     );
     return response;
   }

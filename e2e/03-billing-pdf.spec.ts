@@ -66,7 +66,7 @@ test.describe.serial('Facturation et PDF', () => {
 
     // Le PDF porte le patient, le reglement et la mention.
     const pdf = Buffer.from((await documentRequest).postDataJSON().contentBase64, 'base64').toString('latin1');
-    for (const text of [LAST_NAME, FIRST_NAME, '12 rue des Tilleuls', '1 85 01 99 999 999 99', '50.00 EUR', 'RÉGLÉ', 'Mention de test']) {
+    for (const text of [LAST_NAME, FIRST_NAME, '12 rue des Tilleuls', '1 85 01 99 999 999 99', '50 EUR', 'Facture acquittée', 'Mention de test']) {
       expect(pdf).toContain(text);
     }
     expect(pdf).not.toContain('Aucun paiement');

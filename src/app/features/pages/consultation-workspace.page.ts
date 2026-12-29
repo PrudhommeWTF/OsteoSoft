@@ -1163,7 +1163,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
 
       // Facture enregistrée d'abord : le serveur attribue le numéro (séquentiel,
       // sans trou), puis le PDF est construit avec ce même numéro.
-      const { invoiceId, invoiceNumber, retrocession } = await this.api.createBillingInvoice({
+      const { invoiceId, invoiceNumber, retrocession, issuer } = await this.api.createBillingInvoice({
         patientId,
         consultationId,
         officeId: office.id,
@@ -1189,7 +1189,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
       const pdfBlob = this.pdfBuilder.buildConsultationInvoicePdf(
         { ...raw, paymentMethod: status === 'paid' ? primaryMethod : PAYMENT_PENDING_LABEL, payments },
         office,
-        profile,
+        issuer ?? profile,
         nowIso,
         invoiceNumber,
         this.officeName()

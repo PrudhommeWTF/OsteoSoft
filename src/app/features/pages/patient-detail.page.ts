@@ -2381,7 +2381,7 @@ export class PatientDetailPage implements OnInit, OnDestroy {
       // La facture est enregistrée d'abord : le serveur attribue le numéro
       // (séquentiel, sans trou). Le PDF est ensuite construit avec CE numéro, de
       // sorte que la pièce et l'enregistrement comptable portent le même numéro.
-      const { invoiceId, invoiceNumber } = await this.api.createBillingInvoice({
+      const { invoiceId, invoiceNumber, issuer } = await this.api.createBillingInvoice({
         patientId: patient.id,
         consultationId,
         officeId: office.id,
@@ -2412,7 +2412,7 @@ export class PatientDetailPage implements OnInit, OnDestroy {
       const pdfBlob = this.pdfBuilder.buildConsultationInvoicePdf(
         raw,
         office,
-        profile,
+        issuer ?? profile,
         nowIso,
         invoiceNumber,
         this.consultationOfficeName()
