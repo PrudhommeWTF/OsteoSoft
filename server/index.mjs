@@ -26,7 +26,7 @@ import {
 } from './lib/appointment-series.mjs';
 import { createFreeSlots } from './lib/free-slots.mjs';
 import { createDoctolibIntegration, officesUsingDoctolib } from './lib/doctolib-integration.mjs';
-import { ATTENDANCES, cancellationOrigins, planAttendance, summarizeAttendance } from './lib/attendance.mjs';
+import { ATTENDANCES, attendanceDetailSql, cancellationOrigins, planAttendance, statusSql, summarizeAttendance } from './lib/attendance.mjs';
 import { createDoctolibSync, SyncRefusal, DOCTOLIB_STATUSES, SYNC_MAX_APPOINTMENTS, SYNC_MAX_DAYS } from './lib/doctolib-sync.mjs';
 import { mapAuditLogRow, createAuditLog, auditRequestContext, backfillAuditActorNames, AUDIT_AUTHOR_SQL } from './lib/audit.mjs';
 import {
@@ -12960,7 +12960,10 @@ app.get('/api/patients/count', authMiddleware, requirePermission('read-patient-l
 /** Absences, retards et annulations d'un patient, dans les cabinets de la personne. @param {number} patientId @param {any} access */
 function readPatientAttendance(patientId, access) {
   const appointments = db
-    .prepare('SELECT id, patient_id, office_id, starts_at, status, attendance_detail FROM appointments WHERE patient_id = ? AND is_private = 0')
+    .prepare(
+      `SELECT a.id, a.patient_id, a.office_id, a.starts_at, ${statusSql('a')} AS status, ${attendanceDetailSql('a')} AS attendance_detail
+       FROM appointments a WHERE a.patient_id = ? AND a.is_private = 0`
+    )
     .all(patientId)
     .filter((/** @type {any} */ appointment) => canUserAccessAppointment(appointment, access));
   const logs = db
@@ -13690,7 +13693,10 @@ app.get('/api/patients/:id/export', authMiddleware, requireAnyPermission(['expor
   }
 
   const appointmentRows = db
-    .prepare('SELECT id, starts_at, reason_cipher, status, attendance_detail, created_at FROM appointments WHERE patient_id = ? ORDER BY starts_at DESC')
+    .prepare(
+      `SELECT a.id, a.starts_at, a.reason_cipher, ${statusSql('a')} AS status, ${attendanceDetailSql('a')} AS attendance_detail, a.created_at
+       FROM appointments a WHERE a.patient_id = ? ORDER BY a.starts_at DESC`
+    )
     .all(id);
 
   const consultationSectionsById = buildConsultationSectionsMap(consultationRows);
@@ -14093,7 +14099,7 @@ app.get('/api/appointments', authMiddleware, requirePermission('read-agenda'), (
       `SELECT a.id, a.starts_at, a.reason_cipher, a.local_calendar_id, a.office_id, p.office_id AS patient_office_id,
               CASE WHEN a.status = 'A confirmer' AND (a.consultation_id IS NOT NULL OR EXISTS (
                 SELECT 1 FROM consultations c WHERE c.patient_id = a.patient_id AND date(c.started_at) = date(a.starts_at)
-              )) THEN 'Termine' ELSE a.status END AS status,
+              )) THEN 'Termine' ELSE ${statusSql('a')} END AS status,
               a.is_private, a.private_label_cipher,
               p.cipher_full_name
        FROM appointments a
@@ -15232,8 +15238,8 @@ app.get('/api/dashboard', authMiddleware, requirePermission('read-dashboard'), (
     .prepare(
       // Un RDV « À confirmer » qui a sa consultation (liée, ou du même jour) est affiché « Terminé ».
       `SELECT a.id, a.starts_at, a.reason_cipher, a.local_calendar_id, a.office_id, p.office_id AS patient_office_id,
-              CASE WHEN c.id IS NOT NULL AND a.status = 'A confirmer' THEN 'Termine' ELSE a.status END AS status,
-              a.is_private, a.private_label_cipher, a.practitioner, a.series_id, a.attendance_detail,
+              CASE WHEN c.id IS NOT NULL AND a.status = 'A confirmer' THEN 'Termine' ELSE ${statusSql('a')} END AS status,
+              a.is_private, a.private_label_cipher, a.practitioner, a.series_id, ${attendanceDetailSql('a')} AS attendance_detail,
               a.patient_id,
               p.cipher_full_name, p.cipher_phone, p.cipher_medical_notes, p.sex,
               c.id AS consultation_id, c.title AS consultation_title, c.practitioner AS consultation_practitioner

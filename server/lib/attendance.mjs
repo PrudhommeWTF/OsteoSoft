@@ -11,6 +11,21 @@ const TARGETS = {
   absent: { label: 'Absent', status: 'Absent', detail: null },
   excused: { label: 'Absent excusé', status: 'Absent', detail: 'excused' }
 };
+
+/**
+ * Noté absent, puis reçu : la consultation l'emporte (liée, ou du même patient le même jour, comme dans l'agenda),
+ * le rendez-vous se lit « Termine », sans excuse. Calculé à la lecture, sans rien réécrire : les absences déjà
+ * enregistrées, importées ou restaurées sont couvertes, et l'absence revient si la consultation est supprimée.
+ * @param {string} a alias de la table appointments dans la requête
+ */
+const seenAfterAll = (a) => `${a}.status = 'Absent' AND EXISTS (
+  SELECT 1 FROM consultations seen
+  WHERE seen.id = ${a}.consultation_id OR (seen.patient_id = ${a}.patient_id AND date(seen.started_at) = date(${a}.starts_at)))`;
+/** Statut à lire et à compter. @param {string} a alias de la table appointments */
+export const statusSql = (a) => `CASE WHEN ${seenAfterAll(a)} THEN 'Termine' ELSE ${a}.status END`;
+/** Précision qui va avec statusSql. @param {string} a alias de la table appointments */
+export const attendanceDetailSql = (a) => `CASE WHEN ${seenAfterAll(a)} THEN NULL ELSE ${a}.attendance_detail END`;
+
 export const ATTENDANCES = /** @type {[Attendance, ...Attendance[]]} */ (Object.keys(TARGETS));
 
 /**
