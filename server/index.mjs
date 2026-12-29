@@ -4959,6 +4959,10 @@ const loginSchema = z.object({
   remember: z.boolean().optional().default(false)
 });
 
+// Liste d'antécédents sérialisée (une centaine d'antécédents détaillés) : à 5 000 signes, une fiche
+// bien remplie ne s'enregistrait plus.
+const MAX_MEDICAL_HISTORY = 200_000;
+
 const createPatientSchema = z.object({
   sex: z.enum(['Non renseigne', 'Femme', 'Homme']),
   // trim() avant min(1) : un nom compose uniquement d'espaces (reduit a du vide
@@ -4992,7 +4996,7 @@ const createPatientSchema = z.object({
   // fullName ne sert qu'au brouillon (réafficher le proche) : le lien s'enregistre par numéro de fiche.
   relatedPatients: z.array(z.object({ id: z.number().int().positive(), relation: z.string().max(200).optional().default(''), fullName: z.string().max(300).optional() })).max(200).optional(),
   isDeceased: z.boolean().optional().default(false),
-  medicalHistory: z.string().max(5000).optional().default(''),
+  medicalHistory: z.string().max(MAX_MEDICAL_HISTORY).optional().default(''),
   consultationNote: z.string().max(30000).optional().default(''),
   consultationDocuments: z.array(
     z.object({
@@ -5098,7 +5102,7 @@ const updatePatientSchema = z.object({
   antecedentRemarks: z.string().max(5000).optional(),
   relatedPeople: z.string().max(1000).optional(),
   relatedPatients: z.array(z.object({ id: z.number().int().positive(), relation: z.string().max(200).optional().default('') })).max(200).optional(),
-  medicalHistory: z.string().max(5000).optional()
+  medicalHistory: z.string().max(MAX_MEDICAL_HISTORY).optional()
 });
 
 const createAccessProfileSchema = z.object({

@@ -647,6 +647,9 @@
                 </button>
               }
             </div>
+            @if (antecedentListError()) {
+              <div class="alert alert-danger py-2" role="alert">{{ antecedentListError() }}</div>
+            }
             @if (patient()!.antecedentRemarks) {
               <p class="pd-info-remark mb-2" data-testid="antecedent-remarks">{{ patient()!.antecedentRemarks }}</p>
             }
@@ -989,6 +992,7 @@
             id="antecedentDateInput"
             [formControl]="antecedentDateCtrl"
             mode="flexible"
+            [acceptPartial]="true"
             [maxDate]="todayNgbDate"
           />
         </div>
@@ -1044,7 +1048,7 @@
       <div class="antecedent-modal-footer">
         <button type="button" class="btn btn-outline-secondary" (click)="closeAntecedentModal()" title="Fermer" bsTooltip>Annuler</button>
         @if (canEditPatient()) {
-          <button type="submit" class="btn btn-primary">
+          <button type="submit" class="btn btn-primary" [disabled]="isSavingAntecedents()" [attr.aria-busy]="isSavingAntecedents()">
             @if (editingAntecedentId()) {
               Enregistrer les modifications
             } @else {

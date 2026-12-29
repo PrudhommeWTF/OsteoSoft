@@ -236,7 +236,7 @@ export class PatientCreatePage implements OnInit, OnDestroy {
     antecedentRemarks: ['', [Validators.maxLength(5000)]],
     relatedPeople: ['', [Validators.maxLength(1000)]],
     isDeceased: [false],
-    medicalHistory: ['', [Validators.maxLength(5000)]],
+    medicalHistory: ['', [Validators.maxLength(200_000)]],
     consultationNote: ['', [Validators.maxLength(30000)]],
     consentSigned: [false, [Validators.requiredTrue]]
   });

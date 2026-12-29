@@ -33,6 +33,7 @@ import {
 import { AuthService } from '../../core/auth.service';
 import { DialogFocusDirective } from '../../core/dialog-focus.directive';
 import { HtmlSanitizerService } from '../../core/html-sanitizer.service';
+import { apiErrorMessage } from '../../core/system-update.service';
 import { TopbarService } from '../../core/topbar.service';
 import { BsTooltipDirective } from '../../core/bs-tooltip.directive';
 import { PdfBuilderService, PAYMENT_PENDING_LABEL } from '../../core/pdf-builder.service';
@@ -217,6 +218,10 @@ export class PatientDetailPage implements OnInit, OnDestroy {
   readonly showCitySuggestions = signal(false);
   readonly isAntecedentModalOpen = signal(false);
   readonly antecedentError = signal('');
+  readonly isSavingAntecedents = signal(false);
+  /** Échec d'une suppression, affiché au-dessus de la liste (la fenêtre d'ajout a son propre message). */
+  readonly antecedentListError = signal('');
+  private antecedentSave: Promise<string> | null = null;
   readonly antecedentDatePrecision = signal<AntecedentPrecision>('date');
   readonly antecedentDateDisplay = signal('');
   readonly antecedentDateCtrl = new FormControl<string | null>(null);
@@ -275,7 +280,7 @@ export class PatientDetailPage implements OnInit, OnDestroy {
     antecedentRemarks: ['', Validators.maxLength(5000)],
     relatedPeople: ['', Validators.maxLength(1000)],
     relatedPatientLinks: [[] as RelatedPatientLink[]],
-    medicalHistory: ['', Validators.maxLength(5000)],
+    medicalHistory: ['', Validators.maxLength(200_000)],
     isDeceased: [false]
   });
 
@@ -859,8 +864,8 @@ export class PatientDetailPage implements OnInit, OnDestroy {
     this.antecedentImportant.set(value);
   }
 
-  addAntecedent(): void {
-    if (!this.canEditPatient()) {
+  async addAntecedent(): Promise<void> {
+    if (!this.canEditPatient() || this.isSavingAntecedents()) {
       return;
     }
     const dateDisplay = this.antecedentDateDisplay().trim();
@@ -906,13 +911,18 @@ export class PatientDetailPage implements OnInit, OnDestroy {
       : [...baseItems, nextItem]
     ).sort((left, right) => right.sortKey - left.sortKey);
 
-    this.syncMedicalHistoryFromAntecedents(items);
+    // Enregistré tout de suite ; en cas d'échec, la fenêtre reste ouverte avec la saisie.
+    const error = await this.saveAntecedents(items);
+    if (error) {
+      this.antecedentError.set(error);
+      return;
+    }
     this.ensureAntecedentOption(category);
     this.closeAntecedentModal(true);
   }
 
-  removeAntecedent(id: string): void {
-    if (!this.canEditPatient()) {
+  async removeAntecedent(id: string): Promise<void> {
+    if (!this.canEditPatient() || this.isSavingAntecedents()) {
       return;
     }
     const target = this.antecedents().find((item) => item.id === id);
@@ -923,7 +933,7 @@ export class PatientDetailPage implements OnInit, OnDestroy {
       return;
     }
     const next = this.antecedents().filter((item) => item.id !== id);
-    this.syncMedicalHistoryFromAntecedents(next);
+    this.antecedentListError.set(await this.saveAntecedents(next));
   }
 
   getAntecedentDateLabel(item: AntecedentTimelineItem): string {
@@ -1043,13 +1053,15 @@ export class PatientDetailPage implements OnInit, OnDestroy {
     }
 
     if (isAutoSave) {
-      if (!this.editForm.dirty || this.isSaving()) {
+      // Un enregistrement d'antécédents est en route : la fiche partira au prochain passage, avec la nouvelle liste.
+      if (!this.editForm.dirty || this.isSaving() || this.isSavingAntecedents()) {
         return;
       }
       this.isAutoSavingPatient.set(true);
     } else {
       this.isSaving.set(true);
       this.saveError.set('');
+      await this.antecedentSave;
     }
 
     const payload = this.buildPatientUpdatePayload();
@@ -1742,7 +1754,28 @@ export class PatientDetailPage implements OnInit, OnDestroy {
     return year * 10000 + month * 100 + day;
   }
 
-  private syncMedicalHistoryFromAntecedents(items: AntecedentTimelineItem[]): void {
+  /**
+   * Enregistre la liste des antécédents sans attendre la sauvegarde de la fiche : quitter la page
+   * juste après un ajout, une modification ou une suppression ne perd rien.
+   * @returns le message d'erreur, vide si la liste est enregistrée
+   */
+  private async saveAntecedents(items: AntecedentTimelineItem[]): Promise<string> {
+    this.isSavingAntecedents.set(true);
+    this.antecedentListError.set('');
+    this.antecedentSave = this.sendAntecedents(items);
+    try {
+      return await this.antecedentSave;
+    } finally {
+      this.antecedentSave = null;
+      this.isSavingAntecedents.set(false);
+    }
+  }
+
+  private async sendAntecedents(items: AntecedentTimelineItem[]): Promise<string> {
+    const patient = this.patient();
+    if (!patient) {
+      return 'La fiche du patient n’est plus ouverte.';
+    }
     const sortedItems = [...items].sort((left, right) => right.sortKey - left.sortKey);
     const serialized = sortedItems.map((item) => ({
       id: item.id,
@@ -1755,9 +1788,16 @@ export class PatientDetailPage implements OnInit, OnDestroy {
     }));
 
     const value = JSON.stringify(serialized);
+    try {
+      await this.api.updatePatient(patient.id, { medicalHistory: value });
+    } catch (error) {
+      return `Les antécédents n’ont pas été enregistrés. ${apiErrorMessage(error, 'Réessayez dans un instant.')}`;
+    }
+    if (this.patient()?.id !== patient.id) {
+      return '';
+    }
     this.structuredAntecedents.set(sortedItems);
     this.editForm.controls.medicalHistory.setValue(value);
-    this.editForm.controls.medicalHistory.markAsDirty();
 
     this.patient.update((current) => {
       if (!current) {
@@ -1768,6 +1808,7 @@ export class PatientDetailPage implements OnInit, OnDestroy {
         medicalHistory: value
       };
     });
+    return '';
   }
 
   private mapStructuredAntecedentsToTimelineItems(records: PatientAntecedentRecord[]): AntecedentTimelineItem[] {

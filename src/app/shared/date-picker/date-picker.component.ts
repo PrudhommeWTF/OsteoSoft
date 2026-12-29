@@ -111,6 +111,11 @@ export class DatePickerComponent implements ControlValueAccessor {
   @Input() maxDate?: DateBound;
   @Input() minDate?: DateBound;
   @Input() mode: DatePickerMode = 'date';
+  /**
+   * Mode flexible : « Valider » garde ce qui a été choisi, même sans aller jusqu'au jour (année seule,
+   * ou mois et année). À réserver aux champs qui savent enregistrer une date incomplète.
+   */
+  @Input() acceptPartial = false;
   @Input() timeStep = 5;
   /** Nom accessible de secours quand aucun <label for> ne vise ce champ. */
   @Input() ariaLabel?: string;
@@ -411,7 +416,11 @@ export class DatePickerComponent implements ControlValueAccessor {
         value = `${this.pendingY()}-${this.pad(this.pendingM()!)}-${this.pad(this.pendingD()!)}T${this.pad(this.pendingHour())}:${this.pad(this.pendingMin())}`;
       }
     } else if (this.mode === 'flexible') {
-      const gran = this.flexGran();
+      let gran = this.flexGran();
+      if (this.acceptPartial) {
+        if (gran === 'day' && !this.pendingD()) gran = 'month';
+        if (gran === 'month' && !this.pendingM()) gran = 'year';
+      }
       if (gran === 'year' && this.pendingY()) {
         value = `${this.pendingY()}`;
       } else if (gran === 'month' && this.pendingY() && this.pendingM()) {
@@ -461,6 +470,7 @@ export class DatePickerComponent implements ControlValueAccessor {
     this.pendingY.set(this.panelYear());
 
     if (this.mode === 'flexible') {
+      if (this.acceptPartial) this.pendingD.set(null); // le jour d'avant ne vaut plus pour ce mois
       this.flexGran.set('day');
       this.panelMonth.set(month);
       this.syncFocusDayToPanel(this.pendingD());
@@ -477,6 +487,10 @@ export class DatePickerComponent implements ControlValueAccessor {
     this.panelYear.set(year);
 
     if (this.mode === 'flexible') {
+      if (this.acceptPartial) {
+        this.pendingM.set(null);
+        this.pendingD.set(null);
+      }
       this.flexGran.set('month');
       this.focusActiveCell();
     } else if (this.mode === 'year') {
@@ -956,8 +970,8 @@ export class DatePickerComponent implements ControlValueAccessor {
     const parts = datePart.split('-');
 
     if (parts[0]) this.pendingY.set(Number(parts[0]) || null);
-    if (parts[1]) this.pendingM.set(Number(parts[1]) || null);
-    if (parts[2]) this.pendingD.set(Number(parts[2]) || null);
+    this.pendingM.set(Number(parts[1]) || null);
+    this.pendingD.set(Number(parts[2]) || null);
 
     if (tIdx >= 0) {
       const timePart = val.substring(tIdx + 1, tIdx + 6);
