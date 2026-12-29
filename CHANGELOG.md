@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [0.4.1-rc.53](https://github.com/PrudhommeWTF/OsteoSoft/releases/tag/v0.4.1-rc.53) (2026-12-29)
+
+
+### Corrections de bugs
+
+* un redémarrage ou une mise à jour n'efface plus la profession, les loisirs, le médecin traitant, les numéros de sécurité sociale et de mutuelle, « adressé par » et la latéralité des patients
+
+
+### Nouvelles fonctionnalités
+
+* schéma corporel à zones cliquables, avec intensité de la douleur reprise dans le compte rendu ; les anciens dessins restent lisibles
+
 ### [0.4.1-rc.52](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.51...v0.4.1-rc.52) (2026-12-28)
 
 
