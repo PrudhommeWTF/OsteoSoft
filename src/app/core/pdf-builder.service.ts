@@ -375,9 +375,9 @@ export class PdfBuilderService {
     writeSection('Remarques sur le motif de la consultation', data.motifMain);
     writeSection('Tests', data.tests);
     writeSection('Schéma dysfonctionnel', data.dysfunction);
-    writeSection('Schéma corporel', data.schema);
     writeSection('Traitement effectué', data.treatments);
     writeSection('Remarques', data.remarks);
+    writeSection('Schéma corporel', data.schema);
 
     pdf.setTextColor(0, 0, 0);
     for (let page = 1; page <= pdf.getNumberOfPages(); page += 1) {

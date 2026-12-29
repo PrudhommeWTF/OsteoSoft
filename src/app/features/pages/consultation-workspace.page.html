@@ -135,28 +135,6 @@
           <div #motifMainEditor class="cw-editor" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Motif principal" placeholder="Ex.&nbsp;: douleur lombaire depuis trois semaines…" spellcheck="true" (input)="onRichTextInput('motifMainHtml', $event)"></div>
         </div>
 
-        <!-- Schéma corporel (repliable) -->
-        <div class="cw-schema-wrap">
-          <button type="button" class="cw-schema-toggle" [attr.aria-expanded]="isSchemaExpanded()" aria-controls="cw-schema-panel" (click)="isSchemaExpanded.set(!isSchemaExpanded())">
-            <span class="cw-schema-toggle-left">
-              <i class="fa-solid fa-person-rays cw-schema-icon" aria-hidden="true"></i>
-              <span>
-                <span class="cw-schema-toggle-title">Schéma corporel</span>
-                <span class="cw-schema-toggle-sub">· facultatif{{ schemaStatus() }}</span>
-              </span>
-            </span>
-            <i class="fa-solid" [class.fa-chevron-down]="!isSchemaExpanded()" [class.fa-chevron-up]="isSchemaExpanded()" aria-hidden="true"></i>
-          </button>
-          @if (isSchemaExpanded()) {
-            <div class="cw-card cw-schema-card" id="cw-schema-panel">
-              <app-body-chart
-                [value]="schemaHtml()"
-                (valueChange)="schemaHtml.set($event)"
-              ></app-body-chart>
-            </div>
-          }
-        </div>
-
         <!-- Tests -->
         <div class="cw-card cw-editor-card">
           <div class="cw-editor-toolbar">
@@ -206,6 +184,28 @@
             </div>
           </div>
           <div #remarksEditor class="cw-editor cw-editor--short" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Remarques" placeholder="Ex.&nbsp;: conseils donnés, suite à prévoir…" spellcheck="true" (input)="onRichTextInput('remarksHtml', $event)"></div>
+        </div>
+
+        <!-- Schéma corporel (repliable) -->
+        <div class="cw-schema-wrap">
+          <button type="button" class="cw-schema-toggle" [attr.aria-expanded]="isSchemaExpanded()" aria-controls="cw-schema-panel" (click)="isSchemaExpanded.set(!isSchemaExpanded())">
+            <span class="cw-schema-toggle-left">
+              <i class="fa-solid fa-person-rays cw-schema-icon" aria-hidden="true"></i>
+              <span>
+                <span class="cw-schema-toggle-title">Schéma corporel</span>
+                <span class="cw-schema-toggle-sub">· facultatif{{ schemaStatus() }}</span>
+              </span>
+            </span>
+            <i class="fa-solid" [class.fa-chevron-down]="!isSchemaExpanded()" [class.fa-chevron-up]="isSchemaExpanded()" aria-hidden="true"></i>
+          </button>
+          @if (isSchemaExpanded()) {
+            <div class="cw-card cw-schema-card" id="cw-schema-panel">
+              <app-body-chart
+                [value]="schemaHtml()"
+                (valueChange)="schemaHtml.set($event)"
+              ></app-body-chart>
+            </div>
+          }
         </div>
 
       </div>
