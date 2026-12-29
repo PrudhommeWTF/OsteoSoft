@@ -78,7 +78,8 @@ export function createPrimaryDoctorDirectory(db, { writeAuditLog }) {
 
   /**
    * Contact du carnet qui correspond au médecin traitant, pour l'appeler ou lui écrire
-   * depuis la fiche du patient. Un contact actif passe avant un contact archivé.
+   * depuis la fiche du patient. Un contact actif passe avant un contact archivé,
+   * puis un contact joignable avant un doublon sans coordonnées (imports WebOsteo d'avant la rc.60).
    * @param {unknown} name
    * @param {unknown} officeId
    */
@@ -88,7 +89,8 @@ export function createPrimaryDoctorDirectory(db, { writeAuditLog }) {
     const row = /** @type {any} */ (db
       .prepare(
         `SELECT id, first_name, last_name, organization, role, email, mobile_phone, landline_phone, city
-         FROM directory_contacts WHERE office_id = ? ORDER BY is_active DESC, id`
+         FROM directory_contacts WHERE office_id = ?
+         ORDER BY is_active DESC, (email <> '' OR mobile_phone <> '' OR landline_phone <> '') DESC, id`
       )
       .all(Number(officeId))
       .find((/** @type {any} */ r) => doctorNameKey(`${r.last_name} ${r.first_name}`) === key || doctorNameKey(r.organization) === key));
