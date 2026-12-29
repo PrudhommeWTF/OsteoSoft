@@ -10,6 +10,7 @@ import { join } from 'node:path';
 import Database from 'better-sqlite3';
 import { ADMIN_USERNAME, createClient, startTestServer, setupCleanInstance, downloadBackup, openTestDb } from './helpers/harness.mjs';
 import { computeBackupDataSha256 } from '../lib/backup.mjs';
+import { auditIntegrityHash } from '../lib/audit.mjs';
 
 const TITLE = 'Lombalgie fictive';
 const childBirthYear = new Date().getFullYear() - 12;
@@ -103,6 +104,12 @@ test('titre de séance : jamais en clair dans le journal, retiré des anciennes 
     old.prepare("UPDATE audit_logs SET metadata = 'illisible' WHERE id = (SELECT MIN(id) FROM audit_logs)").run();
     old.prepare('UPDATE patients SET birth_date = ?, retention_until = ? WHERE id = ?').run(birthDate, `${childBirthYear + 22}-01-01`, patientId);
     old.exec('DELETE FROM schema_migrations WHERE version IN (9, 10)');
+    // Lignes d'avant la 0.4.1-rc.58 : signées sans leur détail (« v2: »).
+    let previous = '';
+    for (const row of old.prepare('SELECT * FROM audit_logs ORDER BY id').all()) {
+      previous = auditIntegrityHash(Buffer.from(source.dataKey, 'base64'), previous, row.action, row.entity, row.entity_id, row.created_at, row.actor_name);
+      old.prepare('UPDATE audit_logs SET integrity_hash = ? WHERE id = ?').run(previous, row.id);
+    }
     old.close();
     updated = await startTestServer({ dir, dataKey: source.dataKey });
     assert.equal(withTitle(updated), 0, 'anciennes lignes nettoyées');

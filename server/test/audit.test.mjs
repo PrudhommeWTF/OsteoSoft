@@ -29,6 +29,24 @@ describe('Journal d audit, intégrité', () => {
     assert.ok(r.body.checkedRows > 0, 'des lignes chaînées doivent exister');
   });
 
+  test('un détail modifié après coup est détecté, et seulement lui', async () => {
+    const db = new Database(server.dbPath);
+    const target = db.prepare("SELECT id, metadata, integrity_hash FROM audit_logs WHERE entity = 'patients' AND metadata IS NOT NULL ORDER BY id LIMIT 1").get();
+    const setMetadata = db.prepare('UPDATE audit_logs SET metadata = ? WHERE id = ?');
+    try {
+      assert.match(target.integrity_hash, /^v3:/);
+      for (const altered of [JSON.stringify({ ...JSON.parse(target.metadata), ajout: 1 }), null]) {
+        setMetadata.run(altered, target.id);
+        const r = await admin.get('/api/audit-logs/integrity');
+        assert.deepEqual(r.body.brokenLinks.map((link) => link.id), [target.id]);
+      }
+      setMetadata.run(target.metadata, target.id);
+      assert.equal((await admin.get('/api/audit-logs/integrity')).body.intact, true);
+    } finally {
+      db.close();
+    }
+  });
+
   test('une altération directe d une ligne en base est détectée', async () => {
     const db = new Database(server.dbPath);
     const target = db
