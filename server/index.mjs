@@ -3991,6 +3991,8 @@ function normalizeLegacySeedPatients() {
     const childrenCount = Math.max(0, Number.parseInt(String(parsedNotes.childrenCount ?? '0'), 10) || 0);
 
     return {
+      // Garde tout le reste de la fiche : ce passage a lieu à chaque démarrage, sur tous les patients.
+      ...parsedNotes,
       generalRemarks: String(parsedNotes.generalRemarks ?? fallbackRemarks).trim(),
       medicalHistory: String(parsedNotes.medicalHistory ?? '').trim(),
       consultationNote: String(parsedNotes.consultationNote ?? '').trim(),
