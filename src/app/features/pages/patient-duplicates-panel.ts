@@ -35,6 +35,7 @@ const MERGE_FIELDS: Array<{ key: MergeField; label: string; long?: number; join?
   { key: 'referredBy', label: 'Envoyé par' },
   { key: 'manualPreference', label: 'Latéralité' },
   { key: 'generalRemarks', label: 'Remarques générales', long: 5000 },
+  { key: 'antecedentRemarks', label: 'Remarques sur les antécédents', long: 5000 },
   { key: 'relatedPeople', label: 'Proches sans fiche', long: 1000, join: ', ' }
 ];
 
