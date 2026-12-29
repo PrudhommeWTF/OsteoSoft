@@ -133,11 +133,6 @@ export class ProfilePage {
     { value: 'user' as const, label: 'Couleur du praticien' }
   ];
 
-  readonly pdfDisplayModeOptions = [
-    { value: 'browser' as const, label: 'Afficher dans le navigateur' },
-    { value: 'download' as const, label: 'Télécharger directement' }
-  ];
-
   readonly themeModeOptions = [
     { value: 'system' as const, label: 'Automatique (comme mon ordinateur)' },
     { value: 'light' as const, label: 'Clair' },

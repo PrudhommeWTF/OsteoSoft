@@ -246,9 +246,6 @@ export class PatientCreatePage implements OnInit, OnDestroy {
   /** ISO date (yyyy-mm-dd) derived from the birth date form control */
   private readonly birthDateIso = computed(() => this.formValues().birthDate?.trim() ?? '');
 
-  /** Today's date in YYYY-MM-DD format — used as max for the birth date input */
-  readonly todayIso = new Date().toISOString().slice(0, 10);
-
   readonly sexValue = computed(() => this.formValues().sex ?? 'Non renseigne');
 
   readonly step1Valid = computed(() => {
@@ -282,12 +279,6 @@ export class PatientCreatePage implements OnInit, OnDestroy {
     const monthDiff = now.getMonth() - birth.getMonth();
     if (monthDiff < 0 || (monthDiff === 0 && now.getDate() < birth.getDate())) age -= 1;
     return age >= 0 ? `${age}\u00a0ans` : '';
-  });
-
-  readonly isMinorPatient = computed(() => {
-    const birthDate = this.birthDateIso();
-    const age = this.computeAgeFromIsoDate(birthDate);
-    return age !== null && age < 18;
   });
 
   setSex(value: 'Non renseigne' | 'Femme' | 'Homme'): void {
@@ -640,10 +631,6 @@ export class PatientCreatePage implements OnInit, OnDestroy {
     this.antecedentModalBaseline = null;
     this.isAntecedentModalOpen.set(false);
     this.antecedentError.set('');
-  }
-
-  setAntecedentDateDisplay(value: string): void {
-    this.antecedentDateDisplay.set(value);
   }
 
   setAntecedentCategory(value: string): void {
@@ -1097,26 +1084,6 @@ export class PatientCreatePage implements OnInit, OnDestroy {
     this.form.controls.relatedPeople.setValue(unlinkedRelatedText(this.selectedRelatedPatients()));
   }
 
-  private async prefillCoordinatesFromRelatedParentsIfNeeded(): Promise<void> {
-    if (!this.isMinorPatient() || this.selectedRelatedPatients().length === 0) {
-      return;
-    }
-
-    const candidates = await this.loadParentPrefillCandidates(this.selectedRelatedPatients());
-    if (candidates.length === 0) {
-      return;
-    }
-
-    if (candidates.length === 1) {
-      this.applyParentCandidateCoordinates(candidates[0], true);
-      return;
-    }
-
-    this.parentPrefillCandidates.set(candidates);
-    this.parentPrefillSelections.set(this.buildDefaultParentPrefillSelections(candidates));
-    this.isParentPrefillModalOpen.set(true);
-  }
-
   private async loadParentPrefillCandidates(relatedPatients: Patient[]): Promise<ParentPrefillCandidate[]> {
     const candidates: ParentPrefillCandidate[] = [];
 
@@ -1165,23 +1132,6 @@ export class PatientCreatePage implements OnInit, OnDestroy {
     }
   }
 
-  private buildDefaultParentPrefillSelections(candidates: ParentPrefillCandidate[]): Record<ParentContactField, string> {
-    const selections = this.createEmptyParentPrefillSelections();
-
-    for (const field of parentContactFields) {
-      const fromFirst = candidates[0]?.contacts[field].trim() ?? '';
-      if (fromFirst) {
-        selections[field] = fromFirst;
-        continue;
-      }
-
-      const fromAny = candidates.find((candidate) => candidate.contacts[field].trim())?.contacts[field].trim() ?? '';
-      selections[field] = fromAny;
-    }
-
-    return selections;
-  }
-
   private createEmptyParentPrefillSelections(): Record<ParentContactField, string> {
     return {
       mobilePhone: '',
@@ -1193,26 +1143,6 @@ export class PatientCreatePage implements OnInit, OnDestroy {
       city: '',
       country: ''
     };
-  }
-
-  private computeAgeFromIsoDate(isoDate: string): number | null {
-    if (!isoDate) {
-      return null;
-    }
-
-    const birth = new Date(isoDate);
-    if (Number.isNaN(birth.getTime())) {
-      return null;
-    }
-
-    const now = new Date();
-    let age = now.getFullYear() - birth.getFullYear();
-    const monthDiff = now.getMonth() - birth.getMonth();
-    if (monthDiff < 0 || (monthDiff === 0 && now.getDate() < birth.getDate())) {
-      age -= 1;
-    }
-
-    return age >= 0 ? age : null;
   }
 
   private buildAntecedentSortKey(precision: AntecedentPrecision, display: string): number | null {
@@ -1525,7 +1455,6 @@ export class PatientCreatePage implements OnInit, OnDestroy {
       consultationNote: ''
     };
   }
-
 
   private async loadAntecedentTypes(): Promise<void> {
     try {

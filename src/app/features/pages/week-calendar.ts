@@ -922,22 +922,6 @@ export class WeekCalendar {
     });
   }
 
-  saveButtonLabel(): string {
-    return this.isSavingConsultationMeta() ? 'Enregistrement…' : 'Enregistrer';
-  }
-
-  setConsultationTitleDraft(value: string): void {
-    this.consultationMetaError.set('');
-    this.consultationMetaSuccess.set('');
-    this.consultationTitleDraft.set(value);
-  }
-
-  setConsultationPractitionerDraft(value: string): void {
-    this.consultationMetaError.set('');
-    this.consultationMetaSuccess.set('');
-    this.consultationPractitionerDraft.set(value.trim());
-  }
-
   async saveConsultationMeta(linkStrategy?: 'attach-existing' | 'create-new'): Promise<void> {
     const event = this.selectedEvent();
     if (!event || this.isSavingConsultationMeta()) {
@@ -1026,42 +1010,6 @@ export class WeekCalendar {
     if (sex === 'Femme') return 'text-danger';
     if (sex === 'Homme') return 'text-primary';
     return null;
-  }
-
-  getEventDetailItems(event: DashboardEvent): Array<{ label: string; value: string }> {
-    const s = this.settings();
-    const items: Array<{ label: string; value: string }> = [];
-
-    if (event.consultationTitle.trim()) {
-      items.push({ label: 'Titre de la consultation', value: event.consultationTitle.trim() });
-    }
-
-    if (event.consultationPractitioner.trim()) {
-      items.push({ label: 'Praticien', value: event.consultationPractitioner.trim() });
-    }
-
-    if (s.autoConsultationType && event.consultationType) {
-      items.push({ label: 'Type de consultation', value: event.consultationType });
-    }
-
-    if (s.showPatientMobilePhone && event.patientMobilePhone) {
-      items.push({ label: 'Téléphone portable', value: event.patientMobilePhone });
-    }
-
-    if (s.showPatientLandlinePhone && event.patientLandlinePhone) {
-      items.push({ label: 'Téléphone fixe', value: event.patientLandlinePhone });
-    }
-
-    if (s.showAppointmentComment && event.appointmentComment) {
-      items.push({ label: 'Commentaire RDV', value: event.appointmentComment });
-    }
-
-    if (s.patientRemarksDisplay !== 'hidden' && event.patientRemarks) {
-      const label = s.patientRemarksDisplay === 'readonly' ? 'Remarque patient' : 'Remarque patient (éditable)';
-      items.push({ label, value: event.patientRemarks });
-    }
-
-    return items;
   }
 
   formatEventDateTime(start: string): string {
