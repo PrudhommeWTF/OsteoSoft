@@ -1,5 +1,5 @@
 import {
-  LETTER_COMMON_CODES, LETTER_CONSULTATION_CODES, LetterCodeSource, fillLetterCodes, letterCodeValues, remainingLetterCodes
+  LETTER_COMMON_CODES, LETTER_CONSULTATION_CODES, LetterCodeSource, fillLetterCodes, letterCodeValues, patientPostalAddress, remainingLetterCodes
 } from './letter-codes';
 
 // Patient inventé.
@@ -44,6 +44,14 @@ describe('codes des lettres types', () => {
   it('le texte du dossier est inséré tel quel, jamais interprété', () => {
     const consultation = { ...source.consultation, tests: '$& $1 {$NOM} <b>&' };
     expect(fill('{$TESTCONSULTATION}', { consultation }).text).toBe('$& $1 {$NOM} <b>&');
+  });
+
+  it('adresse postale du patient : une ligne par partie, sans ligne vide', () => {
+    const patient = { lastName: 'Roux', firstName: 'Alix', fullName: '', address1: '1 rue Inventée', address2: '', postalCode: '75000', city: 'Paris' };
+    expect(patientPostalAddress(patient)).toBe('ROUX Alix\n1 rue Inventée\n75000 Paris');
+    expect(patientPostalAddress({ ...patient, address2: 'Bâtiment B' })).toBe('ROUX Alix\n1 rue Inventée\nBâtiment B\n75000 Paris');
+    expect(patientPostalAddress({ ...patient, lastName: '[Non dechiffre]', address1: '', postalCode: '', city: '' })).toBe('Alix');
+    expect(patientPostalAddress(null)).toBe('');
   });
 
   it('codes inconnus, mal fermés ou en minuscules', () => {

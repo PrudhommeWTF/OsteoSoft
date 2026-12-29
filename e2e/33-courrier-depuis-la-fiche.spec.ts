@@ -21,7 +21,7 @@ test('courrier depuis la fiche patient, aperçu sans enregistrement, destinatair
     const headers = { 'x-csrf-token': (await page.context().cookies(base)).find((cookie) => cookie.name === 'os_csrf')?.value ?? '' };
     const officeId = (await (await page.request.get(`${base}/api/offices`)).json()).offices[0].id;
     const { patient } = await (await page.request.post(`${base}/api/patients`, {
-      headers, data: { sex: 'Homme', lastName: 'Martin', firstName: 'Sacha', birthDate: '1990-05-06', consentSigned: true, officeId }
+      headers, data: { sex: 'Homme', lastName: 'Martin', firstName: 'Sacha', birthDate: '1990-05-06', address1: '2 place Fictive', postalCode: '69000', city: 'Lyon', consentSigned: true, officeId }
     })).json();
 
     // Sans consultation, pas de bouton qui ne mènerait nulle part.
@@ -43,7 +43,13 @@ test('courrier depuis la fiche patient, aperçu sans enregistrement, destinatair
 
     const posts: string[] = [];
     page.on('request', (request) => { if (request.method() === 'POST' && request.url().endsWith('/documents')) posts.push(request.postDataJSON().contentBase64); });
-    await page.locator('#cw-letter-recipient').fill('Dr Dominique Exemple\n1 rue Inventée\n75000 Paris');
+    // Destinataire proposé : l'adresse postale du patient, depuis la fiche comme depuis « Nouveau courrier ».
+    const recipient = page.locator('#cw-letter-recipient');
+    await expect(recipient).toHaveValue('MARTIN Sacha\n2 place Fictive\n69000 Lyon');
+    await page.locator('.cw-letter-compose').getByRole('button', { name: 'Annuler' }).click();
+    await page.getByRole('button', { name: 'Nouveau courrier' }).click();
+    await expect(recipient).toHaveValue('MARTIN Sacha\n2 place Fictive\n69000 Lyon');
+    await recipient.fill('Dr Dominique Exemple\n1 rue Inventée\n75000 Paris');
     await page.locator('#cw-letter-subject').fill('Compte rendu');
     await page.locator('#cw-letter-content').fill('Bonjour,\nTexte du courrier.');
 

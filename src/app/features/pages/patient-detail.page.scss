@@ -421,6 +421,26 @@
   margin-top: 4px;
 }
 
+.pd-doctor-name {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  text-align: start;
+
+  &:hover { text-decoration: underline; }
+}
+
+.pd-doctor-details {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 8px 16px;
+  margin: 0;
+
+  dt { color: var(--text-soft); font-weight: 500; }
+  dd { margin: 0; overflow-wrap: anywhere; }
+}
+
 .pd-info-label {
   font-size: 11px;
   color: var(--text-soft);
