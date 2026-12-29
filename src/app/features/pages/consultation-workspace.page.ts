@@ -51,7 +51,7 @@ import { DatePickerComponent } from '../../shared/date-picker/date-picker.compon
 import { PatientEmailService } from '../../core/patient-email.service';
 import { patientInitials } from '../../core/patient-name';
 import {
-  DEFAULT_PAYMENT_REMINDER_LETTER_CONTENT, DEFAULT_PAYMENT_REMINDER_LETTER_TITLE, fillLetterCodes, letterCodeValues, remainingLetterCodes
+  DEFAULT_PAYMENT_REMINDER_LETTER_CONTENT, DEFAULT_PAYMENT_REMINDER_LETTER_TITLE, fillLetterCodes, letterCodeValues, patientPostalAddress, remainingLetterCodes
 } from '../../core/letter-codes';
 import { canOpenInBrowser } from '../../core/document-open';
 
@@ -516,8 +516,6 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     if (tabFromUrl && tabFromUrl !== 'consultation' && WORKSPACE_TABS.includes(tabFromUrl)) {
       this.activeTab.set(tabFromUrl);
     }
-    // « Courrier » de la fiche patient : le nouveau courrier est déjà ouvert.
-    if (tabFromUrl === 'courriers' && this.route.snapshot.queryParamMap.get('nouveau') === '1') this.openLetterCompose();
 
     this.topbar.set([]);
     this.editForm.valueChanges
@@ -1026,7 +1024,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
 
   openLetterCompose(): void {
     const todayIso = new Date().toISOString().slice(0, 10);
-    this.letterForm.reset({ date: todayIso, templateIndex: '', subject: '', recipient: '', content: '' });
+    this.letterForm.reset({ date: todayIso, templateIndex: '', subject: '', recipient: patientPostalAddress(this.patient()), content: '' });
     this.letterComposeError.set('');
     this.letterEmptyCodes.set([]);
     this.isLetterComposeOpen.set(true);
@@ -1702,6 +1700,8 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
       ]);
 
       this.patient.set(patient);
+      // « Courrier » de la fiche patient : le nouveau courrier est déjà ouvert, à l'adresse du patient.
+      if (this.activeTab() === 'courriers' && this.route.snapshot.queryParamMap.get('nouveau') === '1') this.openLetterCompose();
       this.patientVisits = consultations.filter((item) => item.type === 'consultation');
       this.populateBillingForm();
       this.patientDocuments.set(documents);
