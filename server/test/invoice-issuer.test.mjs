@@ -32,9 +32,17 @@ test('facture : praticien de la consultation, pas la personne connectée', async
     assert.deepEqual(created.body.issuer, expected);
     assert.deepEqual((await admin.get(`/api/billing/invoices/${created.body.invoiceId}`)).body.invoice.issuer, expected);
 
-    // Aucun compte ne correspond : null, l'interface garde alors la personne connectée.
-    db.prepare("UPDATE consultations SET user_id = NULL, practitioner = 'Inconnue' WHERE id = ?").run(consultationId);
-    assert.equal((await admin.get(`/api/billing/invoices/${created.body.invoiceId}`)).body.invoice.issuer, null);
+    // Praticien sans compte (parti, repris de WebOsteo) : son nom seul, jamais les codes ni la signature d'un autre.
+    db.prepare("DELETE FROM accounting_operation_meta WHERE source_type = 'invoice' AND source_id = ?").run(created.body.invoiceId);
+    db.prepare("UPDATE consultations SET user_id = NULL, practitioner = 'Dominique Ancien' WHERE id = ?").run(consultationId);
+    const issuer = async () => (await admin.get(`/api/billing/invoices/${created.body.invoiceId}`)).body.invoice.issuer;
+    assert.deepEqual(await issuer(), {
+      lastName: 'Dominique Ancien', firstName: '', nameSuffixText: '', siret: '', rppsCode: '', apeNafCode: '', adeliCode: '', signatureText: ''
+    });
+
+    // Aucun nom non plus : null, l'interface garde alors la personne connectée.
+    db.prepare("UPDATE consultations SET practitioner = '' WHERE id = ?").run(consultationId);
+    assert.equal(await issuer(), null);
     db.close();
   } finally {
     await server.stop();

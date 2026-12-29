@@ -1105,13 +1105,6 @@ export class PatientDetailPage implements OnInit, OnDestroy {
     return this.expandedConsultationIds().has(id);
   }
 
-  openConsultationById(id: number): void {
-    const consultation = this.consultationRecords().find(c => c.id === id);
-    if (consultation) {
-      this.openConsultationModal(consultation);
-    }
-  }
-
   toggleGroupExpand(key: string, initiallyOpen: boolean): void {
     this.expandedGroups.update(groups => {
       const current = key in groups ? groups[key] : initiallyOpen;
@@ -1712,51 +1705,6 @@ export class PatientDetailPage implements OnInit, OnDestroy {
       return null;
     }
     return bootstrap.Modal.getOrCreateInstance(modalElement, { focus: false });
-  }
-
-  openConsultationModal(consultation: ConsultationRecord): void {
-    if (consultation.type === 'appointment') {
-      return;
-    }
-
-    this.activeConsultation.set(consultation);
-    this.consultationModalMode.set('edit');
-    this.consultationSaveError.set('');
-    this.consultationActiveTab.set('consultation');
-    this.consultationAutosaveState.set('idle');
-    this.consultationLastSavedAt.set(null);
-    this.consultationReasonSelections.set({});
-    this.consultationPendingDocuments.set([]);
-    this.consultationMotifMainHtml.set(consultation.motifMainHtml);
-    this.consultationTestsHtml.set(consultation.testsHtml);
-    this.consultationSchemaHtml.set(consultation.schemaHtml);
-    this.consultationTreatmentsHtml.set(consultation.treatmentsHtml);
-    this.consultationRemarksHtml.set(consultation.remarksHtml);
-    this.consultationEditForm.reset({
-      startedAtLocal: this.toDateTimeLocalValue(consultation.startedAt),
-      practitioner: consultation.practitioner,
-      title: consultation.title,
-      important: consultation.important,
-      heightCm: consultation.heightCm != null ? String(consultation.heightCm) : '',
-      weightKg: consultation.weightKg != null ? String(consultation.weightKg) : '',
-      evaBefore: consultation.evaBefore,
-      evaAfter: consultation.evaAfter,
-      profile: consultation.profile || 'Adulte'
-    });
-
-    this.hydrateConsultationReasonsFromRecord(consultation.reasonItems);
-    void this.loadConsultationContext();
-    void this.hydrateConsultationBillingState(consultation);
-
-    this.cdr.detectChanges();
-
-    queueMicrotask(() => {
-      this.hydrateConsultationEditorsFromState();
-
-      this.getConsultationModalInstance()?.show();
-
-      this.startConsultationAutosave();
-    });
   }
 
   async openNewConsultationModal(): Promise<void> {
@@ -3293,12 +3241,16 @@ export class PatientDetailPage implements OnInit, OnDestroy {
   }
 
   private focusConsultationById(consultationId: number): void {
-    const consultation = this.consultationRecords().find((entry) => entry.id === consultationId);
-    if (!consultation) {
+    this.pendingFocusedConsultationId = null;
+    const group = this.consultationTimelineGroups().find((entry) => entry.consultations.some((item) => item.id === consultationId));
+    if (!group) {
       return;
     }
 
-    queueMicrotask(() => this.openConsultationModal(consultation));
+    // Lien venu de l'agenda, de l'accueil ou de la facturation : montrer la consultation, sans rien ouvrir en modification.
+    this.expandedGroups.update((groups) => ({ ...groups, [group.key]: true }));
+    this.expandedConsultationIds.update((ids) => new Set(ids).add(consultationId));
+    setTimeout(() => globalThis.document.getElementById(`pd-consult-body-${consultationId}`)?.parentElement?.scrollIntoView({ block: 'start' }));
   }
 
   private parseNullableNumber(value: string): number | null {

@@ -146,7 +146,6 @@ import {
   normalizeOfficeDevise,
   normalizeOfficeInvoiceNumberFormat,
   normalizeOfficeInvoiceNumberingConfiguration,
-  normalizeInvoiceTemplateLayoutJson,
   normalizeOfficeLetterTitle,
   normalizeOfficeLetterContent,
   getDefaultOfficePaymentMethods,
@@ -6590,65 +6589,6 @@ app.put('/api/offices/:id', authMiddleware, requirePermission('update-office-set
   }
 });
 
-app.patch('/api/offices/:id/invoice-template', publicEndpointLimiter, authMiddleware, (req, res) => {
-  const officeId = Number(req.params.id);
-  if (!Number.isInteger(officeId) || officeId <= 0) {
-    return res.status(400).json({ message: 'ID de cabinet invalide' });
-  }
-
-  const access = getUserAccessContext(req.user.sub);
-  if (!access) {
-    return res.status(401).json({ message: 'Session invalide' });
-  }
-  req.userAccess = access;
-
-  const isGlobalAdmin = access.role === 'admin' || access.profileId === SUPER_ADMIN_PROFILE_ID;
-  // Droits de CE cabinet.
-  const canCustomize = hasOfficePermission(access, officeId, 'customize-invoice-template');
-  const canUpdateOffice = hasOfficePermission(access, officeId, 'update-office-settings');
-
-  if (!isGlobalAdmin && !canCustomize && !canUpdateOffice) {
-    writeAuthSecurityLog(req, 'authorization_denied', {
-      userId: access.id,
-      username: access.username,
-      profileId: access.profileId,
-      permissionId: 'customize-invoice-template',
-      reason: 'missing_permission'
-    });
-    return res.status(403).json({ message: 'Droit insuffisant' });
-  }
-
-  if (!isGlobalAdmin) {
-    const scopedOfficeIds = new Set(
-      getScopedOfficeOptions(access, false)
-        .map((office) => Number(office.id))
-        .filter((id) => Number.isInteger(id) && id > 0)
-    );
-    if (!scopedOfficeIds.has(officeId)) {
-      return res.status(403).json({ message: 'Accès interdit à ce cabinet' });
-    }
-  }
-
-  const { invoiceTemplateLayoutJson } = req.body;
-  const normalizedJson = normalizeInvoiceTemplateLayoutJson(invoiceTemplateLayoutJson);
-
-  try {
-    db.prepare('UPDATE offices SET invoice_template_layout_json = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
-      .run(normalizedJson, officeId);
-
-    writeAuditLog(req.user.sub, 'UPDATE', 'office_invoice_template', officeId, {});
-
-    const row = db.prepare('SELECT invoice_template_layout_json as invoiceTemplateLayoutJson FROM offices WHERE id = ?').get(officeId);
-    if (!row) {
-      return res.status(404).json({ message: 'Cabinet introuvable' });
-    }
-    return res.json({ invoiceTemplateLayoutJson: row.invoiceTemplateLayoutJson });
-  } catch (err) {
-    console.error('Error updating invoice template:', err);
-    return res.status(500).json({ message: 'Erreur lors de la mise à jour du template de facture' });
-  }
-});
-
 app.delete('/api/offices/:id', authMiddleware, requirePermission('delete-office'), (req, res) => {
   if (!isApplicationSuperAdmin(req.userAccess)) {
     writeAuthSecurityLog(req, 'authorization_denied', {
@@ -9895,7 +9835,7 @@ app.get('/api/consultation-context', authMiddleware, requirePermission('create-c
 
   const practitionerRows = db
     .prepare(
-      `SELECT DISTINCT u.id, u.username, u.role, u.last_name, u.first_name,
+      `SELECT DISTINCT u.id, u.username, u.role, u.last_name, u.first_name, u.invoice_mentions,
               p.rights_json AS rights_json, u.profile_id
        FROM users u
        LEFT JOIN user_offices uo ON uo.user_id = u.id
@@ -9936,7 +9876,8 @@ app.get('/api/consultation-context', authMiddleware, requirePermission('create-c
         id: Number(row.id),
         username: String(row.username ?? '').trim(),
         displayName,
-        role: String(row.role ?? '').trim()
+        role: String(row.role ?? '').trim(),
+        invoiceMentions: String(row.invoice_mentions ?? '')
       };
     });
 
@@ -17068,14 +17009,22 @@ function invoiceRetrocession(invoiceId) {
 }
 
 // Praticien imprimé sur la facture (identité, codes, signature) : celui de la consultation, pas la
-// personne connectée. null si aucun compte ne correspond.
+// personne connectée. Sans compte (praticien parti, reprise de WebOsteo) : le seul nom écrit dans la
+// consultation. null si on ne sait pas qui c'est.
 function invoiceIssuer(/** @type {number} */ invoiceId) {
   const ownerUserId = invoiceOwnerFinder()(invoiceId);
-  return db.prepare(
-    `SELECT last_name AS lastName, first_name AS firstName, name_suffix_text AS nameSuffixText, siret,
+  const issuer = db.prepare(
+    `SELECT CASE WHEN TRIM(COALESCE(last_name, '') || COALESCE(first_name, '')) = '' THEN username ELSE last_name END AS lastName,
+            first_name AS firstName, name_suffix_text AS nameSuffixText, siret,
             rpps_code AS rppsCode, ape_naf_code AS apeNafCode, adeli_code AS adeliCode, signature_text AS signatureText
      FROM users WHERE id = ?`
-  ).get(ownerUserId) ?? null;
+  ).get(ownerUserId);
+  if (issuer) return issuer;
+  const row = db.prepare('SELECT c.practitioner FROM invoices i JOIN consultations c ON c.id = i.consultation_id WHERE i.id = ?').get(invoiceId);
+  const lastName = String(row?.practitioner ?? '').trim();
+  return lastName
+    ? { lastName, firstName: '', nameSuffixText: '', siret: '', rppsCode: '', apeNafCode: '', adeliCode: '', signatureText: '' }
+    : null;
 }
 
 function invoiceHasDepositedPayment(/** @type {number} */ invoiceId) {

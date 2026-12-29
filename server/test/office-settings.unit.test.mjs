@@ -11,7 +11,6 @@ import {
   normalizeOfficeDevise,
   normalizeOfficeInvoiceNumberFormat,
   normalizeOfficeInvoiceNumberingConfiguration,
-  normalizeInvoiceTemplateLayoutJson,
   inferPaymentMethodSystemKey,
   normalizeOfficeIds,
   normalizeOfficeServiceTypesPayload
@@ -77,21 +76,6 @@ describe('Méthodes de paiement et cabinets', () => {
     assert.deepEqual(normalizeOfficeIds([1, 2, 2, 0, '3', -1]).sort((a, b) => a - b), [1, 2, 3]);
     assert.deepEqual(normalizeOfficeIds([], 7), [7], 'repli si liste vide');
     assert.deepEqual(normalizeOfficeIds([], null), []);
-  });
-});
-
-describe('Modèle de facture', () => {
-  test('normalizeInvoiceTemplateLayoutJson produit un JSON avec les blocs et bornes', () => {
-    const json = normalizeInvoiceTemplateLayoutJson(JSON.stringify({
-      logo: { x: -50, y: 5, w: 200 } // valeurs hors bornes -> ramenées
-    }));
-    const parsed = JSON.parse(json);
-    assert.ok(parsed.logo, 'le bloc logo est présent');
-    assert.ok(parsed.logo.x >= 0, 'x borné à un minimum');
-    assert.ok(parsed.logo.w <= 96, 'w borné à un maximum');
-    // Un modèle vide reste un JSON valide et complet
-    const empty = JSON.parse(normalizeInvoiceTemplateLayoutJson(null));
-    assert.ok(empty.practitioner, 'les blocs par défaut sont présents');
   });
 });
 

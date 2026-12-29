@@ -1,8 +1,7 @@
 // Paramètres cabinet : fonctions pures de normalisation.
 //
 // Horaires d'ouverture, durée de séance, devise, format et configuration des
-// numéros de facture, modèle de facture (mise en page, styles, réglages
-// globaux), titres et contenus de courrier, prestations, méthodes de paiement
+// numéros de facture, titres et contenus de courrier, prestations, méthodes de paiement
 // (dont clé système), et normalisation des identifiants de cabinet.
 //
 // Extraction pure depuis server/index.mjs, comportement inchangé. Les lectures
@@ -102,104 +101,6 @@ export function normalizeOfficeInvoiceNumberFormat(/** @type {any} */ rawValue) 
 export function normalizeOfficeInvoiceNumberingConfiguration(/** @type {any} */ rawValue) {
   const value = String(rawValue ?? '').trim();
   return value === 'Numérotation par praticien' ? value : 'Numérotation globale au cabinet';
-}
-
-export function clampInvoiceTemplateLayoutValue(/** @type {any} */ value, /** @type {any} */ min, /** @type {any} */ max, /** @type {any} */ fallback) {
-  const parsed = Number(value);
-  if (!Number.isFinite(parsed)) {
-    return fallback;
-  }
-  return Math.min(max, Math.max(min, Math.round(parsed)));
-}
-
-export function defaultInvoiceTemplateBlock(/** @type {any} */ x, /** @type {any} */ y, /** @type {any} */ w) {
-  return { x, y, w, visible: true, fontSize: 10, color: '#000000', borderStyle: 'none' };
-}
-
-export function defaultInvoiceTemplateLayout() {
-  return {
-    logo: defaultInvoiceTemplateBlock(4, 4, 24),
-    practitioner: defaultInvoiceTemplateBlock(30, 4, 32),
-    patient: defaultInvoiceTemplateBlock(64, 4, 32),
-    invoiceMeta: defaultInvoiceTemplateBlock(64, 20, 32),
-    lineItems: defaultInvoiceTemplateBlock(4, 32, 92),
-    totals: defaultInvoiceTemplateBlock(56, 74, 40),
-    payment: defaultInvoiceTemplateBlock(4, 74, 50),
-    mentions: defaultInvoiceTemplateBlock(4, 86, 92),
-    signature: defaultInvoiceTemplateBlock(60, 92, 36),
-    _global: { primaryColor: '#4d92d1', fontFamily: 'helvetica', showPageNumber: false, footerText: '' }
-  };
-}
-
-export function normalizeInvoiceTemplateBlockStyle(/** @type {any} */ candidate, /** @type {any} */ fallback) {
-  const visible = candidate?.visible !== false;
-  const fontSize = clampInvoiceTemplateLayoutValue(candidate?.fontSize, 9, 14, fallback?.fontSize ?? 10);
-  const rawColor = String(candidate?.color ?? fallback?.color ?? '#000000');
-  const color = /^#[0-9a-fA-F]{6}$/.test(rawColor) ? rawColor : '#000000';
-  const borderStyle = ['none', 'line', 'box'].includes(candidate?.borderStyle) ? candidate.borderStyle : 'none';
-  const customLabel = typeof candidate?.customLabel === 'string' ? candidate.customLabel.slice(0, 80) : undefined;
-  const content = typeof candidate?.content === 'string' ? candidate.content.slice(0, 5000) : undefined;
-  return {
-    visible, fontSize, color, borderStyle,
-    ...(customLabel != null ? { customLabel } : {}),
-    ...(content != null ? { content } : {})
-  };
-}
-
-export function normalizeInvoiceTemplateGlobalSettings(/** @type {any} */ candidate) {
-  const validFonts = ['helvetica', 'courier', 'times'];
-  const rawColor = String(candidate?.primaryColor ?? '#4d92d1');
-  const primaryColor = /^#[0-9a-fA-F]{6}$/.test(rawColor) ? rawColor : '#4d92d1';
-  const fontFamily = validFonts.includes(candidate?.fontFamily) ? candidate.fontFamily : 'helvetica';
-  const showPageNumber = Boolean(candidate?.showPageNumber);
-  const footerText = String(candidate?.footerText ?? '').slice(0, 200);
-  return { primaryColor, fontFamily, showPageNumber, footerText };
-}
-
-export function normalizeInvoiceTemplateLayoutJson(/** @type {any} */ rawValue) {
-  const normalized = /** @type {Record<string, any>} */ (defaultInvoiceTemplateLayout());
-  let source = /** @type {Record<string, any>} */ ({});
-
-  if (typeof rawValue === 'string' && rawValue.trim()) {
-    try {
-      const parsed = JSON.parse(rawValue);
-      if (parsed && typeof parsed === 'object') {
-        source = parsed;
-      }
-    } catch {
-      source = {};
-    }
-  } else if (rawValue && typeof rawValue === 'object') {
-    source = rawValue;
-  }
-
-  const blockKeys = ['logo', 'practitioner', 'patient', 'invoiceMeta', 'lineItems', 'totals', 'payment', 'mentions', 'signature'];
-  for (const key of blockKeys) {
-    const candidate = source?.[key];
-    if (!candidate || typeof candidate !== 'object') {
-      continue;
-    }
-    const fallback = normalized[key];
-    const style = normalizeInvoiceTemplateBlockStyle(candidate, fallback);
-    const next = {
-      x: clampInvoiceTemplateLayoutValue(candidate.x, 0, 96, fallback.x),
-      y: clampInvoiceTemplateLayoutValue(candidate.y, 0, 96, fallback.y),
-      w: clampInvoiceTemplateLayoutValue(candidate.w, 20, 96, fallback.w),
-      ...style
-    };
-
-    if (next.x + next.w > 100) {
-      next.x = Math.max(0, 100 - next.w);
-    }
-
-    normalized[key] = next;
-  }
-
-  if (source?._global && typeof source._global === 'object') {
-    normalized._global = normalizeInvoiceTemplateGlobalSettings(source._global);
-  }
-
-  return JSON.stringify(normalized);
 }
 
 export function normalizeOfficeLetterTitle(/** @type {any} */ rawValue) {
