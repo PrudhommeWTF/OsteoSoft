@@ -343,7 +343,7 @@ describe('Import WebOsteo', () => {
     const service = dbs.prepare("SELECT default_service s FROM users WHERE username = 'Dr Test'").get().s;
     dbs.close();
     assert.deepEqual({ ...office }, { d: 45, s: 1, v: 0, f: 'AAAAMM-XXXX : RAZ mensuelle (déconseillé)' });
-    assert.deepEqual({ ...prefs }, { s: 20, o: 'Chronologique', w: 1, r: 'edit' });
+    assert.deepEqual({ ...prefs }, { s: 20, o: 'Antichronologique', w: 1, r: 'edit' });
     assert.equal(service, 'Consultation WebOsteo');
     assert.deepEqual({ ...user }, {
       letter_footer: 'Pied de page test', name_suffix_text: 'Ostéopathe D.O.', default_agenda_view: '3 jours', country: 'France', bank: 1, iban: 1

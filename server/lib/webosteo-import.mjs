@@ -1904,7 +1904,8 @@ export function createWebOsteoImport(db, {
             id,
             bounded('agenda_duree_creneau', 5, 50, 15),
             bounded('agenda_hauteur_creneau', 14, 35, 14),
-            weoConfig.has('consult_tri_decroissant') && !flag('consult_tri_decroissant') ? 'Chronologique' : 'Antichronologique',
+            // Le tri de WebOsteo (consult_tri_decroissant) n'est volontairement pas repris : récentes d'abord.
+            'Antichronologique',
             bounded('group_consult', 0, 200, 10),
             shown('agenda_weekend', 0),
             shown('agenda_display_sexe', 1),

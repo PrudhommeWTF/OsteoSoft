@@ -801,7 +801,7 @@
   background: var(--surface);
   // Historique long, non paginé : le navigateur ne calcule le rendu que des cartes visibles.
   content-visibility: auto;
-  contain-intrinsic-size: auto 66px;
+  contain-intrinsic-size: auto 80px;
 
   &--expanded {
     border-color: var(--accent);
@@ -831,7 +831,7 @@
 /* Date block */
 .pd-consult-date-block {
   flex: none;
-  width: 44px;
+  width: 52px;
   text-align: center;
   border-right: 1px solid var(--border);
   padding-right: 12px;
@@ -851,6 +851,14 @@
   color: var(--text-soft);
   margin-top: 2px;
   text-transform: lowercase;
+}
+
+.pd-consult-year {
+  display: block;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text);
+  line-height: 1.2;
 }
 
 /* Title + meta */
