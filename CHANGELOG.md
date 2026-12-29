@@ -2,6 +2,29 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [0.4.1-rc.58](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.57...v0.4.1-rc.58) (2026-12-29)
+
+
+### Nouvelles fonctionnalités
+
+* nouvelle page Paramètres : six onglets, chaque réglage affiche sa valeur sur une ligne et se modifie sur place ; les motifs de consultation gardent leurs colonnes ([#16](https://github.com/PrudhommeWTF/OsteoSoft/issues/16)) ([63f2774](https://github.com/PrudhommeWTF/OsteoSoft/commit/63f2774112d885a42e3c00e596ca45e1b6557656))
+* la première configuration demande un code d'installation à usage unique, affiché à la fin du script Proxmox ou dans le journal Docker ; rien ne change pour une installation qui a déjà un cabinet ([#23](https://github.com/PrudhommeWTF/OsteoSoft/issues/23)) ([6591aa2](https://github.com/PrudhommeWTF/OsteoSoft/commit/6591aa2a2d0202fd7346817e8af1a1b4f612656a))
+* les administrateurs voient sur l'accueil et dans la cloche un rappel quand la dernière sauvegarde chiffrée est trop ancienne, selon la fréquence réglée dans Paramètres ([#27](https://github.com/PrudhommeWTF/OsteoSoft/issues/27)) ([c07a289](https://github.com/PrudhommeWTF/OsteoSoft/commit/c07a28973cc1b9b8b2c6e25f6e28d99dd784c59f))
+* dans Paramètres, la sauvegarde et la restauration chiffrées passent en premier ; la sauvegarde sans phrase de passe est en retrait et annonce qu'elle se restaure uniquement sur le serveur actuel ([#28](https://github.com/PrudhommeWTF/OsteoSoft/issues/28)) ([23d3bcd](https://github.com/PrudhommeWTF/OsteoSoft/commit/23d3bcd9dd5b922042f9f11009952c9782c4e994))
+
+
+### Corrections de bugs
+
+* enregistrer à nouveau une séance après une erreur ne la crée plus en double ([#17](https://github.com/PrudhommeWTF/OsteoSoft/issues/17)) ([2142c6c](https://github.com/PrudhommeWTF/OsteoSoft/commit/2142c6c919f1089f587d3a4d545b334d6c5d3934))
+* l'accueil et l'agenda ne chargent que la période affichée et restent rapides quand l'historique grandit ([#19](https://github.com/PrudhommeWTF/OsteoSoft/issues/19)) ([a20665f](https://github.com/PrudhommeWTF/OsteoSoft/commit/a20665f5caf94ad655c8227ac4ade171b107ba82))
+* les titres des séances sont lisibles dans le détail et l'export de l'agenda ([#18](https://github.com/PrudhommeWTF/OsteoSoft/issues/18)) ([8d0f3d3](https://github.com/PrudhommeWTF/OsteoSoft/commit/8d0f3d387917e3a24914572da16e3ab01ab12d58))
+* le nombre d'années des statistiques s'enregistre ; modifier le compte d'un collègue ne remet plus ses préférences de statistiques à zéro ([#22](https://github.com/PrudhommeWTF/OsteoSoft/issues/22)) ([0fec08b](https://github.com/PrudhommeWTF/OsteoSoft/commit/0fec08b0200cf3dc6ef34994bd1162151ea280bb))
+* une date de facture, de dépense ou de remise invalide est refusée ([#21](https://github.com/PrudhommeWTF/OsteoSoft/issues/21)) ([62cae42](https://github.com/PrudhommeWTF/OsteoSoft/commit/62cae4234cd464a51ac21f530ad59b65377f9d23))
+* le contrôle d'intégrité du journal d'audit couvre aussi le détail des nouvelles actions ; revenir ensuite à une version plus ancienne ferait signaler ces lignes comme rompues ([#24](https://github.com/PrudhommeWTF/OsteoSoft/issues/24)) ([8b2bd2f](https://github.com/PrudhommeWTF/OsteoSoft/commit/8b2bd2f689804f0f963d012da09409502bd59455))
+* mise à jour de sécurité du composant semver ([#20](https://github.com/PrudhommeWTF/OsteoSoft/issues/20)) ([6ad2b47](https://github.com/PrudhommeWTF/OsteoSoft/commit/6ad2b4758f1943d23e69a8459dc3c2b4216f9b6d))
+* quatre fonctions du serveur sans écran sont retirées ([#25](https://github.com/PrudhommeWTF/OsteoSoft/issues/25)) ([1d3d713](https://github.com/PrudhommeWTF/OsteoSoft/commit/1d3d713b0550ace99c472b7341217e57bf064958))
+* le code d'écran inutilisé est retiré ([#26](https://github.com/PrudhommeWTF/OsteoSoft/issues/26)) ([ac3f88b](https://github.com/PrudhommeWTF/OsteoSoft/commit/ac3f88b64ae8f34ddd38b1f37073315244501fd8))
+
 ### [0.4.1-rc.57](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.56...v0.4.1-rc.57) (2026-12-29)
 
 
