@@ -30,7 +30,8 @@ test('comptabilité et livre des recettes : chacune les siennes', async () => {
     const sophie = await person('sophie');
 
     const at = new Date(Date.now() - 60_000).toISOString();
-    const day = at.slice(0, 10);
+    // Jour à l'heure de Paris, comme le serveur : entre minuit et 1 h ou 2 h, le jour UTC est encore la veille.
+    const day = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Paris' }).format(new Date(at));
     const invoice = async ({ client, username }, lastName, amountCents) => {
       const patientId = (await client.post('/api/patients', { sex: 'Femme', lastName, firstName: 'Test', consentSigned: true, officeId })).body.patient.id;
       assert.equal((await client.post(`/api/patients/${patientId}/consultations`, { startedAt: at, practitioner: username, title: 'Séance', reasonItems: [], officeId })).status, 201);

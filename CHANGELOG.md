@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [0.4.1-rc.61](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.60...v0.4.1-rc.61) (2026-12-30)
+
+
+### Nouvelles fonctionnalités
+
+* la fiche patient a un onglet « Antécédents », en frise du plus récent au plus ancien ; « Informations médicales » ne rappelle plus que les antécédents marqués importants, et l'import WebOsteo reprend cette marque même si elle est écrite autrement que « 1 » ([#46](https://github.com/PrudhommeWTF/OsteoSoft/issues/46)) ([9d4acda](https://github.com/PrudhommeWTF/OsteoSoft/commit/9d4acda29fe12d859225db248dc764ec949db726))
+* le nom du médecin traitant s'ouvre d'un clic sur la fiche patient, avec ses coordonnées et un lien vers le répertoire ([#45](https://github.com/PrudhommeWTF/OsteoSoft/issues/45)) ([58efafe](https://github.com/PrudhommeWTF/OsteoSoft/commit/58efafe7e66433cc9d8285b4e9aad13f7ce78624))
+
+
+### Corrections de bugs
+
+* le destinataire d'un nouveau courrier est rempli avec le nom et l'adresse postale du patient ([#44](https://github.com/PrudhommeWTF/OsteoSoft/issues/44)) ([647b8ee](https://github.com/PrudhommeWTF/OsteoSoft/commit/647b8eedfcadba5114a10486987528facc8bcf2d))
+* un rendez-vous placé entre minuit et 1 h (2 h en été) s'affiche au bon jour dans l'agenda ([#47](https://github.com/PrudhommeWTF/OsteoSoft/issues/47))
+
 ### [0.4.1-rc.60](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.59...v0.4.1-rc.60) (2026-12-29)
 
 

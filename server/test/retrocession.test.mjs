@@ -57,7 +57,8 @@ test('rétrocession : chacune sa comptabilité, pointage, exception par facture'
     const first = await invoice(camille, 'Roux', 6000);
     const second = await invoice(camille, 'Moreau', 5000);
     await invoice(sophie, 'Petit', 6500);
-    const day = issuedAt.slice(0, 10);
+    // Jour à l'heure de Paris, comme le serveur : entre minuit et 1 h ou 2 h, le jour UTC est encore la veille.
+    const day = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Paris' }).format(new Date(issuedAt));
     const operations = async (client, query = '') => {
       const r = await client.get(`/api/billing/operations?from=${day}&to=${day}&officeId=${officeId}${query}`);
       return r.status === 200 ? r.body : r.status;

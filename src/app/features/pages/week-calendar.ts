@@ -221,7 +221,7 @@ export class WeekCalendar {
 
     const dates = new Set(days.map((day) => day.dateStr));
     for (const event of this.events()) {
-      if (!dates.has(event.start.slice(0, 10))) continue;
+      if (!dates.has(this.toDateStr(new Date(event.start)))) continue;
       const date = new Date(event.start);
       const start = date.getHours() * 60 + date.getMinutes();
       open.push({ start, end: Math.min(24 * 60, start + Math.max(5, s.defaultSessionDurationMinutes)) });
@@ -1383,7 +1383,7 @@ export class WeekCalendar {
       const d = new Date(ref);
       d.setDate(ref.getDate() + (i - 1));
       const dStr = this.toDateStr(d);
-      const count = events.filter((e) => e.start.slice(0, 10) === dStr).length;
+      const count = events.filter((e) => this.toDateStr(new Date(e.start)) === dStr).length;
       return {
         date: d,
         dateStr: dStr,
@@ -1436,7 +1436,7 @@ export class WeekCalendar {
 
     const s = this.settings();
     const refStr = this.toDateStr(this.referenceDate());
-    const events = this.events().filter((e) => e.start.slice(0, 10) === refStr);
+    const events = this.events().filter((e) => this.toDateStr(new Date(e.start)) === refStr);
     const selectedCals = this.selectedCalendars();
 
     const sessionMin = s.defaultSessionDurationMinutes || 60;
