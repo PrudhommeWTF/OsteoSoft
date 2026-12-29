@@ -1791,6 +1791,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     const patientId = this.patientId();
     if (!patientId) return;
 
+    this.creationKey = this.createTempKey('seance');
     const defaultProfile = this.profileOptions()[0] ?? '';
     const nowIso = new Date().toISOString();
     this.editForm.reset({
@@ -1886,6 +1887,9 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
 
   // ── Private: Create/Save consultation ─────────────────────────────────────
 
+  /** Même clé à chaque essai d'enregistrement de cette séance : le serveur reconnaît un second envoi. */
+  private creationKey = '';
+
   private async createConsultation(navigateOnSuccess: boolean): Promise<void> {
     const patientId = this.patientId();
     if (!patientId || this.editForm.invalid || this.isSaving()) return;
@@ -1896,7 +1900,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     this.autosaveState.set('idle');
 
     try {
-      const created = await this.api.createPatientConsultation(patientId, this.buildCreatePayload());
+      const created = await this.api.createPatientConsultation(patientId, { ...this.buildCreatePayload(), creationKey: this.creationKey });
       this.consultation.set(created);
       this.lastSavedAt.set(Date.now());
       this.autosaveState.set('saved');
@@ -1919,9 +1923,11 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
       this.location.replaceState(`/patients/${patientId}/consultations/${created.id}`, this.tabQuery());
 
       if (navigateOnSuccess) this.goBack();
-    } catch {
+    } catch (error) {
       this.autosaveState.set('idle');
-      this.saveError.set('La consultation n\'a pas pu être enregistrée. Vérifiez votre connexion, puis réessayez.');
+      this.saveError.set(error instanceof HttpErrorResponse && error.error?.code === 'PRACTITIONER_INVOICED'
+        ? error.error.message
+        : 'La consultation n\'a pas pu être enregistrée. Vérifiez votre connexion, puis réessayez.');
     } finally {
       this.isCreating.set(false);
       this.isSaving.set(false);

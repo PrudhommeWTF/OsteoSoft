@@ -16,7 +16,7 @@ import { legacyFixture } from './helpers/backup-tools.mjs';
 const EXCLUDED_TABLES = new Set(['user_sessions', 'password_tokens', 'user_mfa_lockout', 'schema_migrations', 'calendar_feed_tokens']);
 const EXCLUDED_COLUMNS = new Set([
   'users.password_hash', 'users.must_change_password', 'users.failed_login_attempts', 'users.locked_until',
-  'user_passkeys.id', 'user_recovery_codes.id'
+  'user_passkeys.id', 'user_recovery_codes.id', 'consultations.creation_key'
 ]);
 
 
