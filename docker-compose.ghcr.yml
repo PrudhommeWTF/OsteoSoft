@@ -17,6 +17,9 @@ services:
       API_PORT: 4199
       # Même origine → CORS peu sollicité ; adaptez au domaine public si besoin.
       CLIENT_ORIGIN: http://localhost:4199
+      # Vue du conteneur, une connexion depuis votre navigateur vient toujours « de l'extérieur ».
+      # La première configuration reste protégée par le code affiché dans le journal (docker logs osteosoft).
+      ALLOW_REMOTE_SETUP: ${ALLOW_REMOTE_SETUP:-true}
     ports:
       - "4199:4199"
     volumes:

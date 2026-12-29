@@ -2,7 +2,7 @@ import { test, expect, request as playwrightRequest } from '@playwright/test';
 import * as OTPAuth from 'otpauth';
 
 import { ADMIN_PASSWORD, skipWhenHosted } from './helpers/app';
-import { startInstance } from './helpers/instance';
+import { setupCode, startInstance } from './helpers/instance';
 
 // Parcours 10 : une installation neuve reprend la sauvegarde chiffrée d'une autre installation
 // (autre clé de chiffrement) dès l'écran d'installation, puis on s'y connecte avec le mot de passe
@@ -19,7 +19,7 @@ test('nouvelle instance → restauration d\'une sauvegarde chiffrée → connexi
   try {
     // Installation d'origine : un patient, la double authentification, une sauvegarde chiffrée.
     const api = await playwrightRequest.newContext({ baseURL: source.baseUrl });
-    expect((await api.post('/api/setup/office', { data: { name: 'Cabinet du Parcours', adminPassword: ADMIN_PASSWORD } })).status()).toBe(201);
+    expect((await api.post('/api/setup/office', { headers: { 'x-setup-code': setupCode(source) }, data: { name: 'Cabinet du Parcours', adminPassword: ADMIN_PASSWORD } })).status()).toBe(201);
     expect((await api.post('/api/auth/login', { data: { username: 'admin', password: ADMIN_PASSWORD } })).status()).toBe(200);
     const headers = { 'x-csrf-token': (await api.storageState()).cookies.find((cookie) => cookie.name === 'os_csrf')?.value ?? '' };
     expect((await api.post('/api/patients', { headers, data: { sex: 'Femme', lastName: 'Restauree', firstName: 'Lou', consentSigned: true } })).status()).toBe(201);
@@ -33,6 +33,12 @@ test('nouvelle instance → restauration d\'une sauvegarde chiffrée → connexi
     // Installation neuve : restauration depuis l'écran d'installation.
     await page.goto(`${target.baseUrl}/`);
     await page.waitForURL(/\/installation$/);
+    // Code d'installation : refusé s'il est faux, accepté en minuscules et sans tirets.
+    await page.locator('#setup-code').fill('AAAA-AAAA-AAAA');
+    await page.getByRole('button', { name: 'Continuer' }).click();
+    await expect(page.getByRole('alert')).toContainText('Code d\'installation incorrect');
+    await page.locator('#setup-code').fill(setupCode(target).toLowerCase().replaceAll('-', ''));
+    await page.getByRole('button', { name: 'Continuer' }).click();
     await page.getByRole('button', { name: /Restaurer/ }).first().click();
     await page.locator('#setup-restore-file').setInputFiles({ name: 'cabinet.osteobackup', mimeType: 'application/octet-stream', buffer: archive });
     await page.locator('#setup-restore-passphrase').fill(PASSPHRASE);

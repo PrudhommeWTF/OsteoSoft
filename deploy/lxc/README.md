@@ -87,8 +87,9 @@ forcez avec `ALLOW_HOST=1` si vous êtes sûr d'être dans un conteneur.
 ## Après l'installation
 
 1. **Premier démarrage** : ouvrir `http://<ip-du-lxc>:4199/` et suivre
-   l'assistant. Si l'accès n'est pas local, mettre temporairement
-   `ALLOW_REMOTE_SETUP=true` dans `.env` (puis le repasser à `false`).
+   l'assistant. Il demande le **code d'installation**, affiché à la fin du
+   script. Pour le revoir, sur l'hôte Proxmox :
+   `pct exec <CTID> -- cat /opt/osteosoft/server/data/.setup-code`.
 2. **TLS (obligatoire hors LAN de confiance)** : placer un reverse proxy devant
    le port `4199`. Exemple nginx fourni dans `nginx.conf` :
    ```bash
@@ -224,11 +225,13 @@ natif `better-sqlite3`), git.
 L'assistant d'installation (création du premier cabinet, instance de démo) est
 ouvert depuis un navigateur sur le LAN, donc « à distance » du conteneur. Par
 sécurité, l'application refuse par défaut la configuration initiale hors
-loopback ; le kit active donc `ALLOW_REMOTE_SETUP=true` dans le `.env`. La
-fenêtre d'exposition se limite au tout premier démarrage : dès que le premier
-cabinet est créé, la configuration initiale est close quoi qu'il arrive. Faites
-donc la configuration initiale **sans tarder, sur un réseau de confiance**. Pour
-durcir davantage, mettez `ALLOW_REMOTE_SETUP=false` et faites la configuration
+loopback ; le kit active donc `ALLOW_REMOTE_SETUP=true` dans le `.env`.
+
+Créer le cabinet, restaurer une sauvegarde ou installer la démonstration exige
+le **code d'installation** : créé par le serveur au premier démarrage, il est
+affiché à la fin du script et dans le journal (`journalctl -u osteosoft-api`).
+Il reste le même après un redémarrage et disparaît dès que le cabinet existe.
+Pour durcir davantage, mettez `ALLOW_REMOTE_SETUP=false` et faites la configuration
 via un tunnel SSH (`ssh -L 4199:localhost:4199 …`) puis remettez la valeur.
 
 ## Dépannage

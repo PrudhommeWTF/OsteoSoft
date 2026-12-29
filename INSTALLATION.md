@@ -275,6 +275,8 @@ Le script demande la phrase de passe (elle ne s'affiche pas), montre un résumé
 - Frontend: http://localhost:4200
 - API: http://localhost:4199
 
+Au premier accès, l'assistant demande le **code d'installation**, affiché dans le terminal au démarrage du serveur.
+
 ## Option B - Installation Docker Compose
 
 Image **unique** : un seul conteneur, l'API Node servant à la fois le frontend
@@ -326,6 +328,14 @@ docker compose up -d --build
 
 - Application (frontend + API): http://localhost:4199/
 - Santé API: http://localhost:4199/api/config
+
+Au premier accès, l'assistant demande le **code d'installation**. Il est dans le journal du conteneur :
+
+```bash
+docker logs osteosoft 2>&1 | grep "Code d'installation"
+```
+
+Le code reste le même après un redémarrage et ne sert plus une fois le cabinet créé ou la sauvegarde restaurée.
 
 ### 3) Mise à jour
 
@@ -379,7 +389,8 @@ cd OsteoSoft/deploy/lxc
 Le script crée le conteneur, y transfère le code (fonctionne aussi pour un
 dépôt privé) puis lance l'installation (Node 22, build, secrets générés,
 service systemd). L'application est ensuite accessible sur
-`http://<ip-du-lxc>:4199/`. TLS, options réseau, exploitation et sauvegarde :
+`http://<ip-du-lxc>:4199/` : l'assistant demande le **code d'installation**
+affiché à la fin du script. TLS, options réseau, exploitation et sauvegarde :
 voir [`deploy/lxc/README.md`](deploy/lxc/README.md).
 
 ## Données persistantes

@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { ADMIN_PASSWORD } from './helpers/app';
+import { setupCode } from './helpers/instance';
 
 // Parcours 7 : ce que l'interface montre selon OSTEOSOFT_DEPLOYMENT.
 //
@@ -84,11 +85,15 @@ test('selfhosted : assistant, saisie de la clé et rubrique Mises à jour sont p
   try {
     await page.goto(`${instance.baseUrl}/`);
     await page.waitForURL(/\/installation$/);
+    const code = setupCode(instance);
+    await page.locator('#setup-code').fill(code);
+    await page.getByRole('button', { name: 'Continuer' }).click();
     await page.getByRole('button', { name: 'Nouveau cabinet' }).click();
     await expect(page.locator('#setup-encryption-key')).toBeVisible();
 
     // Cabinet créé par l'API (la même que l'assistant), puis compte admin habituel.
     const setup = await page.request.post(`${instance.baseUrl}/api/setup/office`, {
+      headers: { 'x-setup-code': code },
       data: { name: 'Cabinet selfhosted', adminPassword: ADMIN_PASSWORD, encryptionKey: randomBytes(32).toString('base64') }
     });
     expect(setup.status()).toBe(201);
@@ -171,7 +176,7 @@ test('agenda sur le téléphone : lien créé avec le mot de passe, affiché une
     OSTEOSOFT_DEPLOYMENT: 'selfhosted', OSTEOSOFT_DATA_KEY: randomBytes(32).toString('base64'), OSTEOSOFT_PUBLIC_URL: 'https://agenda-test.example.fr'
   });
   try {
-    const setup = await page.request.post(`${instance.baseUrl}/api/setup/office`, { data: { name: 'Cabinet agenda', adminPassword: ADMIN_PASSWORD } });
+    const setup = await page.request.post(`${instance.baseUrl}/api/setup/office`, { headers: { 'x-setup-code': setupCode(instance) }, data: { name: 'Cabinet agenda', adminPassword: ADMIN_PASSWORD } });
     expect(setup.status()).toBe(201);
     await loginAs(page, instance.baseUrl, 'admin', ADMIN_PASSWORD);
     await page.waitForURL(/\/accueil$/);

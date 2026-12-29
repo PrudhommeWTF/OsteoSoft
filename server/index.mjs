@@ -99,6 +99,7 @@ import { createMicrosoft365Integration, Microsoft365Error } from './lib/microsof
 import { renderPatientEmailHtml } from './lib/patient-email-template.mjs';
 import { createSmtpMail, SmtpMailError } from './lib/smtp-mail.mjs';
 import { createSessionStore } from './lib/sessions.mjs';
+import { createSetupCode } from './lib/setup-code.mjs';
 import { createPasswordTokens, RESET_TOKEN_TTL_MS, INVITE_TOKEN_TTL_MS } from './lib/password-tokens.mjs';
 import { createSystemMailer } from './lib/system-mail.mjs';
 import { createMfaStore, MFA_POLICIES, MFA_LOCK_MINUTES } from './lib/mfa.mjs';
@@ -229,6 +230,7 @@ console.log(`Mode de déploiement : ${deployment}${forcedSettings.length ? ` (r�
 if (!fs.existsSync(dataDir)) {
   fs.mkdirSync(dataDir, { recursive: true });
 }
+const setupCode = createSetupCode(dataDir);
 
 const db = new Database(dbPath);
 db.pragma('journal_mode = WAL');
@@ -4914,12 +4916,8 @@ function setupBootstrapGuard(req, res, next) {
     return res.status(403).json({ message: 'La configuration initiale n\'est disponible qu\'au premier demarrage' });
   }
 
-  if (allowRemoteSetup) {
-    return next();
-  }
-
   const remoteAddress = req.socket?.remoteAddress ?? req.ip;
-  if (!isLoopbackAddress(remoteAddress)) {
+  if (!allowRemoteSetup && !isLoopbackAddress(remoteAddress)) {
     writeSetupSecurityLog(req, 'setup_guard_blocked', {
       reason: 'remote_access_forbidden',
       allowRemoteSetup
@@ -4929,7 +4927,31 @@ function setupBootstrapGuard(req, res, next) {
     });
   }
 
-  return next();
+  return requireSetupCode(req, res, next);
+}
+
+/**
+ * Code d'installation, exigé pour toute première configuration, même depuis la machine : derrière un
+ * proxy, une requête du réseau semble venir d'elle. Offre hébergée : pas de code, l'assistant y est
+ * toujours refusé par les routes elles-mêmes.
+ */
+function requireSetupCode(/** @type {any} */ req, /** @type {any} */ res, /** @type {any} */ next) {
+  if (deployment === 'hosted') return next();
+  announceSetupCode();
+  if (setupCode.matches(req.get('x-setup-code'))) return next();
+  writeSetupSecurityLog(req, 'setup_guard_blocked', { reason: 'invalid_setup_code' });
+  return res.status(403).json({ message: SETUP_CODE_MESSAGE });
+}
+
+const SETUP_CODE_MESSAGE = 'Code d\'installation incorrect. Il est affiché à la fin de l\'installation Proxmox, '
+  + 'et dans le journal du serveur (avec Docker : docker logs osteosoft).';
+
+/** Code écrit dans le journal à sa création, et à chaque démarrage tant que le cabinet n'existe pas. */
+function announceSetupCode({ always = false } = {}) {
+  const { code, created } = setupCode.ensure();
+  if (created || always) {
+    console.log(`Code d'installation : ${code} (à saisir dans le navigateur pour créer le cabinet ou restaurer une sauvegarde)`);
+  }
 }
 
 const loginSchema = z.object({
@@ -8899,6 +8921,9 @@ export function listenForScript() {
   });
 }
 
+// Vérifie le code dès l'ouverture de l'assistant : une faute de frappe se voit avant de remplir les étapes.
+app.post('/api/setup/code', setupLimiter, setupBootstrapGuard, (_req, res) => res.status(204).end());
+
 app.post('/api/setup/office', setupLimiter, setupBootstrapGuard, parseLargeBody, async (req, res) => {
   // Offre hébergée : cabinet créé par server/scripts/provision-office.mjs, jamais par une requête,
   // même depuis la machine elle-même (elle ouvrirait un compte « admin »).
@@ -8947,6 +8972,7 @@ app.post('/api/setup/office', setupLimiter, setupBootstrapGuard, parseLargeBody,
 
   try {
     const createdOfficeId = await createInitialOffice(req.body, { username: 'admin', password: adminPassword });
+    setupCode.clear();
     return res.status(201).json({ officeId: createdOfficeId });
   } catch (err) {
     console.error('Error creating setup office:', err);
@@ -8994,6 +9020,7 @@ app.post('/api/setup/restore', setupLimiter, setupBootstrapGuard, parseLargeBody
         if (!isInstanceEmpty()) throw new BackupRestoreError(403, INSTANCE_NOT_EMPTY_MESSAGE);
       }
     });
+    setupCode.clear();
     sessions.revokeAll();
     writeAuditLog(null, 'RESTORE', 'setup', null, { encrypted, rekeyed });
     return res.status(200).json({ tempPasswords });
@@ -9057,6 +9084,7 @@ app.post('/api/setup/demo', setupLimiter, setupBootstrapGuard, async (_req, res)
 
   try {
     const result = await installDemoInstanceData();
+    setupCode.clear();
     return res.status(201).json(result);
   } catch (err) {
     console.error('Error creating setup demo instance:', err);
@@ -10763,6 +10791,18 @@ app.post('/api/auth/login', loginLimiter, async (req, res) => {
       userId: Number(user.id)
     });
     return res.status(403).json({ message: 'Compte desactive' });
+  }
+
+  // Compte d'amorçage avant la création du cabinet : son mot de passe d'origine est public. L'accepter
+  // permettrait de prendre l'instance en main sans le code d'installation.
+  if (validPassword && parsed.data.password === 'admin' && getSetupStatusSnapshot().requiresSetup) {
+    writeAuthSecurityLog(req, 'login_attempt_failed', {
+      reason: 'setup_required',
+      statusCode: 403,
+      attemptedUsername,
+      userId: Number(user.id)
+    });
+    return res.status(403).json({ message: 'Terminez d\'abord l\'installation : ouvrez l\'application dans le navigateur, avec le code d\'installation.' });
   }
 
   if (!validPassword) {
@@ -17776,6 +17816,10 @@ if (process.env.OSTEOSOFT_SCRIPT_MODE !== '1') {
           + 'Arrêtez-le, ou choisissez un autre port (API_PORT).'
         : `Démarrage impossible : écoute du port ${port} refusée (${error.code ?? error.message}).`);
       process.exit(1);
+    }
+    if (deployment !== 'hosted') {
+      if (getSetupStatusSnapshot().requiresSetup) announceSetupCode({ always: true });
+      else setupCode.clear();
     }
     // eslint-disable-next-line no-console
     console.log(`Secure SQLite API ready on http://localhost:${port} (fuseau des dates : ${OFFICE_TIME_ZONE})`);
