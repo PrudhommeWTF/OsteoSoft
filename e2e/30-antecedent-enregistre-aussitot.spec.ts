@@ -1,5 +1,6 @@
-import { test, expect, type Page } from '@playwright/test';
-import { createPatient, ensureLoggedIn } from './helpers/app';
+import { test, expect, type Browser, type Page } from '@playwright/test';
+import { createPatient, login } from './helpers/app';
+import { createOffice, startInstance } from './helpers/instance';
 
 // Sur la fiche patient, ajouter, modifier ou supprimer un antécédent l'enregistre tout de suite :
 // quitter la page juste après ne perd rien. Patient fictif.
@@ -14,8 +15,22 @@ async function leaveAndReturn(page: Page, url: string): Promise<void> {
   await expect(page.getByText('Informations médicales')).toBeVisible();
 }
 
-test('un antécédent ajouté, modifié ou supprimé reste ainsi quand on quitte la fiche', async ({ page }) => {
-  await ensureLoggedIn(page);
+/** Sur sa propre instance : l'instance partagée est à la limite de connexions (15 par 10 minutes). */
+async function onOwnInstance(browser: Browser, scenario: (page: Page) => Promise<void>): Promise<void> {
+  const instance = await startInstance();
+  try {
+    await createOffice(instance, 'Cabinet des Antécédents');
+    const context = await browser.newContext({ baseURL: instance.baseUrl, locale: 'fr-FR' });
+    const page = await context.newPage();
+    await login(page);
+    await scenario(page);
+    await context.close();
+  } finally {
+    instance.stop();
+  }
+}
+
+test('un antécédent ajouté, modifié ou supprimé reste ainsi quand on quitte la fiche', ({ browser }) => onOwnInstance(browser, async (page) => {
   await createPatient(page, { lastName: `Aussitot${Date.now().toString().slice(-6)}`, firstName: 'Nour' });
   const url = page.url().replace(/\?.*$/, '');
   const modal = page.locator('.antecedent-modal');
@@ -60,4 +75,4 @@ test('un antécédent ajouté, modifié ou supprimé reste ainsi quand on quitte
   await expect(items(page)).toHaveCount(0);
   await leaveAndReturn(page, url);
   await expect(page.getByText('Aucun antécédent enregistré')).toBeVisible();
-});
+}));
