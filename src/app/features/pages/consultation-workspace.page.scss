@@ -1,11 +1,14 @@
 :host {
   display: flex;
   flex-direction: column;
-  height: calc(100vh - var(--demo-banner-height));
+  // La page prend la hauteur de son contenu : seul .page-content (shell) défile.
+  // Au minimum la hauteur visible, pour que le pied reste en bas quand le contenu est court.
+  // 96px : en-tête de l'application (70) et marge du haut (26). Voir aussi « .page-content:has » dans styles.scss.
+  min-height: calc(100dvh - var(--demo-banner-height) - 96px);
+  margin-top: 26px;
   background: var(--bg);
   color: var(--text);
   font-family: 'Manrope', sans-serif;
-  overflow: hidden;
 }
 
 /* ── Loading / Error ───────────────────────────────────────────────────────── */
@@ -26,6 +29,9 @@
 /* ── Topbar ────────────────────────────────────────────────────────────────── */
 .cw-topbar {
   flex: none;
+  position: sticky;
+  top: 0;
+  z-index: 5; // sous l'en-tête de l'application (10), dont les menus passent devant
   height: 62px;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
@@ -123,6 +129,9 @@
 /* ── Tabbar ────────────────────────────────────────────────────────────────── */
 .cw-tabbar {
   flex: none;
+  position: sticky;
+  top: 62px; // hauteur de .cw-topbar
+  z-index: 5;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
   padding: 0 22px;
@@ -168,20 +177,19 @@
 
 /* ── Body ──────────────────────────────────────────────────────────────────── */
 .cw-body {
-  flex: 1;
-  overflow-y: auto;
-  overflow-x: hidden;
+  // Pas d'ascenseur ici : « clip » rogne en largeur sans créer de zone de défilement.
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  overflow-x: clip;
   background-color: var(--surface);
-  // Le défilement reste dans la zone de saisie ; le champ actif garde de l'air sous les bandeaux.
-  overscroll-behavior: contain;
-  scroll-padding-block: 16px;
 }
 
 /* ── 2-column consultation grid ────────────────────────────────────────────── */
 .cw-consultation-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 392px;
-  min-height: 100%;
+  flex: 1 0 auto;
 }
 
 .cw-col-left {
@@ -1576,6 +1584,9 @@
 /* ── Footer ────────────────────────────────────────────────────────────────── */
 .cw-footer {
   flex: none;
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
   background: var(--surface);
   border-top: 1px solid var(--border);
   padding: 13px 22px;
@@ -1630,6 +1641,13 @@
 }
 
 /* ── Responsive ────────────────────────────────────────────────────────────── */
+@media (max-width: 900px) {
+  :host {
+    min-height: calc(100dvh - var(--demo-banner-height) - 76px);
+    margin-top: 16px;
+  }
+}
+
 @media (max-width: 1000px) {
   .cw-consultation-grid {
     grid-template-columns: 1fr;
@@ -1682,7 +1700,10 @@
 
 /* Téléphone : la barre du haut passe sur deux lignes plutôt que de sortir de l'écran */
 @media (max-width: 640px) {
+  // Trop haute pour rester fixe sur un téléphone : elle défile, les onglets restent.
+  .cw-tabbar { top: 0; }
   .cw-topbar {
+    position: static;
     height: auto;
     min-height: 56px;
     flex-wrap: wrap;
