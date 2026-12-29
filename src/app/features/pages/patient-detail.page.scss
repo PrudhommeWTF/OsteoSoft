@@ -439,43 +439,87 @@
   font-style: italic;
 }
 
-/* ── Antecedents ── */
-.pd-antecedents {
-  margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px solid var(--border);
-}
-
-.pd-antecedents-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 8px;
-}
-
-.pd-antecedents-title {
-  font-size: 11.5px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  color: var(--text-soft);
-}
-
-.pd-antecedent-list {
+/* ── Antécédents : frise verticale, une étape par année ── */
+.pd-antecedent-remarks {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  margin-bottom: 16px;
+}
+
+.pd-important-list {
+  list-style: none;
+  margin: 2px 0 0;
+  padding: 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+
+  > li + li { margin-top: 6px; }
+  .pd-info-remark { display: block; }
+}
+
+.pd-antecedent-list,
+.pd-antecedent-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.pd-antecedent-group {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+}
+
+.pd-antecedent-year {
+  margin: 0;
+  padding: 7px 14px 0 0;
+  text-align: right;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+// Le trait de la frise : continu d'une année à l'autre, il s'arrête au dernier antécédent.
+.pd-antecedent-items {
+  border-left: 2px solid var(--border);
+  padding: 0 0 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+
+  .pd-antecedent-group:last-child > & { padding-bottom: 0; }
 }
 
 .pd-antecedent-item {
+  position: relative;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  padding: 8px 10px;
+  padding: 8px 12px;
+
+  // Le point posé sur le trait.
+  &::before {
+    content: '';
+    position: absolute;
+    top: 11px;
+    left: -28px;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--accent);
+    border: 2px solid var(--surface);
+  }
 
   &.important {
     border-color: var(--danger);
     background: var(--danger-soft);
+
+    &::before { background: var(--danger); }
   }
+}
+
+.pd-antecedent-actions {
+  display: inline-flex;
+  gap: 5px;
+  margin-left: auto;
 }
 
 .pd-antecedent-top {
@@ -487,7 +531,7 @@
 }
 
 .pd-antecedent-cat {
-  font-size: 11.5px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--accent);
 }
@@ -507,13 +551,13 @@
 }
 
 .pd-antecedent-date {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-soft);
-  margin-left: auto;
 }
 
 .pd-antecedent-desc {
-  font-size: 12.5px;
+  font-size: 13.5px;
+  white-space: pre-line;
   color: var(--text);
   margin: 0;
   word-break: break-word;
@@ -700,6 +744,11 @@
   font-size: 11px;
   font-weight: 700;
   padding: 0 5px;
+
+  &--important {
+    background: var(--danger);
+    color: var(--accent-contrast);
+  }
 }
 
 .pd-tab-content {
@@ -1510,6 +1559,15 @@
 
   .pd-tabs {
     overflow-x: auto;
+  }
+
+  .pd-antecedent-group {
+    grid-template-columns: 52px minmax(0, 1fr);
+  }
+
+  .pd-antecedent-year {
+    padding-right: 10px;
+    font-size: 13px;
   }
 
   .consultation-split {

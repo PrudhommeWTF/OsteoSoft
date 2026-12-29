@@ -32,7 +32,8 @@ async function onOwnInstance(browser: Browser, scenario: (page: Page) => Promise
 
 test('un antécédent ajouté, modifié ou supprimé reste ainsi quand on quitte la fiche', ({ browser }) => onOwnInstance(browser, async (page) => {
   await createPatient(page, { lastName: `Aussitot${Date.now().toString().slice(-6)}`, firstName: 'Nour' });
-  const url = page.url().replace(/\?.*$/, '');
+  const url = page.url().replace(/\?.*$/, '?onglet=antecedents');
+  await page.goto(url);
   const modal = page.locator('.antecedent-modal');
 
   await page.getByRole('button', { name: 'Ajouter un antécédent' }).click();

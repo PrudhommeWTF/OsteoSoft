@@ -97,16 +97,18 @@ type ConsultationBillingState = {
 
 const CONSULTATION_BILLING_STORAGE_KEY = 'osteosoft:consultation-billing:v1';
 
-type PatientTab = 'consultations' | 'corps' | 'facturation';
+type PatientTab = 'consultations' | 'antecedents' | 'corps' | 'facturation';
 
 // Valeurs du paramètre d'URL ?onglet= (l'onglet Consultations est celui par défaut, sans paramètre).
 const PATIENT_TAB_TO_PARAM: Record<PatientTab, string> = {
   consultations: 'consultations',
+  antecedents: 'antecedents',
   corps: 'suivi',
   facturation: 'facturation'
 };
 const PATIENT_TAB_FROM_PARAM: Record<string, PatientTab | undefined> = {
   consultations: 'consultations',
+  antecedents: 'antecedents',
   suivi: 'corps',
   facturation: 'facturation'
 };
@@ -372,6 +374,20 @@ export class PatientDetailPage implements OnInit, OnDestroy {
       return structured;
     }
     return this.parseAntecedents(this.patient()?.medicalHistory ?? '');
+  });
+
+  readonly importantAntecedents = computed(() => this.antecedents().filter((item) => item.important));
+
+  /** Frise des antécédents : une étape par année, de la plus récente à la plus ancienne, puis ceux sans date (année vide). */
+  readonly antecedentYears = computed(() => {
+    const byYear = new Map<string, AntecedentTimelineItem[]>();
+    for (const item of this.antecedents()) {
+      const year = /\b\d{4}\b/.exec(item.dateDisplay)?.[0] ?? '';
+      byYear.set(year, [...(byYear.get(year) ?? []), item]);
+    }
+    return [...byYear]
+      .map(([year, items]) => ({ year, items }))
+      .sort((left, right) => Number(right.year) - Number(left.year));
   });
 
   readonly consultationRecords = computed(() =>
@@ -664,7 +680,7 @@ export class PatientDetailPage implements OnInit, OnDestroy {
 
   /** Flèches gauche/droite, Début, Fin : navigation clavier dans la barre d'onglets. */
   onPatientTabKeydown(event: KeyboardEvent): void {
-    const order: PatientTab[] = ['consultations', 'corps', 'facturation'];
+    const order: PatientTab[] = ['consultations', 'antecedents', 'corps', 'facturation'];
     const index = order.indexOf(this.activePatientTab());
     let next = index;
     if (event.key === 'ArrowRight') next = (index + 1) % order.length;

@@ -637,52 +637,27 @@
               </div>
             </div>
           }
-
-          <!-- Antecedents -->
-          <div class="pd-antecedents">
-            <div class="pd-antecedents-header">
-              <span class="pd-antecedents-title">Antécédents</span>
-              @if (canEditPatient()) {
-                <button type="button" class="pd-btn-xs" (click)="openAntecedentModal()" aria-label="Ajouter un antécédent">
-                  <i class="fa-solid fa-plus" aria-hidden="true"></i>
-                  Ajouter
-                </button>
+          <!-- Rappel : la liste complète est dans l'onglet Antécédents. -->
+          <div class="pd-info-row" data-testid="important-antecedents">
+            <i class="fa-solid fa-triangle-exclamation pd-info-icon" [class.text-danger]="importantAntecedents().length > 0" aria-hidden="true"></i>
+            <div class="pd-info-content">
+              <span class="pd-info-label">Antécédents importants</span>
+              @if (importantAntecedents().length) {
+                <ul class="pd-important-list">
+                  @for (item of importantAntecedents(); track item.id) {
+                    <li>
+                      <strong>{{ item.category }}</strong>
+                      @if (item.dateDisplay) {
+                        <span class="pd-info-label tabular-nums"> · {{ getAntecedentDateLabel(item) }}</span>
+                      }
+                      <span class="pd-info-remark">{{ item.description }}</span>
+                    </li>
+                  }
+                </ul>
+              } @else {
+                <span class="pd-info-empty">Aucun antécédent marqué important</span>
               }
             </div>
-            @if (antecedentListError()) {
-              <div class="alert alert-danger py-2" role="alert">{{ antecedentListError() }}</div>
-            }
-            @if (patient()!.antecedentRemarks) {
-              <p class="pd-info-remark mb-2" data-testid="antecedent-remarks">{{ patient()!.antecedentRemarks }}</p>
-            }
-            @if (antecedents().length === 0) {
-              <span class="pd-info-empty">Aucun antécédent enregistré</span>
-            } @else {
-              <div class="pd-antecedent-list">
-                @for (item of antecedents(); track item.id) {
-                  <div class="pd-antecedent-item" [class.important]="item.important">
-                    <div class="pd-antecedent-top">
-                      <span class="pd-antecedent-cat">{{ item.category }}</span>
-                      @if (item.important) {
-                        <span class="pd-antecedent-important-badge" role="img" aria-label="Important">!</span>
-                      }
-                      @if (item.dateDisplay) {
-                        <span class="pd-antecedent-date tabular-nums">{{ getAntecedentDateLabel(item) }}</span>
-                      }
-                      @if (canEditPatient()) {
-                        <button type="button" class="pd-btn-xs pd-btn-icon-only ms-auto" (click)="openAntecedentEditModal(item.id)" [attr.aria-label]="'Modifier l\'antécédent ' + item.category">
-                          <i class="fa-solid fa-pen-to-square" aria-hidden="true"></i>
-                        </button>
-                        <button type="button" class="pd-btn-xs pd-btn-icon-only pd-btn-danger" (click)="removeAntecedent(item.id)" [attr.aria-label]="'Supprimer l\'antécédent ' + item.category">
-                          <i class="fa-solid fa-trash" aria-hidden="true"></i>
-                        </button>
-                      }
-                    </div>
-                    <p class="pd-antecedent-desc">{{ item.description }}</p>
-                  </div>
-                }
-              </div>
-            }
           </div>
         </div>
       </div>
@@ -762,6 +737,22 @@
           Consultations
           @if (totalConsultationCount()) {
             <span class="pd-tab-badge tabular-nums">{{ totalConsultationCount() }}</span>
+          }
+        </button>
+        <button type="button" class="pd-tab" role="tab" id="pd-tab-antecedents" aria-controls="pd-panel-antecedents"
+          [class.active]="activePatientTab() === 'antecedents'"
+          [attr.aria-selected]="activePatientTab() === 'antecedents'"
+          [attr.tabindex]="activePatientTab() === 'antecedents' ? 0 : -1"
+          (click)="selectPatientTab('antecedents')">
+          <i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i>
+          Antécédents
+          @if (antecedents().length) {
+            <span class="pd-tab-badge tabular-nums" [class.pd-tab-badge--important]="importantAntecedents().length > 0">{{ antecedents().length }}</span>
+            @if (importantAntecedents().length; as count) {
+              <span class="visually-hidden">, dont {{ count }} {{ count > 1 ? 'importants' : 'important' }}</span>
+            }
+          } @else if (patient()!.antecedentRemarks) {
+            <i class="fa-solid fa-note-sticky" role="img" aria-label="Remarques à lire"></i>
           }
         </button>
         <button type="button" class="pd-tab" role="tab" id="pd-tab-corps" aria-controls="pd-panel-corps"
@@ -916,6 +907,68 @@
                 }
               }
             </div>
+          }
+        </div>
+      }
+
+      @if (activePatientTab() === 'antecedents') {
+        <div class="pd-tab-content" role="tabpanel" id="pd-panel-antecedents" aria-labelledby="pd-tab-antecedents">
+          @if (canEditPatient()) {
+            <div class="pd-tab-actions">
+              <button type="button" class="pd-btn-xs" (click)="openAntecedentModal()" aria-label="Ajouter un antécédent">
+                <i class="fa-solid fa-plus" aria-hidden="true"></i>
+                Ajouter
+              </button>
+            </div>
+          }
+          @if (antecedentListError()) {
+            <div class="alert alert-danger py-2" role="alert">{{ antecedentListError() }}</div>
+          }
+          @if (patient()!.antecedentRemarks) {
+            <div class="pd-antecedent-remarks">
+              <span class="pd-info-label">Remarques sur les antécédents</span>
+              <span class="pd-info-remark" data-testid="antecedent-remarks">{{ patient()!.antecedentRemarks }}</span>
+            </div>
+          }
+          @if (antecedents().length === 0) {
+            <div class="pd-empty">
+              <i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i>
+              <span>Aucun antécédent enregistré</span>
+            </div>
+          } @else {
+            <ol class="pd-antecedent-list">
+              @for (group of antecedentYears(); track group.year) {
+                <li class="pd-antecedent-group">
+                  <h3 class="pd-antecedent-year tabular-nums">{{ group.year || 'Sans date' }}</h3>
+                  <ol class="pd-antecedent-items">
+                    @for (item of group.items; track item.id) {
+                      <li class="pd-antecedent-item" [class.important]="item.important">
+                        <div class="pd-antecedent-top">
+                          <span class="pd-antecedent-cat">{{ item.category }}</span>
+                          @if (item.important) {
+                            <span class="pd-antecedent-important-badge" role="img" aria-label="Important">!</span>
+                          }
+                          @if (item.dateDisplay) {
+                            <span class="pd-antecedent-date tabular-nums">{{ getAntecedentDateLabel(item) }}</span>
+                          }
+                          @if (canEditPatient()) {
+                            <span class="pd-antecedent-actions">
+                              <button type="button" class="pd-btn-xs pd-btn-icon-only" (click)="openAntecedentEditModal(item.id)" [attr.aria-label]="'Modifier l\'antécédent ' + item.category">
+                                <i class="fa-solid fa-pen-to-square" aria-hidden="true"></i>
+                              </button>
+                              <button type="button" class="pd-btn-xs pd-btn-icon-only pd-btn-danger" (click)="removeAntecedent(item.id)" [attr.aria-label]="'Supprimer l\'antécédent ' + item.category">
+                                <i class="fa-solid fa-trash" aria-hidden="true"></i>
+                              </button>
+                            </span>
+                          }
+                        </div>
+                        <p class="pd-antecedent-desc">{{ item.description }}</p>
+                      </li>
+                    }
+                  </ol>
+                </li>
+              }
+            </ol>
           }
         </div>
       }
