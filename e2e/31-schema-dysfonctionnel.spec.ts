@@ -44,6 +44,10 @@ test('schéma dysfonctionnel : ancien texte repris, modifié, brouillon retrouv�
     await expect(field).toHaveText('Sacrum en torsion, compensation C2');
     // Le schéma corporel, vide, reste replié : le texte n'est pas montré deux fois.
     await expect(page.locator('.cw-schema-toggle')).toHaveAttribute('aria-expanded', 'false');
+    // Ordre voulu : le schéma corporel vient en dernier.
+    expect((await page.locator('.cw-editor-label, .cw-schema-toggle-title').allTextContents()).map((label) => label.trim())).toEqual([
+      'Motif principal', 'Examen clinique / Tests', 'Schéma dysfonctionnel', 'Techniques réalisées', 'Remarques', 'Schéma corporel'
+    ]);
     if (process.env['CAPTURE']) {
       await page.setViewportSize({ width: 1400, height: 1250 });
       await field.scrollIntoViewIfNeeded();
