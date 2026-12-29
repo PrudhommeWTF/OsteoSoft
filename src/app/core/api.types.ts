@@ -1558,6 +1558,8 @@ export type Office = {
   numberingConfiguration: InvoiceNumberingConfiguration;
   alwaysShowSocialSecurityAndMutuelle: boolean;
   hideVatMention: boolean;
+  /** Couleur des factures (« #rrggbb ») ; vide : noir et gris d'origine. */
+  invoiceColor?: string;
   usesDoctolib?: boolean;
   addressLine1?: string;
   addressLine2?: string;
@@ -1592,6 +1594,8 @@ export type CreateOfficePayload = {
   numberingConfiguration: InvoiceNumberingConfiguration;
   alwaysShowSocialSecurityAndMutuelle: boolean;
   hideVatMention: boolean;
+  /** Couleur des factures (« #rrggbb ») ; vide : noir et gris d'origine. */
+  invoiceColor?: string;
   usesDoctolib?: boolean;
   addressLine1?: string;
   addressLine2?: string;

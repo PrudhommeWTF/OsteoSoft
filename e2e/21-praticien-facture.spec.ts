@@ -34,6 +34,19 @@ test('facture au nom du praticien choisi, pas de la personne connectee', async (
     }
     const { patient } = await post('/api/patients', { sex: 'Femme', lastName: 'Roux', firstName: 'Alix', consentSigned: true, officeId });
 
+    // Couleur des factures, choisie dans les reglages du cabinet.
+    await page.goto(`${instance.baseUrl}/parametres`);
+    await page.getByRole('navigation', { name: 'Rubriques des paramètres' }).getByRole('button', { name: 'Factures et paiements' }).click();
+    await page.getByRole('button', { name: 'Numérotation et présentation des factures' }).click();
+    await page.getByLabel('Couleur des factures').fill('#1f4e79');
+    await expect(page.getByRole('button', { name: 'Revenir au noir et gris' })).toBeVisible();
+    await page.getByRole('button', { name: 'Enregistrer le cabinet' }).click();
+    await expect(page.getByText('Cabinet enregistré.')).toBeVisible();
+    await page.reload();
+    await page.getByRole('navigation', { name: 'Rubriques des paramètres' }).getByRole('button', { name: 'Factures et paiements' }).click();
+    await page.getByRole('button', { name: 'Numérotation et présentation des factures' }).click();
+    await expect(page.getByLabel('Couleur des factures')).toHaveValue('#1f4e79');
+
     // Nouvelle consultation : la personne connectee est proposee, pas la premiere de la liste.
     await page.goto(`${instance.baseUrl}/patients/${patient.id}/consultations/nouvelle`);
     const list = page.getByLabel('Praticien', { exact: true });
@@ -58,6 +71,7 @@ test('facture au nom du praticien choisi, pas de la personne connectee', async (
     const saved = page.waitForRequest((request) => request.method() === 'POST' && request.url().endsWith('/documents'));
     await page.getByRole('button', { name: 'Générer la facture acquittée' }).click();
     const pdf = Buffer.from((await saved).postDataJSON().contentBase64, 'base64').toString('latin1');
+    expect(pdf).toContain('0.12 0.31 0.47 rg');
     expect(pdf).toContain('LAMBERT Sophie');
     expect(pdf).toContain('SIRET : 22222222200022');
     expect(pdf).toContain('Mentions de Sophie');

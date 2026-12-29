@@ -463,6 +463,7 @@ export class SettingsPage implements OnDestroy {
     ],
     alwaysShowSocialSecurityAndMutuelle: [false],
     hideVatMention: [false],
+    invoiceColor: [''],
     usesDoctolib: [false],
     addressLine1: ['', [Validators.maxLength(200)]],
     addressLine2: ['', [Validators.maxLength(200)]],
@@ -4843,6 +4844,7 @@ export class SettingsPage implements OnDestroy {
           numberingConfiguration: office.numberingConfiguration,
           alwaysShowSocialSecurityAndMutuelle: office.alwaysShowSocialSecurityAndMutuelle,
           hideVatMention: office.hideVatMention,
+          invoiceColor: office.invoiceColor ?? '',
           usesDoctolib: office.usesDoctolib ?? false,
           addressLine1: office.addressLine1 || '',
           addressLine2: office.addressLine2 || '',
@@ -4878,6 +4880,7 @@ export class SettingsPage implements OnDestroy {
         numberingConfiguration: 'Numérotation globale au cabinet',
         alwaysShowSocialSecurityAndMutuelle: false,
         hideVatMention: false,
+        invoiceColor: '',
         usesDoctolib: false,
         addressLine1: '',
         addressLine2: '',
@@ -5492,6 +5495,7 @@ export class SettingsPage implements OnDestroy {
       numberingConfiguration: payload.numberingConfiguration ?? 'Numérotation globale au cabinet',
       alwaysShowSocialSecurityAndMutuelle: Boolean(payload.alwaysShowSocialSecurityAndMutuelle),
       hideVatMention: false,
+      invoiceColor: String(payload.invoiceColor ?? ''),
       addressLine1: String(payload.addressLine1 ?? ''),
       addressLine2: String(payload.addressLine2 ?? ''),
       postalCode: String(payload.postalCode ?? ''),
@@ -5541,6 +5545,12 @@ export class SettingsPage implements OnDestroy {
 
     this.consultationProfiles.set(this.toEditableConsultationProfiles(payload.consultationProfiles));
     this.officeUserDelegations.set(this.toEditableOfficeUserDelegations(payload.officeUserDelegations));
+  }
+
+  /** Chaîne vide : retour au noir et gris d'origine. */
+  setInvoiceColor(color: string): void {
+    this.officeForm.controls.invoiceColor.setValue(color);
+    this.officeForm.controls.invoiceColor.markAsDirty();
   }
 
   private buildOfficeDraftPayload(): CreateOfficePayload {
@@ -5874,6 +5884,7 @@ export class SettingsPage implements OnDestroy {
       numberingConfiguration: raw.numberingConfiguration,
       alwaysShowSocialSecurityAndMutuelle: raw.alwaysShowSocialSecurityAndMutuelle,
       hideVatMention: raw.hideVatMention,
+      invoiceColor: raw.invoiceColor,
       usesDoctolib: raw.usesDoctolib,
       addressLine1: raw.addressLine1.trim(),
       addressLine2: raw.addressLine2.trim(),
