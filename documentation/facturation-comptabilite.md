@@ -28,7 +28,7 @@ fiche patient, espace consultation, assistant de creation patient.
 ## PDF de la facture
 
 `src/app/core/pdf-builder.service.ts`, `buildConsultationInvoicePdf` : emplacements et
-mentions repris des factures WebOsteo, style propre a OsteoSoft (cadres arrondis), cotes en points sur une page A4.
+mentions repris des factures WebOsteo, style propre a OsteoSoft (bandeau arrondi, total en pastille), cotes en points sur une page A4.
 
 - Cabinet de la facture : nom, adresse, e-mail, site, devise, logo (en haut a droite).
 - Praticien de la facture (`issuer`, renvoye par `POST` et `GET /api/billing/invoices`) :
@@ -36,7 +36,7 @@ mentions repris des factures WebOsteo, style propre a OsteoSoft (cadres arrondis
   personne connectee. Sans compte (praticien parti, reprise de WebOsteo), seul le nom ecrit
   dans la consultation est imprime ; la personne connectee ne sert que si ce nom manque aussi.
 - Couleur du cabinet (`offices.invoice_color`, vide = noir et gris) : nom du cabinet, en-tete du
-  tableau et libelles des lignes de total. Contraste garde par `invoiceColors`.
+  tableau et lignes de total. Contraste garde par `invoiceColors`.
 - Lignes securite sociale et mutuelle vides : selon le reglage du cabinet.
 - Detail HT et TVA : seulement si un taux de TVA est applique.
 - Un PDF deja enregistre dans le dossier du patient n'est jamais refait.

@@ -85,6 +85,7 @@ describe('PdfBuilderService', () => {
     const GREY = '0.86 g';
     const BLUE = '0.12 0.31 0.47 rg';
     const HEADING = '0.122 0.306 0.475 rg';
+    const PILL = '0.88 0.9 0.93 rg';
     const paid = { issuer, officeId: 7 };
     const plain = await build(6000, paid, [office]);
     const blue = await build(6000, paid, [{ ...office, invoiceColor: '#1f4e79' }]);
@@ -94,19 +95,21 @@ describe('PdfBuilderService', () => {
     expect(count(plain, BLUE)).toBe(0);
     expect(count(blue, GREY)).toBe(0);
     expect(count(blue, BLUE)).toBe(greyCells);
-    // Cadres arrondis (courbes), avec ou sans couleur.
+    // Formes arrondies (courbes), avec ou sans couleur.
     for (const pdf of [plain, blue]) {
       expect(pdf).toMatch(/ c$/m);
     }
     expect(count(plain, HEADING)).toBe(0);
-    expect(count(blue, HEADING)).toBe(1);
+    // Nom du cabinet, libellé et montant du total ; le montant est dans une pastille claire.
+    expect(count(blue, HEADING)).toBeGreaterThan(1);
+    expect(count(blue, PILL)).toBeGreaterThan(0);
     expect(await build(6000, paid, [{ ...office, invoiceColor: 'rouge' }])).toContain(GREY);
   });
 
   it('keeps every invoice text readable whatever the colour', () => {
-    expect(invoiceColors('')).toEqual({ fill: [220, 220, 220], onFill: [0, 0, 0], heading: [0, 0, 0], frame: [200, 200, 200] });
-    expect(invoiceColors('#000000')).toEqual({ fill: [0, 0, 0], onFill: [255, 255, 255], heading: [0, 0, 0], frame: [153, 153, 153] });
-    expect(invoiceColors('#1f4e79')).toEqual({ fill: [31, 78, 121], onFill: [255, 255, 255], heading: [31, 78, 121], frame: [165, 184, 201] });
+    expect(invoiceColors('')).toEqual({ fill: [220, 220, 220], onFill: [0, 0, 0], heading: [0, 0, 0], pill: [238, 238, 238] });
+    expect(invoiceColors('#000000')).toEqual({ fill: [0, 0, 0], onFill: [255, 255, 255], heading: [0, 0, 0], pill: [219, 219, 219] });
+    expect(invoiceColors('#1f4e79')).toEqual({ fill: [31, 78, 121], onFill: [255, 255, 255], heading: [31, 78, 121], pill: [224, 230, 236] });
     const pale = invoiceColors('#ffff99');
     expect(pale.fill).toEqual([255, 255, 153]);
     expect(pale.onFill).toEqual([0, 0, 0]);
