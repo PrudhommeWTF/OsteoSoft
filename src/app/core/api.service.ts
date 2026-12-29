@@ -44,7 +44,6 @@ import {
   BillingExpensePayload,
   BillingInvoiceCreatePayload,
   BillingInvoiceDetail,
-  BillingAlertsPayload,
   BillingInsightsPayload,
   BillingInvoicePaymentsUpdatePayload,
   BillingOperationsPayload,
@@ -539,42 +538,6 @@ export class ApiService {
     }
 
     return firstValueFrom(this.http.get<BillingForecastPayload>(`${this.baseUrl}/billing/forecast`, { params }));
-  }
-
-  async getBillingAlerts(
-    officeId?: number | null,
-    categories?: Array<'overdue' | 'dueSoon' | 'highExpenses' | 'unassigned'>
-  ): Promise<BillingAlertsPayload> {
-    let params = new HttpParams();
-    if (Number.isInteger(officeId) && Number(officeId) > 0) {
-      params = params.set('officeId', String(officeId));
-    }
-    if (Array.isArray(categories) && categories.length > 0) {
-      params = params.set('categories', categories.join(','));
-    }
-
-    return firstValueFrom(this.http.get<BillingAlertsPayload>(`${this.baseUrl}/billing/alerts`, { params }));
-  }
-
-  async exportBillingAlerts(
-    format: 'json' | 'excel',
-    officeId?: number | null,
-    categories?: Array<'overdue' | 'dueSoon' | 'highExpenses' | 'unassigned'>
-  ): Promise<Blob> {
-    let params = new HttpParams().set('format', format);
-    if (Number.isInteger(officeId) && Number(officeId) > 0) {
-      params = params.set('officeId', String(officeId));
-    }
-    if (Array.isArray(categories) && categories.length > 0) {
-      params = params.set('categories', categories.join(','));
-    }
-
-    return firstValueFrom(
-      this.http.get(`${this.baseUrl}/billing/alerts/export`, {
-        params,
-        responseType: 'blob'
-      })
-    );
   }
 
   async createBillingExpense(payload: BillingExpensePayload): Promise<number> {
