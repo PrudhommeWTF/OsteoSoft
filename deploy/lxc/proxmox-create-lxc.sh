@@ -184,6 +184,8 @@ pct exec "$CTID" -- env $INSTALL_ENV bash /opt/osteosoft/deploy/lxc/install.sh
 CT_IP="$(pct exec "$CTID" -- hostname -I 2>/dev/null | awk '{print $1}')"
 log "Terminé. Conteneur $CTID prêt."
 echo "  • Accès       : http://${CT_IP:-<ip>}:${API_PORT}/"
+SETUP_CODE="$(pct exec "$CTID" -- cat /opt/osteosoft/server/data/.setup-code 2>/dev/null || true)"
+[ -z "$SETUP_CODE" ] || echo "  • Code d'installation (à saisir dans le navigateur) : ${SETUP_CODE}"
 echo "  • Shell       : pct enter ${CTID}"
 echo "  • Logs API    : pct exec ${CTID} -- journalctl -u osteosoft-api -f"
 echo "  • Secrets/.env: /opt/osteosoft/.env (dans le conteneur) : sauvegardez OSTEOSOFT_DATA_KEY !"

@@ -21,9 +21,28 @@
           </div>
         }
 
+        <!-- ── CODE : preuve d'accès au serveur ── -->
+        @if (flowMode() === 'code') {
+          <h2 class="setup-section-title">Code d'installation</h2>
+          <p class="setup-section-desc">Ce code prouve que vous avez accès au serveur. Il ne sert qu'à cette première configuration.</p>
+          <form id="setup-code-form" novalidate (submit)="$event.preventDefault(); submitSetupCode()">
+            <div class="wiz-field">
+              <label class="wiz-label" for="setup-code">Code d'installation <span class="wiz-required">*</span></label>
+              <input id="setup-code" type="text" class="wiz-input" name="setup-code" autocomplete="off" autocapitalize="characters" spellcheck="false"
+                     maxlength="40" placeholder="XXXX-XXXX-XXXX" aria-describedby="setup-code-hint" [value]="setupCode()"
+                     (input)="setupCode.set($any($event.target).value)" />
+              <div id="setup-code-hint" class="wiz-hint">
+                <strong>Proxmox</strong>&nbsp;: affiché à la fin de l'installation.<br />
+                <strong>Docker</strong>&nbsp;: affiché par la commande <code>docker logs osteosoft</code>.<br />
+                <strong>Autre installation</strong>&nbsp;: affiché dans la fenêtre où le serveur a démarré.
+              </div>
+            </div>
+          </form>
+        }
+
         <!-- ── WELCOME: mode selection ── -->
         @if (flowMode() === 'welcome') {
-          <h2 class="setup-section-title">Bienvenue <span aria-hidden="true">👋</span></h2>
+          <h2 class="setup-section-title" tabindex="-1">Bienvenue <span aria-hidden="true">👋</span></h2>
           <p class="setup-section-desc">Pour démarrer, créez votre premier cabinet, restaurez une sauvegarde ou reprenez vos données WebOsteo.</p>
 
           <div class="setup-mode-grid">
@@ -691,6 +710,13 @@
 
       <!-- ── Footer ── -->
       <div class="setup-footer">
+        @if (flowMode() === 'code') {
+          <span></span>
+          <button type="submit" form="setup-code-form" class="setup-footer-cta" [disabled]="isCheckingCode()" [attr.aria-busy]="isCheckingCode() ? 'true' : null">
+            Continuer<i class="fa-solid fa-arrow-right ms-1" aria-hidden="true"></i>
+          </button>
+        }
+
         @if (flowMode() === 'welcome') {
           <a class="setup-footer-ghost" routerLink="/login">
             Retour à la connexion

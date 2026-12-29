@@ -144,9 +144,8 @@ FORCE_HTTPS=false
 # Deploiement mono-service : l'assistant d'installation est ouvert depuis un
 # navigateur sur le LAN (donc "a distance" du conteneur, pas en loopback). Sans
 # ceci, la configuration initiale serait refusee (autorisee uniquement en local).
-# La fenetre d'exposition se limite au tout premier demarrage : une fois le
-# premier cabinet cree, la configuration initiale est close quoi qu'il arrive.
-# Faites donc la configuration initiale sans tarder, sur un reseau de confiance.
+# Elle exige le code d'installation affiche a la fin de install.sh, et se ferme
+# une fois le premier cabinet cree.
 ALLOW_REMOTE_SETUP=true
 NODE_ENV=production
 # Répertoire du build Angular servi par l'API (défaut auto = <app>/dist/OsteoSoft/browser).
@@ -246,6 +245,10 @@ else
   warn "Le service n'est pas actif, voir : journalctl -u osteosoft-api -n 50"
 fi
 
+# Première installation : le serveur a créé un code, exigé pour créer le cabinet ou restaurer une
+# sauvegarde. Le fichier disparaît une fois le cabinet créé.
+SETUP_CODE="$(cat "$APP_DIR/server/data/.setup-code" 2>/dev/null || true)"
+
 cat <<EOF
 
 $(log 'Installation terminée (mono-service).')
@@ -262,3 +265,7 @@ $(log 'Installation terminée (mono-service).')
      systemctl restart osteosoft-api
   3. Pare-feu : n'exposer que le port nécessaire (${API_PORT}, ou 443 si reverse proxy).
 EOF
+if [ -n "$SETUP_CODE" ]; then
+  echo
+  log "Code d'installation à saisir dans le navigateur : ${SETUP_CODE}"
+fi

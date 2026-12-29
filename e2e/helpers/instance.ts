@@ -1,7 +1,7 @@
 import { expect } from '@playwright/test';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -73,6 +73,11 @@ export async function startInstance(env: Record<string, string> = {}): Promise<I
   };
 }
 
+/** Code d'installation affiché par une instance vierge, à joindre aux demandes de l'assistant. */
+export function setupCode(instance: { dir: string }): string {
+  return readFileSync(join(instance.dir, 'server', 'data', '.setup-code'), 'utf8').trim();
+}
+
 /** Crée le cabinet : par l'assistant (son API), ou en mode hébergé comme l'hébergeur (provision-office.mjs). */
 export async function createOffice(instance: Instance, officeName: string, options: { demo?: boolean } = {}): Promise<void> {
   if (instance.env['OSTEOSOFT_DEPLOYMENT'] === 'hosted') {
@@ -85,7 +90,7 @@ export async function createOffice(instance: Instance, officeName: string, optio
   }
   const setup = await fetch(`${instance.baseUrl}/api/setup/office`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', 'x-setup-code': setupCode(instance) },
     body: JSON.stringify({ name: officeName, adminPassword: ADMIN_PASSWORD })
   });
   expect(setup.status).toBe(201);
