@@ -2,6 +2,39 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [0.4.1-rc.55](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.54...v0.4.1-rc.55) (2026-12-29)
+
+
+### Nouvelles fonctionnalités
+
+* le praticien se choisit dans une liste de la consultation, la personne connectée par défaut ; la facture est à son nom, avec ses mentions habituelles ([#3](https://github.com/PrudhommeWTF/OsteoSoft/issues/3)) ([23f2bb1](https://github.com/PrudhommeWTF/OsteoSoft/commit/23f2bb1e59d140d9973eef6892fcb7557316ce88))
+* couleur des factures au choix de chaque cabinet (Paramètres > Factures et paiements) ; sans choix, la facture reste en noir et gris ([#6](https://github.com/PrudhommeWTF/OsteoSoft/issues/6)) ([b4e8bd5](https://github.com/PrudhommeWTF/OsteoSoft/commit/b4e8bd5395e33fbdca602a3139428cbd4a3a928b))
+* nouveau style du tableau de facture : bandeau d'en-tête arrondi, colonnes séparées par de fins traits, total final en pastille claire
+* l'éditeur de mise en page des factures est retiré : il n'agissait que sur son propre aperçu
+
+
+### Corrections de bugs
+
+* une facture dont le praticien n'a pas de compte ne porte plus le nom, les codes ni la signature de la personne connectée
+* une consultation modifiée est enregistrée avant d'être facturée
+* les motifs de consultation absents du profil ne sont plus effacés à l'enregistrement
+* un lien vers une consultation n'ouvre plus l'ancienne fenêtre de modification, qui pouvait effacer des données
+* la liste des praticiens d'une consultation suit le cabinet choisi et ne propose plus le secrétariat ([#4](https://github.com/PrudhommeWTF/OsteoSoft/issues/4)) ([33c1dbf](https://github.com/PrudhommeWTF/OsteoSoft/commit/33c1dbfd0ca6d969ffbc090a8009ddd43961d898))
+* une nouvelle consultation est enregistrée dans le cabinet affiché, plus dans celui de départ
+* modifier la séance d'un praticien désactivé ne la détache plus de son compte
+* un patient noté absent puis reçu le même jour n'est plus compté absent, y compris pour les absences déjà enregistrées ([#7](https://github.com/PrudhommeWTF/OsteoSoft/issues/7)) ([4fb8eb4](https://github.com/PrudhommeWTF/OsteoSoft/commit/4fb8eb4171f5703fc57e21ae01f77ab4eb3b70e7))
+* le praticien d'une séance facturée ne peut plus être changé ; pour le corriger, annulez d'abord la facture ([#8](https://github.com/PrudhommeWTF/OsteoSoft/issues/8)) ([68f1cb1](https://github.com/PrudhommeWTF/OsteoSoft/commit/68f1cb145893211325fa2f792f5b90cda55ff6f5))
+* une séance dont la facture est annulée peut être facturée à nouveau
+* les droits réglés sur un profil d'accès fourni sont conservés après un redémarrage ([#9](https://github.com/PrudhommeWTF/OsteoSoft/issues/9)) ([3b92fbd](https://github.com/PrudhommeWTF/OsteoSoft/commit/3b92fbd9041823ea71bd18784717a53c7c1856a9))
+* en comptabilité, seul le responsable du cabinet agit pour un autre praticien ou lui attribue une opération
+* le livre des recettes montre à chacun ses propres recettes ; le responsable du cabinet garde la vue complète
+* changer le serveur, le port, le chiffrement ou l'identifiant de la boîte d'envoi redemande son mot de passe
+* chaque compte est rattaché à au moins un cabinet, sauf l'administrateur de l'instance ; le profil d'un nouveau compte est à choisir, sans proposition d'avance ([#10](https://github.com/PrudhommeWTF/OsteoSoft/issues/10)) ([0511095](https://github.com/PrudhommeWTF/OsteoSoft/commit/05110957ae727b934edf17a06a5f2799adc3bc50))
+* une nouvelle fiche patient est toujours rangée dans un cabinet, celui affiché à sa création
+* redémarrer ou mettre à jour OsteoSoft ne modifie plus les fiches patients (numéro fixe recopié en portable, numéro effacé qui revenait, sexe changé pour certains noms) ([#11](https://github.com/PrudhommeWTF/OsteoSoft/issues/11)) ([a8423b3](https://github.com/PrudhommeWTF/OsteoSoft/commit/a8423b3db5319831dc24e661ad14a0700cb2c782))
+* quand un nouveau patient porte le nom d'une fiche existante, l'agenda demande si c'est la même personne, au lieu de rattacher le rendez-vous sans le dire
+* une séance ne peut avoir qu'une facture en cours ; si l'enregistrement du PDF échoue, il se reconstruit sans refacturer
+
 ### [0.4.1-rc.54](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.53...v0.4.1-rc.54) (2026-12-29)
 
 
