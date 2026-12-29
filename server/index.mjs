@@ -1180,7 +1180,7 @@ const AUDIT_TITLES_MIGRATION = {
   version: 9,
   name: 'journal d\'audit: titres de séance retirés',
   // Le titre d'une séance est une donnée de santé, chiffrée dans le dossier. metadata est hors du
-  // hash d'intégrité (server/lib/audit.mjs) : la chaîne du journal reste valide.
+  // hash d'intégrité de ces anciennes lignes (server/lib/audit.mjs) : la chaîne reste valide.
   up: () => {
     db.prepare(
       `UPDATE audit_logs SET metadata = json_remove(metadata, '$.title')

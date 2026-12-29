@@ -44,6 +44,16 @@ describe('Rechiffrement d\'une sauvegarde vers une autre clé', () => {
     );
   });
 
+  test('un détail du journal modifié dans la sauvegarde reste signalé après le rechiffrement', async () => {
+    const { data } = await openArchive(archive, PASSPHRASE);
+    const altered = data.auditLogs.find((row, index) => index > 0 && String(row.metadata).includes('Cipher'));
+    assert.match(altered.integrity_hash, /^v3:/);
+    altered.metadata = JSON.stringify({ ...JSON.parse(altered.metadata), ajout: 1 });
+    const targetKey = randomBytes(32);
+    const rekeyed = rekeyBackupData(data, Buffer.from(source.dataKey, 'base64'), targetKey);
+    assert.deepEqual(brokenAuditLinks(rekeyed.auditLogs, targetKey.toString('base64')), [altered.id]);
+  });
+
   test('un élément illisible fait échouer tout le rechiffrement, sans rien révéler', async () => {
     const { data } = await openArchive(archive, PASSPHRASE);
     data.consultationSections[1].content_cipher = randomBytes(60).toString('base64');

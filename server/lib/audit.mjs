@@ -4,8 +4,7 @@
 // IMMUABLES (action, entity, entity_id, created_at) plus le hash de la ligne
 // précédente. Signé avec la clé serveur : toute altération (édition d'une ligne,
 // suppression au milieu de la chaîne) est détectable et infalsifiable sans la clé.
-// user_id et metadata sont volontairement exclus, car mutés légitimement ensuite
-// (anonymisation du user_id, chiffrement rétroactif des PII en metadata).
+// user_id est volontairement exclu, car effacé légitimement ensuite (anonymisation).
 //
 // Auteur (actor_name) : nom de la personne au moment de l'action, gardé après la
 // suppression ou le renommage de son compte. Il entre dans le hash des lignes
@@ -14,6 +13,11 @@
 // leur hash reste calculé sans lui, et se vérifie donc comme avant. Retirer ou
 // ajouter le préfixe change la valeur stockée, que la ligne suivante a enchaînée :
 // la rupture se voit.
+//
+// Détail (metadata) : couvert par les lignes « v3: », en plus de l'auteur. Les lignes
+// plus anciennes ne le couvrent pas, car des migrations l'ont réécrit (chiffrement
+// rétroactif, titres de séance retirés). Une migration ne doit donc plus modifier le
+// metadata d'une ligne « v3: » ; un changement de clé la re-signe (lib/backup-rekey.mjs).
 //
 // db est typé de façon lâche (any) : better-sqlite3 n'expose pas de types.
 
@@ -24,6 +28,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 export const auditRequestContext = new AsyncLocalStorage();
 
 const AUDIT_HASH_V2 = 'v2:';
+const AUDIT_HASH_V3 = 'v3:';
 
 /**
  * Auteur tel qu'enregistré : l'identifiant, puis le prénom et le nom s'ils sont renseignés.
@@ -59,7 +64,7 @@ export function backfillAuditActorNames(db) {
     `UPDATE audit_logs
      SET actor_name = (SELECT ${AUDIT_ACTOR_FROM_USER_SQL} FROM users u WHERE u.id = audit_logs.user_id)
      WHERE actor_name IS NULL AND user_id IS NOT NULL
-       AND (integrity_hash IS NULL OR integrity_hash NOT LIKE '${AUDIT_HASH_V2}%')`
+       AND (integrity_hash IS NULL OR (integrity_hash NOT LIKE '${AUDIT_HASH_V2}%' AND integrity_hash NOT LIKE '${AUDIT_HASH_V3}%'))`
   ).run().changes;
 }
 
@@ -98,31 +103,36 @@ export function mapAuditLogRow(row) {
  * @param {string|number|null} entityId
  * @param {string} createdAt
  * @param {string|null} [actorName] auteur ; donné (même null), maillon « v2: » qui le couvre
+ * @param {string|null} [metadata] détail en JSON, tel que stocké ; donné (même null), maillon « v3: » qui couvre l'auteur et le détail
  * @returns {string}
  */
-export function auditIntegrityHash(key, prevHash, action, entity, entityId, createdAt, actorName) {
+export function auditIntegrityHash(key, prevHash, action, entity, entityId, createdAt, actorName, metadata) {
   const fields = [prevHash ?? '', action ?? '', entity ?? '', entityId ?? '', createdAt ?? ''];
   // Avec un auteur (même vide), maillon « v2: » qui le couvre ; sans, maillon d'origine.
-  if (actorName !== undefined) fields.push(actorName ?? '');
+  if (actorName !== undefined || metadata !== undefined) fields.push(actorName ?? '');
+  if (metadata !== undefined) fields.push(metadata ?? '', AUDIT_HASH_V3);
   const digest = crypto
     .createHmac('sha256', key)
     // Séparateur NUL (comme l'original) : il ne peut pas apparaître dans les
     // champs, ce qui évite toute ambiguïté d'assemblage avant le HMAC.
     .update(fields.join('\0'))
     .digest('hex');
+  if (metadata !== undefined) return `${AUDIT_HASH_V3}${digest}`;
   return actorName !== undefined ? `${AUDIT_HASH_V2}${digest}` : digest;
 }
 
 /**
- * Maillon attendu d'une ligne stockée, dans le format de son hash (« v2: » : auteur compris).
+ * Maillon attendu d'une ligne stockée, dans le format de son hash (« v2: » : auteur compris, « v3: » : auteur et détail).
  * @param {Buffer} key
  * @param {string} prevHash
- * @param {{ action: string, entity: string, entity_id?: string|number|null, created_at: string, actor_name?: string|null, integrity_hash?: string|null }} row
+ * @param {{ action: string, entity: string, entity_id?: string|number|null, created_at: string, actor_name?: string|null, metadata?: string|null, integrity_hash?: string|null }} row
  */
 export function auditRowIntegrityHash(key, prevHash, row) {
-  const withActor = String(row.integrity_hash ?? '').startsWith(AUDIT_HASH_V2);
+  const hash = String(row.integrity_hash ?? '');
+  const withMetadata = hash.startsWith(AUDIT_HASH_V3);
+  const withActor = withMetadata || hash.startsWith(AUDIT_HASH_V2);
   return auditIntegrityHash(key, prevHash, row.action, row.entity, row.entity_id ?? null, row.created_at,
-    withActor ? (row.actor_name ?? '') : undefined);
+    withActor ? (row.actor_name ?? '') : undefined, withMetadata ? (row.metadata ?? '') : undefined);
 }
 
 /**
@@ -138,10 +148,11 @@ export function createAuditLog(db, getKey) {
    * @param {string|null} entityId
    * @param {string} createdAt
    * @param {string|null} actorName
+   * @param {string|null} metadata
    * @returns {string}
    */
-  function computeAuditIntegrityHash(prevHash, action, entity, entityId, createdAt, actorName) {
-    return auditIntegrityHash(getKey(), prevHash, action, entity, entityId, createdAt, actorName);
+  function computeAuditIntegrityHash(prevHash, action, entity, entityId, createdAt, actorName, metadata) {
+    return auditIntegrityHash(getKey(), prevHash, action, entity, entityId, createdAt, actorName, metadata);
   }
 
   /**
@@ -165,10 +176,11 @@ export function createAuditLog(db, getKey) {
     const user = userId != null ? db.prepare('SELECT username, first_name, last_name FROM users WHERE id = ?').get(userId) : null;
     const integration = auditRequestContext.getStore()?.integration;
     const actorName = user ? `${formatAuditActor(user)}${integration ? `, via l'intégration ${integration}` : ''}` : null;
-    const integrityHash = computeAuditIntegrityHash(prev?.integrity_hash ?? '', action, entity, storedEntityId, createdAt, actorName);
+    const storedMetadata = metadata ? JSON.stringify(metadata) : null;
+    const integrityHash = computeAuditIntegrityHash(prev?.integrity_hash ?? '', action, entity, storedEntityId, createdAt, actorName, storedMetadata);
     db.prepare(
       'INSERT INTO audit_logs (user_id, actor_name, action, entity, entity_id, metadata, created_at, integrity_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
-    ).run(userId ?? null, actorName, action, entity, storedEntityId, metadata ? JSON.stringify(metadata) : null, createdAt, integrityHash);
+    ).run(userId ?? null, actorName, action, entity, storedEntityId, storedMetadata, createdAt, integrityHash);
   }
 
   /**
@@ -206,7 +218,7 @@ export function createAuditLog(db, getKey) {
   function verifyAuditLogChain() {
     const rows = db
       .prepare(
-        'SELECT id, action, entity, entity_id, created_at, actor_name, integrity_hash FROM audit_logs WHERE integrity_hash IS NOT NULL ORDER BY id ASC'
+        'SELECT id, action, entity, entity_id, created_at, actor_name, metadata, integrity_hash FROM audit_logs WHERE integrity_hash IS NOT NULL ORDER BY id ASC'
       )
       .all();
     /** @type {Array<{id: number, createdAt: string, action: string, entity: string}>} */
