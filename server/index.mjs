@@ -16846,7 +16846,7 @@ app.get('/api/billing/invoices/:id', authMiddleware, requirePermission('read-bil
 
   writeAuditLog(req.user.sub, 'READ', 'invoices', String(id), {});
 
-  return res.json({ invoice: { ...invoice, retrocession: invoiceRetrocession(id) } });
+  return res.json({ invoice: { ...invoice, retrocession: invoiceRetrocession(id), issuer: invoiceIssuer(id) } });
 });
 
 app.post('/api/billing/invoices', authMiddleware, requirePermission('invoice-consultation'), (req, res) => {
@@ -17007,7 +17007,7 @@ app.post('/api/billing/invoices', authMiddleware, requirePermission('invoice-con
     paymentCount: payments.length
   });
 
-  return res.status(201).json({ invoiceId, invoiceNumber, retrocession: invoiceRetrocession(invoiceId) });
+  return res.status(201).json({ invoiceId, invoiceNumber, retrocession: invoiceRetrocession(invoiceId), issuer: invoiceIssuer(invoiceId) });
 });
 
 // Rétrocession d'une facture : l'exception au taux habituel, choisie depuis la consultation.
@@ -17065,6 +17065,17 @@ function invoiceRetrocession(invoiceId) {
     userId: row?.retrocession_user_id ?? null,
     recipient: row?.name || row?.username || row?.retrocession_recipient || ''
   };
+}
+
+// Praticien imprimé sur la facture (identité, codes, signature) : celui de la consultation, pas la
+// personne connectée. null si aucun compte ne correspond.
+function invoiceIssuer(/** @type {number} */ invoiceId) {
+  const ownerUserId = invoiceOwnerFinder()(invoiceId);
+  return db.prepare(
+    `SELECT last_name AS lastName, first_name AS firstName, name_suffix_text AS nameSuffixText, siret,
+            rpps_code AS rppsCode, ape_naf_code AS apeNafCode, adeli_code AS adeliCode, signature_text AS signatureText
+     FROM users WHERE id = ?`
+  ).get(ownerUserId) ?? null;
 }
 
 function invoiceHasDepositedPayment(/** @type {number} */ invoiceId) {

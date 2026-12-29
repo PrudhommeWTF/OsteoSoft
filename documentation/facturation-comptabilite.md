@@ -25,6 +25,22 @@ attribue le numero), puis le PDF est construit avec ce numero. La piece et
 l'enregistrement comptable portent donc le meme numero. Trois ecrans concernes :
 fiche patient, espace consultation, assistant de creation patient.
 
+## PDF de la facture
+
+`src/app/core/pdf-builder.service.ts`, `buildConsultationInvoicePdf` : presentation
+reprise des factures WebOsteo, cotes en points sur une page A4.
+
+- Cabinet de la facture : nom, adresse, e-mail, site, devise, logo (en haut a droite).
+- Praticien de la facture (`issuer`, renvoye par `POST` et `GET /api/billing/invoices`) :
+  nom, titre, SIRET, RPPS, APE, ADELI et signature. C'est celui de la consultation, pas la
+  personne connectee ; celle-ci ne sert que si aucun compte ne correspond.
+- Lignes securite sociale et mutuelle vides : selon le reglage du cabinet.
+- Detail HT et TVA : seulement si un taux de TVA est applique.
+- Un PDF deja enregistre dans le dossier du patient n'est jamais refait.
+
+L'editeur « Mise en page de la facture » (`invoiceTemplateLayoutJson`) n'agit que sur son
+propre apercu, pas sur les factures emises.
+
 ## Immutabilite
 
 Aucune route ne modifie une facture emise (seuls les paiements sont modifiables).

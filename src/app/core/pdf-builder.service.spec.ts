@@ -1,26 +1,83 @@
 import { PdfBuilderService } from './pdf-builder.service';
-import { BillingInvoiceDetail, MyUserProfile, PatientDetail } from './api.types';
+import { BillingInvoiceDetail, InvoiceIssuer, MyUserProfile, Office, PatientDetail } from './api.types';
 
 describe('PdfBuilderService', () => {
-  const build = (amountCents: number) => new PdfBuilderService().buildStoredInvoicePdf(
-    {
-      amountCents, status: 'payee', invoiceNumber: 'A-1', issuedAt: '2026-01-15T10:00:00.000Z', paymentMethod: 'Chèque', payments: [],
-      lineItems: [{ id: 1, label: 'Consultation', quantity: 1, unitAmountHtCents: Math.max(0, amountCents), vatRate: 0, displayOrder: 0 }]
-    } as unknown as BillingInvoiceDetail,
-    { lastName: 'Roux', firstName: 'Alix' } as PatientDetail, [], {} as MyUserProfile
-  ).arrayBuffer().then((buffer) => new TextDecoder('latin1').decode(buffer));
+  const PIXEL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+  const office = {
+    id: 7, name: 'Camille Exemple', devise: 'EUR', addressLine1: '1 rue Exemple', postalCode: '75000', city: 'Paris',
+    website: 'https://cabinet.example/', alwaysShowSocialSecurityAndMutuelle: true
+  } as unknown as Office;
+  const issuer = {
+    lastName: 'Exemple', firstName: 'Camille', nameSuffixText: 'Ostéopathe D.O.', siret: '00000000000000', rppsCode: '', apeNafCode: '8690E',
+    adeliCode: '', signatureText: ''
+  } as InvoiceIssuer;
+
+  const build = (amountCents: number, invoice: Partial<BillingInvoiceDetail> = {}, offices: Office[] = []) =>
+    new PdfBuilderService().buildStoredInvoicePdf(
+      {
+        amountCents, status: 'payee', invoiceNumber: 'A-1', issuedAt: '2026-01-15T10:00:00.000Z', paymentMethod: 'Chèque', payments: [],
+        lineItems: [{ id: 1, label: 'Consultation', quantity: 1, unitAmountHtCents: Math.max(0, amountCents), vatRate: 0, displayOrder: 0 }],
+        ...invoice
+      } as unknown as BillingInvoiceDetail,
+      { lastName: 'Roux', firstName: 'Alix', country: 'France' } as PatientDetail, offices, { lastName: 'Connectée' } as MyUserProfile
+    ).arrayBuffer().then((buffer) => new TextDecoder('latin1').decode(buffer));
+
+  const payment = (amountCents: number, paidAt: string, paymentMethod: string) =>
+    ({ amountCents, paidAt, paymentMethod }) as BillingInvoiceDetail['payments'][number];
 
   it('draws a credit note with its negative amount, never as a paid invoice', async () => {
     const pdf = await build(-6000);
     expect(pdf).toContain('(AVOIR)');
-    expect(pdf).toContain('-60.00 EUR');
-    expect(pdf).not.toContain('ACQUITT');
-    expect(pdf).not.toContain('Aucun paiement');
+    expect(pdf).toContain('(-60 EUR)');
+    expect(pdf).not.toContain('acquitt');
+    expect(pdf).not.toContain('paiement');
   });
 
-  it('keeps a paid invoice as it was', async () => {
-    const pdf = await build(6000);
+  it('prints a paid invoice with the WebOsteo wording', async () => {
+    const pdf = await build(6000, { issuer, officeId: 7 }, [office]);
+    for (const text of [
+      'Cabinet de Camille Exemple', 'EXEMPLE Camille Ostéopathe D.O.', 'cabinet.example', 'Alix Roux',
+      'Facture acquittée n° :', 'N° sécurité sociale :', 'Mutuelle :', 'FACTURE ACQUITTÉE', '60 EUR',
+      '15/01/2026 : paiement de 60 EUR par Chèque', 'A Paris, le 15/01/2026',
+      'SIRET : 00000000000000 - APE : 8690E - TVA non applicable, Article 261-4-1 du CGI'
+    ]) {
+      expect(pdf).toContain(`(${text})`);
+    }
+    expect(pdf).not.toContain('(France)');
+  });
+
+  it('prints the practitioner of the invoice, not the connected user', async () => {
+    expect(await build(6000, { issuer })).not.toContain('CONNECT');
+    expect(await build(6000, { issuer: null })).toContain('CONNECT');
+  });
+
+  it('lists each payment at its own date, and never calls a part-paid invoice settled', async () => {
+    const pdf = await build(6000, {
+      status: 'partiellement_payee',
+      payments: [payment(2000, '2026-01-15T10:00:00.000Z', 'CB'), payment(1050, '2026-02-03T10:00:00.000Z', 'Espèces')]
+    });
+    expect(pdf).toContain('15/01/2026 : paiement de 20 EUR par CB');
+    expect(pdf).toContain('03/02/2026 : paiement de 10,50 EUR par Espèces');
     expect(pdf).toContain('(FACTURE)');
-    expect(pdf).toContain('ACQUITT');
+    expect(pdf).not.toContain('acquitt');
+  });
+
+  it('shows the VAT breakdown only when VAT applies', async () => {
+    const lineItems = [{ id: 1, label: 'Consultation', quantity: 1, unitAmountHtCents: 5000, vatRate: 20, displayOrder: 0 }];
+    const pdf = await build(6000, { lineItems });
+    expect(pdf).toContain('(TVA \\(20 %\\))');
+    expect(pdf).toContain('(50 EUR)');
+    expect(pdf).not.toContain('TVA non applicable');
+    expect(await build(6000)).not.toContain('Total HT');
+  });
+
+  it('draws the office logo and the practitioner signature, and works without them', async () => {
+    const images = (pdf: string) => (pdf.match(/\/I\d+ Do/g) ?? []).length;
+    const withLogo = [{ ...office, logoData: PIXEL }];
+    const signed = { ...issuer, signatureText: PIXEL };
+    expect(images(await build(6000, { issuer }, [office]))).toBe(0);
+    expect(images(await build(6000, { issuer, officeId: 7 }, withLogo))).toBe(1);
+    expect(images(await build(6000, { issuer: signed, officeId: 7 }, withLogo))).toBe(2);
+    expect(images(await build(6000, { issuer: { ...issuer, signatureText: 'data:image/png;base64,AAAA' } }))).toBe(0);
   });
 });

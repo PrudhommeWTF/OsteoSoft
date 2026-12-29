@@ -651,7 +651,13 @@ export type InvoiceRetrocession = {
   recipient: string;
 };
 
+/** Praticien d'une facture : son identité, ses codes et sa signature y sont imprimés, quelle que soit la personne connectée. */
+export type InvoiceIssuer = Pick<AccessManagedUser,
+  'lastName' | 'firstName' | 'nameSuffixText' | 'siret' | 'rppsCode' | 'apeNafCode' | 'adeliCode' | 'signatureText'>;
+
 export type BillingInvoiceDetail = {
+  /** null : praticien inconnu (facture reprise sans consultation). */
+  issuer: InvoiceIssuer | null;
   retrocession: InvoiceRetrocession;
   id: number;
   patientId: number;

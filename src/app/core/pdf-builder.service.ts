@@ -1,7 +1,7 @@
 import { Injectable } from '@angular/core';
 import { jsPDF } from 'jspdf';
 
-import { BillingInvoiceDetail, MyUserProfile, Office, PatientDetail } from './api.types';
+import { BillingInvoiceDetail, InvoiceIssuer, MyUserProfile, Office, PatientDetail } from './api.types';
 
 export const PDF_MARGIN = 14;
 
@@ -24,7 +24,7 @@ export interface ConsultationInvoiceFormData {
   country: string | null;
   birthDate: string | null;
   /** Règlements à lister ; absents, `paymentMethod` vaut pour la totalité. */
-  payments?: { method: string; amount: number }[];
+  payments?: { method: string; amount: number; paidAt?: string }[];
   additionalMentions?: string;
   /** Avoir repris d'un autre logiciel : montant négatif, sans règlement. */
   isCreditNote?: boolean;
@@ -349,290 +349,254 @@ export class PdfBuilderService {
     return pdf;
   }
 
+  /** Montant tel qu'imprimé sur la facture : « 60 EUR », « 55,50 EUR ». */
+  private formatInvoiceAmount(value: number, currency: string): string {
+    const amount = Number.isInteger(value) ? String(value) : value.toFixed(2).replace('.', ',');
+    return `${amount} ${currency}`;
+  }
+
+  /** Image (logo, signature) réduite pour tenir dans le cadre, sans la déformer. Illisible : rien n'est tracé. */
+  private drawImageInBox(
+    pdf: jsPDF, data: string, box: { x: number; y: number; w: number; h: number }, align: 'center' | 'right'
+  ): boolean {
+    if (!/^data:image\//i.test(data)) {
+      return false;
+    }
+    try {
+      const image = pdf.getImageProperties(data);
+      const scale = Math.min(box.w / image.width, box.h / image.height);
+      const w = image.width * scale;
+      const h = image.height * scale;
+      const x = align === 'right' ? box.x + box.w - w : box.x + (box.w - w) / 2;
+      // Compressée : sinon une image PNG est copiée brute et le PDF pèse plusieurs Mo.
+      pdf.addImage(data, image.fileType, x, box.y, w, h, undefined, 'FAST');
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Pied de page légal de la facture : codes du praticien, puis mention de TVA. */
+  private buildInvoiceFooterText(issuer: InvoiceIssuer, office: Office | null, hasVat: boolean): string {
+    const codes: [string, string | null | undefined][] = [
+      ['SIRET', issuer.siret], ['RPPS', issuer.rppsCode], ['APE', issuer.apeNafCode], ['ADELI', issuer.adeliCode]
+    ];
+    const parts = codes
+      .map(([label, value]) => [label, String(value ?? '').trim()])
+      .filter(([, value]) => value)
+      .map(([label, value]) => `${label} : ${value}`);
+    if (!hasVat && !office?.hideVatMention) {
+      parts.push('TVA non applicable, Article 261-4-1 du CGI');
+    }
+    return parts.join(' - ');
+  }
+
   /**
-   * Builds the consultation invoice PDF from normalised form data and returns a Blob.
-   * This centralises the duplicated invoice-building logic previously spread across
-   * patient-create.page.ts and patient-detail.page.ts.
+   * Facture de consultation, à la présentation de WebOsteo : les cotes, en points depuis le haut
+   * d'une page A4, sont celles de ses factures. Le logo est celui du cabinet ; l'identité, les codes
+   * et la signature sont ceux du praticien (issuer).
    */
   buildConsultationInvoicePdf(
     rawData: ConsultationInvoiceFormData,
     office: Office | null,
-    profile: MyUserProfile,
+    issuer: InvoiceIssuer,
     issuedAtIso: string,
     invoiceNumber: string,
     officeFallbackName?: string | null
   ): Blob {
-    const pdf = new jsPDF({ unit: 'mm', format: 'a4' });
-    const pageWidth = pdf.internal.pageSize.getWidth();
-    const pageHeight = pdf.internal.pageSize.getHeight();
-    const margin = 12;
-    const contentWidth = pageWidth - (margin * 2);
-    const currency = String(office?.devise ?? 'EUR').trim() || 'EUR';
+    const pdf = new jsPDF({ unit: 'pt', format: 'a4' });
+    const clean = (value: unknown): string => String(value ?? '').trim();
+    const left = 28.35;
+    const right = 566.93;
+    const textX = 31.19;
+    const lineH = 14.17;
+    const rowH = 22.68;
+    const cellBaseline = 14.33;
+    const pageCenter = pdf.internal.pageSize.getWidth() / 2;
+
+    const currency = clean(office?.devise) || 'EUR';
+    const isCreditNote = Boolean(rawData.isCreditNote);
     const quantity = Math.max(0, Number(rawData.quantity) || 0);
-    const unitPrice = rawData.isCreditNote ? Number(rawData.amountHt) || 0 : Math.max(0, Number(rawData.amountHt) || 0);
+    const unitPrice = isCreditNote ? Number(rawData.amountHt) || 0 : Math.max(0, Number(rawData.amountHt) || 0);
     const tvaRate = Math.max(0, Number(rawData.tvaRate) || 0);
     const totalHt = Number((quantity * unitPrice).toFixed(2));
     const totalTva = Number((totalHt * (tvaRate / 100)).toFixed(2));
     const totalAmount = Number((totalHt + totalTva).toFixed(2));
+    const money = (value: number): string => this.formatInvoiceAmount(value, currency);
 
-    const drawBox = (x: number, y: number, w: number, h: number): void => {
-      pdf.setDrawColor(206, 214, 226);
-      pdf.rect(x, y, w, h);
-    };
-
-    const writeRight = (text: string, xRight: number, y: number): void => {
-      const width = pdf.getTextWidth(text);
-      pdf.text(text, xRight - width, y);
-    };
-
-    const drawSection = (title: string, x: number, y: number, w: number, h: number, lines: string[]): void => {
-      drawBox(x, y, w, h);
-      pdf.setFillColor(246, 248, 251);
-      pdf.rect(x, y, w, 6, 'F');
-      pdf.setFont('helvetica', 'bold');
-      pdf.setFontSize(9);
-      pdf.text(title, x + 2, y + 4.2);
-      pdf.setFont('helvetica', 'normal');
-      pdf.setFontSize(8.6);
-      let lineY = y + 10;
-      for (const line of lines) {
-        if (lineY > y + h - 2) {
-          break;
-        }
-        pdf.text(line, x + 2, lineY);
-        lineY += 4;
-      }
-    };
-
-    let y = margin;
-
-    // ── Office + FACTURE header block ─────────────────────────
-    const officeX = margin;
-    const officeW = contentWidth * 0.58;
-    const invoiceX = officeX + officeW + 4;
-    const invoiceW = contentWidth - officeW - 4;
-    const topBlockH = 44;
-
-    drawBox(officeX, y, officeW, topBlockH);
-
-    if (office?.logoData && office.logoData.startsWith('data:image/')) {
-      const format = office.logoData.startsWith('data:image/png') ? 'PNG' : 'JPEG';
-      try {
-        pdf.addImage(office.logoData, format, officeX + 2, y + 2, 16, 16);
-      } catch {
-        // Keep generating even if logo is invalid.
-      }
-    }
-
-    pdf.setFont('helvetica', 'bold');
-    pdf.setFontSize(12);
-    const officeName = String(office?.name ?? officeFallbackName ?? 'Cabinet').trim() || 'Cabinet';
-    const officeHeading = officeName.toLowerCase().startsWith('cabinet')
-      ? officeName
-      : `Cabinet de ${officeName}`;
-    pdf.text(officeHeading, officeX + 21, y + 7);
-    pdf.setFont('helvetica', 'normal');
-    pdf.setFontSize(8.8);
-
-    const topLeftLines = [
-      `${String(profile.lastName ?? '').trim()} ${String(profile.firstName ?? '').trim()}`.trim(),
-      String(profile.nameSuffixText ?? '').trim(),
-      String(office?.addressLine1 ?? '').trim(),
-      String(office?.addressLine2 ?? '').trim(),
-      `${String(office?.postalCode ?? '').trim()} ${String(office?.city ?? '').trim()}`.trim(),
-      String(office?.email ?? '').trim(),
-      String(office?.website ?? '').trim()
-    ].filter(Boolean);
-
-    let topY = y + 12;
-    for (const line of topLeftLines) {
-      pdf.text(line, officeX + 21, topY);
-      topY += 3.8;
-      if (topY > y + topBlockH - 2) {
-        break;
-      }
-    }
-
-    drawBox(invoiceX, y, invoiceW, topBlockH);
-    pdf.setFont('helvetica', 'bold');
-    pdf.setFontSize(22);
-    writeRight(rawData.isCreditNote ? 'AVOIR' : 'FACTURE', invoiceX + invoiceW - 3, y + 11);
-    pdf.setFont('helvetica', 'normal');
-    pdf.setFontSize(9);
-    writeRight(`N° ${invoiceNumber}`, invoiceX + invoiceW - 3, y + 19);
-    writeRight(`Date : ${this.formatShortDate(issuedAtIso)}`, invoiceX + invoiceW - 3, y + 24);
-    writeRight(`Échéance : ${this.formatShortDate(issuedAtIso)}`, invoiceX + invoiceW - 3, y + 29);
-
-    // « Acquittée » seulement si un paiement est enregistré (même règle que la mention « RÉGLÉ »).
-    const settledMethod = String(rawData.paymentMethod ?? '').trim();
-    if (settledMethod && settledMethod !== PAYMENT_PENDING_LABEL) {
-      pdf.setDrawColor(200, 40, 40);
-      pdf.setTextColor(200, 40, 40);
-      pdf.setFont('helvetica', 'bold');
-      pdf.setFontSize(11);
-      writeRight('FACTURE ACQUITTÉE', invoiceX + invoiceW - 3, y + 39);
-      pdf.setTextColor(0, 0, 0);
-    }
-
-    y += topBlockH + 6;
-
-    // ── Invoice info + Patient blocks ─────────────────────────
-    const leftInfoW = contentWidth * 0.5;
-    const rightInfoX = margin + leftInfoW + 4;
-    const rightInfoW = contentWidth - leftInfoW - 4;
-    const blockH = 36;
-
-    drawSection('Informations facture', margin, y, leftInfoW, blockH, [
-      `N° facture : ${invoiceNumber}`,
-      `Date facture : ${this.formatShortDate(issuedAtIso)}`,
-      // Lignes vides : imprimées seulement si le cabinet a choisi de toujours les afficher.
-      ...[['N° Sécu', rawData.socialSecurityNumber], ['N° Mutuelle', rawData.insurance]]
-        .map(([label, value]) => [label, String(value ?? '').trim()])
-        .filter(([, value]) => value || office?.alwaysShowSocialSecurityAndMutuelle)
-        .map(([label, value]) => `${label}: ${value || '-'}`)
-    ]);
-
-    const patientLines = [
-      `${String(rawData.lastName ?? '').trim()} ${String(rawData.firstName ?? '').trim()}`.trim(),
-      String(rawData.address1 ?? '').trim(),
-      String(rawData.address2 ?? '').trim(),
-      `${String(rawData.postalCode ?? '').trim()} ${String(rawData.city ?? '').trim()}`.trim(),
-      String(rawData.country ?? '').trim()
-    ].filter(Boolean);
-
-    const birthDateLine = this.formatShortDate(String(rawData.birthDate ?? '').trim());
-    if (birthDateLine && birthDateLine !== String(rawData.birthDate ?? '').trim()) {
-      patientLines.push(`Date de naissance : ${birthDateLine}`);
-    }
-
-    drawSection('A l\'attention de :', rightInfoX, y, rightInfoW, blockH, patientLines);
-
-    y += blockH + 8;
-
-    // ── Line items table ──────────────────────────────────────
-    const tableX = margin;
-    const tableW = contentWidth;
-    const headerH = 7;
-    const rowH = 9;
-    const tableH = headerH + rowH;
-
-    drawBox(tableX, y, tableW, tableH);
-    pdf.setFillColor(246, 248, 251);
-    pdf.rect(tableX, y, tableW, headerH, 'F');
-    pdf.setFont('helvetica', 'bold');
-    pdf.setFontSize(8.8);
-    pdf.text('Description', tableX + 2, y + 4.6);
-    pdf.text('Qté', tableX + (tableW * 0.56), y + 4.6);
-    pdf.text('PU HT', tableX + (tableW * 0.66), y + 4.6);
-    pdf.text('TVA', tableX + (tableW * 0.78), y + 4.6);
-    pdf.text('Total TTC', tableX + (tableW * 0.88), y + 4.6);
-    pdf.line(tableX, y + headerH, tableX + tableW, y + headerH);
-
-    const colQty = tableX + (tableW * 0.54);
-    const colPu = tableX + (tableW * 0.64);
-    const colTva = tableX + (tableW * 0.76);
-    const colTotal = tableX + (tableW * 0.86);
-    pdf.line(colQty, y, colQty, y + tableH);
-    pdf.line(colPu, y, colPu, y + tableH);
-    pdf.line(colTva, y, colTva, y + tableH);
-    pdf.line(colTotal, y, colTotal, y + tableH);
-
-    pdf.setFont('helvetica', 'normal');
-    pdf.setFontSize(8.8);
-    pdf.text(String(rawData.serviceLabel ?? '').trim() || 'Consultation', tableX + 2, y + headerH + 5.2);
-    pdf.text(String(quantity), colQty + 2, y + headerH + 5.2);
-    pdf.text(`${unitPrice.toFixed(2)} ${currency}`, colPu + 2, y + headerH + 5.2);
-    pdf.text(`${tvaRate.toFixed(2)} %`, colTva + 2, y + headerH + 5.2);
-    writeRight(`${totalAmount.toFixed(2)} ${currency}`, tableX + tableW - 2, y + headerH + 5.2);
-
-    y += tableH + 4;
-
-    // ── Totals block ──────────────────────────────────────────
-    const totalsX = tableX + (tableW * 0.58);
-    const totalsW = tableX + tableW - totalsX;
-    const totalsRowH = 6.5;
-    drawBox(totalsX, y, totalsW, totalsRowH * 3);
-    pdf.setFont('helvetica', 'normal');
-    pdf.setFontSize(8.8);
-    pdf.text('Total HT', totalsX + 2, y + 4.5);
-    writeRight(`${totalHt.toFixed(2)} ${currency}`, totalsX + totalsW - 2, y + 4.5);
-    pdf.line(totalsX, y + totalsRowH, totalsX + totalsW, y + totalsRowH);
-    pdf.text(`TVA (${tvaRate.toFixed(2)} %)`, totalsX + 2, y + totalsRowH + 4.5);
-    writeRight(`${totalTva.toFixed(2)} ${currency}`, totalsX + totalsW - 2, y + totalsRowH + 4.5);
-    pdf.line(totalsX, y + (totalsRowH * 2), totalsX + totalsW, y + (totalsRowH * 2));
-    pdf.setFont('helvetica', 'bold');
-    pdf.text('Total TTC', totalsX + 2, y + (totalsRowH * 2) + 4.5);
-    writeRight(`${totalAmount.toFixed(2)} ${currency}`, totalsX + totalsW - 2, y + (totalsRowH * 2) + 4.5);
-
-    y += (totalsRowH * 3) + 7;
-
-    // ── Payment + Signature blocks ────────────────────────────
-    // Une signature en image (tampon) a besoin de place sous les mentions du cadre.
-    const signatureRaw = rawData.includeSignature === false ? '' : String(profile.signatureText ?? '').trim();
-    const signatureIsImage = /^data:image\//i.test(signatureRaw);
-    const paymentMethod = String(rawData.paymentMethod ?? '').trim();
-    const isSettled = Boolean(paymentMethod) && paymentMethod !== PAYMENT_PENDING_LABEL;
+    // « Acquittée » seulement si la facture est entièrement réglée.
+    const paymentMethod = clean(rawData.paymentMethod);
+    const isSettled = !isCreditNote && Boolean(paymentMethod) && paymentMethod !== PAYMENT_PENDING_LABEL;
     const payments = rawData.payments ?? (isSettled ? [{ method: paymentMethod, amount: totalAmount }] : []);
-    const paymentBoxH = Math.max(signatureIsImage ? 36 : 20, 16 + payments.length * 4);
-    drawSection('Liste des paiements effectués', tableX, y, tableW * 0.62, paymentBoxH, []);
-    pdf.setFont('helvetica', 'bold');
-    pdf.setFontSize(8.8);
-    const paymentTextY = y + 11;
-    pdf.setFont('helvetica', 'normal');
-    if (payments.length > 0) {
-      payments.forEach((payment, index) => pdf.text(
-        `${this.formatShortDate(issuedAtIso)} - ${payment.method} - ${payment.amount.toFixed(2)} ${currency}`,
-        tableX + 2,
-        paymentTextY + index * 4
-      ));
+    const documentLabel = isCreditNote ? 'Avoir' : isSettled ? 'Facture acquittée' : 'Facture';
+
+    const setFont = (style: 'normal' | 'bold' | 'italic', size = 10): void => {
+      pdf.setFont('helvetica', style);
+      pdf.setFontSize(size);
+    };
+    const wrap = (text: string, width: number): string[] => pdf.splitTextToSize(text, width) as string[];
+    const writeLines = (lines: string[], x: number, y: number): number => {
+      lines.forEach((line, index) => pdf.text(line, x, y + index * lineH));
+      return y + lines.length * lineH;
+    };
+
+    pdf.setProperties({ title: `${isCreditNote ? 'Avoir' : 'Facture'} ${invoiceNumber}` });
+    pdf.setLineWidth(0.57);
+    pdf.setDrawColor(0, 0, 0);
+    pdf.setTextColor(0, 0, 0);
+
+    // ── Cabinet et praticien ; logo du cabinet en haut à droite ──
+    const logoBox = { x: right - 141.73, y: left, w: 141.73, h: 113.39 };
+    const hasLogo = this.drawImageInBox(pdf, clean(office?.logoData), logoBox, 'right');
+    const headerWidth = (hasLogo ? logoBox.x - lineH : right) - textX;
+    const officeName = clean(office?.name ?? officeFallbackName) || 'Cabinet';
+    const officeHeading = officeName.toLowerCase().startsWith('cabinet') ? officeName : `Cabinet de ${officeName}`;
+    setFont('normal', 15);
+    const headingLines = wrap(officeHeading, headerWidth);
+    headingLines.forEach((line, index) => pdf.text(line, textX, 47.02 + index * 17));
+    setFont('normal');
+    writeLines([
+      [clean(issuer.lastName).toUpperCase(), clean(issuer.firstName), clean(issuer.nameSuffixText)].filter(Boolean).join(' '),
+      clean(office?.addressLine1),
+      clean(office?.addressLine2),
+      `${clean(office?.postalCode)} ${clean(office?.city)}`.trim(),
+      clean(office?.email),
+      clean(office?.website).replace(/^https?:\/\//i, '').replace(/\/$/, '')
+    ].filter(Boolean).flatMap((line) => wrap(line, headerWidth)), textX, 68.2 + (headingLines.length - 1) * 17);
+
+    // ── Références de la facture ──
+    const references: [string, string][] = [
+      [`${documentLabel} n° :`, invoiceNumber],
+      ['Date du document :', this.formatShortDate(issuedAtIso)]
+    ];
+    // Lignes vides : imprimées seulement si le cabinet a choisi de toujours les afficher.
+    for (const [label, value] of [
+      ['N° sécurité sociale :', clean(rawData.socialSecurityNumber)], ['Mutuelle :', clean(rawData.insurance)]
+    ]) {
+      if (value || office?.alwaysShowSocialSecurityAndMutuelle) {
+        references.push([label, value]);
+      }
+    }
+    let referenceY = 209.93;
+    for (const [label, value] of references) {
+      pdf.text(label, 138.4, referenceY, { align: 'right' });
+      referenceY = Math.max(referenceY + lineH, writeLines(wrap(value, 240), 144.57, referenceY));
+    }
+
+    // ── Patient ──
+    const patientX = 399.69;
+    const country = clean(rawData.country);
+    const birthDate = clean(rawData.birthDate);
+    const birthDateText = this.formatShortDate(birthDate);
+    pdf.text('A l\'attention de :', patientX, 208.51);
+    writeLines([
+      `${clean(rawData.firstName)} ${clean(rawData.lastName)}`.trim(),
+      clean(rawData.address1),
+      clean(rawData.address2),
+      `${clean(rawData.postalCode)} ${clean(rawData.city)}`.trim(),
+      country.toLowerCase() === 'france' ? '' : country,
+      birthDate && birthDateText !== birthDate ? `Date de naissance : ${birthDateText}` : ''
+    ].filter(Boolean).flatMap((line) => wrap(line, right - patientX)), patientX, 236.86);
+
+    // ── Titre ──
+    setFont('normal', 15);
+    pdf.text(documentLabel.toUpperCase(), pageCenter, 370.17, { align: 'center' });
+    setFont('normal');
+
+    // ── Prestation ──
+    const columns = [{ x: left, w: 425.2 }, { x: 453.55, w: 42.52 }, { x: 496.07, w: 70.87 }];
+    // Écrire du texte remet la couleur de fond à noir : le gris est redonné à chaque case.
+    const drawCell = (x: number, y: number, w: number, h: number, shaded: boolean): void => {
+      pdf.setFillColor(220, 220, 220);
+      pdf.rect(x, y, w, h, shaded ? 'FD' : 'S');
+    };
+    const drawRow = (y: number, h: number, cells: string[][], header: boolean): void => {
+      cells.forEach((lines, index) => {
+        const { x, w } = columns[index];
+        drawCell(x, y, w, h, header);
+        lines.forEach((line, n) => pdf.text(line, x + w / 2, y + cellBaseline + n * lineH, { align: 'center' }));
+      });
+    };
+    let y = 394.02;
+    drawRow(y, rowH, [['Libellé'], ['Qté'], [tvaRate > 0 ? 'Tarif HT' : 'Tarif']], true);
+    y += rowH;
+    const labelLines = wrap(clean(rawData.serviceLabel) || 'Consultation', columns[0].w - 12);
+    const itemH = rowH + (labelLines.length - 1) * lineH;
+    drawRow(y, itemH, [labelLines, [String(quantity).replace('.', ',')], [money(unitPrice)]], false);
+    y += itemH + 11.34;
+
+    // ── Total ; le détail de la TVA n'apparaît que si elle est appliquée ──
+    setFont('bold');
+    const totals: [string, number][] = [
+      ...(tvaRate > 0
+        ? [['Total HT', totalHt], [`TVA (${String(tvaRate).replace('.', ',')} %)`, totalTva]] as [string, number][]
+        : []),
+      ['Montant Total', totalAmount]
+    ];
+    totals.forEach(([label, value], index) => {
+      const rowY = y + index * rowH;
+      drawCell(396.85, rowY, 99.21, rowH, true);
+      pdf.text(label, 490.44, rowY + cellBaseline, { align: 'right' });
+      drawCell(columns[2].x, rowY, columns[2].w, rowH, false);
+      pdf.text(money(value), columns[2].x + columns[2].w / 2, rowY + cellBaseline, { align: 'center' });
+    });
+
+    // ── Lieu, date et signature : place fixe, en bas à droite ──
+    setFont('normal');
+    const signatureRight = 534.8;
+    const editionPlace = clean(office?.city ?? officeFallbackName) || 'Cabinet';
+    pdf.text(`A ${editionPlace}, le ${this.formatShortDate(issuedAtIso)}`, signatureRight, 626.62, { align: 'right' });
+    const signature = rawData.includeSignature === false ? '' : clean(issuer.signatureText);
+    const signatureDrawn = this.drawImageInBox(pdf, signature, { x: 396.85, y: 637.8, w: 141.73, h: 141.73 }, 'center');
+    if (signature && !signatureDrawn && !/^data:/i.test(signature)) {
+      setFont('italic');
+      wrap(signature, 200).slice(0, 9).forEach((line, index) =>
+        pdf.text(line, signatureRight, 654 + index * lineH, { align: 'right' }));
+    }
+
+    // ── Règlements puis mentions : colonne de gauche, poursuivie sur une autre page si besoin ──
+    const columnW = 290;
+    let flowY = y + 21.42;
+    const writeFlow = (text: string, style: 'normal' | 'bold'): void => {
+      setFont(style);
+      for (const line of wrap(text, columnW)) {
+        if (flowY > 765) {
+          pdf.addPage();
+          flowY = 47.02;
+          setFont(style);
+        }
+        pdf.text(line, textX, flowY);
+        flowY += lineH;
+      }
+    };
+    if (!isCreditNote) {
+      writeFlow('Liste des paiements effectués :', 'bold');
+      flowY += 2.84;
+      for (const payment of payments) {
+        writeFlow(
+          `${this.formatShortDate(payment.paidAt || issuedAtIso)} : paiement de ${money(payment.amount)} par ${payment.method}`,
+          'normal'
+        );
+      }
       if (isSettled) {
-        pdf.setFont('helvetica', 'bold');
-        pdf.setTextColor(26, 122, 58);
-        pdf.text('RÉGLÉ', tableX + 2, paymentTextY + payments.length * 4 + 1);
-        pdf.setTextColor(0, 0, 0);
+        writeFlow('Facture acquittée', 'bold');
+      } else if (payments.length === 0) {
+        writeFlow('Aucun paiement enregistré', 'normal');
       }
-    } else if (!rawData.isCreditNote) {
-      pdf.setTextColor(166, 125, 0);
-      pdf.text('Aucun paiement enregistré', tableX + 2, paymentTextY);
-      pdf.setTextColor(0, 0, 0);
+    }
+    const mentions = this.normalizeMultilineText(clean(rawData.additionalMentions));
+    if (mentions) {
+      flowY += lineH;
+      writeFlow(mentions, 'normal');
     }
 
-    const signatureX = tableX + (tableW * 0.65);
-    const signatureW = tableX + tableW - signatureX;
-    drawBox(signatureX, y, signatureW, paymentBoxH);
-    const editionPlace = String(office?.city ?? officeFallbackName ?? '').trim() || 'Cabinet';
-    pdf.setFont('helvetica', 'normal');
-    pdf.setFontSize(8.8);
-    writeRight(`Éditée à ${editionPlace}, le ${this.formatShortDate(issuedAtIso)}`, signatureX + signatureW - 2, y + 7);
-    pdf.setFont('helvetica', 'bold');
-    writeRight('Signature', signatureX + signatureW - 2, y + 13);
-    if (signatureIsImage) {
-      try {
-        // Hauteur fixe, largeur selon les proportions de l'image, sans dépasser le cadre.
-        const image = pdf.getImageProperties(signatureRaw);
-        const imageH = paymentBoxH - 17;
-        const imageW = Math.min(signatureW - 4, imageH * (image.width / image.height));
-        pdf.addImage(signatureRaw, signatureRaw.startsWith('data:image/png') ? 'PNG' : 'JPEG', signatureX + signatureW - 2 - imageW, y + 15, imageW, imageH);
-      } catch { /* image illisible : le cadre reste vide, à signer à la main */ }
-    } else if (signatureRaw) {
-      pdf.setFont('helvetica', 'italic');
-      writeRight(signatureRaw, signatureX + signatureW - 2, y + 18);
+    // ── Pied de page légal, sur chaque page ──
+    setFont('normal', 8);
+    const footerLines = wrap(this.buildInvoiceFooterText(issuer, office, tvaRate > 0), 560);
+    for (let page = 1; page <= pdf.getNumberOfPages(); page += 1) {
+      pdf.setPage(page);
+      footerLines.forEach((line, index) => pdf.text(line, pageCenter, 787.6 + index * 10, { align: 'center' }));
     }
-
-    y += paymentBoxH + 8;
-    pdf.setFont('helvetica', 'normal');
-    pdf.setFontSize(8.6);
-    const mentions = String(rawData.additionalMentions ?? '').trim();
-    for (const mentionLine of mentions ? pdf.splitTextToSize(mentions, contentWidth) as string[] : []) {
-      if (y > pageHeight - 24) {
-        pdf.addPage();
-        y = margin + 4;
-      }
-      pdf.text(mentionLine, margin, y);
-      y += 4;
-    }
-
-    this.writeUnifiedFooter(pdf, { margin, pageWidth, pageHeight, profile, office, includeVatMention: true });
 
     return pdf.output('blob');
   }
@@ -1024,6 +988,9 @@ export class PdfBuilderService {
         paymentMethod: invoice.status === 'payee' && !isCreditNote
           ? (methods.join(', ') || invoice.paymentMethod || 'Paiement')
           : PAYMENT_PENDING_LABEL,
+        payments: invoice.payments.length > 0
+          ? invoice.payments.map((p) => ({ method: p.paymentMethod, amount: p.amountCents / 100, paidAt: p.paidAt }))
+          : undefined,
         socialSecurityNumber: patient.socialSecurityNumber,
         insurance: patient.insuranceNumber ?? '',
         lastName: patient.lastName,
@@ -1036,7 +1003,7 @@ export class PdfBuilderService {
         birthDate: patient.birthDate
       },
       office,
-      profile,
+      invoice.issuer ?? profile,
       invoice.issuedAt,
       invoice.invoiceNumber,
       invoice.officeName

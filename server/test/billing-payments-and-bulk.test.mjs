@@ -38,8 +38,9 @@ test('trop-perçu refusé, suppression groupée d\'une facture refusée, propri�
     const owner = await admin.patch('/api/billing/operations/bulk', { operationIds: [operationId], ownerUserId: userA });
     assert.equal(owner.status, 204, owner.raw);
 
-    const month = paidAt.slice(0, 7);
-    const operations = await admin.get(`/api/billing/operations?from=${month}-01&to=${month}-28&officeId=${officeA}`);
+    // Jusqu'à demain : une fin de période fixée au 28 faisait échouer ce test les derniers jours du mois.
+    const tomorrow = new Date(Date.now() + 86_400_000).toISOString().slice(0, 10);
+    const operations = await admin.get(`/api/billing/operations?from=${paidAt.slice(0, 7)}-01&to=${tomorrow}&officeId=${officeA}`);
     const row = operations.body.operations.find((item) => item.id === operationId);
     assert.ok(row, 'la facture reste dans la comptabilité');
     assert.equal(row.ownerUserId, userA);
