@@ -1116,7 +1116,7 @@ export class BillingPage implements OnDestroy {
   private async loadDeposits(type: 'cheque' | 'especes'): Promise<void> {
     this.isLoadingDeposits.set(true);
     try {
-      const rows = await this.api.getBillingDeposits(type, this.selectedOfficeId());
+      const rows = await this.api.getBillingDeposits(type, this.selectedOfficeId(), this.selectedUserId());
       this.deposits.set(rows);
     } catch {
       this.errorMessage.set(`La liste des remises n'a pas pu être chargée. ${BillingPage.RETRY_HINT}`);
@@ -1128,7 +1128,7 @@ export class BillingPage implements OnDestroy {
   private async loadDepositCandidates(type: 'cheque' | 'especes', currentDepositId?: number | null): Promise<void> {
     this.isLoadingDepositCandidates.set(true);
     try {
-      const rows = await this.api.getBillingDepositCandidates(type, this.selectedOfficeId(), currentDepositId);
+      const rows = await this.api.getBillingDepositCandidates(type, this.selectedOfficeId(), currentDepositId, this.selectedUserId());
       this.depositCandidates.set(rows);
     } catch {
       this.errorMessage.set(`Les paiements à déposer n'ont pas pu être chargés. ${BillingPage.RETRY_HINT}`);

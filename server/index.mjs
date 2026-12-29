@@ -15842,7 +15842,7 @@ const {
 // Comptabilité (server/lib/accounting.mjs) : agrégation du registre des
 // opérations, réutilisée par les routes billing (relevé, aperçus, prévisions,
 // alertes, dépôts, export). Instanciée avant les statistiques, qui en dépendent.
-const { getBillingOperationsData, getRecettesJournal, resolveOwnerScope, invoiceOwnerFinder } = createAccountingService(db, {
+const { getBillingOperationsData, getRecettesJournal, resolveOwnerScope, practitionerFinder, invoiceOwnerFinder } = createAccountingService(db, {
   decryptSensitiveField,
   normalizePersonNameKey,
   getBillingOfficeOptions,
@@ -15953,10 +15953,23 @@ function billingOfficeScopeOrRespond(req, res) {
 function billingOwnerOrRespond(req, res, officeIds) {
   const scope = resolveOwnerScope({ userId: req.user.sub, access: req.userAccess, officeIds, requested: req.query.userId });
   if (scope.denied) {
-    res.status(403).json({ message: 'La comptabilité d\'un autre praticien est réservée au responsable du cabinet.' });
+    res.status(403).json({ message: PEER_ACCOUNTING_MESSAGE });
     return null;
   }
   return scope;
+}
+
+const PEER_ACCOUNTING_MESSAGE = 'La comptabilité d\'un autre praticien est réservée au responsable du cabinet.';
+
+/**
+ * Règle unique de toute action comptable : chacun agit sur ses opérations, le responsable du cabinet (et une
+ * personne qui ne consulte pas, comme le secrétariat) sur celles de tous. Opération sans praticien : lui seul.
+ * @param {any} req @param {any} officeId cabinet de l'opération @param {any} ownerUserId son praticien
+ */
+function canActOnBillingOf(req, officeId, ownerUserId) {
+  return !resolveOwnerScope({
+    userId: req.user.sub, access: req.userAccess, officeIds: officeId == null ? [] : [Number(officeId)], requested: ownerUserId ?? 'all'
+  }).denied;
 }
 
 app.get('/api/billing/operations', authMiddleware, requirePermission('read-billing-kpis'), (req, res) => {
@@ -16798,11 +16811,15 @@ app.post('/api/billing/invoices', authMiddleware, requirePermission('invoice-con
   // La consultation facturée est celle de ce patient, dans un cabinet de la personne : sinon une facture
   // pourrait viser (et retirer de la liste « à facturer ») la consultation d'un autre cabinet.
   if (effectiveConsultationId !== null) {
-    const consultation = db.prepare('SELECT patient_id, office_id FROM consultations WHERE id = ?').get(effectiveConsultationId);
+    const consultation = db.prepare('SELECT patient_id, office_id, user_id, practitioner FROM consultations WHERE id = ?').get(effectiveConsultationId);
     if (!consultation || Number(consultation.patient_id) !== patientId
       || !isOfficeAccessible(req.userAccess, consultation.office_id != null ? Number(consultation.office_id) : null)) {
       writeAuthSecurityLog(req, 'authorization_denied', { userId: req.user.sub, permissionId: 'invoice-consultation', consultationId: effectiveConsultationId, reason: 'consultation_scope_denied' });
       return res.status(403).json({ message: 'Cette consultation n\'est pas celle de ce patient dans vos cabinets.' });
+    }
+    const consultationOwnerId = consultation.user_id ?? practitionerFinder()(consultation.practitioner);
+    if (consultationOwnerId != null && !canActOnBillingOf(req, effectiveOfficeId, consultationOwnerId)) {
+      return res.status(403).json({ message: PEER_ACCOUNTING_MESSAGE });
     }
   }
   // Une seule facture en cours par séance : un second envoi (double clic, réponse perdue, autre écran) ne
@@ -16936,7 +16953,7 @@ app.put('/api/billing/invoices/:id/retrocession', authMiddleware, requirePermiss
   const ownerUserId = invoiceOwnerFinder()(invoice.id);
   const scope = resolveOwnerScope({ userId: req.user.sub, access: req.userAccess, officeIds, requested: ownerUserId ?? 'all' });
   if (scope.denied) {
-    return res.status(403).json({ message: 'La comptabilité d\'un autre praticien est réservée au responsable du cabinet.' });
+    return res.status(403).json({ message: PEER_ACCOUNTING_MESSAGE });
   }
   const { percent, userId } = parsed.data;
   const recipientUserId = percent === 0 ? null : userId;
@@ -17021,6 +17038,10 @@ app.delete('/api/billing/invoices/:id', authMiddleware, requirePermission('cance
     }
   }
 
+  if (!canActOnBillingOf(req, invoiceOfficeId, invoiceOwnerFinder()(id))) {
+    return res.status(403).json({ message: PEER_ACCOUNTING_MESSAGE });
+  }
+
   // L'annulation efface les règlements : la remise garderait son montant sans la ligne du chèque,
   // et le bordereau ne correspondrait plus à la banque.
   if (invoiceHasDepositedPayment(id)) {
@@ -17080,6 +17101,10 @@ app.put('/api/billing/invoices/:id/payments', authMiddleware, requirePermission(
         return res.status(403).json({ message: 'Acces refuse - facture d\'un autre cabinet' });
       }
     }
+  }
+
+  if (!canActOnBillingOf(req, invoiceOfficeId, invoiceOwnerFinder()(invoiceId))) {
+    return res.status(403).json({ message: PEER_ACCOUNTING_MESSAGE });
   }
 
   if (invoice.status === 'annulee') {
@@ -17180,6 +17205,11 @@ app.post('/api/billing/invoice-payments/grouped', authMiddleware, requirePermiss
     }
   }
 
+  const ownerOfInvoice = invoiceOwnerFinder();
+  if (invoices.some((invoice) => !canActOnBillingOf(req, invoice.office_id, ownerOfInvoice(invoice.id)))) {
+    return res.status(403).json({ message: PEER_ACCOUNTING_MESSAGE });
+  }
+
   const groupRef = `GP-${Date.now()}`;
   const allocateGroupedPayment = db.transaction(() => {
     let remainingCents = amountCents;
@@ -17276,6 +17306,9 @@ app.post('/api/billing/expenses', authMiddleware, requirePermission('mark-paymen
   const effectiveOfficeId = officeIds[0];
 
   const validatedOwnerUserId = Number.isInteger(ownerUserId) && ownerUserId > 0 ? ownerUserId : null;
+  if (!canActOnBillingOf(req, effectiveOfficeId, validatedOwnerUserId ?? req.user.sub)) {
+    return res.status(403).json({ message: PEER_ACCOUNTING_MESSAGE });
+  }
   const inserted = db.prepare(
     `INSERT INTO accounting_expenses
       (occurred_at, office_id, owner_user_id, title, amount_cents, currency, payment_method, notes, created_by)
@@ -17303,10 +17336,11 @@ app.post('/api/billing/expenses', authMiddleware, requirePermission('mark-paymen
 });
 
 // Lignes d'une remise en banque (un règlement chacune ; une facture entière pour les remises
-// d'avant) : elles existent, sont du cabinet de la remise et de son type (chèque ou espèces), et ne
-// figurent dans aucune autre remise active. À appeler dans la transaction qui enregistre la remise.
+// d'avant) : elles existent, sont du cabinet de la remise et de son type (chèque ou espèces), la personne
+// peut agir pour leur praticien (ou elles sont déjà dans la remise modifiée), et elles ne figurent dans
+// aucune autre remise active. À appeler dans la transaction qui enregistre la remise.
 // Renvoie le montant total des lignes, ou l'erreur à répondre.
-function checkDepositItems(/** @type {{ sourceType: string, sourceId: number }[]} */ items, /** @type {{ officeId: number, type: string, excludeDepositId?: number | null }} */ { officeId, type, excludeDepositId = null }) {
+function checkDepositItems(/** @type {{ sourceType: string, sourceId: number }[]} */ items, /** @type {{ officeId: number, type: string, req: any, excludeDepositId?: number | null }} */ { officeId, type, req, excludeDepositId = null }) {
   if (new Set(items.map((item) => `${item.sourceType}:${item.sourceId}`)).size !== items.length) {
     return { status: 400, message: 'Opérations en double dans la remise' };
   }
@@ -17314,10 +17348,13 @@ function checkDepositItems(/** @type {{ sourceType: string, sourceId: number }[]
   const invoiceIds = items.filter((item) => item.sourceType === 'invoice').map((item) => item.sourceId);
   let amountCents = 0;
   const paymentInvoiceIds = [];
+  const ownerOfInvoice = invoiceOwnerFinder();
+  /** @type {Map<string, number | null>} */
+  const owners = new Map();
 
   if (paymentIds.length > 0) {
     const rows = db.prepare(
-      `SELECT ip.amount_cents, ip.payment_method, i.id AS invoice_id, i.office_id, i.status
+      `SELECT ip.amount_cents, ip.id, ip.payment_method, i.id AS invoice_id, i.office_id, i.status
        FROM invoice_payments ip
        INNER JOIN invoices i ON i.id = ip.invoice_id
        WHERE ip.id IN (SELECT value FROM json_each(?))`
@@ -17334,6 +17371,7 @@ function checkDepositItems(/** @type {{ sourceType: string, sourceId: number }[]
     for (const row of rows) {
       amountCents += Number(row.amount_cents ?? 0);
       paymentInvoiceIds.push(Number(row.invoice_id));
+      owners.set(`payment:${Number(row.id)}`, ownerOfInvoice(row.invoice_id));
     }
   }
 
@@ -17346,6 +17384,12 @@ function checkDepositItems(/** @type {{ sourceType: string, sourceId: number }[]
       return { status: 403, message: 'Cabinet inaccessible' };
     }
     amountCents += rows.reduce((sum, row) => sum + Number(row.amount_cents ?? 0), 0);
+  }
+
+  for (const id of invoiceIds) owners.set(`invoice:${id}`, ownerOfInvoice(id));
+  const already = depositItemIds(excludeDepositId);
+  if ([...owners].some(([item, owner]) => !already.has(item) && !canActOnBillingOf(req, officeId, owner))) {
+    return { status: 403, message: PEER_ACCOUNTING_MESSAGE };
   }
 
   // Un règlement déjà remis, seul ou avec sa facture entière (remise d'avant), ne se remet pas deux fois.
@@ -17372,7 +17416,14 @@ function checkDepositItems(/** @type {{ sourceType: string, sourceId: number }[]
   if (conflict) {
     return { status: 409, message: 'Certains règlements figurent déjà dans une autre remise en banque.' };
   }
-  return { amountCents };
+  const distinctOwners = [...new Set(owners.values())];
+  return { amountCents, ownerUserId: distinctOwners.length === 1 ? distinctOwners[0] : null };
+}
+
+/** Lignes d'une remise, telles que l'écran les nomme (« payment:12 »). */
+function depositItemIds(/** @type {number | null} */ depositId) {
+  return new Set(db.prepare('SELECT source_type, source_id FROM accounting_deposit_items WHERE deposit_id = ?').all(depositId)
+    .map((row) => `${row.source_type}:${Number(row.source_id)}`));
 }
 
 app.post('/api/billing/deposits', authMiddleware, requirePermission('mark-payment'), (req, res) => {
@@ -17439,9 +17490,12 @@ app.post('/api/billing/deposits', authMiddleware, requirePermission('mark-paymen
   }
 
   const validatedOwnerUserId = Number.isInteger(ownerUserId) && ownerUserId > 0 ? ownerUserId : null;
+  if (!canActOnBillingOf(req, effectiveOfficeId, validatedOwnerUserId ?? req.user.sub)) {
+    return res.status(403).json({ message: PEER_ACCOUNTING_MESSAGE });
+  }
   const tx = db.transaction(() => {
     // Contrôle et enregistrement dans la même transaction : deux onglets ne déposent pas deux fois le même chèque.
-    const checked = checkDepositItems(parsedOperationIds, { officeId: effectiveOfficeId, type });
+    const checked = checkDepositItems(parsedOperationIds, { officeId: effectiveOfficeId, type, req });
     if (checked.message) {
       return checked;
     }
@@ -17449,6 +17503,8 @@ app.post('/api/billing/deposits', authMiddleware, requirePermission('mark-paymen
     if (computedAmountCents <= 0) {
       return { status: 400, message: 'Montant de remise invalide' };
     }
+    // Remise faite pour un seul praticien (par le secrétariat, le responsable) : elle est à lui.
+    const depositOwnerUserId = validatedOwnerUserId ?? checked.ownerUserId;
     const inserted = db.prepare(
       `INSERT INTO accounting_deposits
         (occurred_at, office_id, owner_user_id, type, deposit_code, bank_name_cipher, account_label, title, amount_cents, currency, notes, created_by)
@@ -17456,7 +17512,7 @@ app.post('/api/billing/deposits', authMiddleware, requirePermission('mark-paymen
     ).run(
       occurredAt,
       effectiveOfficeId,
-      validatedOwnerUserId,
+      depositOwnerUserId,
       type,
       depositCode,
       bankNameCipher,
@@ -17503,6 +17559,10 @@ app.get('/api/billing/deposits', authMiddleware, requirePermission('read-billing
   if (!scopedOfficeIds.length) {
     return res.json({ deposits: [] });
   }
+  const scope = billingOwnerOrRespond(req, res, scopedOfficeIds);
+  if (!scope) {
+    return;
+  }
 
   const placeholders = scopedOfficeIds.map(() => '?').join(', ');
   const rows = db.prepare(
@@ -17519,8 +17579,9 @@ app.get('/api/billing/deposits', authMiddleware, requirePermission('read-billing
      WHERE d.is_deleted = 0
        AND d.type = ?
        AND d.office_id IN (${placeholders})
+       AND (? IS NULL OR COALESCE(d.owner_user_id, d.created_by) = ?)
      ORDER BY datetime(d.occurred_at) DESC, d.id DESC`
-  ).all(type, ...scopedOfficeIds);
+  ).all(type, ...scopedOfficeIds, scope.ownerUserId, scope.ownerUserId);
 
   const itemRows = db.prepare(
     `SELECT deposit_id, source_type, source_id
@@ -17570,10 +17631,14 @@ app.get('/api/billing/deposit-candidates', authMiddleware, requirePermission('re
   if (!scopedOfficeIds.length) {
     return res.json({ candidates: [] });
   }
+  const scope = billingOwnerOrRespond(req, res, scopedOfficeIds);
+  if (!scope) {
+    return;
+  }
 
   if (currentDepositId != null) {
     const currentDeposit = db.prepare(
-      `SELECT id, office_id, type
+      `SELECT id, office_id, type, COALESCE(owner_user_id, created_by) AS owner_user_id
        FROM accounting_deposits
        WHERE id = ? AND is_deleted = 0`
     ).get(currentDepositId);
@@ -17584,6 +17649,10 @@ app.get('/api/billing/deposit-candidates', authMiddleware, requirePermission('re
 
     if (!scopedOfficeIds.includes(Number(currentDeposit.office_id))) {
       return res.status(403).json({ message: 'Cabinet inaccessible' });
+    }
+
+    if (!canActOnBillingOf(req, currentDeposit.office_id, currentDeposit.owner_user_id)) {
+      return res.status(403).json({ message: PEER_ACCOUNTING_MESSAGE });
     }
 
     const currentType = String(currentDeposit.type ?? '').trim().toLowerCase() === 'especes' ? 'especes' : 'cheque';
@@ -17621,8 +17690,13 @@ app.get('/api/billing/deposit-candidates', authMiddleware, requirePermission('re
     return match ? match[1] : null;
   };
 
+  // Les lignes déjà dans la remise modifiée restent proposées, même celles d'un autre praticien (remise d'avant).
+  const ownerOfInvoice = invoiceOwnerFinder();
+  const already = depositItemIds(currentDepositId);
+  const isInScope = (row) => scope.ownerUserId == null || ownerOfInvoice(row.id) === scope.ownerUserId
+    || already.has(`payment:${Number(row.payment_id)}`) || already.has(`invoice:${Number(row.id)}`);
   const candidates = rows
-    .filter((row) => billingPaymentMethodMatchesDepositType(row.payment_method, type))
+    .filter((row) => billingPaymentMethodMatchesDepositType(row.payment_method, type) && isInScope(row))
     .map((row) => ({
       operationId: `payment:${Number(row.payment_id)}`,
       sourceId: Number(row.id),
@@ -17650,7 +17724,7 @@ app.patch('/api/billing/deposits/:id', authMiddleware, requirePermission('mark-p
     return res.status(400).json({ message: 'ID de remise invalide' });
   }
 
-  const existing = db.prepare('SELECT id, office_id, type FROM accounting_deposits WHERE id = ? AND is_deleted = 0').get(depositId);
+  const existing = db.prepare('SELECT id, office_id, type, COALESCE(owner_user_id, created_by) AS owner_user_id FROM accounting_deposits WHERE id = ? AND is_deleted = 0').get(depositId);
   if (!existing) {
     return res.status(404).json({ message: 'Remise introuvable' });
   }
@@ -17658,6 +17732,9 @@ app.patch('/api/billing/deposits/:id', authMiddleware, requirePermission('mark-p
   const officeIds = getScopedBillingOfficeIds(req.userAccess, Number(existing.office_id));
   if (!officeIds.length) {
     return res.status(403).json({ message: 'Cabinet inaccessible' });
+  }
+  if (!canActOnBillingOf(req, existing.office_id, existing.owner_user_id)) {
+    return res.status(403).json({ message: PEER_ACCOUNTING_MESSAGE });
   }
 
   const occurredAt = String(req.body?.occurredAt ?? '').trim() || new Date().toISOString();
@@ -17680,7 +17757,7 @@ app.patch('/api/billing/deposits/:id', authMiddleware, requirePermission('mark-p
 
   const tx = db.transaction(() => {
     if (parsedOperationIds) {
-      const checked = checkDepositItems(parsedOperationIds, { officeId: Number(existing.office_id), type: existing.type === 'especes' ? 'especes' : 'cheque', excludeDepositId: depositId });
+      const checked = checkDepositItems(parsedOperationIds, { officeId: Number(existing.office_id), type: existing.type === 'especes' ? 'especes' : 'cheque', req, excludeDepositId: depositId });
       if (checked.message) {
         return checked;
       }
@@ -17727,7 +17804,7 @@ app.delete('/api/billing/deposits/:id', authMiddleware, requirePermission('mark-
     return res.status(400).json({ message: 'ID de remise invalide' });
   }
 
-  const existing = db.prepare('SELECT id, office_id FROM accounting_deposits WHERE id = ? AND is_deleted = 0').get(depositId);
+  const existing = db.prepare('SELECT id, office_id, COALESCE(owner_user_id, created_by) AS owner_user_id FROM accounting_deposits WHERE id = ? AND is_deleted = 0').get(depositId);
   if (!existing) {
     return res.status(404).json({ message: 'Remise introuvable' });
   }
@@ -17736,6 +17813,9 @@ app.delete('/api/billing/deposits/:id', authMiddleware, requirePermission('mark-
   if (!officeIds.length) {
     return res.status(403).json({ message: 'Cabinet inaccessible' });
   }
+  if (!canActOnBillingOf(req, existing.office_id, existing.owner_user_id)) {
+    return res.status(403).json({ message: PEER_ACCOUNTING_MESSAGE });
+  }
 
   db.prepare('UPDATE accounting_deposits SET is_deleted = 1 WHERE id = ?').run(depositId);
   return res.status(204).send();
@@ -17743,13 +17823,16 @@ app.delete('/api/billing/deposits/:id', authMiddleware, requirePermission('mark-
 
 app.get('/api/billing/deposits/:id/source-document', authMiddleware, requirePermission('read-billing-kpis'), (req, res) => {
   const row = db.prepare(
-    'SELECT office_id, deposit_code, source_document_cipher FROM accounting_deposits WHERE id = ? AND is_deleted = 0'
+    'SELECT office_id, deposit_code, source_document_cipher, COALESCE(owner_user_id, created_by) AS owner_user_id FROM accounting_deposits WHERE id = ? AND is_deleted = 0'
   ).get(Number(req.params.id) || 0);
   if (!row || !row.source_document_cipher) {
     return res.status(404).json({ message: 'Bordereau d\'origine introuvable' });
   }
   if (!getScopedBillingOfficeIds(req.userAccess, Number(row.office_id)).length) {
     return res.status(403).json({ message: 'Cabinet inaccessible' });
+  }
+  if (!canActOnBillingOf(req, row.office_id, row.owner_user_id)) {
+    return res.status(403).json({ message: PEER_ACCOUNTING_MESSAGE });
   }
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `attachment; filename="bordereau-origine-${String(row.deposit_code || req.params.id).replace(/[^\w.-]/g, '_')}.pdf"`);
@@ -17764,7 +17847,7 @@ app.get('/api/billing/deposits/:id/detail', authMiddleware, requirePermission('r
 
   const row = db.prepare(
     `SELECT d.id, d.type, d.deposit_code, d.occurred_at, d.bank_name_cipher, d.account_label, d.title,
-            d.amount_cents, d.currency, d.office_id, d.notes,
+            d.amount_cents, d.currency, d.office_id, d.notes, COALESCE(d.owner_user_id, d.created_by) AS owner_user_id,
             o.name AS office_name, o.address_line1, o.address_line2, o.postal_code, o.city, o.country, o.phone_landline, o.email
      FROM accounting_deposits d
      LEFT JOIN offices o ON o.id = d.office_id
@@ -17778,6 +17861,10 @@ app.get('/api/billing/deposits/:id/detail', authMiddleware, requirePermission('r
   const officeIds = getScopedBillingOfficeIds(req.userAccess, Number(row.office_id));
   if (!officeIds.length) {
     return res.status(403).json({ message: 'Cabinet inaccessible' });
+  }
+
+  if (!canActOnBillingOf(req, row.office_id, row.owner_user_id)) {
+    return res.status(403).json({ message: PEER_ACCOUNTING_MESSAGE });
   }
 
   // Une ligne par règlement remis, à son montant. Remise d'avant (facture entière) : une ligne par
@@ -17992,7 +18079,7 @@ app.patch('/api/billing/operations/bulk', authMiddleware, requirePermission('mar
       return res.status(403).json({ message: 'Cabinet inaccessible' });
     }
     if (message === 'Praticien reserve') {
-      return res.status(403).json({ message: 'La comptabilité d\'un autre praticien est réservée au responsable du cabinet.' });
+      return res.status(403).json({ message: PEER_ACCOUNTING_MESSAGE });
     }
     if (message === 'Praticien hors cabinet') {
       return res.status(400).json({ message: 'Choisissez un praticien du même cabinet que l\'opération.' });

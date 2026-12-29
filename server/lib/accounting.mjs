@@ -422,5 +422,5 @@ export function createAccountingService(db, { decryptSensitiveField, normalizePe
     };
   }
 
-  return { getBillingOperationsData, getRecettesJournal, resolveOwnerScope, invoiceOwnerFinder };
+  return { getBillingOperationsData, getRecettesJournal, resolveOwnerScope, practitionerFinder, invoiceOwnerFinder };
 }

@@ -591,10 +591,13 @@ export class ApiService {
     return Number(response.depositId ?? 0);
   }
 
-  async getBillingDeposits(type: 'cheque' | 'especes', officeId?: number | null): Promise<BillingDepositListItem[]> {
+  async getBillingDeposits(type: 'cheque' | 'especes', officeId?: number | null, userId?: number | 'all' | null): Promise<BillingDepositListItem[]> {
     let params = new HttpParams().set('type', type);
     if (Number.isInteger(officeId) && Number(officeId) > 0) {
       params = params.set('officeId', String(officeId));
+    }
+    if (userId) {
+      params = params.set('userId', String(userId));
     }
 
     const response = await firstValueFrom(
@@ -607,7 +610,8 @@ export class ApiService {
   async getBillingDepositCandidates(
     type: 'cheque' | 'especes',
     officeId?: number | null,
-    currentDepositId?: number | null
+    currentDepositId?: number | null,
+    userId?: number | 'all' | null
   ): Promise<BillingDepositCandidate[]> {
     let params = new HttpParams().set('type', type);
     if (Number.isInteger(officeId) && Number(officeId) > 0) {
@@ -615,6 +619,9 @@ export class ApiService {
     }
     if (Number.isInteger(currentDepositId) && Number(currentDepositId) > 0) {
       params = params.set('currentDepositId', String(currentDepositId));
+    }
+    if (userId) {
+      params = params.set('userId', String(userId));
     }
 
     const response = await firstValueFrom(
