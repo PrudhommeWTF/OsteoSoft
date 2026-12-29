@@ -1,4 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 
 import { ADMIN_USERNAME, hostedExclusion } from '../../server/test/helpers/deployment.mjs';
 
@@ -19,6 +22,12 @@ export function skipWhenHosted(id: string): void {
   test.skip(Boolean(reason), reason || undefined);
 }
 
+/** Code d'installation de l'instance partagee (e2e/serve-for-e2e.mjs note son dossier dans ce fichier). */
+function sharedSetupCode(): string {
+  const dir = readFileSync(join(tmpdir(), `osteosoft-pw-${process.env['E2E_API_PORT'] ?? 4199}.txt`), 'utf8');
+  return readFileSync(join(dir, 'server', 'data', '.setup-code'), 'utf8').trim();
+}
+
 /**
  * Deroule l'assistant d'installation initiale depuis une instance vierge
  * jusqu'a la creation du cabinet et du compte admin. Termine sur /login.
@@ -31,6 +40,9 @@ export async function installFreshInstance(
   const adminPassword = options.adminPassword ?? ADMIN_PASSWORD;
 
   await page.goto('/installation');
+
+  await page.locator('#setup-code').fill(sharedSetupCode());
+  await page.getByRole('button', { name: 'Continuer' }).click();
 
   // Ecran d'accueil : choisir la creation d'un nouveau cabinet.
   await page.getByRole('button', { name: 'Nouveau cabinet' }).click();

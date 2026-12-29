@@ -7,7 +7,7 @@
 // à l'arrêt. Aucune modification du code applicatif n'est nécessaire.
 
 import { execFile, spawn } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -115,6 +115,15 @@ export async function startTestServer(options = {}) {
   };
 }
 
+/** Code d'installation d'une instance de test encore vierge ; vide s'il n'y en a pas (offre hébergée, cabinet créé). */
+export function readSetupCode(dir = '', dataDir = '') {
+  try {
+    return readFileSync(resolve(dir, dataDir || 'server/data', '.setup-code'), 'utf8').trim();
+  } catch {
+    return '';
+  }
+}
+
 // Client HTTP avec bocal à cookies et gestion automatique du double-submit CSRF.
 export function createClient(baseUrl) {
   const jar = new Map();
@@ -138,6 +147,8 @@ export function createClient(baseUrl) {
       h['x-csrf-token'] = jar.get('os_csrf');
     }
     if (body !== undefined) h['Content-Type'] = 'application/json';
+    // Assistant de premier démarrage : code d'installation joint, sauf si le test fixe le sien.
+    if (unsafe && path.startsWith('/api/setup/') && !('x-setup-code' in h)) h['x-setup-code'] = readSetupCode(servers.get(baseUrl)?.dir, servers.get(baseUrl)?.env.OSTEOSOFT_DATA_DIR);
 
     const res = await fetch(`${baseUrl}${path}`, {
       method,

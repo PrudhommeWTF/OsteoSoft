@@ -19,7 +19,7 @@ import {
 } from '../../core/api.types';
 
 type OfficeCreateStep = 1 | 2 | 3 | 4 | 5 | 6;
-type SetupFlowMode = 'welcome' | 'create' | 'restore' | 'webosteo-done';
+type SetupFlowMode = 'code' | 'welcome' | 'create' | 'restore' | 'webosteo-done';
 
 type EditableServiceType = ServiceTypeSetting & { tempKey: string };
 type EditablePaymentMethod = PaymentMethodSetting & { tempKey: string };
@@ -91,7 +91,10 @@ export class InstallationPage {
     encryptionKey: ['', [Validators.maxLength(64)]]
   });
 
-  readonly flowMode = signal<SetupFlowMode>('welcome');
+  readonly flowMode = signal<SetupFlowMode>('code');
+  /** Code d'installation affiché par le serveur : demandé d'abord, puis joint à chaque demande de l'assistant. */
+  readonly setupCode = signal('');
+  readonly isCheckingCode = signal(false);
   readonly step = signal<OfficeCreateStep>(1);
   /** Installation depuis une sauvegarde WebOsteo : seule l'étape 1 est demandée, le reste vient de la sauvegarde. */
   readonly fromWebOsteo = signal(false);
@@ -140,6 +143,29 @@ export class InstallationPage {
   ] as const;
   readonly officeWeekDays: OfficeWeekDay[] = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
 
+  async submitSetupCode(): Promise<void> {
+    if (this.isCheckingCode()) {
+      return;
+    }
+    const code = this.setupCode().trim();
+    if (!/^[\x20-\x7e]+$/.test(code)) {
+      this.error.set('Saisissez le code d\'installation affiché par le serveur.');
+      return;
+    }
+    this.isCheckingCode.set(true);
+    this.error.set('');
+    try {
+      await this.api.checkSetupCode(code);
+      this.setupCode.set(code);
+      this.flowMode.set('welcome');
+      this.focusStepHeading();
+    } catch (err) {
+      this.error.set(this.serverErrorMessage(err, 'Le code n\'a pas pu être vérifié. Le serveur est-il démarré ?'));
+    } finally {
+      this.isCheckingCode.set(false);
+    }
+  }
+
   startNewInstallation(): void {
     this.error.set('');
     if (!this.hasEncryptionKey()) {
@@ -183,7 +209,7 @@ export class InstallationPage {
     this.isCreating.set(true);
     this.error.set('');
     try {
-      this.webosteoOfficeId ??= await this.api.createSetupOffice(this.buildPayload());
+      this.webosteoOfficeId ??= await this.api.createSetupOffice(this.buildPayload(), this.setupCode());
       this.setupService.markComplete();
       // La reprise passe par l'import existant, qui exige un compte connecté.
       if ((await this.auth.login('admin', this.officeForm.controls.adminPassword.value.trim(), false)) !== 'success') {
@@ -280,7 +306,7 @@ export class InstallationPage {
     this.isRestoring.set(true);
     this.error.set('');
     try {
-      const result = await this.api.restoreSetupBackup(await this.readFileAsBase64(file), passphrase);
+      const result = await this.api.restoreSetupBackup(await this.readFileAsBase64(file), passphrase, this.setupCode());
       this.restorePassphrase.set('');
       this.restoreTempPasswords.set(result.tempPasswords ?? []);
       this.restoreDone.set(true);
@@ -307,7 +333,7 @@ export class InstallationPage {
     this.isInstallingDemo.set(true);
 
     try {
-      await this.api.createSetupDemoInstance();
+      await this.api.createSetupDemoInstance(this.setupCode());
       this.setupService.markComplete();
       await this.router.navigateByUrl('/login');
     } catch (err) {
@@ -821,7 +847,7 @@ export class InstallationPage {
     this.error.set('');
 
     try {
-      await this.api.createSetupOffice(this.buildPayload());
+      await this.api.createSetupOffice(this.buildPayload(), this.setupCode());
       this.setupService.markComplete();
       await this.router.navigateByUrl('/login');
     } catch (err) {

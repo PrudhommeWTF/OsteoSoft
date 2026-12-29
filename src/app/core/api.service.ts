@@ -255,12 +255,19 @@ export class ApiService {
     return firstValueFrom(this.http.get<SetupStatus>(`${this.baseUrl}/setup/status`));
   }
 
-  async createSetupOffice(payload: CreateSetupOfficePayload): Promise<number> {
-    return (await firstValueFrom(this.http.post<{ officeId: number }>(`${this.baseUrl}/setup/office`, payload))).officeId;
+  /** Vérifie le code d'installation, affiché par le serveur. Refusé : erreur 403 avec le message à montrer. */
+  async checkSetupCode(setupCode: string): Promise<void> {
+    await firstValueFrom(this.http.post<void>(`${this.baseUrl}/setup/code`, {}, { headers: { 'x-setup-code': setupCode } }));
   }
 
-  async createSetupDemoInstance(): Promise<void> {
-    await firstValueFrom(this.http.post<{ officeId: number }>(`${this.baseUrl}/setup/demo`, {}));
+  async createSetupOffice(payload: CreateSetupOfficePayload, setupCode: string): Promise<number> {
+    return (await firstValueFrom(
+      this.http.post<{ officeId: number }>(`${this.baseUrl}/setup/office`, payload, { headers: { 'x-setup-code': setupCode } })
+    )).officeId;
+  }
+
+  async createSetupDemoInstance(setupCode: string): Promise<void> {
+    await firstValueFrom(this.http.post<{ officeId: number }>(`${this.baseUrl}/setup/demo`, {}, { headers: { 'x-setup-code': setupCode } }));
   }
 
   async resetDemoInstance(): Promise<void> {
@@ -1186,8 +1193,10 @@ export class ApiService {
   }
 
   /** Premier démarrage : restaure une sauvegarde (.zip, ou .osteobackup avec sa phrase de passe) sur l'installation vide. */
-  async restoreSetupBackup(archiveBase64: string, passphrase: string): Promise<BackupRestoreResult> {
-    return firstValueFrom(this.http.post<BackupRestoreResult>(`${this.baseUrl}/setup/restore`, { archiveBase64, passphrase }));
+  async restoreSetupBackup(archiveBase64: string, passphrase: string, setupCode: string): Promise<BackupRestoreResult> {
+    return firstValueFrom(
+      this.http.post<BackupRestoreResult>(`${this.baseUrl}/setup/restore`, { archiveBase64, passphrase }, { headers: { 'x-setup-code': setupCode } })
+    );
   }
 
   async restoreEncryptedDataBackup(archiveBase64: string, passphrase: string): Promise<BackupRestoreResult> {

@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
@@ -80,5 +81,48 @@ describe('InstallationPage, installation depuis WebOsteo', () => {
 
     expect(page.flowMode()).not.toBe('webosteo-done');
     expect(router.navigateByUrl).toHaveBeenCalledWith('/');
+  });
+});
+
+// Code d'installation : demandé avant tout choix, puis joint à chaque demande de l'assistant.
+describe('InstallationPage, code d\'installation', () => {
+  let apiSpy: jasmine.SpyObj<ApiService>;
+
+  beforeEach(async () => {
+    apiSpy = jasmine.createSpyObj<ApiService>('ApiService', ['checkSetupCode', 'createSetupDemoInstance']);
+    await TestBed.configureTestingModule({
+      imports: [InstallationPage],
+      providers: [
+        provideRouter([]),
+        { provide: ApiService, useValue: apiSpy },
+        { provide: AuthService, useValue: {} },
+        { provide: SetupService, useValue: { markComplete: () => undefined, hasEncryptionKey: signal(true) } },
+        { provide: ConfigService, useValue: { config: signal(null) } }
+      ]
+    }).compileComponents();
+    spyOn(TestBed.inject(Router), 'navigateByUrl').and.resolveTo(true);
+  });
+
+  it('refusé : message du serveur, l\'assistant reste fermé', async () => {
+    apiSpy.checkSetupCode.and.rejectWith(new HttpErrorResponse({ status: 403, error: { message: 'Code incorrect.' } }));
+    const fixture = TestBed.createComponent(InstallationPage);
+    fixture.componentInstance.setupCode.set('AAAA-AAAA-AAAA');
+    await fixture.componentInstance.submitSetupCode();
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+    expect(element.querySelector('[role="alert"]')?.textContent).toContain('Code incorrect.');
+    expect(element.textContent).not.toContain('Nouveau cabinet');
+  });
+
+  it('accepté : les choix s\'affichent et le code est joint à la demande', async () => {
+    apiSpy.checkSetupCode.and.resolveTo();
+    apiSpy.createSetupDemoInstance.and.resolveTo();
+    const fixture = TestBed.createComponent(InstallationPage);
+    fixture.componentInstance.setupCode.set(' ABCD-EFGH-JKMN ');
+    await fixture.componentInstance.submitSetupCode();
+    fixture.detectChanges();
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('Nouveau cabinet');
+    await fixture.componentInstance.installDemoInstance();
+    expect(apiSpy.createSetupDemoInstance).toHaveBeenCalledOnceWith('ABCD-EFGH-JKMN');
   });
 });
