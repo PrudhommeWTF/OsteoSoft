@@ -1197,6 +1197,8 @@ export type ConsultationUpdatePayload = {
 };
 
 export type CreatePatientConsultationPayload = ConsultationUpdatePayload & {
+  /** Identique à chaque nouvel essai d'une même séance : évite un doublon. */
+  creationKey?: string;
   officeId?: number | null;
   consultationDocuments?: ConsultationDocumentUploadPayload[];
 };

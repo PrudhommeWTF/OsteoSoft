@@ -4051,6 +4051,8 @@ async function ensureSeedData() {
   ensureColumn('offices', 'consultation_profiles_json', "consultation_profiles_json TEXT NOT NULL DEFAULT '[]'");
   // Consultation gratuite ou non facturable : elle ne compte pas parmi les paiements en attente.
   ensureColumn('consultations', 'not_billable', 'not_billable INTEGER NOT NULL DEFAULT 0');
+  // Envoi d'où vient la séance (voir creationKey) : un second envoi la complète au lieu d'en créer une autre.
+  ensureColumn('consultations', 'creation_key', 'creation_key TEXT');
   ensureColumn('offices', 'payment_reminder_letter_title', "payment_reminder_letter_title TEXT NOT NULL DEFAULT ''");
   ensureColumn('offices', 'payment_reminder_letter_content', "payment_reminder_letter_content TEXT NOT NULL DEFAULT ''");
   ensureColumn('offices', 'patient_letters_json', "patient_letters_json TEXT NOT NULL DEFAULT '[]'");
@@ -4081,6 +4083,7 @@ async function ensureSeedData() {
     CREATE INDEX IF NOT EXISTS idx_appointments_user_id ON appointments(user_id);
     CREATE INDEX IF NOT EXISTS idx_appointments_series_id ON appointments(series_id) WHERE series_id IS NOT NULL;
     CREATE INDEX IF NOT EXISTS idx_consultations_user_id ON consultations(user_id);
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_consultations_creation_key ON consultations(patient_id, creation_key) WHERE creation_key IS NOT NULL;
   `);
 
   const fallbackOffice = db.prepare('SELECT id FROM offices ORDER BY display_order ASC, id ASC LIMIT 1').get();
@@ -5007,6 +5010,8 @@ const updateConsultationSchema = z.object({
 });
 
 const createPatientConsultationSchema = updateConsultationSchema.extend({
+  // Choisie par l'écran et gardée quand il renvoie la même séance après une erreur.
+  creationKey: z.string().min(8).max(80).optional(),
   officeId: z.number().int().positive().nullable().optional().default(null),
   consultationDocuments: z.array(
     z.object({
@@ -13249,49 +13254,71 @@ app.post('/api/patients/:id/consultations', authMiddleware, requirePermission('c
     return res.status(403).json({ message: 'Accès refusé - cabinet non autorisé' });
   }
 
-  const inserted = db.prepare(
-    `INSERT INTO consultations
-      (patient_id, started_at, office_id, practitioner, user_id, title, important,
-       height_cm, weight_kg, eva_before, eva_after, profile)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-  ).run(
-    patientId,
-    payload.startedAt,
-    officeId,
-    payload.practitioner.trim(),
-    resolveUserIdFromPractitionerText(payload.practitioner),
-    encryptSensitiveField(payload.title.trim()),
-    payload.important ? 1 : 0,
-    payload.heightCm,
-    payload.weightKg,
-    payload.evaBefore,
-    payload.evaAfter,
-    payload.profile.trim() || 'Adulte'
-  );
+  // Tout ou rien : une séance n'est jamais écrite sans ses motifs, son texte et ses documents.
+  const saved = db.transaction(() => {
+    const existing = payload.creationKey
+      ? db.prepare('SELECT id, practitioner, user_id FROM consultations WHERE patient_id = ? AND creation_key = ?').get(patientId, payload.creationKey)
+      : undefined;
+    const refusal = existing ? invoicedPractitionerRefusal(existing, payload.practitioner) : null;
+    if (refusal) return { refusal };
 
-  const consultationId = Number(inserted.lastInsertRowid);
-  replaceConsultationReasonItems(consultationId, normalizedReasonItems);
-  replaceConsultationSections(consultationId, {
-    motifMainHtml: payload.motifMainHtml,
-    testsHtml: payload.testsHtml,
-    schemaHtml: payload.schemaHtml,
-    treatmentsHtml: payload.treatmentsHtml,
-    remarksHtml: payload.remarksHtml
-  });
+    const values = [
+      payload.startedAt,
+      officeId,
+      payload.practitioner.trim(),
+      existing ? updatedPractitionerUserId(existing, payload.practitioner) : resolveUserIdFromPractitionerText(payload.practitioner),
+      encryptSensitiveField(payload.title.trim()),
+      payload.important ? 1 : 0,
+      payload.heightCm,
+      payload.weightKg,
+      payload.evaBefore,
+      payload.evaAfter,
+      payload.profile.trim() || 'Adulte'
+    ];
+    // Même envoi reçu une seconde fois (réponse perdue) : la séance déjà créée prend la dernière saisie.
+    if (existing) {
+      db.prepare(
+        `UPDATE consultations SET started_at = ?, office_id = ?, practitioner = ?, user_id = ?, title = ?, important = ?,
+                height_cm = ?, weight_kg = ?, eva_before = ?, eva_after = ?, profile = ?
+         WHERE id = ?`
+      ).run(...values, existing.id);
+    }
+    const consultationId = existing ? Number(existing.id) : Number(db.prepare(
+      `INSERT INTO consultations
+        (started_at, office_id, practitioner, user_id, title, important,
+         height_cm, weight_kg, eva_before, eva_after, profile, patient_id, creation_key)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).run(...values, patientId, payload.creationKey ?? null).lastInsertRowid);
 
-  updatePatientRetentionFields(patientId, payload.startedAt);
+    replaceConsultationReasonItems(consultationId, normalizedReasonItems);
+    replaceConsultationSections(consultationId, {
+      motifMainHtml: payload.motifMainHtml,
+      testsHtml: payload.testsHtml,
+      schemaHtml: payload.schemaHtml,
+      treatmentsHtml: payload.treatmentsHtml,
+      remarksHtml: payload.remarksHtml
+    });
 
-  insertNormalizedDocuments(
-    patientId,
-    consultationId,
-    officeId,
-    req.user.sub,
-    preValidatedDocuments
-  );
+    updatePatientRetentionFields(patientId, payload.startedAt);
 
-  writeAuditLog(req.user.sub, 'CREATE', 'consultations', String(consultationId), {
-    patientId
-  });
+    const knownRefs = new Set(existing
+      ? db.prepare('SELECT document_ref FROM patient_documents WHERE consultation_id = ?').all(consultationId).map((row) => row.document_ref)
+      : []);
+    insertNormalizedDocuments(
+      patientId,
+      consultationId,
+      officeId,
+      req.user.sub,
+      preValidatedDocuments.filter((doc) => !knownRefs.has(doc.documentRef))
+    );
+
+    writeAuditLog(req.user.sub, existing ? 'UPDATE' : 'CREATE', 'consultations', String(consultationId), {
+      patientId
+    });
+    return { consultationId };
+  })();
+  if (saved.refusal) return res.status(409).json(saved.refusal);
+  const { consultationId } = saved;
 
   return res.status(201).json({
     consultation: {
