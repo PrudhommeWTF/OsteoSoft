@@ -1,30 +1,22 @@
-import { apiErrorMessage } from '../../core/system-update.service';
 import {
   ChangeDetectionStrategy,
   ChangeDetectorRef,
   Component,
-  ElementRef,
   OnDestroy,
   OnInit,
   computed,
   inject,
-  signal,
-  viewChild
+  signal
 } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormBuilder, FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
-import { jsPDF } from 'jspdf';
 import { DateBound } from '../../shared/date-picker/date-picker.component';
 
 import { ApiService } from '../../core/api.service';
 import {
   ConsultationContextPayload,
-  CreatePatientConsultationPayload,
-  ConsultationDocumentUploadPayload,
   ConsultationRecord,
-  ConsultationReasonItem,
-  ConsultationUpdatePayload,
   LocationPair,
   OfficeConsultationProfile,
   Patient,
@@ -54,21 +46,7 @@ import { RelatedPatient, RelatedPatientLink, relatedPatientLinks, relatedPatient
 declare const bootstrap: any;
 
 type AntecedentPrecision = 'date' | 'month' | 'year';
-type ConsultationEditorSection = 'motifMainHtml' | 'testsHtml' | 'schemaHtml' | 'treatmentsHtml' | 'remarksHtml';
-type ConsultationModalTab = 'consultation' | 'documents' | 'courriers' | 'paiement';
-type ConsultationAutoSaveState = 'idle' | 'saving' | 'saved' | 'error' | 'disabled';
 type ConsultationModalMode = 'edit' | 'create';
-
-type ConsultationReasonSelection = {
-  checked: boolean;
-  value: string;
-  important: boolean;
-};
-
-type ConsultationUploadDocument = Omit<ConsultationDocumentUploadPayload, 'documentRef'> & {
-  documentRef: string;
-  tempKey: string;
-};
 
 type ConsultationTimelineGroup = {
   key: string;
@@ -167,12 +145,6 @@ export class PatientDetailPage implements OnInit, OnDestroy {
     maximumFractionDigits: 2
   });
 
-  private readonly consultationModalRef = viewChild<ElementRef<HTMLDivElement>>('consultationModal');
-  private readonly consultationMotifMainEditorRef = viewChild<ElementRef<HTMLDivElement>>('consultationMotifMainEditor');
-  private readonly consultationTestsEditorRef = viewChild<ElementRef<HTMLDivElement>>('consultationTestsEditor');
-  private readonly consultationTreatmentsEditorRef = viewChild<ElementRef<HTMLDivElement>>('consultationTreatmentsEditor');
-  private readonly consultationRemarksEditorRef = viewChild<ElementRef<HTMLDivElement>>('consultationRemarksEditor');
-
   private pendingFocusedConsultationId: number | null = null;
   private relatedSearchDebounceId: ReturnType<typeof setTimeout> | null = null;
   private relatedSearchRequestId = 0;
@@ -183,8 +155,6 @@ export class PatientDetailPage implements OnInit, OnDestroy {
   private consultationAutosaveStatusTimer: ReturnType<typeof setInterval> | null = null;
   private autosaveToastHideTimer: ReturnType<typeof setTimeout> | null = null;
   private autosaveToastLastShownAt = 0;
-  private isPersistingConsultationDraft = false;
-  private pendingConsultationDraftSave = false;
 
   readonly isLoading = signal(true);
   readonly patient = signal<PatientDetail | null>(null);
@@ -199,50 +169,26 @@ export class PatientDetailPage implements OnInit, OnDestroy {
   readonly isAutoSavingPatient = signal(false);
   readonly isUploadingPatientDocuments = signal(false);
   readonly isPatientDocumentDragOver = signal(false);
-  readonly isUploadingConsultationDocuments = signal(false);
-  readonly documentSavingRefs = signal<Record<string, boolean>>({});
   readonly showAuditModal = signal(false);
   readonly isLoadingAuditLogs = signal(false);
   readonly auditLoadError = signal('');
   readonly auditLogs = signal<PatientAuditLog[]>([]);
-  readonly activeConsultation = signal<ConsultationRecord | null>(null);
   readonly consultationModalMode = signal<ConsultationModalMode>('edit');
-  readonly isSavingConsultation = signal(false);
-  readonly isCreatingConsultation = signal(false);
   readonly isGeneratingConsultationPdf = signal(false);
-  readonly consultationSaveError = signal('');
   readonly consultationPdfError = signal('');
-  readonly consultationActiveTab = signal<ConsultationModalTab>('consultation');
-  readonly consultationAutosaveState = signal<ConsultationAutoSaveState>('idle');
-  readonly consultationLastSavedAt = signal<number | null>(null);
-  readonly consultationAutosaveNowTick = signal(Date.now());
   readonly consultationOfficeId = signal<number | null>(null);
   readonly consultationOfficeName = signal<string | null>(null);
   readonly practitioners = signal<Practitioner[]>([]);
   readonly consultationOfficeProfiles = signal<OfficeConsultationProfile[]>([]);
-  readonly consultationReasonSelections = signal<Record<string, ConsultationReasonSelection>>({});
-  readonly consultationPendingDocuments = signal<ConsultationUploadDocument[]>([]);
-  readonly isConsultationDocumentDragOver = signal(false);
   readonly isLoadingConsultationContext = signal(false);
   private loadConsultationContextPromise: Promise<void> | null = null;
   private hydrateConsultationBillingStatePromises: Map<number, Promise<void>> = new Map();
-  readonly consultationMotifMainHtml = signal('');
-  readonly consultationTestsHtml = signal('');
-  readonly consultationSchemaHtml = signal('');
-  readonly consultationTreatmentsHtml = signal('');
-  readonly consultationRemarksHtml = signal('');
   readonly consultationBillingChoice = signal<'bill' | 'free' | null>(null);
-  readonly isConsultationBillingModalOpen = signal(false);
-  readonly isGeneratingConsultationInvoice = signal(false);
   readonly consultationBillingServiceOptions = signal<Array<{ label: string; amountHt: number; tvaRate: number }>>([]);
   readonly consultationBillingPaymentMethodOptions = signal<string[]>([]);
   readonly consultationBillingStates = signal<Record<number, ConsultationBillingState>>({});
-  readonly isConsultationPaymentModalOpen = signal(false);
-  readonly isSavingConsultationPayment = signal(false);
-  readonly editingConsultationPaymentId = signal<string | null>(null);
   readonly consultationOfficePatientLetterTemplates = signal<OfficePatientLetterTemplate[]>([]);
   readonly isPatientLetterComposeModalOpen = signal(false);
-  readonly isSavingPatientLetterPdf = signal(false);
   readonly patientLetterComposeError = signal('');
   readonly autosaveToastVisible = signal(false);
   readonly autosaveToastMessage = signal('');
@@ -338,9 +284,6 @@ export class PatientDetailPage implements OnInit, OnDestroy {
     { initialValue: this.editForm.controls.birthDate.value ?? '' }
   );
 
-  /** Today's date in YYYY-MM-DD format — used as max for the birth date input */
-  readonly todayIso = new Date().toISOString().slice(0, 10);
-
   readonly consultationEditForm = this.fb.nonNullable.group({
     startedAtLocal: ['', [Validators.required]],
     practitioner: ['', [Validators.maxLength(160)]],
@@ -378,15 +321,6 @@ export class PatientDetailPage implements OnInit, OnDestroy {
     paymentMethod: [PAYMENT_PENDING_LABEL]
   });
 
-  readonly consultationPaymentEditForm = this.fb.nonNullable.group({
-    amount: ['0'],
-    method: [''],
-    bankName: [''],
-    chequeNumber: [''],
-    comment: [''],
-    paidAtLocal: ['']
-  });
-
   readonly patientLetterComposeForm = this.fb.nonNullable.group({
     date: [''],
     templateIndex: [''],
@@ -395,28 +329,11 @@ export class PatientDetailPage implements OnInit, OnDestroy {
     content: ['', [Validators.maxLength(20000)]]
   });
 
-  private readonly consultationProfileValue = toSignal(
-    this.consultationEditForm.controls.profile.valueChanges,
-    { initialValue: this.consultationEditForm.controls.profile.value }
-  );
-  private readonly consultationHeightValue = toSignal(
-    this.consultationEditForm.controls.heightCm.valueChanges,
-    { initialValue: this.consultationEditForm.controls.heightCm.value }
-  );
-  private readonly consultationWeightValue = toSignal(
-    this.consultationEditForm.controls.weightKg.valueChanges,
-    { initialValue: this.consultationEditForm.controls.weightKg.value }
-  );
-
   readonly canEditPatient = computed(() => this.authService.hasPermission('create-patient-record'));
-  readonly canDeletePatient = computed(() => this.authService.hasPermission('delete-patient-record'));
   readonly canCreateConsultation = computed(() => this.authService.hasPermission('create-consultation'));
   readonly canCreateAppointment = computed(() => this.authService.hasPermission('create-appointment') && this.authService.hasPermission('read-agenda'));
   /** Vrai quand on arrive juste après la création de la fiche (bandeau « et maintenant ? »). */
   readonly isJustCreated = signal(false);
-  readonly canInvoiceConsultation = computed(() => this.authService.hasPermission('invoice-consultation'));
-  readonly canCancelInvoice = computed(() => this.authService.hasPermission('cancel-invoice'));
-  readonly canManagePayments = computed(() => this.authService.hasPermission('mark-payment'));
 
   readonly sexIcon = computed(() => {
     const sex = this.patient()?.sex;
@@ -636,257 +553,6 @@ export class PatientDetailPage implements OnInit, OnDestroy {
     );
   });
 
-  readonly consultationModalTitle = computed(() => {
-    if (this.consultationModalMode() === 'create') {
-      return 'Nouvelle consultation';
-    }
-
-    const consultation = this.activeConsultation();
-    if (!consultation) {
-      return 'Consultation';
-    }
-
-    return consultation.title.trim() || this.formatConsultationDate(consultation.startedAt);
-  });
-
-  readonly consultationStartedAtLabel = computed(() => {
-    const raw = this.consultationEditForm.controls.startedAtLocal.value;
-    const normalized = this.fromDateTimeLocalValue(raw) ?? new Date().toISOString();
-    const parsed = new Date(normalized);
-    const date = Number.isNaN(parsed.getTime()) ? new Date() : parsed;
-    return new Intl.DateTimeFormat('fr-FR', {
-      weekday: 'long',
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit'
-    }).format(date);
-  });
-
-  readonly activeConsultationDocuments = computed(() => {
-    const consultationId = this.activeConsultation()?.id;
-    if (!consultationId) {
-      return [];
-    }
-
-    return this.patientDocuments().filter((document) => document.consultationId === consultationId);
-  });
-
-  readonly activeConsultationLetters = computed(() => {
-    const consultationId = this.activeConsultation()?.id;
-    if (!consultationId) {
-      return [];
-    }
-
-    return this.patientDocuments().filter(
-      (document) => document.consultationId === consultationId && document.documentType === 'letter'
-    );
-  });
-
-  readonly consultationPendingLetters = computed(() =>
-    this.consultationPendingDocuments().filter((doc) => doc.documentType === 'letter')
-  );
-
-  readonly consultationPendingNonLetterDocuments = computed(() =>
-    this.consultationPendingDocuments().filter((doc) => doc.documentType !== 'letter')
-  );
-
-  readonly practitionerPickerOptions = computed(() => {
-    return this.practitioners().map((practitioner) => {
-      const displayName = String(practitioner.displayName ?? '').trim() || practitioner.username;
-      const label = `${displayName} - ${practitioner.role}`;
-      return {
-        username: practitioner.username,
-        displayName,
-        label
-      };
-    });
-  });
-
-  readonly consultationProfileOptions = computed(() => {
-    return this.consultationOfficeProfiles().map((profile) => profile.name);
-  });
-
-  readonly consultationProfileReasons = computed(() => {
-    const selectedProfile = String(this.consultationProfileValue() ?? '').trim();
-    if (!selectedProfile) {
-      return [];
-    }
-
-    const profile = this.consultationOfficeProfiles().find((item) => item.name === selectedProfile);
-    if (!profile) {
-      return [];
-    }
-
-    return profile.reasons
-      .map((reason) => String(reason ?? '').trim())
-      .filter((reason, index, all) => Boolean(reason) && all.indexOf(reason) === index);
-  });
-
-  readonly consultationReasonItems = computed(() => {
-    return this.consultationProfileReasons().map((reason) => {
-      const selection = this.consultationReasonSelections()[reason] ?? {
-        checked: false,
-        value: '',
-        important: false
-      };
-
-      return {
-        reason,
-        checked: selection.checked,
-        value: selection.value,
-        important: selection.important
-      };
-    });
-  });
-
-  readonly consultationSelectedReasonItems = computed((): ConsultationReasonItem[] => {
-    return this.consultationReasonItems()
-      .filter((item) => item.checked)
-      .map((item) => ({
-        label: item.reason,
-        value: item.value.trim(),
-        important: item.important
-      }));
-  });
-
-  readonly consultationFormBmi = computed(() => {
-    const height = this.parseNullableNumber(this.consultationHeightValue());
-    const weight = this.parseNullableNumber(this.consultationWeightValue());
-    if (!height || !weight || height <= 0 || weight <= 0) {
-      return null;
-    }
-
-    const value = weight / ((height / 100) ** 2);
-    return Number.isFinite(value) ? value.toFixed(1) : null;
-  });
-
-  readonly consultationBillingTotalTtc = computed(() => {
-    const quantity = Math.max(0, Number(this.consultationBillingForm.controls.quantity.value) || 0);
-    const amountHt = Math.max(0, Number(this.consultationBillingForm.controls.amountHt.value) || 0);
-    const tvaRate = Math.max(0, Number(this.consultationBillingForm.controls.tvaRate.value) || 0);
-    const total = quantity * amountHt * (1 + (tvaRate / 100));
-    return Number.isFinite(total) ? Number(total.toFixed(2)) : 0;
-  });
-
-  readonly isConsultationBillingPaymentPending = computed(() => {
-    const value = String(this.consultationBillingForm.controls.paymentMethod.value ?? '').trim();
-    return !value || value === PAYMENT_PENDING_LABEL;
-  });
-
-  readonly activeConsultationBillingState = computed<ConsultationBillingState | null>(() => {
-    const consultationId = this.activeConsultation()?.id;
-    if (!consultationId) {
-      return null;
-    }
-
-    return this.consultationBillingStates()[consultationId] ?? null;
-  });
-
-  readonly consultationAutosaveStatusText = computed(() => {
-    if (this.consultationModalMode() === 'create') {
-      const frequency = this.preferences()?.patientAutoSaveFrequency ?? 'Jamais';
-      if (frequency === 'Jamais') {
-        return 'Sauvegarde automatique désactivée dans votre profil';
-      }
-
-      const state = this.consultationAutosaveState();
-      if (state === 'saving') {
-        return `Sauvegarde du brouillon en cours (${frequency})`;
-      }
-      if (state === 'error') {
-        return `Échec de la sauvegarde du brouillon (${frequency})`;
-      }
-
-      const savedAt = this.consultationLastSavedAt();
-      if (!savedAt) {
-        return `Nouvelle consultation — brouillon auto activé (${frequency})`;
-      }
-
-      const elapsedSeconds = Math.max(0, Math.floor((Date.now() - savedAt) / 1000));
-      if (elapsedSeconds < 5) {
-        return `Brouillon sauvegardé à l'instant (${frequency})`;
-      }
-      if (elapsedSeconds < 60) {
-        return `Brouillon sauvegardé il y a ${elapsedSeconds}s (${frequency})`;
-      }
-
-      const elapsedMinutes = Math.floor(elapsedSeconds / 60);
-      if (elapsedMinutes < 60) {
-        return `Brouillon sauvegardé il y a ${elapsedMinutes} min (${frequency})`;
-      }
-
-      const elapsedHours = Math.floor(elapsedMinutes / 60);
-      return `Brouillon sauvegardé il y a ${elapsedHours} h (${frequency})`;
-    }
-
-    this.consultationAutosaveNowTick();
-    const frequency = this.preferences()?.patientAutoSaveFrequency ?? 'Jamais';
-    const state = this.consultationAutosaveState();
-
-    if (frequency === 'Jamais') {
-      return 'Sauvegarde automatique désactivée dans votre profil';
-    }
-
-    if (state === 'saving') {
-      return `Sauvegarde automatique en cours (${frequency})`;
-    }
-
-    if (state === 'error') {
-      return `Échec de la sauvegarde automatique (${frequency})`;
-    }
-
-    const savedAt = this.consultationLastSavedAt();
-    if (!savedAt) {
-      return `Sauvegarde automatique active (${frequency})`;
-    }
-
-    const elapsedSeconds = Math.max(0, Math.floor((Date.now() - savedAt) / 1000));
-    if (elapsedSeconds < 5) {
-      return `Dernière sauvegarde à l'instant (${frequency})`;
-    }
-    if (elapsedSeconds < 60) {
-      return `Dernière sauvegarde il y a ${elapsedSeconds}s (${frequency})`;
-    }
-
-    const elapsedMinutes = Math.floor(elapsedSeconds / 60);
-    if (elapsedMinutes < 60) {
-      return `Dernière sauvegarde il y a ${elapsedMinutes} min (${frequency})`;
-    }
-
-    const elapsedHours = Math.floor(elapsedMinutes / 60);
-    return `Dernière sauvegarde il y a ${elapsedHours} h (${frequency})`;
-  });
-
-  readonly consultationAutosaveBadgeClass = computed(() => {
-    if (this.consultationModalMode() === 'create') {
-      const state = this.consultationAutosaveState();
-      if (state === 'saving') {
-        return 'text-bg-info';
-      }
-      if (state === 'error') {
-        return 'text-bg-danger';
-      }
-      if (state === 'disabled') {
-        return 'text-bg-secondary';
-      }
-      return 'text-bg-primary';
-    }
-
-    const state = this.consultationAutosaveState();
-    if (state === 'saving') {
-      return 'text-bg-info';
-    }
-    if (state === 'error') {
-      return 'text-bg-danger';
-    }
-    if (state === 'disabled') {
-      return 'text-bg-secondary';
-    }
-    return 'text-bg-success';
-  });
-
   ngOnInit(): void {
     const id = Number(this.route.snapshot.paramMap.get('id'));
     const consultationIdRaw = this.route.snapshot.queryParamMap.get('consultationId');
@@ -1056,10 +722,6 @@ export class PatientDetailPage implements OnInit, OnDestroy {
   }
 
   private readonly MONTH_SHORT = ['janv', 'févr', 'mars', 'avr', 'mai', 'juin', 'juil', 'août', 'sept', 'oct', 'nov', 'déc'];
-
-  goBack(): void {
-    void this.router.navigate(['/patients']);
-  }
 
   /** Ouvre l'agenda avec la fenêtre « Nouveau rendez-vous » déjà remplie pour ce patient. */
   async bookAppointment(): Promise<void> {
@@ -1364,14 +1026,6 @@ export class PatientDetailPage implements OnInit, OnDestroy {
     this.syncRelatedPeopleField();
   }
 
-  openRelatedPatient(patientId: number): void {
-    if (!Number.isInteger(patientId) || patientId <= 0) {
-      return;
-    }
-
-    void this.router.navigate(['/patients', patientId]);
-  }
-
   async saveEdit(options?: { isAutoSave?: boolean }): Promise<void> {
     const isAutoSave = options?.isAutoSave === true;
     if (!this.canEditPatient()) {
@@ -1540,24 +1194,6 @@ export class PatientDetailPage implements OnInit, OnDestroy {
     }
   }
 
-  async onConsultationDocumentFileSelected(event: Event): Promise<void> {
-    const input = event.target as HTMLInputElement | null;
-    const files = input?.files;
-    if (!files || files.length === 0) {
-      return;
-    }
-
-    this.isConsultationDocumentDragOver.set(false);
-
-    if (this.consultationModalMode() === 'create') {
-      await this.addPendingConsultationDocuments(Array.from(files));
-    } else {
-      await this.uploadConsultationDocuments(Array.from(files));
-    }
-
-    input.value = '';
-  }
-
   async onPatientDocumentFileSelected(event: Event): Promise<void> {
     const input = event.target as HTMLInputElement | null;
     const files = input?.files;
@@ -1590,219 +1226,6 @@ export class PatientDetailPage implements OnInit, OnDestroy {
     }
 
     await this.uploadPatientDocuments(Array.from(files));
-  }
-
-  onConsultationDocumentDragOver(event: DragEvent): void {
-    event.preventDefault();
-    this.isConsultationDocumentDragOver.set(true);
-  }
-
-  onConsultationDocumentDragLeave(event: DragEvent): void {
-    event.preventDefault();
-    this.isConsultationDocumentDragOver.set(false);
-  }
-
-  async onConsultationDocumentDrop(event: DragEvent): Promise<void> {
-    event.preventDefault();
-    this.isConsultationDocumentDragOver.set(false);
-
-    const files = event.dataTransfer?.files;
-    if (!files || files.length === 0) {
-      return;
-    }
-
-    if (this.consultationModalMode() === 'create') {
-      await this.addPendingConsultationDocuments(Array.from(files));
-    } else {
-      await this.uploadConsultationDocuments(Array.from(files));
-    }
-  }
-
-  removePendingConsultationDocument(tempKey: string): void {
-    this.consultationPendingDocuments.update((items) => items.filter((item) => item.tempKey !== tempKey));
-  }
-
-  updatePendingConsultationDocumentTitle(tempKey: string, title: string): void {
-    this.consultationPendingDocuments.update((items) =>
-      items.map((item) => (item.tempKey === tempKey ? { ...item, title } : item))
-    );
-  }
-
-  updatePendingConsultationDocumentComment(tempKey: string, comment: string): void {
-    this.consultationPendingDocuments.update((items) =>
-      items.map((item) => (item.tempKey === tempKey ? { ...item, comment } : item))
-    );
-  }
-
-  async saveConsultationDocumentMeta(documentRef: string, title: string, comment: string): Promise<void> {
-    if (!this.canEditPatient()) {
-      return;
-    }
-    this.documentActionError.set('');
-    this.documentSavingRefs.update((items) => ({ ...items, [documentRef]: true }));
-
-    try {
-      const updated = await this.api.updatePatientDocument(documentRef, { title, comment });
-      this.patientDocuments.update((items) =>
-        items.map((item) => (item.documentRef === documentRef ? { ...item, ...updated } : item))
-      );
-    } catch {
-      this.documentActionError.set('Impossible de mettre à jour le document.');
-    } finally {
-      this.documentSavingRefs.update((items) => {
-        const next = { ...items };
-        delete next[documentRef];
-        return next;
-      });
-    }
-  }
-
-  async deleteConsultationDocument(documentRef: string): Promise<void> {
-    if (!this.canEditPatient()) {
-      return;
-    }
-    this.documentActionError.set('');
-    this.documentSavingRefs.update((items) => ({ ...items, [documentRef]: true }));
-
-    try {
-      await this.api.deletePatientDocument(documentRef);
-      this.patientDocuments.update((items) => items.filter((item) => item.documentRef !== documentRef));
-      const currentStates = this.consultationBillingStates();
-      const nextStates: Record<number, ConsultationBillingState> = {};
-      let changed = false;
-
-      for (const [key, value] of Object.entries(currentStates)) {
-        if (value.invoiceDocumentRef === documentRef) {
-          changed = true;
-          continue;
-        }
-
-        nextStates[Number(key)] = value;
-      }
-
-      if (changed) {
-        this.consultationBillingStates.set(nextStates);
-        this.persistConsultationBillingStates();
-      }
-    } catch {
-      this.documentActionError.set('Impossible de supprimer le document.');
-    } finally {
-      this.documentSavingRefs.update((items) => {
-        const next = { ...items };
-        delete next[documentRef];
-        return next;
-      });
-    }
-  }
-
-  isDocumentSaving(documentRef: string): boolean {
-    return Boolean(this.documentSavingRefs()[documentRef]);
-  }
-
-  private getConsultationModalInstance(): any {
-    const modalElement = this.consultationModalRef()?.nativeElement;
-    if (!modalElement) {
-      return null;
-    }
-    return bootstrap.Modal.getOrCreateInstance(modalElement, { focus: false });
-  }
-
-  async openNewConsultationModal(): Promise<void> {
-    const patientId = this.patient()?.id;
-    if (!patientId) {
-      return;
-    }
-
-    this.stopConsultationAutosave();
-    this.consultationModalMode.set('create');
-    this.activeConsultation.set(null);
-    this.consultationSaveError.set('');
-    this.consultationActiveTab.set('consultation');
-    this.consultationAutosaveState.set('idle');
-    this.consultationLastSavedAt.set(null);
-    this.consultationReasonSelections.set({});
-    this.consultationPendingDocuments.set([]);
-    this.isConsultationDocumentDragOver.set(false);
-    this.consultationMotifMainHtml.set('');
-    this.consultationTestsHtml.set('');
-    this.consultationSchemaHtml.set('');
-    this.consultationTreatmentsHtml.set('');
-    this.consultationRemarksHtml.set('');
-
-    await this.loadConsultationContext();
-
-    const defaultProfile = this.consultationProfileOptions()[0] ?? '';
-    const nowIso = new Date().toISOString();
-    const defaultPractitioner = this.getDefaultConsultationPractitioner(this.practitioners());
-    this.consultationEditForm.reset({
-      startedAtLocal: this.toDateTimeLocalValue(nowIso),
-      practitioner: defaultPractitioner?.displayName ?? defaultPractitioner?.username ?? '',
-      title: '',
-      important: false,
-      heightCm: '',
-      weightKg: '',
-      evaBefore: 0,
-      evaAfter: 0,
-      profile: defaultProfile
-    });
-
-    this.setConsultationProfile(defaultProfile);
-
-    try {
-      const draft = await this.api.getNewConsultationDraft(patientId);
-      if (draft?.payload) {
-        const payload = draft.payload;
-        const draftStartedAt = this.fromDateTimeLocalValue(this.toDateTimeLocalValue(payload.startedAt)) ?? payload.startedAt;
-        this.consultationEditForm.reset({
-          startedAtLocal: this.toDateTimeLocalValue(draftStartedAt),
-          practitioner: payload.practitioner,
-          title: payload.title,
-          important: payload.important,
-          heightCm: payload.heightCm != null ? String(payload.heightCm) : '',
-          weightKg: payload.weightKg != null ? String(payload.weightKg) : '',
-          evaBefore: payload.evaBefore,
-          evaAfter: payload.evaAfter,
-          profile: payload.profile || defaultProfile
-        });
-        this.consultationOfficeId.set(payload.officeId ?? this.consultationOfficeId());
-        this.setConsultationProfile(payload.profile || defaultProfile);
-        this.hydrateConsultationReasonsFromRecord(payload.reasonItems ?? []);
-        this.consultationMotifMainHtml.set(payload.motifMainHtml ?? '');
-        this.consultationTestsHtml.set(payload.testsHtml ?? '');
-        this.consultationSchemaHtml.set(payload.schemaHtml ?? '');
-        this.consultationTreatmentsHtml.set(payload.treatmentsHtml ?? '');
-        this.consultationRemarksHtml.set(payload.remarksHtml ?? '');
-        this.consultationPendingDocuments.set(
-          (payload.consultationDocuments ?? []).map((doc) => ({
-            tempKey: this.createTempKey('consultation-doc-draft'),
-            documentRef: doc.documentRef || this.createDocumentRef(),
-            fileName: doc.fileName,
-            mimeType: doc.mimeType,
-            sizeBytes: doc.sizeBytes,
-            title: doc.title,
-            comment: doc.comment,
-            contentBase64: doc.contentBase64,
-            documentType: doc.documentType
-          }))
-        );
-
-        const updatedAtMs = Number(new Date(String(draft.updatedAt ?? '').replace(/^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2})$/, '$1T$2Z')));
-        if (!Number.isNaN(updatedAtMs)) {
-          this.consultationLastSavedAt.set(updatedAtMs);
-          this.consultationAutosaveState.set('saved');
-        }
-      }
-    } catch {
-      // Keep modal creation resilient if draft loading fails.
-    }
-
-    this.cdr.detectChanges();
-
-    queueMicrotask(() => {
-      this.hydrateConsultationEditorsFromState();
-      this.getConsultationModalInstance()?.show();
-      this.startConsultationAutosave();
-    });
   }
 
   private getDefaultConsultationPractitioner(practitioners: Practitioner[]): { username: string; displayName: string } | null {
@@ -1847,20 +1270,6 @@ export class PatientDetailPage implements OnInit, OnDestroy {
     this.consultationEditForm.controls.practitioner.setValue(nextValue);
   }
 
-  closeConsultationModal(): void {
-    this.stopConsultationAutosave();
-    this.isPatientLetterComposeModalOpen.set(false);
-    this.getConsultationModalInstance()?.hide();
-  }
-
-  setConsultationTab(tab: ConsultationModalTab): void {
-    this.consultationActiveTab.set(tab);
-    if (tab === 'consultation') {
-      this.cdr.detectChanges();
-      queueMicrotask(() => this.hydrateConsultationEditorsFromState());
-    }
-  }
-
   async openPatientLetterComposeModal(): Promise<void> {
     await this.loadConsultationContext();
 
@@ -1878,277 +1287,6 @@ export class PatientDetailPage implements OnInit, OnDestroy {
     });
     this.patientLetterComposeError.set('');
     this.isPatientLetterComposeModalOpen.set(true);
-  }
-
-  closePatientLetterComposeModal(): void {
-    this.patientLetterComposeError.set('');
-    this.isPatientLetterComposeModalOpen.set(false);
-  }
-
-  async onPatientLetterTemplateChange(value: string): Promise<void> {
-    this.patientLetterComposeForm.controls.templateIndex.setValue(value);
-    const index = Number(value);
-    if (!Number.isInteger(index) || index < 0) {
-      this.patientLetterComposeForm.patchValue({
-        subject: '',
-        content: ''
-      });
-      return;
-    }
-
-    const template = this.consultationOfficePatientLetterTemplates()[index];
-    if (!template) {
-      return;
-    }
-
-    if (template.kind === 'payment-reminder') {
-      await this.hydrateBillableConsultationsBillingStates();
-    }
-
-    const resolved = this.resolvePatientLetterTemplate(template);
-
-    this.patientLetterComposeForm.patchValue({
-      subject: resolved.subject,
-      content: resolved.content
-    });
-  }
-
-  async savePatientLetterAsPdfDocument(): Promise<void> {
-    const currentPatient = this.patient();
-    if (!currentPatient || this.isSavingPatientLetterPdf()) {
-      return;
-    }
-
-    const raw = this.patientLetterComposeForm.getRawValue();
-    const recipient = String(raw.recipient ?? '').trim();
-    const content = String(raw.content ?? '').trim();
-    if (!recipient || !content) {
-      this.patientLetterComposeError.set('Le destinataire et le contenu sont obligatoires pour générer le PDF.');
-      return;
-    }
-
-    this.patientLetterComposeError.set('');
-    this.isSavingPatientLetterPdf.set(true);
-    this.documentActionError.set('');
-
-    try {
-      const [offices, profile] = await Promise.all([
-        this.api.getOffices().catch(() => [] as Office[]),
-        this.api.getMyUserProfile().catch(() => null as MyUserProfile | null)
-      ]);
-      const office = this.resolveConsultationBillingOffice(offices);
-      const pdfBlob = this.buildPatientLetterPdfBlob(office, profile);
-      const contentBase64 = await this.blobToBase64(pdfBlob);
-      const subject = String(raw.subject ?? '').trim() || 'Courrier patient';
-      const letterDate = this.fromDateInputValue(String(raw.date ?? '').trim()) ?? new Date().toISOString();
-      const fileName = `${this.toFileSlug(currentPatient.fullName)}_courrier_${this.toFileSlug(subject) || 'patient'}.pdf`;
-
-      if (this.consultationModalMode() === 'create') {
-        this.consultationPendingDocuments.update((items) => [
-          ...items,
-          {
-            tempKey: this.createTempKey('letter'),
-            documentRef: this.createDocumentRef(),
-            fileName,
-            mimeType: 'application/pdf',
-            sizeBytes: pdfBlob.size,
-            title: subject,
-            comment: `Courrier patient du ${this.formatShortDate(letterDate)}`,
-            contentBase64,
-            documentType: 'letter'
-          }
-        ]);
-        this.closePatientLetterComposeModal();
-        return;
-      }
-
-      const created = await this.api.createPatientDocument(currentPatient.id, {
-        consultationId: this.activeConsultation()?.id ?? null,
-        officeId: this.consultationOfficeId(),
-        fileName,
-        mimeType: 'application/pdf',
-        sizeBytes: pdfBlob.size,
-        title: subject,
-        comment: `Courrier patient du ${this.formatShortDate(letterDate)}`,
-        contentBase64,
-        documentType: 'letter'
-      });
-
-      this.patientDocuments.update((items) => [created, ...items]);
-      this.closePatientLetterComposeModal();
-    } catch {
-      this.patientLetterComposeError.set('Impossible d\'enregistrer le courrier au format PDF.');
-    } finally {
-      this.isSavingPatientLetterPdf.set(false);
-    }
-  }
-
-  setConsultationProfile(value: string): void {
-    const selected = value.trim();
-    this.consultationEditForm.controls.profile.setValue(selected);
-    const availableReasons = new Set(this.consultationProfileReasons());
-    this.consultationReasonSelections.update((items) => {
-      const next: Record<string, ConsultationReasonSelection> = {};
-      for (const reason of availableReasons) {
-        const current = items[reason];
-        next[reason] = current
-          ? { ...current }
-          : { checked: false, value: '', important: false };
-      }
-      return next;
-    });
-  }
-
-  setConsultationReasonChecked(reason: string, checked: boolean): void {
-    const normalized = reason.trim();
-    if (!normalized) {
-      return;
-    }
-
-    this.consultationReasonSelections.update((items) => {
-      const current = items[normalized] ?? { checked: false, value: '', important: false };
-      return {
-        ...items,
-        [normalized]: {
-          ...current,
-          checked,
-          value: checked ? current.value : ''
-        }
-      };
-    });
-  }
-
-  setConsultationReasonValue(reason: string, value: string): void {
-    const normalized = reason.trim();
-    if (!normalized) {
-      return;
-    }
-
-    const nextValue = value;
-    this.consultationReasonSelections.update((items) => {
-      const current = items[normalized] ?? { checked: false, value: '', important: false };
-      return {
-        ...items,
-        [normalized]: {
-          ...current,
-          checked: nextValue.trim().length > 0 || current.checked,
-          value: nextValue
-        }
-      };
-    });
-  }
-
-  setConsultationReasonImportant(reason: string, important: boolean): void {
-    const normalized = reason.trim();
-    if (!normalized) {
-      return;
-    }
-
-    this.consultationReasonSelections.update((items) => {
-      const current = items[normalized] ?? { checked: false, value: '', important: false };
-      return {
-        ...items,
-        [normalized]: {
-          ...current,
-          checked: current.checked || important,
-          important
-        }
-      };
-    });
-  }
-
-  applyConsultationEditorCommand(
-    section: ConsultationEditorSection,
-    command: 'bold' | 'italic' | 'underline' | 'insertUnorderedList' | 'insertOrderedList'
-  ): void {
-    const editor = this.getConsultationEditorElement(section);
-    if (!editor) {
-      return;
-    }
-
-    editor.focus();
-    document.execCommand(command, false);
-  }
-
-  getEvaRangeBackground(value: number): string {
-    const normalized = Math.max(0, Math.min(10, Number(value) || 0));
-    const progress = normalized * 10;
-    let color = '#28a745';
-
-    if (normalized <= 5) {
-      const ratio = normalized / 5;
-      color = this.interpolateColor('#28a745', '#fd7e14', ratio);
-    } else {
-      const ratio = (normalized - 5) / 5;
-      color = this.interpolateColor('#fd7e14', '#dc3545', ratio);
-    }
-
-    return `linear-gradient(90deg, ${color} 0%, ${color} ${progress}%, #d9e2ec ${progress}%, #d9e2ec 100%)`;
-  }
-
-  async saveConsultation(options: { closeOnSuccess?: boolean; isAutoSave?: boolean } = {}): Promise<void> {
-    const closeOnSuccess = options.closeOnSuccess ?? true;
-    const isAutoSave = options.isAutoSave ?? false;
-
-    if (!this.canCreateConsultation()) {
-      return;
-    }
-
-    if (this.consultationModalMode() === 'create') {
-      if (isAutoSave) {
-        await this.persistNewConsultationDraft();
-      } else {
-        await this.createConsultationFromModal(closeOnSuccess);
-      }
-      return;
-    }
-
-    const active = this.activeConsultation();
-    if (!active || this.consultationEditForm.invalid || this.isSavingConsultation()) {
-      return;
-    }
-
-    if (isAutoSave && !this.hasConsultationChanges(active)) {
-      return;
-    }
-
-    this.isSavingConsultation.set(true);
-    if (!isAutoSave) {
-      this.consultationSaveError.set('');
-    }
-    this.consultationAutosaveState.set(isAutoSave ? 'saving' : 'idle');
-
-    try {
-      const payload = this.buildConsultationUpdatePayload(active);
-      const updated = await this.api.updateConsultation(active.id, payload);
-
-      this.consultations.update((items) => items.map((item) => (item.id === updated.id ? updated : item)));
-      this.activeConsultation.set(updated);
-      this.consultationLastSavedAt.set(Date.now());
-      this.consultationAutosaveState.set('saved');
-      if (isAutoSave) {
-        this.showAutosaveToast('Consultation sauvegardée automatiquement');
-      }
-
-      if (closeOnSuccess) {
-        this.closeConsultationModal();
-      }
-    } catch {
-      if (!isAutoSave) {
-        this.consultationSaveError.set('Impossible d’enregistrer la consultation.');
-      }
-      this.consultationAutosaveState.set('error');
-    } finally {
-      this.isSavingConsultation.set(false);
-    }
-  }
-
-  async saveConsultationDraftNow(): Promise<void> {
-    if (this.consultationModalMode() !== 'create') {
-      return;
-    }
-
-    await this.persistNewConsultationDraft({ manual: true });
   }
 
   /** Ouvre (ou télécharge) le compte rendu PDF d'une consultation enregistrée. */
@@ -2222,523 +1360,6 @@ export class PatientDetailPage implements OnInit, OnDestroy {
     }
   }
 
-  onConsultationRichTextInput(section: ConsultationEditorSection, event: Event): void {
-    const html = (event.target as HTMLDivElement).innerHTML;
-    if (section === 'motifMainHtml') this.consultationMotifMainHtml.set(html);
-    else if (section === 'testsHtml') this.consultationTestsHtml.set(html);
-    else if (section === 'schemaHtml') this.consultationSchemaHtml.set(html);
-    else if (section === 'treatmentsHtml') this.consultationTreatmentsHtml.set(html);
-    else this.consultationRemarksHtml.set(html);
-  }
-
-  async prepareConsultationInvoice(): Promise<void> {
-    await this.loadConsultationContext();
-    this.consultationBillingChoice.set('bill');
-    if (!this.activeConsultationBillingState()) {
-      this.populateConsultationBillingForm();
-    }
-    this.isConsultationBillingModalOpen.set(true);
-  }
-
-  isConsultationPaymentPending(): boolean {
-    if (this.consultationBillingChoice() === 'free') {
-      return false;
-    }
-
-    const billing = this.activeConsultationBillingState();
-    if (!billing) {
-      return true;
-    }
-
-    return billing.paymentStatus !== 'paid';
-  }
-
-  markConsultationAsFreeAct(): void {
-    this.consultationBillingChoice.set('free');
-    this.isConsultationBillingModalOpen.set(false);
-  }
-
-  closeConsultationBillingModal(): void {
-    this.isConsultationBillingModalOpen.set(false);
-  }
-
-  async saveConsultationBillingDraft(): Promise<void> {
-    if (!this.canInvoiceConsultation()) {
-      return;
-    }
-    const patient = this.patient();
-    if (!patient || this.isGeneratingConsultationInvoice()) {
-      return;
-    }
-
-    // If the consultation has not been saved yet (create mode), save it first so we
-    // have a real consultation ID to attach the invoice to.
-    if (this.consultationModalMode() === 'create') {
-      await this.createConsultationFromModal(false);
-      // If the consultation still has no ID after the save attempt, abort billing.
-      if (!this.activeConsultation()?.id) {
-        return;
-      }
-    }
-
-    this.consultationBillingChoice.set('bill');
-    this.isGeneratingConsultationInvoice.set(true);
-    this.documentActionError.set('');
-
-    try {
-      const offices = await this.api.getOffices();
-      const office = this.resolveConsultationBillingOffice(offices);
-      if (!office) {
-        this.documentActionError.set('Aucun cabinet actif trouvé pour appliquer le template de facture.');
-        return;
-      }
-      const profile = await this.api.getMyUserProfile();
-      const nowIso = new Date().toISOString();
-
-      const raw = this.consultationBillingForm.getRawValue();
-      const rawName = String(raw.documentName ?? '').trim() || 'Facture acquittee';
-      const fileName = rawName.toLowerCase().endsWith('.pdf') ? rawName : `${rawName}.pdf`;
-      const paymentMethod = String(raw.paymentMethod ?? '').trim();
-      const currency = String(office.devise ?? 'EUR').trim() || 'EUR';
-      const totalAmount = this.consultationBillingTotalTtc();
-      const serviceLabel = String(raw.serviceLabel ?? '').trim() || 'Consultation';
-      const quantity = Number(raw.quantity ?? 1);
-      const amountHt = Number(raw.amountHt ?? 0);
-      const tvaRate = Number(raw.tvaRate ?? 0);
-      const paymentComment = String(raw.internalComment ?? '').trim() || 'Paiement enregistre lors de la facturation';
-      const status: ConsultationPaymentStatus = !paymentMethod || paymentMethod === PAYMENT_PENDING_LABEL
-        ? 'pending'
-        : 'paid';
-      const payments: ConsultationPaymentEntry[] = status === 'paid'
-        ? [
-          {
-            id: this.createTempKey('pay'),
-            amount: totalAmount,
-            currency,
-            method: paymentMethod,
-            bankName: '',
-            chequeNumber: '',
-            comment: paymentComment,
-            paidAt: nowIso
-          }
-        ]
-        : [];
-
-      const consultationId = this.activeConsultation()?.id ?? null;
-
-      // La facture est enregistrée d'abord : le serveur attribue le numéro
-      // (séquentiel, sans trou). Le PDF est ensuite construit avec CE numéro, de
-      // sorte que la pièce et l'enregistrement comptable portent le même numéro.
-      const { invoiceId, invoiceNumber, issuer } = await this.api.createBillingInvoice({
-        patientId: patient.id,
-        consultationId,
-        officeId: office.id,
-        amountCents: Math.round(totalAmount * 100),
-        status: status === 'paid' ? 'payee' : 'impayee',
-        paymentMethod,
-        issuedAt: nowIso,
-        currency,
-        notes: String(raw.internalComment ?? '').trim(),
-        lineItems: [{
-          label: serviceLabel,
-          quantity: Number.isFinite(quantity) && quantity > 0 ? quantity : 1,
-          unitAmountHtCents: Math.max(0, Math.round(amountHt * 100)),
-          vatRate: Number.isFinite(tvaRate) ? tvaRate : 0,
-          displayOrder: 0
-        }],
-        payments: payments.map((payment) => ({
-          paidAt: payment.paidAt,
-          amountCents: Math.max(0, Math.round(payment.amount * 100)),
-          currency: payment.currency,
-          paymentMethod: payment.method,
-          bankName: payment.bankName,
-          chequeNumber: payment.chequeNumber,
-          notes: payment.comment
-        }))
-      });
-
-      const pdfBlob = this.pdfBuilder.buildConsultationInvoicePdf(
-        raw,
-        office,
-        issuer ?? profile,
-        nowIso,
-        invoiceNumber,
-        this.consultationOfficeName()
-      );
-      const base64 = await this.blobToBase64(pdfBlob);
-
-      const created = await this.api.createPatientDocument(patient.id, {
-        consultationId,
-        officeId: office.id,
-        fileName,
-        mimeType: 'application/pdf',
-        sizeBytes: pdfBlob.size,
-        title: rawName,
-        comment: String(raw.internalComment ?? '').trim(),
-        contentBase64: base64,
-        documentType: 'invoice'
-      });
-
-      this.patientDocuments.update((items) => [created, ...items]);
-      if (consultationId) {
-        const practitionerName = String(this.consultationEditForm.controls.practitioner.value ?? '').trim() || '-';
-        this.upsertConsultationBillingState({
-          consultationId,
-          billingInvoiceId: invoiceId,
-          invoiceNumber,
-          totalAmount,
-          currency,
-          issuedAt: nowIso,
-          internalComment: String(raw.internalComment ?? '').trim(),
-          practitionerName,
-          invoiceDocumentRef: created.documentRef,
-          paymentStatus: status,
-          payments
-        });
-      }
-
-      this.isConsultationBillingModalOpen.set(false);
-    } catch (error) {
-      this.documentActionError.set(apiErrorMessage(error, 'Impossible de générer la facture PDF pour cette consultation.'));
-    } finally {
-      this.isGeneratingConsultationInvoice.set(false);
-    }
-  }
-
-  onConsultationBillingServiceChange(serviceLabel: string): void {
-    const selectedLabel = String(serviceLabel ?? '').trim();
-    this.consultationBillingForm.controls.serviceLabel.setValue(selectedLabel);
-
-    const selected = this.consultationBillingServiceOptions().find((item) => item.label === selectedLabel);
-    if (!selected) {
-      return;
-    }
-
-    this.consultationBillingForm.patchValue({
-      amountHt: selected.amountHt,
-      tvaRate: selected.tvaRate
-    });
-  }
-
-  async downloadFinalizedConsultationInvoice(): Promise<void> {
-    const billing = this.activeConsultationBillingState();
-    if (!billing) {
-      return;
-    }
-
-    const document = this.patientDocuments().find((item) => item.documentRef === billing.invoiceDocumentRef);
-    if (!document) {
-      await this.downloadRegeneratedInvoice(billing.billingInvoiceId, 'Facture introuvable dans les documents de la consultation.');
-      return;
-    }
-
-    await this.openPatientDocument(document);
-  }
-
-  // Facture sans PDF enregistré (reprise de WebOsteo, par exemple) : reconstruite depuis ses données.
-  private async downloadRegeneratedInvoice(invoiceId: number | null, notFoundMessage: string): Promise<void> {
-    if (invoiceId == null) {
-      this.documentActionError.set(notFoundMessage);
-      return;
-    }
-    const patient = this.patient();
-    if (!patient) {
-      return;
-    }
-    this.documentActionError.set('');
-    try {
-      const [invoice, offices, profile] = await Promise.all([
-        this.api.getBillingInvoice(invoiceId),
-        this.api.getOffices(),
-        this.api.getMyUserProfile()
-      ]);
-      const blob = this.pdfBuilder.buildStoredInvoicePdf(invoice, patient, offices, profile);
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = `facture-${invoice.invoiceNumber || invoiceId}.pdf`;
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(url), 60_000);
-    } catch {
-      this.documentActionError.set('Impossible de générer la facture PDF.');
-    }
-  }
-
-  isConsultationPdfDownloadPreferred(): boolean {
-    return this.preferences()?.pdfDisplayMode === 'download';
-  }
-
-  async cancelConsultationInvoice(): Promise<void> {
-    if (!this.canCancelInvoice()) {
-      return;
-    }
-    const billing = this.activeConsultationBillingState();
-    if (!billing) {
-      return;
-    }
-
-    this.documentActionError.set('');
-    // Le serveur d'abord : s'il refuse (règlement remis en banque…), la facture et son PDF restent intacts.
-    if (billing.billingInvoiceId != null) {
-      try {
-        await this.api.deleteBillingInvoice(billing.billingInvoiceId);
-      } catch (error) {
-        this.documentActionError.set(apiErrorMessage(error, 'Impossible d\'annuler la facture pour le moment.'));
-        return;
-      }
-    }
-
-    const documentRef = String(billing.invoiceDocumentRef ?? '').trim();
-    if (documentRef) {
-      try {
-        await this.api.deletePatientDocument(documentRef);
-        this.patientDocuments.update((items) => items.filter((item) => item.documentRef !== documentRef));
-      } catch {
-        this.documentActionError.set('La facture est annulée, mais son PDF n\'a pas pu être retiré du dossier.');
-      }
-    }
-
-    this.consultationBillingStates.update((items) => {
-      const next = { ...items };
-      delete next[billing.consultationId];
-      return next;
-    });
-
-    this.persistConsultationBillingStates();
-    this.consultationBillingChoice.set(null);
-  }
-
-  async openConsultationPaymentEditModal(paymentId: string): Promise<void> {
-    const activeConsult = this.activeConsultation();
-    if (!activeConsult) {
-      return;
-    }
-
-    // Ensure both context and billing state are ready
-    await this.loadConsultationContext();
-    await this.hydrateConsultationBillingState(activeConsult);
-
-    const billing = this.activeConsultationBillingState();
-    if (!billing) {
-      return;
-    }
-
-    const payment = billing.payments.find((entry) => entry.id === paymentId);
-    if (!payment) {
-      return;
-    }
-
-    const availableMethods = this.getConsultationPaymentMethodOptions();
-    const resolvedMethod = availableMethods.includes(payment.method)
-      ? payment.method
-      : (availableMethods[0] ?? '');
-
-    this.editingConsultationPaymentId.set(payment.id);
-    this.consultationPaymentEditForm.reset({
-      amount: String(payment.amount),
-      method: resolvedMethod,
-      bankName: String(payment.bankName ?? '').trim(),
-      chequeNumber: String(payment.chequeNumber ?? '').trim(),
-      comment: String(payment.comment ?? '').trim(),
-      paidAtLocal: this.toDateTimeLocalValue(payment.paidAt)
-    });
-    this.isConsultationPaymentModalOpen.set(true);
-  }
-
-  async openConsultationPaymentCreateModal(): Promise<void> {
-    const activeConsult = this.activeConsultation();
-    if (!activeConsult) {
-      return;
-    }
-
-    // Ensure both context and billing state are ready
-    await this.loadConsultationContext();
-    await this.hydrateConsultationBillingState(activeConsult);
-
-    const billing = this.activeConsultationBillingState();
-    if (!billing) {
-      return;
-    }
-
-    const availableMethods = this.getConsultationPaymentMethodOptions();
-
-    const totalPaid = billing.payments.reduce((sum, entry) => sum + (Number(entry.amount) || 0), 0);
-    const remaining = Math.max(0, Number((billing.totalAmount - totalPaid).toFixed(2)));
-
-    this.editingConsultationPaymentId.set(null);
-    this.consultationPaymentEditForm.reset({
-      amount: String(remaining),
-      method: availableMethods[0] ?? '',
-      bankName: '',
-      chequeNumber: '',
-      comment: '',
-      paidAtLocal: this.toDateTimeLocalValue(new Date().toISOString())
-    });
-    this.isConsultationPaymentModalOpen.set(true);
-  }
-
-  closeConsultationPaymentEditModal(): void {
-    this.isConsultationPaymentModalOpen.set(false);
-    this.editingConsultationPaymentId.set(null);
-    this.consultationPaymentEditForm.reset({
-      amount: '0',
-      method: '',
-      bankName: '',
-      chequeNumber: '',
-      comment: '',
-      paidAtLocal: ''
-    });
-  }
-
-  async saveConsultationPaymentEdit(): Promise<void> {
-    if (!this.canManagePayments()) {
-      return;
-    }
-    const billing = this.activeConsultationBillingState();
-    const paymentId = this.editingConsultationPaymentId();
-    if (!billing || this.isSavingConsultationPayment()) {
-      return;
-    }
-
-    const raw = this.consultationPaymentEditForm.getRawValue();
-    const amount = this.parsePaymentAmount(raw.amount);
-    const method = String(raw.method ?? '').trim();
-    const bankName = String(raw.bankName ?? '').trim();
-    const chequeNumber = String(raw.chequeNumber ?? '').trim();
-    const comment = String(raw.comment ?? '').trim();
-    const isCheque = this.isChequePaymentMethod(method);
-    const paidAt = this.fromDateTimeLocalValue(raw.paidAtLocal);
-
-    if (!method || amount <= 0 || !paidAt || (isCheque && (!bankName || !chequeNumber))) {
-      return;
-    }
-
-    const nextPayments = paymentId
-      ? billing.payments.map((entry) =>
-        entry.id === paymentId
-          ? {
-            ...entry,
-            amount,
-            method,
-            bankName: isCheque ? bankName : '',
-            chequeNumber: isCheque ? chequeNumber : '',
-            comment,
-            paidAt
-          }
-          : entry
-      )
-      : [
-        ...billing.payments,
-        {
-          id: this.createTempKey('pay'),
-          amount,
-          currency: billing.currency,
-          method,
-          bankName: isCheque ? bankName : '',
-          chequeNumber: isCheque ? chequeNumber : '',
-          comment,
-          paidAt
-        }
-      ];
-
-    this.isSavingConsultationPayment.set(true);
-    this.documentActionError.set('');
-
-    try {
-      const invoiceId = Number(billing.billingInvoiceId);
-      if (Number.isInteger(invoiceId) && invoiceId > 0) {
-        const invoice = await this.api.updateBillingInvoicePayments(invoiceId, {
-          payments: nextPayments.map((entry) => ({
-            paidAt: entry.paidAt,
-            amountCents: Math.max(0, Math.round(entry.amount * 100)),
-            currency: entry.currency,
-            paymentMethod: entry.method,
-            bankName: entry.bankName,
-            chequeNumber: entry.chequeNumber,
-            notes: String(entry.comment ?? "").trim()
-          }))
-        });
-        this.upsertConsultationBillingState(
-          this.mapInvoiceDetailToConsultationBillingState(
-            billing.consultationId,
-            billing.practitionerName,
-            billing.invoiceDocumentRef,
-            invoice
-          )
-        );
-      } else {
-        this.upsertConsultationBillingState({
-          ...billing,
-          payments: nextPayments,
-          paymentStatus: this.computeConsultationPaymentStatus(billing.totalAmount, nextPayments)
-        });
-      }
-
-      this.closeConsultationPaymentEditModal();
-    } catch (error) {
-      this.documentActionError.set(apiErrorMessage(error, 'Impossible de mettre à jour le paiement pour le moment.'));
-    } finally {
-      this.isSavingConsultationPayment.set(false);
-    }
-  }
-
-  async deleteConsultationPayment(paymentId: string): Promise<void> {
-    if (!this.canManagePayments()) {
-      return;
-    }
-    const billing = this.activeConsultationBillingState();
-    if (!billing || this.isSavingConsultationPayment()) {
-      return;
-    }
-
-    const nextPayments = billing.payments.filter((entry) => entry.id !== paymentId);
-    this.isSavingConsultationPayment.set(true);
-    this.documentActionError.set('');
-
-    try {
-      const invoiceId = Number(billing.billingInvoiceId);
-      if (Number.isInteger(invoiceId) && invoiceId > 0) {
-        const invoice = await this.api.updateBillingInvoicePayments(invoiceId, {
-          payments: nextPayments.map((entry) => ({
-            paidAt: entry.paidAt,
-            amountCents: Math.max(0, Math.round(entry.amount * 100)),
-            currency: entry.currency,
-            paymentMethod: entry.method,
-            bankName: entry.bankName,
-            chequeNumber: entry.chequeNumber,
-            notes: String(entry.comment ?? "").trim()
-          }))
-        });
-        this.upsertConsultationBillingState(
-          this.mapInvoiceDetailToConsultationBillingState(
-            billing.consultationId,
-            billing.practitionerName,
-            billing.invoiceDocumentRef,
-            invoice
-          )
-        );
-      } else {
-        this.upsertConsultationBillingState({
-          ...billing,
-          payments: nextPayments,
-          paymentStatus: this.computeConsultationPaymentStatus(billing.totalAmount, nextPayments)
-        });
-      }
-    } catch (error) {
-      this.documentActionError.set(apiErrorMessage(error, 'Impossible de supprimer le paiement pour le moment.'));
-    } finally {
-      this.isSavingConsultationPayment.set(false);
-    }
-  }
-
-  consultationBmi(consultation: ConsultationRecord): string | null {
-    if (!consultation.heightCm || !consultation.weightKg) {
-      return null;
-    }
-
-    return (consultation.weightKg / ((consultation.heightCm / 100) ** 2)).toFixed(1);
-  }
-
   formatConsultationDate(value: string): string {
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) {
@@ -2788,69 +1409,6 @@ export class PatientDetailPage implements OnInit, OnDestroy {
       return `${(sizeBytes / 1024).toFixed(1)} Ko`;
     }
     return `${(sizeBytes / (1024 * 1024)).toFixed(1)} Mo`;
-  }
-
-  getConsultationBillingPaidAmount(billing: ConsultationBillingState): number {
-    const total = billing.payments.reduce((sum, entry) => sum + (Number(entry.amount) || 0), 0);
-    return Number(total.toFixed(2));
-  }
-
-  getConsultationPaymentMethodOptions(): string[] {
-    const values = this.consultationBillingPaymentMethodOptions()
-      .map((value) => String(value ?? '').trim())
-      .filter((value) => value.length > 0);
-
-    return [...new Set(values)];
-  }
-
-  getConsultationPaymentValidationError(): string {
-    const raw = this.consultationPaymentEditForm.getRawValue();
-    const amount = this.parsePaymentAmount(raw.amount);
-    if (amount <= 0) {
-      return 'Saisissez un montant supérieur à 0.';
-    }
-
-    const method = String(raw.method ?? '').trim();
-    if (!method) {
-      return 'Sélectionnez un moyen de paiement.';
-    }
-
-    if (this.isChequePaymentMethod(method)) {
-      const bankName = String(raw.bankName ?? '').trim();
-      if (!bankName) {
-        return 'Renseignez la banque du chèque.';
-      }
-
-      const chequeNumber = String(raw.chequeNumber ?? '').trim();
-      if (!chequeNumber) {
-        return 'Renseignez le numero du chèque.';
-      }
-    }
-
-    const allowedMethods = this.getConsultationPaymentMethodOptions();
-    if (allowedMethods.length === 0) {
-      return 'Aucun moyen de paiement actif n\'est configuré pour ce cabinet.';
-    }
-
-    if (!allowedMethods.includes(method)) {
-      return 'Le moyen de paiement doit faire partie des moyens actifs du cabinet.';
-    }
-
-    const paidAtRaw = String(raw.paidAtLocal ?? '').trim();
-    if (!paidAtRaw) {
-      return 'Renseignez la date et heure du paiement.';
-    }
-
-    if (!this.fromDateTimeLocalValue(paidAtRaw)) {
-      return 'Date et heure de paiement invalides.';
-    }
-
-    return '';
-  }
-
-  getConsultationBillingRemainingAmount(billing: ConsultationBillingState): number {
-    const remaining = Math.max(0, billing.totalAmount - this.getConsultationBillingPaidAmount(billing));
-    return Number(remaining.toFixed(2));
   }
 
   getRelatedPatientIcon(sex: Patient['sex']): string {
@@ -3253,49 +1811,6 @@ export class PatientDetailPage implements OnInit, OnDestroy {
     setTimeout(() => globalThis.document.getElementById(`pd-consult-body-${consultationId}`)?.parentElement?.scrollIntoView({ block: 'start' }));
   }
 
-  private parseNullableNumber(value: string): number | null {
-    const normalized = String(value ?? '').trim();
-    if (!normalized) {
-      return null;
-    }
-
-    const parsed = Number(normalized.replace(',', '.'));
-    return Number.isFinite(parsed) ? parsed : null;
-  }
-
-  private async uploadConsultationDocuments(files: File[]): Promise<void> {
-    const patientId = this.patient()?.id ?? null;
-    const consultationId = this.activeConsultation()?.id ?? null;
-
-    if (!patientId || !consultationId || this.isUploadingConsultationDocuments()) {
-      return;
-    }
-
-    this.documentActionError.set('');
-    this.isUploadingConsultationDocuments.set(true);
-
-    try {
-      for (const file of files) {
-        const contentBase64 = await this.fileToBase64(file);
-        const created = await this.api.createPatientDocument(patientId, {
-          consultationId,
-          fileName: file.name,
-          mimeType: file.type || 'application/octet-stream',
-          sizeBytes: file.size,
-          title: file.name,
-          comment: '',
-          contentBase64
-        });
-
-        this.patientDocuments.update((items) => [created, ...items]);
-      }
-    } catch {
-      this.documentActionError.set('Impossible d\'ajouter le document.');
-    } finally {
-      this.isUploadingConsultationDocuments.set(false);
-    }
-  }
-
   private async uploadPatientDocuments(files: File[]): Promise<void> {
     if (this.isUploadingPatientDocuments()) {
       return;
@@ -3334,170 +1849,6 @@ export class PatientDetailPage implements OnInit, OnDestroy {
     } finally {
       this.isUploadingPatientDocuments.set(false);
     }
-  }
-
-  private async createConsultationFromModal(closeOnSuccess: boolean): Promise<void> {
-    const patientId = this.patient()?.id ?? null;
-    if (!patientId || this.consultationEditForm.invalid || this.isSavingConsultation()) {
-      return;
-    }
-
-    this.isSavingConsultation.set(true);
-    this.isCreatingConsultation.set(true);
-    this.consultationSaveError.set('');
-    this.consultationAutosaveState.set('idle');
-
-    try {
-      const created = await this.api.createPatientConsultation(patientId, this.buildCreateConsultationPayload());
-
-      this.consultations.update((items) => [created, ...items]);
-      this.activeConsultation.set(created);
-      this.consultationModalMode.set('edit');
-      this.consultationLastSavedAt.set(Date.now());
-      this.consultationAutosaveState.set('saved');
-      this.consultationPendingDocuments.set([]);
-      const docs = await this.api.getPatientDocuments(patientId);
-      this.patientDocuments.set(docs);
-
-      try {
-        await this.api.deleteNewConsultationDraft(patientId);
-      } catch {
-        // The consultation is already created; draft cleanup failure must stay non-blocking.
-      }
-
-      if (closeOnSuccess) {
-        this.closeConsultationModal();
-      }
-    } catch {
-      this.consultationAutosaveState.set('idle');
-      this.consultationSaveError.set('Impossible de créer la consultation.');
-    } finally {
-      this.isCreatingConsultation.set(false);
-      this.isSavingConsultation.set(false);
-    }
-  }
-
-  private buildCreateConsultationPayload(): CreatePatientConsultationPayload {
-    const raw = this.consultationEditForm.getRawValue();
-
-    return {
-      startedAt: this.fromDateTimeLocalValue(raw.startedAtLocal) ?? new Date().toISOString(),
-      practitioner: raw.practitioner,
-      title: raw.title,
-      important: raw.important,
-      heightCm: this.parseNullableNumber(raw.heightCm),
-      weightKg: this.parseNullableNumber(raw.weightKg),
-      evaBefore: Number(raw.evaBefore) || 0,
-      evaAfter: Number(raw.evaAfter) || 0,
-      profile: raw.profile,
-      reasonItems: this.consultationSelectedReasonItems(),
-      motifMainHtml: this.consultationMotifMainHtml(),
-      testsHtml: this.consultationTestsHtml(),
-      schemaHtml: this.consultationSchemaHtml(),
-      treatmentsHtml: this.consultationTreatmentsHtml(),
-      remarksHtml: this.consultationRemarksHtml(),
-      officeId: this.consultationOfficeId(),
-      consultationDocuments: this.consultationPendingDocuments().map((doc) => ({
-        documentRef: doc.documentRef,
-        fileName: doc.fileName,
-        mimeType: doc.mimeType,
-        sizeBytes: doc.sizeBytes,
-        title: doc.title,
-        comment: doc.comment,
-        contentBase64: doc.contentBase64,
-        documentType: doc.documentType
-      }))
-    };
-  }
-
-  private hasCreateConsultationDraftChanges(): boolean {
-    return this.consultationEditForm.dirty
-      || Boolean(this.consultationMotifMainHtml().trim())
-      || Boolean(this.consultationTestsHtml().trim())
-      || Boolean(this.consultationSchemaHtml().trim())
-      || Boolean(this.consultationTreatmentsHtml().trim())
-      || Boolean(this.consultationRemarksHtml().trim())
-      || this.consultationPendingDocuments().length > 0
-      || this.consultationSelectedReasonItems().length > 0;
-  }
-
-  private async persistNewConsultationDraft(options?: { manual?: boolean }): Promise<void> {
-    const isManual = options?.manual === true;
-
-    if (this.consultationModalMode() !== 'create') {
-      return;
-    }
-
-    const patientId = this.patient()?.id ?? null;
-    if (!patientId || this.consultationEditForm.invalid) {
-      return;
-    }
-
-    if (!this.hasCreateConsultationDraftChanges()) {
-      return;
-    }
-
-    if (this.isPersistingConsultationDraft) {
-      this.pendingConsultationDraftSave = true;
-      return;
-    }
-
-    this.isPersistingConsultationDraft = true;
-    this.consultationAutosaveState.set('saving');
-    try {
-      await this.api.saveNewConsultationDraft(patientId, this.buildCreateConsultationPayload());
-      this.consultationLastSavedAt.set(Date.now());
-      this.consultationAutosaveState.set('saved');
-      if (isManual) {
-        this.showAutosaveToast('Brouillon de consultation sauvegardé', { force: true });
-      } else {
-        this.showAutosaveToast('Brouillon de consultation sauvegardé automatiquement');
-      }
-    } catch {
-      this.consultationAutosaveState.set('error');
-    } finally {
-      this.isPersistingConsultationDraft = false;
-      if (this.pendingConsultationDraftSave) {
-        this.pendingConsultationDraftSave = false;
-        void this.persistNewConsultationDraft();
-      }
-    }
-  }
-
-  private async addPendingConsultationDocuments(files: File[]): Promise<void> {
-    if (this.isUploadingConsultationDocuments()) {
-      return;
-    }
-
-    this.documentActionError.set('');
-    this.isUploadingConsultationDocuments.set(true);
-    try {
-      const created: ConsultationUploadDocument[] = [];
-      for (const file of files) {
-        const contentBase64 = await this.fileToBase64(file);
-        created.push({
-          tempKey: this.createTempKey('consultation-doc'),
-          documentRef: this.createDocumentRef(),
-          fileName: file.name,
-          mimeType: file.type || 'application/octet-stream',
-          sizeBytes: file.size,
-          title: file.name,
-          comment: '',
-          contentBase64
-        });
-      }
-
-      this.consultationPendingDocuments.update((items) => [...items, ...created]);
-    } catch {
-      this.documentActionError.set('Impossible d\'ajouter le document.');
-    } finally {
-      this.isUploadingConsultationDocuments.set(false);
-    }
-  }
-
-  private createDocumentRef(): string {
-    const random = Math.random().toString(36).slice(2, 10);
-    return `doc_${Date.now().toString(36)}_${random}`;
   }
 
   private createTempKey(prefix: string): string {
@@ -3671,134 +2022,9 @@ export class PatientDetailPage implements OnInit, OnDestroy {
     this.consultationBillingForm.controls.paymentMethod.setValue(resolvedPayment);
   }
 
-  private async hydrateBillableConsultationsBillingStates(): Promise<void> {
-    const billableConsultations = this.consultationRecords().filter((consultation) => {
-      const billingInvoiceId = Number(consultation.billingInvoiceId);
-      return Number.isInteger(billingInvoiceId) && billingInvoiceId > 0;
-    });
-
-    await Promise.all(billableConsultations.map((consultation) => this.hydrateConsultationBillingState(consultation)));
-  }
-
-  private resolvePatientLetterTemplate(template: OfficePatientLetterTemplate): { subject: string; content: string } {
-    const currentPatient = this.patient();
-    if (!currentPatient) {
-      return {
-        subject: template.title,
-        content: template.content
-      };
-    }
-
-    const activeConsultation = this.activeConsultation();
-    const practitionerRaw = String(activeConsultation?.practitioner ?? this.consultationEditForm.controls.practitioner.value ?? '').trim();
-    const practitionerParts = practitionerRaw.split(/\s+/).filter(Boolean);
-    const practitionerLastName = practitionerParts.length > 0 ? practitionerParts[practitionerParts.length - 1] : '';
-    const practitionerFirstName = practitionerParts.length > 1 ? practitionerParts.slice(0, -1).join(' ') : '';
-
-    const unpaidConsultations = this.getUnpaidConsultations();
-    const unpaidCount = unpaidConsultations.length;
-    const unpaidTotal = unpaidConsultations.reduce((sum, item) => sum + item.remainingAmount, 0);
-    const unpaidCurrency = unpaidConsultations[0]?.currency || 'EUR';
-    const unpaidDateLabel = unpaidCount === 1
-      ? this.formatShortDate(unpaidConsultations[0].startedAt)
-      : (unpaidCount > 1 ? `${unpaidCount} consultations impayées` : '-');
-    const unpaidDetails = unpaidCount === 0
-      ? 'Aucune consultation impayée.'
-      : unpaidConsultations
-        .map((item) => `${this.formatShortDate(item.startedAt)} - ${this.formatAmountFr(item.remainingAmount)} ${item.currency}${item.title ? ` (${item.title})` : ''}`)
-        .join('\n');
-
-    const replacements: Record<string, string> = {
-      '{$DATE}': this.formatShortDate(new Date().toISOString()),
-      '{$CIVILITE}': this.getPatientCivilite(currentPatient.sex),
-      '{$NOM}': String(currentPatient.lastName ?? '').trim(),
-      '{$PRENOM}': String(currentPatient.firstName ?? '').trim(),
-      '{$AGE}': currentPatient.age === null ? '' : String(currentPatient.age),
-      '{$DATE_NAISSANCE}': currentPatient.birthDate ? this.formatShortDate(currentPatient.birthDate) : '',
-      '{$DATE_DERNIERE_CONSULTATION}': currentPatient.lastVisit ? this.formatShortDate(currentPatient.lastVisit) : '',
-      '{$NOMPRATICIEN}': practitionerLastName,
-      '{$PRENOMPRATICIEN}': practitionerFirstName,
-      '{$DATECONSULTATION}': unpaidDateLabel,
-      '{$MONTANTCONSULTATION}': this.formatAmountFr(unpaidTotal),
-      '{$DEVISE}': unpaidCurrency,
-      '{$CONSULTATIONS_IMPAYEES}': unpaidDetails,
-      '{$NB_CONSULTATIONS_IMPAYEES}': String(unpaidCount),
-      '{$MONTANTTOTALIMPAYE}': this.formatAmountFr(unpaidTotal),
-      '{$MOTIFSCONSULTATION}': unpaidConsultations.map((item) => item.title).filter(Boolean).join(', '),
-      '{$TESTCONSULTATION}': '',
-      '{$SCHEMADYSFONCTIONNEL}': '',
-      '{$TRAITEMENTCONSULTATION}': '',
-      '{$REMARQUECONSULTATION}': ''
-    };
-
-    return {
-      subject: this.replaceLetterVariables(template.title, replacements),
-      content: this.replaceLetterVariables(template.content, replacements)
-    };
-  }
-
-  private getUnpaidConsultations(): Array<{ consultationId: number; startedAt: string; title: string; remainingAmount: number; currency: string }> {
-    const consultationsById = new Map(this.consultationRecords().map((item) => [item.id, item]));
-    const states = this.consultationBillingStates();
-
-    return Object.values(states)
-      .filter((state) => {
-        const remainingAmount = Number((state.totalAmount - this.getConsultationBillingPaidAmount(state)).toFixed(2));
-        return state.paymentStatus !== 'paid' && remainingAmount > 0;
-      })
-      .map((state) => {
-        const consultation = consultationsById.get(state.consultationId);
-        const remainingAmount = Number((state.totalAmount - this.getConsultationBillingPaidAmount(state)).toFixed(2));
-        return {
-          consultationId: state.consultationId,
-          startedAt: consultation?.startedAt || state.issuedAt,
-          title: String(consultation?.title ?? '').trim(),
-          remainingAmount,
-          currency: state.currency || 'EUR'
-        };
-      })
-      .sort((left, right) => new Date(left.startedAt).getTime() - new Date(right.startedAt).getTime());
-  }
-
-  private replaceLetterVariables(templateText: string, replacements: Record<string, string>): string {
-    let resolved = String(templateText ?? '');
-    for (const [token, value] of Object.entries(replacements)) {
-      resolved = resolved.split(token).join(value);
-    }
-    return resolved;
-  }
-
-  private getPatientCivilite(sex: PatientDetail['sex']): string {
-    if (sex === 'Femme') {
-      return 'Madame';
-    }
-    if (sex === 'Homme') {
-      return 'Monsieur';
-    }
-    return 'Madame, Monsieur';
-  }
-
   private formatAmountFr(amount: number): string {
     const normalized = Number.isFinite(amount) ? amount : 0;
     return this.amountFormatter.format(normalized);
-  }
-
-  private hydrateConsultationReasonsFromRecord(reasonItems: ConsultationReasonItem[]): void {
-    const next: Record<string, ConsultationReasonSelection> = {};
-    for (const item of reasonItems ?? []) {
-      const label = String(item?.label ?? '').trim();
-      if (!label) {
-        continue;
-      }
-
-      next[label] = {
-        checked: true,
-        value: String(item?.value ?? ''),
-        important: Boolean(item?.important)
-      };
-    }
-
-    this.consultationReasonSelections.set(next);
   }
 
   private fileToBase64(file: File): Promise<string> {
@@ -3813,73 +2039,6 @@ export class PatientDetailPage implements OnInit, OnDestroy {
       reader.onerror = () => reject(new Error('File read failed'));
       reader.readAsDataURL(file);
     });
-  }
-
-  private hasConsultationChanges(active: ConsultationRecord): boolean {
-    const current = this.buildConsultationUpdatePayload(active);
-    const baseline: ConsultationUpdatePayload = {
-      startedAt: active.startedAt,
-      practitioner: active.practitioner,
-      title: active.title,
-      important: active.important,
-      heightCm: active.heightCm,
-      weightKg: active.weightKg,
-      evaBefore: active.evaBefore,
-      evaAfter: active.evaAfter,
-      profile: active.profile,
-      reasonItems: active.reasonItems,
-      motifMainHtml: active.motifMainHtml,
-      testsHtml: active.testsHtml,
-      schemaHtml: active.schemaHtml,
-      treatmentsHtml: active.treatmentsHtml,
-      remarksHtml: active.remarksHtml
-    };
-
-    return JSON.stringify(current) !== JSON.stringify(baseline);
-  }
-
-  private buildConsultationUpdatePayload(active: ConsultationRecord): ConsultationUpdatePayload {
-    const raw = this.consultationEditForm.getRawValue();
-    return {
-      startedAt: this.fromDateTimeLocalValue(raw.startedAtLocal) ?? active.startedAt,
-      practitioner: raw.practitioner,
-      title: raw.title,
-      important: raw.important,
-      heightCm: this.parseNullableNumber(raw.heightCm),
-      weightKg: this.parseNullableNumber(raw.weightKg),
-      evaBefore: Number(raw.evaBefore) || 0,
-      evaAfter: Number(raw.evaAfter) || 0,
-      profile: raw.profile,
-      reasonItems: this.consultationSelectedReasonItems(),
-      motifMainHtml: this.consultationMotifMainHtml(),
-      testsHtml: this.consultationTestsHtml(),
-      schemaHtml: this.consultationSchemaHtml(),
-      treatmentsHtml: this.consultationTreatmentsHtml(),
-      remarksHtml: this.consultationRemarksHtml()
-    };
-  }
-
-  private startConsultationAutosave(): void {
-    this.stopConsultationAutosave();
-    this.consultationAutosaveNowTick.set(Date.now());
-
-    const intervalMs = this.getConsultationAutosaveIntervalMs();
-    if (intervalMs === null) {
-      this.consultationAutosaveState.set('disabled');
-      return;
-    }
-
-    this.consultationAutosaveState.set('idle');
-    this.consultationAutosaveStatusTimer = setInterval(() => {
-      this.consultationAutosaveNowTick.set(Date.now());
-    }, 1000);
-
-    this.consultationAutosaveTimer = setInterval(() => {
-      if (this.consultationModalMode() === 'edit' && !this.activeConsultation()) {
-        return;
-      }
-      void this.saveConsultation({ closeOnSuccess: false, isAutoSave: true });
-    }, intervalMs);
   }
 
   private startPatientAutosave(): void {
@@ -3914,10 +2073,6 @@ export class PatientDetailPage implements OnInit, OnDestroy {
       clearInterval(this.consultationAutosaveStatusTimer);
       this.consultationAutosaveStatusTimer = null;
     }
-  }
-
-  private getConsultationAutosaveIntervalMs(): number | null {
-    return this.getAutoSaveIntervalMs();
   }
 
   private getAutoSaveIntervalMs(): number | null {
@@ -3982,47 +2137,6 @@ export class PatientDetailPage implements OnInit, OnDestroy {
     }
   }
 
-  private interpolateColor(startHex: string, endHex: string, ratio: number): string {
-    const clampedRatio = Math.max(0, Math.min(1, ratio));
-    const start = this.hexToRgb(startHex);
-    const end = this.hexToRgb(endHex);
-
-    const red = Math.round(start.red + (end.red - start.red) * clampedRatio);
-    const green = Math.round(start.green + (end.green - start.green) * clampedRatio);
-    const blue = Math.round(start.blue + (end.blue - start.blue) * clampedRatio);
-
-    return `rgb(${red}, ${green}, ${blue})`;
-  }
-
-  private hexToRgb(hex: string): { red: number; green: number; blue: number } {
-    const normalized = hex.replace('#', '');
-    const chunkSize = normalized.length === 3 ? 1 : 2;
-    const parts = normalized.length === 3
-      ? normalized.split('').map((part) => part + part)
-      : normalized.match(/.{1,2}/g) ?? ['00', '00', '00'];
-
-    const [redHex, greenHex, blueHex] = parts;
-    return {
-      red: parseInt(redHex.slice(0, chunkSize === 1 ? 2 : redHex.length), 16) || 0,
-      green: parseInt(greenHex.slice(0, chunkSize === 1 ? 2 : greenHex.length), 16) || 0,
-      blue: parseInt(blueHex.slice(0, chunkSize === 1 ? 2 : blueHex.length), 16) || 0
-    };
-  }
-
-  private toDateTimeLocalValue(iso: string): string {
-    const date = new Date(iso);
-    if (Number.isNaN(date.getTime())) {
-      return '';
-    }
-
-    const year = date.getFullYear();
-    const month = String(date.getMonth() + 1).padStart(2, '0');
-    const day = String(date.getDate()).padStart(2, '0');
-    const hours = String(date.getHours()).padStart(2, '0');
-    const minutes = String(date.getMinutes()).padStart(2, '0');
-    return `${year}-${month}-${day}T${hours}:${minutes}`;
-  }
-
   private toDateInputValue(iso: string): string {
     const date = new Date(iso);
     if (Number.isNaN(date.getTime())) {
@@ -4033,101 +2147,6 @@ export class PatientDetailPage implements OnInit, OnDestroy {
     const month = String(date.getMonth() + 1).padStart(2, '0');
     const day = String(date.getDate()).padStart(2, '0');
     return `${year}-${month}-${day}`;
-  }
-
-  private fromDateInputValue(value: string): string | null {
-    const trimmed = String(value ?? '').trim();
-    if (!trimmed) {
-      return null;
-    }
-
-    const parsed = new Date(`${trimmed}T00:00:00`);
-    return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
-  }
-
-  private buildPatientLetterPdfBlob(office: Office | null, profile: MyUserProfile | null): Blob {
-    const raw = this.patientLetterComposeForm.getRawValue();
-    const pdf = new jsPDF({ unit: 'mm', format: 'a4' });
-    const margin = 14;
-    const pageWidth = pdf.internal.pageSize.getWidth();
-    const pageHeight = pdf.internal.pageSize.getHeight();
-    const contentWidth = pageWidth - (margin * 2);
-
-    const dateIso = this.fromDateInputValue(String(raw.date ?? '').trim()) ?? new Date().toISOString();
-    const subject = this.normalizeMultilineText(String(raw.subject ?? '').trim() || 'Courrier patient');
-    const recipient = this.normalizeMultilineText(String(raw.recipient ?? '').trim());
-    const content = this.normalizeMultilineText(String(raw.content ?? '').trim());
-
-    const patientLine = this.patient()
-      ? this.normalizeMultilineText(`Concernant le patient : ${String(this.patient()?.fullName ?? '').trim()}`)
-      : recipient.split('\n')[0] || '';
-
-    let y = this.pdfBuilder.writeUnifiedHeader(pdf, {
-      office,
-      profile,
-      officeFallbackName: this.consultationOfficeName()
-    });
-
-    y += 20;
-    pdf.setFont('helvetica', 'normal');
-    pdf.setFontSize(11);
-    pdf.text(`Date : ${this.formatShortDate(dateIso)}`, margin + 2, y);
-    y += 8;
-    if (patientLine) {
-      pdf.text(patientLine, margin + 2, y);
-      y += 10;
-    }
-
-    pdf.setFont('helvetica', 'bold');
-    pdf.text(subject, margin + 2, y);
-    y += 8;
-
-    pdf.setFont('helvetica', 'normal');
-    pdf.setFontSize(10.8);
-    const wrappedContent = pdf.splitTextToSize(content, contentWidth - 4) as string[];
-    pdf.text(wrappedContent, margin + 2, y);
-
-    const contentEndY = y + (wrappedContent.length * 5);
-    const signatureWidth = 58;
-    const signatureHeight = 24;
-    const signatureX = pageWidth - margin - signatureWidth;
-    const minSignatureY = contentEndY + 10;
-    let signatureY = Math.max(minSignatureY, pageHeight - 62);
-
-    if (signatureY + signatureHeight + 14 > pageHeight) {
-      pdf.addPage();
-      signatureY = pageHeight - 62;
-    }
-
-    const signatureRaw = String(profile?.signatureText ?? '').trim();
-    const isSignatureImage = /^data:image\//i.test(signatureRaw);
-    if (isSignatureImage) {
-      try {
-        const format = signatureRaw.startsWith('data:image/png') ? 'PNG' : 'JPEG';
-        pdf.addImage(signatureRaw, format, signatureX, signatureY, signatureWidth, signatureHeight);
-      } catch {
-        pdf.setFont('helvetica', 'italic');
-        pdf.setFontSize(10);
-        pdf.text('Signature', signatureX + signatureWidth, signatureY + 8, { align: 'right' });
-      }
-    } else if (signatureRaw) {
-      pdf.setFont('helvetica', 'italic');
-      pdf.setFontSize(10);
-      const signatureLines = pdf.splitTextToSize(signatureRaw, signatureWidth) as string[];
-      pdf.text(signatureLines, signatureX + signatureWidth, signatureY + 8, { align: 'right' });
-    }
-
-    const footerRaw = this.normalizeMultilineText(String(profile?.letterFooter ?? '').trim());
-    if (footerRaw) {
-      pdf.setFont('helvetica', 'normal');
-      pdf.setFontSize(8);
-      const footerLines = pdf.splitTextToSize(footerRaw, signatureWidth) as string[];
-      pdf.text(footerLines, signatureX + signatureWidth, signatureY + signatureHeight + 5, { align: 'right' });
-    }
-
-    this.pdfBuilder.writeUnifiedFooter(pdf, { margin, pageWidth, pageHeight, profile, office });
-
-    return pdf.output('blob');
   }
 
   private buildPatientLetterRecipient(patient: PatientDetail): string {
@@ -4142,39 +2161,6 @@ export class PatientDetailPage implements OnInit, OnDestroy {
     const country = String(patient.country ?? '').trim();
 
     return [nameLine, address1, address2, cityLine, country].filter(Boolean).join('\n');
-  }
-
-  private fromDateTimeLocalValue(value: string): string | null {
-    const trimmed = String(value ?? '').trim();
-    if (!trimmed) {
-      return null;
-    }
-
-    const date = new Date(trimmed);
-    return Number.isNaN(date.getTime()) ? null : date.toISOString();
-  }
-
-  private getConsultationEditorElement(section: ConsultationEditorSection): HTMLDivElement | null {
-    if (section === 'motifMainHtml') return this.consultationMotifMainEditorRef()?.nativeElement ?? null;
-    if (section === 'testsHtml') return this.consultationTestsEditorRef()?.nativeElement ?? null;
-    if (section === 'schemaHtml') return null;
-    if (section === 'treatmentsHtml') return this.consultationTreatmentsEditorRef()?.nativeElement ?? null;
-    return this.consultationRemarksEditorRef()?.nativeElement ?? null;
-  }
-
-  private hydrateConsultationEditorsFromState(): void {
-    this.setConsultationEditorContent('motifMainHtml', this.consultationMotifMainHtml());
-    this.setConsultationEditorContent('testsHtml', this.consultationTestsHtml());
-    this.setConsultationEditorContent('schemaHtml', this.consultationSchemaHtml());
-    this.setConsultationEditorContent('treatmentsHtml', this.consultationTreatmentsHtml());
-    this.setConsultationEditorContent('remarksHtml', this.consultationRemarksHtml());
-  }
-
-  private setConsultationEditorContent(section: ConsultationEditorSection, html: string): void {
-    const element = this.getConsultationEditorElement(section);
-    if (element) {
-      element.innerHTML = this.htmlSanitizer.sanitize(html || '');
-    }
   }
 
   private base64ToBlob(contentBase64: string, mimeType: string): Blob {
@@ -4338,35 +2324,6 @@ export class PatientDetailPage implements OnInit, OnDestroy {
     return 'partial';
   }
 
-  private parsePaymentAmount(rawAmount: unknown): number {
-    const normalized = String(rawAmount ?? '')
-      .replace(/\s+/g, '')
-      .replace(',', '.');
-    const parsed = Number(normalized);
-    if (!Number.isFinite(parsed) || parsed <= 0) {
-      return 0;
-    }
-    return Number(parsed.toFixed(2));
-  }
-
-  isConsultationPaymentMethodChequeSelected(): boolean {
-    const method = String(this.consultationPaymentEditForm.controls.method.value ?? '').trim();
-    return this.isChequePaymentMethod(method);
-  }
-
-  isConsultationChequePaymentMethod(method: string): boolean {
-    return this.isChequePaymentMethod(method);
-  }
-
-  private isChequePaymentMethod(method: string): boolean {
-    const normalized = String(method ?? '')
-      .trim()
-      .toLowerCase()
-      .normalize('NFD')
-      .replace(/[\u0300-\u036f]/g, '');
-    return normalized.includes('cheque') || normalized.includes('chq') || normalized.includes('check');
-  }
-
   private resolveConsultationInvoiceDocumentRef(consultationId: number, issuedAtIso: string): string {
     const docs = this.patientDocuments()
       .filter((item) => Number(item.consultationId) === consultationId && String(item.mimeType ?? '').toLowerCase() === 'application/pdf');
@@ -4404,15 +2361,6 @@ export class PatientDetailPage implements OnInit, OnDestroy {
     })[0];
 
     return String(best?.documentRef ?? '').trim();
-  }
-
-  private upsertConsultationBillingState(state: ConsultationBillingState): void {
-    this.consultationBillingStates.update((items) => ({
-      ...items,
-      [state.consultationId]: state
-    }));
-    this.persistConsultationBillingStates();
-    this.consultationBillingChoice.set('bill');
   }
 
   private readPersistedConsultationBillingStates(): Record<number, ConsultationBillingState> {
@@ -4456,53 +2404,6 @@ export class PatientDetailPage implements OnInit, OnDestroy {
     } catch {
       // Ignore localStorage failures.
     }
-  }
-
-  private blobToBase64(blob: Blob): Promise<string> {
-    return new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => {
-        const result = typeof reader.result === 'string' ? reader.result : '';
-        const marker = 'base64,';
-        const markerIndex = result.indexOf(marker);
-        resolve(markerIndex >= 0 ? result.slice(markerIndex + marker.length) : result);
-      };
-      reader.onerror = () => reject(new Error('Blob read failed'));
-      reader.readAsDataURL(blob);
-    });
-  }
-
-  private populateConsultationBillingForm(): void {
-    const patient = this.patient();
-    const activeSex = this.editSexValue();
-    this.consultationBillingForm.patchValue({
-      sex: activeSex,
-      lastName: this.editForm.controls.lastName.value,
-      firstName: this.editForm.controls.firstName.value,
-      mobilePhone: this.editForm.controls.mobilePhone.value,
-      email: this.editForm.controls.email.value,
-      birthDate: this.editForm.controls.birthDate.value,
-      address1: this.editForm.controls.address1.value,
-      address2: this.editForm.controls.address2.value,
-      postalCode: this.editForm.controls.postalCode.value,
-      city: this.editForm.controls.city.value,
-      country: this.editForm.controls.country.value || 'France',
-      socialSecurityNumber: this.editForm.controls.socialSecurityNumber.value,
-      insurance: this.editForm.controls.insuranceNumber.value,
-      documentName: 'Facture acquittee',
-      internalComment: '',
-      paymentMethod: PAYMENT_PENDING_LABEL,
-      amountHt: this.consultationBillingForm.controls.amountHt.value || 55,
-      quantity: this.consultationBillingForm.controls.quantity.value || 1,
-      tvaRate: this.consultationBillingForm.controls.tvaRate.value || 0
-    });
-
-    if (patient?.firstName || patient?.lastName) {
-      this.consultationBillingForm.controls.lastName.setValue(patient?.lastName ?? this.consultationBillingForm.controls.lastName.value);
-      this.consultationBillingForm.controls.firstName.setValue(patient?.firstName ?? this.consultationBillingForm.controls.firstName.value);
-    }
-
-    this.applyConsultationBillingDefaults();
   }
 
   private htmlToPlainText(html: string): string {

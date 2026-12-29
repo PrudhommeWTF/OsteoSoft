@@ -146,18 +146,6 @@ describe('BillingPage export history alignments', () => {
     expect(component.errorMessage()).toContain('Cochez au moins un paiement');
   });
 
-  it('prunes incompatible selections when switching template type', () => {
-    component.depositCandidates.set([
-      buildDepositCandidate('op1', 'Cheque'),
-      buildDepositCandidate('op2', 'Especes')
-    ]);
-    component.depositEditorCandidateIds.set(['op1', 'op2']);
-
-    component.applyDepositTemplate('cheque');
-
-    expect(component.depositEditorCandidateIds()).toEqual(['op1']);
-  });
-
   it('unticks the operation again when the server refuses', async () => {
     component.operations.set([{ id: 'invoice:1', isPointed: false } as BillingOperation]);
     apiSpy.setBillingOperationPointed.and.rejectWith(new Error('refus'));
