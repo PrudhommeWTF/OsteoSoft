@@ -43,8 +43,8 @@ for (const format of ['osteobackup', 'zip', 'json'] as const) {
         buffer = await (await call('GET', '/api/data-management/backup')).body();
         if (format === 'json') {
           const zip = await JSZip.loadAsync(buffer);
-          const entry = Object.keys(zip.files).find((name) => name.endsWith('.json')) ?? '';
-          buffer = await zip.file(entry).async('nodebuffer');
+          const read = async (name: string) => JSON.parse(await zip.file(name).async('string'));
+          buffer = Buffer.from(JSON.stringify({ manifest: await read('manifest.json'), data: await read('data.json'), meta: await read('meta.json') }));
         }
       }
       await addPatient('Apres');
@@ -54,7 +54,6 @@ for (const format of ['osteobackup', 'zip', 'json'] as const) {
       const plain = page.locator('#backup-file');
       await expect(encrypted).toBeVisible();
       expect((await encrypted.boundingBox())!.y).toBeLessThan((await plain.boundingBox())!.y);
-      if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
 
       page.on('dialog', (dialog) => void dialog.accept());
       const file = { name: `sauvegarde.${format}`, mimeType: 'application/octet-stream', buffer };
@@ -67,6 +66,11 @@ for (const format of ['osteobackup', 'zip', 'json'] as const) {
         await page.getByRole('button', { name: 'Restaurer sans phrase de passe' }).click();
       }
       await expect(page.getByText(/^Restauration.* terminée/).first()).toBeVisible({ timeout: 30_000 });
+
+      // Mot de passe temporaire a changer avant de relire les donnees.
+      const temporary = (await page.getByRole('listitem').filter({ hasText: ADMIN_USERNAME }).locator('code').textContent())?.trim() ?? '';
+      const { profile } = await (await call('GET', '/api/profile/me')).json();
+      await call('PUT', '/api/profile/me', { ...profile, currentPassword: temporary, password: ADMIN_PASSWORD });
 
       // La base est revenue a l'etat de la sauvegarde : le patient ajoute ensuite a disparu.
       const patients = JSON.stringify(await (await call('GET', '/api/patients')).json());

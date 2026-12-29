@@ -37,7 +37,6 @@ test('accueil : le rappel de sauvegarde disparait apres la sauvegarde et revient
     expect((await plain).suggestedFilename()).toMatch(/\.zip$/);
     await expect(page.getByText('Elle ne se restaure que sur le serveur actuel.')).toBeVisible();
     await expect(bell).toBeVisible();
-    if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT, fullPage: true });
     await page.getByLabel('Phrase de passe (au moins 12').first().fill('phrase-de-passe-longue');
     const download = page.waitForEvent('download');
     await page.getByRole('button', { name: 'Télécharger une sauvegarde chiffrée' }).click();

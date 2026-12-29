@@ -3307,7 +3307,7 @@ export class SettingsPage implements OnDestroy {
 
       this.selectedBackupPayload.set(payload);
       this.setRestoreProgress('ready', 'Sauvegarde validée. Prête pour restauration.', 100);
-      this.dataManagementSuccess.set('Fichier de sauvegarde prêt. Cliquez sur « Restaurer la sauvegarde » pour lancer la restauration.');
+      this.dataManagementSuccess.set('Fichier de sauvegarde prêt. Cliquez sur « Restaurer sans phrase de passe » pour lancer la restauration.');
     } catch {
       this.selectedBackupPayload.set(null);
       this.setRestoreProgress('error', 'Échec de validation de la sauvegarde.', 100);
