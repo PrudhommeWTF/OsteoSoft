@@ -29,6 +29,11 @@ All notable changes to this project will be documented in this file. See [standa
 * en comptabilité, seul le responsable du cabinet agit pour un autre praticien ou lui attribue une opération
 * le livre des recettes montre à chacun ses propres recettes ; le responsable du cabinet garde la vue complète
 * changer le serveur, le port, le chiffrement ou l'identifiant de la boîte d'envoi redemande son mot de passe
+* chaque compte est rattaché à au moins un cabinet, sauf l'administrateur de l'instance ; le profil d'un nouveau compte est à choisir, sans proposition d'avance ([#10](https://github.com/PrudhommeWTF/OsteoSoft/issues/10)) ([0511095](https://github.com/PrudhommeWTF/OsteoSoft/commit/05110957ae727b934edf17a06a5f2799adc3bc50))
+* une nouvelle fiche patient est toujours rangée dans un cabinet, celui affiché à sa création
+* redémarrer ou mettre à jour OsteoSoft ne modifie plus les fiches patients (numéro fixe recopié en portable, numéro effacé qui revenait, sexe changé pour certains noms) ([#11](https://github.com/PrudhommeWTF/OsteoSoft/issues/11)) ([a8423b3](https://github.com/PrudhommeWTF/OsteoSoft/commit/a8423b3db5319831dc24e661ad14a0700cb2c782))
+* quand un nouveau patient porte le nom d'une fiche existante, l'agenda demande si c'est la même personne, au lieu de rattacher le rendez-vous sans le dire
+* une séance ne peut avoir qu'une facture en cours ; si l'enregistrement du PDF échoue, il se reconstruit sans refacturer
 
 ### [0.4.1-rc.54](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.53...v0.4.1-rc.54) (2026-12-29)
 
