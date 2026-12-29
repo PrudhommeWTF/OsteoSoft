@@ -5126,6 +5126,20 @@ const updateUserAccessProfileSchema = z.object({
   profileId: z.string().min(1).max(80)
 });
 
+const SIGNATURE_FORMAT_MESSAGE = 'La signature doit être un texte ou une image PNG, JPEG ou WebP.';
+/**
+ * Signature : un texte, ou une image que la facture sait imprimer. Celle déjà enregistrée est toujours
+ * acceptée, sinon un ancien fichier (PDF, SVG) bloquerait l'enregistrement de tout le compte.
+ */
+function isAcceptableSignature(/** @type {string} */ value, /** @type {number | string | null} */ userId) {
+  const next = value.trim();
+  if (!/^data:/i.test(next) || /^data:image\/(png|jpe?g|gif|bmp|webp);base64,[a-z0-9+/=]+$/i.test(next)) {
+    return true;
+  }
+  const row = /** @type {any} */ (userId === null ? null : db.prepare('SELECT signature_text FROM users WHERE id = ?').get(userId));
+  return row?.signature_text === next;
+}
+
 const userAccountFieldsSchema = z.object({
   isActive: z.boolean().optional().default(true),
   profileId: z.string().min(1).max(80),
@@ -6086,6 +6100,10 @@ app.put('/api/profile/me', authMiddleware, async (req, res) => {
 
   if (currentUser.username === 'admin' && username !== 'admin') {
     return res.status(403).json({ message: 'Le login du compte admin ne peut pas être modifié' });
+  }
+
+  if (!isAcceptableSignature(payload.signatureText, req.user.sub)) {
+    return res.status(400).json({ message: SIGNATURE_FORMAT_MESSAGE });
   }
 
   const retrocessionError = retrocessionRecipientError(req.user.sub, payload.retrocessionUserId, getUserOfficeIds(req.user.sub));
@@ -10141,6 +10159,10 @@ app.post('/api/users', authMiddleware, adminOnlyMiddleware, async (req, res) => 
     }
   }
 
+  if (!isAcceptableSignature(payload.signatureText, null)) {
+    return res.status(400).json({ message: SIGNATURE_FORMAT_MESSAGE });
+  }
+
   const retrocessionError = retrocessionRecipientError(null, payload.retrocessionUserId, officeIds);
   if (retrocessionError) {
     return res.status(400).json({ message: retrocessionError });
@@ -10300,6 +10322,10 @@ app.put('/api/users/:id', authMiddleware, adminOnlyMiddleware, async (req, res) 
     if (!office) {
       return res.status(404).json({ message: 'Cabinet introuvable' });
     }
+  }
+
+  if (!isAcceptableSignature(payload.signatureText, userId)) {
+    return res.status(400).json({ message: SIGNATURE_FORMAT_MESSAGE });
   }
 
   const retrocessionError = retrocessionRecipientError(userId, payload.retrocessionUserId, officeIds);
