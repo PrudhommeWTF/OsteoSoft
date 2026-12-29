@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [0.4.1-rc.59](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.58...v0.4.1-rc.59) (2026-12-29)
+
+
+### Corrections de bugs
+
+* après un import WebOsteo, la rétrocession habituelle d'un praticien garde son bénéficiaire ; « Compléter depuis WebOsteo » le remplit sur les fiches et factures déjà importées, sans toucher aux choix faits à la main ([#31](https://github.com/PrudhommeWTF/OsteoSoft/issues/31)) ([3e95a10](https://github.com/PrudhommeWTF/OsteoSoft/commit/3e95a10a57258d369767466deb0cb81480766996))
+* les remarques générales et les remarques sur les antécédents sont séparées sur la fiche patient, comme dans WebOsteo ; une fiche importée avant cette version les garde mélangées tant que l'import n'est pas refait ou complété ([#34](https://github.com/PrudhommeWTF/OsteoSoft/issues/34)) ([9923d6d](https://github.com/PrudhommeWTF/OsteoSoft/commit/9923d6d9d70ff0e9cf508372cb34202f1c2d56d5))
+* un antécédent est enregistré dès son ajout, sa modification ou sa suppression ; l'import WebOsteo garde les dates réduites à l'année ou au mois ([#35](https://github.com/PrudhommeWTF/OsteoSoft/issues/35)) ([12f2818](https://github.com/PrudhommeWTF/OsteoSoft/commit/12f2818fe527f00539be513b279fbc31deeb3b62))
+* choisir seulement l'année, ou l'année et le mois, d'un antécédent garde cette date ([#33](https://github.com/PrudhommeWTF/OsteoSoft/issues/33)) ([e4974f3](https://github.com/PrudhommeWTF/OsteoSoft/commit/e4974f36e5d69dd1b499746df676ee69b77dbff5))
+* dans Mon compte et la fiche d'un utilisateur, la signature s'affiche en image, se remplace et se retire ; les fichiers qui ne peuvent pas s'imprimer sont refusés ([#30](https://github.com/PrudhommeWTF/OsteoSoft/issues/30)) ([aae51ba](https://github.com/PrudhommeWTF/OsteoSoft/commit/aae51baca98d8cdef8b3efcc23d8e7cdc584194e))
+* les comptes repris de WebOsteo affichent les consultations de la plus récente à la plus ancienne, avec l'année dans le carré de date ; elles sont repliées par année au bout de 3 ans par défaut, et un compte existant garde son réglage ([#32](https://github.com/PrudhommeWTF/OsteoSoft/issues/32)) ([8b8b2fa](https://github.com/PrudhommeWTF/OsteoSoft/commit/8b8b2faaa3b1aa15decdf62d5dc30a7546479a7f))
+
 ### [0.4.1-rc.58](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.57...v0.4.1-rc.58) (2026-12-29)
 
 
