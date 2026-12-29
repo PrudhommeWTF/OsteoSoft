@@ -46,7 +46,7 @@ test('comptabilite : retrocession, pointage et exception par consultation', asyn
 
     // Camille regle son taux dans « Mon profil ».
     const { page: camille, send } = await openSession(browser, instance.baseUrl, 'camille', PASSWORD);
-    await camille.goto('/mon-profil?rubrique=pro');
+    await camille.goto('/mon-profil?rubrique=banque');
     await camille.getByLabel('Rétrocession (%)').fill('30');
     await camille.getByLabel('Reversée à').selectOption({ label: 'Sophie Lambert' });
     await camille.getByRole('button', { name: /Enregistrer/ }).first().click();

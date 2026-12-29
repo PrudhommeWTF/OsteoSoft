@@ -6467,7 +6467,7 @@ app.put('/api/offices/:id', authMiddleware, requirePermission('update-office-set
           vat_number = ?, logo_data = ?, opening_hours_json = ?, consultation_profiles_json = ?,
           payment_reminder_letter_title = ?, payment_reminder_letter_content = ?,
           patient_letters_json = ?, uses_doctolib = ?, invoice_color = coalesce(?, invoice_color),
-          is_active = ?, updated_at = CURRENT_TIMESTAMP
+          is_active = coalesce(?, is_active), updated_at = CURRENT_TIMESTAMP
       WHERE id = ?
     `);
 
@@ -6483,7 +6483,8 @@ app.put('/api/offices/:id', authMiddleware, requirePermission('update-office-set
       normalizedPatientLettersJson, nextUsesDoctolib ? 1 : 0,
       // Sans le champ, la couleur reste telle quelle.
       invoiceColor === undefined ? null : normalizeOfficeInvoiceColor(invoiceColor),
-      isActive ? 1 : 0,
+      // Sans le champ, l'état du cabinet reste tel quel (l'écran ne l'envoie pas).
+      isActive === undefined ? null : isActive ? 1 : 0,
       officeId
     );
 
@@ -8499,7 +8500,7 @@ async function readBackupArchive(buffer, passphrase) {
 
 /**
  * Restaure une sauvegarde sur cette instance, en remplaçant toutes ses données. Partagé par
- * Paramètres → Sauvegardes, la restauration au premier démarrage et server/scripts/import-backup.mjs.
+ * Paramètres → Données, la restauration au premier démarrage et server/scripts/import-backup.mjs.
  *
  * Si la sauvegarde vient d'une instance qui a une autre clé (clé embarquée dans un .osteobackup),
  * toutes ses données chiffrées sont rechiffrées avec la clé de CETTE instance, qui ne change
@@ -8957,7 +8958,7 @@ function isInstanceEmpty() {
 }
 
 const INSTANCE_NOT_EMPTY_MESSAGE = 'Cette installation contient déjà des données : la restauration au premier démarrage est impossible. '
-  + 'Pour remplacer les données, utilisez Paramètres → Sauvegardes.';
+  + 'Pour remplacer les données, utilisez Paramètres → Données.';
 
 // Premier démarrage d'une installation chez soi : restaurer une sauvegarde (.zip, ou .osteobackup
 // avec sa phrase de passe) au lieu de créer un cabinet. Même protection que l'assistant
@@ -9009,7 +9010,7 @@ app.post('/api/setup/restore', setupLimiter, setupBootstrapGuard, parseLargeBody
  * @returns {Promise<{ imported: false } | { imported: true, tempPasswords: Array<{ userId: number, username: string, tempPassword: string }>, rekeyed: boolean }>}
  */
 export async function importBackupArchive(buffer, passphrase, confirm) {
-  if (!isInstanceEmpty()) throw new BackupRestoreError(403, INSTANCE_NOT_EMPTY_MESSAGE.replace('Paramètres → Sauvegardes', 'une instance vide'));
+  if (!isInstanceEmpty()) throw new BackupRestoreError(403, INSTANCE_NOT_EMPTY_MESSAGE.replace('Paramètres → Données', 'une instance vide'));
   const { payload, embeddedKey, encrypted } = await readBackupArchive(buffer, passphrase);
   const data = payload.data ?? {};
   const count = (/** @type {string} */ key) => (Array.isArray(data[key]) ? data[key].length : 0);
@@ -11279,7 +11280,7 @@ export async function resetAdminAccess(username) {
   if (!user) throw new Error('Aucun compte ne porte cet identifiant.');
   if (!user.is_active) throw new Error('Ce compte est désactivé : rien n\'a été modifié.');
   if (user.role !== 'admin' && user.profile_id !== SUPER_ADMIN_PROFILE_ID) {
-    throw new Error('Ce compte n\'est pas administrateur : un administrateur du cabinet peut le réinitialiser depuis Paramètres › Équipe et accès.');
+    throw new Error('Ce compte n\'est pas administrateur : un administrateur du cabinet peut le réinitialiser depuis Paramètres › Équipe.');
   }
   const temporaryPassword = generateTemporaryPassword();
   const passwordHash = await argon2.hash(temporaryPassword, { type: argon2.argon2id, memoryCost: 2 ** 16, timeCost: 3, parallelism: 1 });
@@ -14368,8 +14369,8 @@ const MICROSOFT365_MESSAGES = {
   https_required: [400, 'La connexion par redirection exige qu\'OsteoSoft soit servi en HTTPS. Utilisez la connexion par code.'],
   invalid_state: [400, 'Connexion Microsoft expirée ou invalide. Recommencez.'],
   not_configured: [409, 'Microsoft 365 n\'est pas configuré pour ce cabinet.'],
-  not_connected: [409, 'Aucun compte Microsoft 365 connecté. Connectez-le dans Paramètres > Intégrations.'],
-  reconnect: [409, 'La connexion Microsoft 365 a expiré. Reconnectez votre compte dans Paramètres > Intégrations.'],
+  not_connected: [409, 'Aucun compte Microsoft 365 connecté. Connectez-le dans Paramètres > Connexions.'],
+  reconnect: [409, 'La connexion Microsoft 365 a expiré. Reconnectez votre compte dans Paramètres > Connexions.'],
   no_refresh_token: [502, 'Microsoft n\'a pas accordé de connexion durable. Vérifiez les autorisations de l\'application.'],
   too_large: [413, 'Pièces jointes trop volumineuses : 3 Mo au maximum par e-mail.'],
   network: [502, 'Microsoft 365 est injoignable depuis le serveur OsteoSoft.'],
@@ -14395,7 +14396,7 @@ const SMTP_MESSAGES = {
   invalid_password: [400, 'Mot de passe requis.'],
   password_required: [400, 'Saisissez à nouveau le mot de passe : il est demandé dès que le serveur, le port, le chiffrement ou l\'identifiant change.'],
   invalid_email: [400, 'Adresse d\'expédition invalide.'],
-  not_configured: [409, 'Aucune boîte d\'envoi configurée. Renseignez-la dans Paramètres > Intégrations.'],
+  not_configured: [409, 'Aucune boîte d\'envoi configurée. Renseignez-la dans Paramètres > Connexions.'],
   too_large: [413, 'Pièces jointes trop volumineuses : 15 Mo au maximum par e-mail.'],
   auth_failed: [502, 'Le serveur d\'envoi refuse l\'identifiant ou le mot de passe. Chez Gmail, Yahoo ou iCloud, il faut un mot de passe d\'application.'],
   network: [502, 'Serveur d\'envoi injoignable depuis le serveur OsteoSoft : vérifiez le nom du serveur, le port et le chiffrement.'],

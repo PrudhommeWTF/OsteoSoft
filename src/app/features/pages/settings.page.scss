@@ -2,186 +2,6 @@
 	display: block;
 }
 
-/* ── Page header ── */
-.set-page-header {
-	display: flex;
-	flex-direction: column;
-	gap: 3px;
-	margin-bottom: 20px;
-}
-
-.set-page-title {
-	margin: 0;
-	font-size: 23px;
-	font-weight: 700;
-	color: var(--text);
-	letter-spacing: -0.4px;
-}
-
-.set-page-subtitle {
-	margin: 0;
-	font-size: 13px;
-	color: var(--text-soft);
-}
-
-/* ── 2-column layout: rail + content ── */
-.set-layout {
-	display: grid;
-	grid-template-columns: 232px minmax(0, 1fr);
-	gap: 20px;
-	align-items: start;
-}
-
-/* ── Rail nav (left, sticky) ── */
-.set-rail-nav {
-	position: sticky;
-	top: 0;
-	background: var(--surface);
-	border: 1px solid var(--border);
-	border-radius: var(--radius);
-	box-shadow: var(--shadow);
-	padding: 6px;
-	display: flex;
-	flex-direction: column;
-	gap: 2px;
-}
-
-.set-rail-item {
-	display: flex;
-	align-items: center;
-	gap: 8px;
-	width: 100%;
-	min-height: 36px;
-	padding: 4px 8px;
-	background: none;
-	border: none;
-	border-radius: calc(var(--radius) - 2px);
-	cursor: pointer;
-	text-align: left;
-	color: var(--text-soft);
-	font-family: inherit;
-	transition: background 0.15s, color 0.15s;
-
-	&:hover:not(.active) {
-		background: var(--surface-2);
-		color: var(--text);
-	}
-
-	&.active {
-		background: var(--accent-soft);
-		color: var(--accent);
-
-		.set-rail-icon {
-			background: var(--accent);
-			color: var(--accent-contrast);
-		}
-	}
-}
-
-.set-rail-icon {
-	width: 28px;
-	height: 28px;
-	border-radius: var(--radius-sm);
-	background: var(--surface-2);
-	color: var(--text-soft);
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	font-size: 14px;
-	flex-shrink: 0;
-	transition: background 0.15s, color 0.15s;
-}
-
-.set-rail-text {
-	flex: 1;
-	min-width: 0;
-	display: flex;
-	flex-direction: column;
-	gap: 2px;
-}
-
-.set-rail-label {
-	font-size: 13.5px;
-	font-weight: 600;
-	color: inherit;
-	line-height: 1.25;
-}
-
-/* Le texte passe à la ligne : un intitulé coupé par « … » ne dit plus ce que contient la rubrique. */
-.set-rail-summary {
-	font-size: 11.5px;
-	color: var(--text-soft);
-	line-height: 1.3;
-}
-
-/* ── Content panel ── */
-.set-panel {
-	background: var(--surface);
-	border: 1px solid var(--border);
-	border-radius: var(--radius);
-	box-shadow: var(--shadow);
-}
-
-/* Retour au menu des rubriques : seulement quand menu et rubrique ne tiennent pas côte à côte */
-.set-mobile-back {
-	display: none;
-	align-items: center;
-	gap: 8px;
-	min-height: 44px;
-	padding: 0 16px;
-	border: 0;
-	border-bottom: 1px solid var(--border);
-	width: 100%;
-	background: none;
-	color: var(--bs-primary);
-	font-weight: 500;
-	text-align: start;
-
-	&:focus-visible {
-		outline: 2px solid var(--bs-primary);
-		outline-offset: -2px;
-	}
-}
-
-.set-panel-header {
-	display: flex;
-	align-items: center;
-	gap: 14px;
-	padding: 18px 20px 16px;
-	border-bottom: 1px solid var(--border);
-}
-
-.set-panel-icon {
-	width: 44px;
-	height: 44px;
-	border-radius: var(--radius-sm);
-	background: var(--accent-soft);
-	color: var(--accent);
-	display: flex;
-	align-items: center;
-	justify-content: center;
-	font-size: 18px;
-	flex-shrink: 0;
-}
-
-.set-panel-title {
-	margin: 0 0 3px;
-	font-size: 17px;
-	font-weight: 700;
-	color: var(--text);
-	letter-spacing: -0.2px;
-}
-
-.set-panel-desc {
-	margin: 0;
-	font-size: 13px;
-	color: var(--text-soft);
-}
-
-.set-panel-body {
-	padding: 20px;
-}
-
 /* Keep legacy names for the cards/content inside sections */
 
 .settings-panel-hero {
@@ -576,47 +396,6 @@
 	.step-label {
 		font-size: 0.72rem;
 	}
-
-	.set-layout {
-		grid-template-columns: minmax(0, 1fr);
-	}
-
-	/* Menu OU rubrique : jamais la rubrique cachée sous un long menu */
-	.set-layout:not(.is-panel-open) .set-panel,
-	.set-layout.is-panel-open .set-rail-nav,
-	.set-mobile-hidden {
-		display: none !important;
-	}
-
-	.set-mobile-back {
-		display: inline-flex;
-	}
-
-	.set-rail-nav {
-		position: static;
-		max-height: none;
-	}
-
-	.set-rail-group {
-		flex-direction: row;
-		flex-wrap: wrap;
-		gap: 4px;
-
-		.set-rail-group-title,
-		.set-rail-office {
-			flex: 1 1 100%;
-		}
-	}
-
-	.set-rail-item {
-		width: auto;
-		flex: 1 1 160px;
-		min-width: 0;
-
-		.set-rail-summary {
-			display: none;
-		}
-	}
 }
 
 /* ── Messages de la gestion des données : toujours visibles près de l'action ── */
@@ -639,33 +418,6 @@
 
 /* ── Mobile (≈390px) : pas de défilement horizontal de la page, boutons qui passent à la ligne ── */
 @media (max-width: 575px) {
-	.set-panel-header {
-		padding: 14px 12px 12px;
-		gap: 10px;
-	}
-
-	.set-panel-icon {
-		width: 36px;
-		height: 36px;
-		font-size: 15px;
-	}
-
-	/* Le nom du cabinet passe sous le titre au lieu de l'écraser en colonne */
-	.set-panel-header {
-		flex-wrap: wrap;
-
-		> div {
-			flex: 1 1 200px;
-			min-width: 0;
-		}
-	}
-
-	.set-panel-office {
-		margin-left: 0;
-		max-width: 100%;
-		overflow: hidden;
-		text-overflow: ellipsis;
-	}
 
 	/* Prestations, moyens de paiement : une fiche par ligne au lieu d'un tableau à faire défiler.
 	   Le nom sur toute la largeur, les petits réglages dessous avec leur intitulé, puis les boutons. */
@@ -720,35 +472,6 @@
 		}
 	}
 
-	/* Barre d'enregistrement : deux boutons côte à côte, une seule ligne de hauteur */
-	.set-office-editor .modal-footer {
-		flex-wrap: wrap;
-		padding-bottom: calc(8px + env(safe-area-inset-bottom, 0px));
-
-		> .btn {
-			flex: 1 1 0;
-			min-width: 0;
-			margin: 0;
-			white-space: normal;
-			line-height: 1.2;
-		}
-
-		> [role='status'],
-		> .alert,
-		> p {
-			flex: 1 1 100%;
-		}
-	}
-
-	.set-panel-body {
-		padding: 12px;
-	}
-
-	.set-rail-item {
-		flex: 1 1 100%;
-		padding: 8px 10px;
-	}
-
 	.settings-card {
 		padding: 0.75rem;
 	}
@@ -786,7 +509,10 @@
 	scroll-padding-bottom: 5.5rem;
 }
 
-.settings-user-modal-body :is(input, select, textarea, button) {
+.settings-user-modal-body :is(input,
+select,
+textarea,
+button) {
 	scroll-margin-bottom: 5.5rem;
 }
 
@@ -796,14 +522,6 @@ select {
 	color: var(--text);
 }
 
-// Contenus longs (noms de cabinet, de patient, d'utilisateur) : ils passent à la
-// ligne au lieu de pousser la mise en page.
-.set-panel-header > div {
-	min-width: 0;
-}
-
-.set-panel-title,
-.set-panel-desc,
 .settings-card-title,
 .related-pill,
 .settings-audit-details {
@@ -822,123 +540,186 @@ select {
 	max-height: 7.5rem;
 }
 
-/* ── Menu rangé par sujet : recherche, groupes, cabinet à régler ── */
-.set-rail-nav {
-	max-height: calc(100vh - 96px);
-	overflow-y: auto;
-}
-
-.set-rail-search {
-	margin-bottom: 4px;
-}
-
-.set-rail-group {
+/* ── En-tête : phrase d'accueil et recherche ── */
+.set-head {
 	display: flex;
-	flex-direction: column;
-	gap: 2px;
+	flex-wrap: wrap;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px 24px;
+	margin-bottom: 16px;
+}
 
-	& + & {
-		margin-top: 12px;
+.set-page-subtitle {
+	flex: 1 1 280px;
+	margin: 0;
+	font-size: 14px;
+	color: var(--text-soft);
+}
+
+.set-search {
+	position: relative;
+	flex: 0 1 340px;
+}
+
+.set-search-results {
+	position: absolute;
+	top: calc(100% + 6px);
+	right: 0;
+	z-index: 20;
+	width: min(440px, calc(100vw - 32px));
+	max-height: 60vh;
+	margin: 0;
+	padding: 6px;
+	overflow-y: auto;
+	list-style: none;
+	background: var(--surface);
+	border: 1px solid var(--set-block-border);
+	border-radius: 10px;
+	box-shadow: 0 12px 32px rgb(20 40 63 / 0.18);
+
+	button {
+		display: block;
+		width: 100%;
+		padding: 9px 12px;
+		border: 0;
+		border-radius: 6px;
+		background: none;
+		color: var(--text);
+		text-align: start;
+
+		&:hover,
+		&:focus-visible {
+			background: var(--set-editor-bg);
+		}
 	}
 }
 
-.set-rail-group-title {
-	margin: 0;
-	padding: 4px 8px;
-	font-size: 12px;
-	font-weight: 600;
-	color: var(--text-soft);
+.set-search-label,
+.set-search-place {
+	display: block;
 	overflow-wrap: anywhere;
 }
 
-.set-rail-office {
-	margin-bottom: 4px;
+.set-search-label {
+	font-size: 15px;
 	font-weight: 600;
 }
 
-.set-rail-empty {
-	margin: 0;
-	padding: 8px;
+.set-search-place,
+.set-search-empty {
 	font-size: 13px;
 	color: var(--text-soft);
 }
 
-.set-panel-office {
-	margin-left: auto;
-	padding: 4px 10px;
-	border: 1px solid var(--border);
-	border-radius: var(--radius-sm);
-	font-size: 13px;
-	font-weight: 600;
-	color: var(--text);
-	white-space: nowrap;
+.set-search-empty {
+	padding: 9px 12px;
 }
 
-/* ── Vue d'ensemble ── */
-.set-overview-grid {
-	display: grid;
-	grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-	gap: 16px;
-	align-items: start;
-}
-
-.set-overview-list {
-	list-style: none;
-	margin: 8px 0 0;
-	padding: 0;
+/* ── Onglets ── */
+.set-tabs {
 	display: flex;
-	flex-direction: column;
-	gap: 2px;
+	gap: 4px;
+	margin-bottom: 24px;
+	overflow-x: auto;
+	border-bottom: 1px solid var(--set-block-border);
+	scrollbar-width: thin;
 }
 
-.set-overview-link {
-	display: flex;
-	flex-direction: column;
-	gap: 2px;
-	width: 100%;
-	padding: 8px;
+.set-tab {
+	position: relative;
+	flex: none;
+	min-height: 44px;
+	padding: 8px 14px;
+	border: 0;
+	border-bottom: 3px solid transparent;
 	background: none;
-	border: none;
-	border-radius: var(--radius-sm);
-	text-align: left;
-	font-family: inherit;
-	color: var(--text);
-	transition: background 0.15s;
+	color: var(--text-soft);
+	font-size: 15px;
+	font-weight: 600;
 
 	&:hover {
-		background: var(--surface-2);
+		color: var(--text);
+	}
+
+	&.active {
+		border-bottom-color: var(--set-link);
+		color: var(--set-link);
+	}
+
+	&:focus-visible {
+		outline: 2px solid var(--set-link);
+		outline-offset: -3px;
+		border-radius: 6px;
 	}
 }
 
-.set-overview-link-label {
-	font-size: 13.5px;
-	font-weight: 600;
+.set-tab-dot {
+	display: inline-block;
+	width: 8px;
+	height: 8px;
+	margin-inline-start: 7px;
+	vertical-align: 1px;
+	border-radius: 50%;
+	background: var(--set-missing);
 }
 
-.set-overview-link-hint {
-	font-size: 12.5px;
+.set-office-choice {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px 12px;
+	margin-bottom: 20px;
+
+	label {
+		font-weight: 650;
+	}
+
+	select {
+		width: auto;
+		min-width: 220px;
+		max-width: 100%;
+	}
+}
+
+/* ── Aperçus dans les lignes « Horaires d'ouverture » et « Motifs de consultation » ── */
+.set-week {
+	display: flex;
+	gap: 8px;
+	margin-top: 10px;
+}
+
+.set-week-day {
+	width: 34px;
+	font-size: 12px;
+	text-align: center;
 	color: var(--text-soft);
 }
 
-/* ── Cabinet ouvert dans la page (plus dans une fenêtre) ── */
-.set-office-editor {
-	form {
-		border-top: 0 !important;
-	}
+.set-week-bar {
+	position: relative;
+	display: block;
+	height: 64px;
+	margin-bottom: 4px;
+	overflow: hidden;
+	border-radius: 4px;
+	background: var(--set-line);
 
-	.modal-body {
-		padding: 0;
+	> span {
+		position: absolute;
+		inset-inline: 0;
+		border-radius: 3px;
+		background: var(--set-link);
 	}
+}
 
-	/* La barre d'enregistrement reste visible en bas de l'écran. */
-	.modal-footer {
-		position: sticky;
-		bottom: 0;
-		z-index: 4;
-		gap: 8px;
-		margin-top: 20px;
-		padding: 12px 0 0;
-		border-top: 1px solid var(--border);
-		background: var(--bs-body-bg);
+.set-reasons {
+	display: grid;
+	grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+	gap: 12px 20px;
+
+	ul {
+		margin: 4px 0 0;
+		padding-inline-start: 18px;
 	}
 }

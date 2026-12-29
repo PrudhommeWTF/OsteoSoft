@@ -80,7 +80,7 @@ export const HELP_GUIDES: readonly HelpScreenGuide[] = [
           '1 · Pour qui\u00a0? Tapez le nom du patient et cliquez dessus. S’il est nouveau, cliquez sur «\u00a0C’est un nouveau patient\u00a0»\u00a0: le nom et le prénom suffisent.',
           '2 · Quand\u00a0? La date du jour est déjà proposée. Cliquez sur un horaire de la journée\u00a0: les horaires barrés sont déjà pris.',
           '3 · Motif\u00a0: facultatif, par exemple «\u00a0mal de dos\u00a0».',
-          'Cliquez sur «\u00a0Créer le rendez-vous\u00a0». Il n’y a pas de durée à saisir\u00a0: la durée d’une séance se règle une fois pour toutes dans Paramètres.'
+          'Cliquez sur «\u00a0Créer le rendez-vous\u00a0». Il n’y a pas de durée à saisir\u00a0: la durée d’une séance se règle une fois pour toutes dans Paramètres, onglet «\u00a0Cabinet\u00a0».'
         ],
         useCases: [
           'Un patient appelle pour prendre rendez-vous.',
@@ -97,7 +97,7 @@ export const HELP_GUIDES: readonly HelpScreenGuide[] = [
           'Le même bouton se trouve dans la fenêtre «\u00a0Nouveau rendez-vous\u00a0»\u00a0: le patient et le motif déjà saisis sont conservés.',
           'Si quelqu’un prend le créneau avant vous, OsteoSoft vous prévient et propose le suivant.',
           'La recherche suit les horaires d’ouverture du cabinet et s’arrête à 6 mois. Une séance n’est proposée que si elle tient en entier avant la pause ou la fermeture.',
-          'Pas de bouton\u00a0? Le cabinet prend ses rendez-vous sur Doctolib, et OsteoSoft ne les connaît pas tous. Ce choix se règle dans Paramètres, «\u00a0Horaires et agenda\u00a0».'
+          'Pas de bouton\u00a0? Le cabinet prend ses rendez-vous sur Doctolib, et OsteoSoft ne les connaît pas tous. Ce choix se règle dans Paramètres, onglet «\u00a0Cabinet\u00a0», ligne «\u00a0Prise de rendez-vous\u00a0».'
         ],
         useCases: [
           'Un patient demande «\u00a0quand pouvez-vous me prendre\u00a0?\u00a0».',
@@ -152,7 +152,7 @@ export const HELP_GUIDES: readonly HelpScreenGuide[] = [
       {
         title: 'Reprendre l’agenda Doctolib en une fois',
         manipulations: [
-          'Il faut l’extension Doctolib (Paramètres, «\u00a0Intégrations\u00a0»). Dans Doctolib Pro, affichez la journée, la semaine ou le mois voulu, puis cliquez sur «\u00a0Mettre à jour OsteoSoft\u00a0».',
+          'Il faut l’extension Doctolib (Paramètres, onglet «\u00a0Connexions\u00a0»). Dans Doctolib Pro, affichez la journée, la semaine ou le mois voulu, puis cliquez sur «\u00a0Mettre à jour OsteoSoft\u00a0».',
           'La première fois, affichez un seul agenda Doctolib, le vôtre, et choisissez l’agenda OsteoSoft correspondant. Ce choix se retire dans les réglages de l’extension.',
           'Lisez le résumé\u00a0: rendez-vous à créer, déplacés, annulés, déjà à jour, à vérifier. Vérifiez que la période est la bonne. Rien n’est écrit tant que vous n’avez pas cliqué sur «\u00a0Confirmer\u00a0».',
           'Un patient est reconnu par son nom, son prénom et sa date de naissance. Inconnu, sa fiche est créée, avec un consentement non signé. En cas de doute, rien n’est créé et le cas est «\u00a0à vérifier\u00a0».',
@@ -365,7 +365,7 @@ export const HELP_GUIDES: readonly HelpScreenGuide[] = [
       {
         title: 'Reverser une rétrocession à un confrère',
         manipulations: [
-          'Dans Mon profil, rubrique «\u00a0Informations professionnelles\u00a0», indiquez le taux et le praticien à qui vous reversez.',
+          'Dans Mon profil, ligne «\u00a0Banque et rétrocession\u00a0», indiquez le taux et le praticien à qui vous reversez.',
           'Le taux s’applique à vos prochaines factures\u00a0; celles déjà faites ne changent pas.',
           'Pour une seule consultation, ouvrez son onglet «\u00a0Paiement\u00a0» puis cliquez sur «\u00a0Modifier\u00a0» dans le cadre Rétrocession.',
           'Dans Comptabilité, la case violette montre le montant à reverser, ou le total que vous recevez.'
@@ -437,10 +437,9 @@ export const HELP_GUIDES: readonly HelpScreenGuide[] = [
       {
         title: 'Modifier mes informations ou mon mot de passe',
         manipulations: [
-          'Ouvrez Mon profil puis choisissez la rubrique\u00a0: Identité, Informations professionnelles, Courriers et factures…',
-          'Modifiez les champs voulus.',
-          'Pour changer de mot de passe\u00a0: rubrique «\u00a0Mot de passe\u00a0», tapez le nouveau mot de passe deux fois.',
-          'Cliquez sur «\u00a0Enregistrer mon profil\u00a0» en bas de page\u00a0: toutes les rubriques sont enregistrées en une seule fois.'
+          'Ouvrez Mon profil\u00a0: chaque ligne montre votre réglage actuel (identité, numéros professionnels, courriers et factures…).',
+          'Cliquez sur «\u00a0Modifier\u00a0» à droite de la ligne, changez ce qu’il faut, puis sur «\u00a0Enregistrer\u00a0».',
+          'Pour changer de mot de passe\u00a0: ligne «\u00a0Mot de passe\u00a0», tapez le nouveau mot de passe deux fois.'
         ],
         useCases: [
           'Changer d’adresse e-mail ou de téléphone.',

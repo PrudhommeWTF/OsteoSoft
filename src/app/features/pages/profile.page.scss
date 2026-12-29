@@ -23,44 +23,6 @@
   color: var(--text-soft);
 }
 
-/* ── Profile section nav ── */
-.prof-section-nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 12px 14px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
-  box-shadow: var(--shadow);
-}
-
-.prof-section-pill {
-  padding: 6px 16px;
-  background: none;
-  border: 1px solid var(--border);
-  border-radius: 99px;
-  font-size: 13px;
-  font-weight: 600;
-  font-family: inherit;
-  color: var(--text-soft);
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background 0.15s, color 0.15s, border-color 0.15s;
-
-  &:hover { background: var(--surface-2); color: var(--text); }
-  &.active { background: var(--accent); border-color: var(--accent); color: var(--accent-contrast); }
-}
-
-/* Legacy alias — keep for any remaining references */
-.profile-tabs-nav {
-	align-items: center;
-}
-
-.profile-tabs-nav .nav-link {
-	white-space: nowrap;
-}
-
 .profile-horizontal-field .form-label {
 	margin-bottom: 0.35rem;
 }
@@ -76,19 +38,4 @@
 	.profile-horizontal-field .form-label {
 		margin-bottom: 0;
 	}
-}
-
-@media (max-width: 767.98px) {
-	.profile-tabs-nav {
-		flex-wrap: nowrap !important;
-		overflow-x: auto;
-		padding-bottom: 0.25rem;
-	}
-}
-
-/* Sur écran tactile, les rubriques restent faciles à toucher */
-@media (pointer: coarse) {
-  .prof-section-pill {
-    min-height: 44px;
-  }
 }

@@ -31,5 +31,5 @@ export function webosteoUploadSizeError(
   const listingLabel = listing.name.toLowerCase().endsWith('.xlsx') ? 'liste patients' : 'base déchiffrée';
   return `Les deux fichiers sont trop volumineux pour un seul envoi : sauvegarde ${megabytes(backup.size, Math.round)} et ${listingLabel} ${megabytes(listing.size, Math.round)}, `
     + `soit ${megabytes(backup.size + listing.size, Math.round)}, pour une limite d'environ ${usable}. `
-    + 'Importez d\'abord la sauvegarde seule. Ensuite, dans Paramètres, « Import et reprise », importez la base déchiffrée seule, à la place de la sauvegarde, en choisissant « Compléter ».';
+    + 'Importez d\'abord la sauvegarde seule. Ensuite, dans Paramètres, « Données », « Depuis WebOsteo », importez la base déchiffrée seule, à la place de la sauvegarde, en choisissant « Compléter ».';
 }

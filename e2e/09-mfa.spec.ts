@@ -29,7 +29,7 @@ test('application et passkey : activation dans le profil, puis connexion avec ch
     await page.waitForURL(/\/accueil$/);
 
     // Application d'authentification.
-    await page.goto(`${base}/mon-profil?rubrique=securite`);
+    await page.goto(`${base}/mon-profil?rubrique=mfa`);
     await page.locator('#mfa-confirm-password').fill(ADMIN_PASSWORD);
     await page.getByRole('button', { name: 'Configurer une application' }).click();
     await expect(page.getByRole('img', { name: /QR code/ })).toBeVisible();
@@ -79,6 +79,7 @@ test('politique « obligatoire » : activation imposée à la connexion', async 
     expect((await page.request.post(`${base}/api/auth/login`, { data: { username: ADMIN_USERNAME, password: ADMIN_PASSWORD } })).status()).toBe(200);
     const csrf = (await page.context().cookies(base)).find((c) => c.name === 'os_csrf')?.value ?? '';
     await page.goto(`${base}/parametres?section=user-management`);
+    await page.getByRole('button', { name: 'Modifier : Double authentification', exact: true }).click();
     await page.locator('#mfa-policy').selectOption('required');
     await expect(page.getByText('Réglage enregistré.')).toBeVisible();
     expect((await (await page.request.get(`${base}/api/settings/mfa-policy`, { headers: { 'x-csrf-token': csrf } })).json()).policy).toBe('required');
