@@ -26,7 +26,7 @@ test('facture au nom du praticien choisi, pas de la personne connectee', async (
       return response.json();
     };
     const officeId = (await (await page.request.get(`${instance.baseUrl}/api/offices`)).json()).offices[0].id;
-    for (const [username, firstName, lastName, siret] of [['camille', 'Camille', 'Morel', '11111111100011'], ['sophie', 'Sophie', 'Lambert', '22222222200022']]) {
+    for (const [username, firstName, lastName, siret] of [['nadia', 'Nadia', 'Morel', '11111111100011'], ['sophie', 'Sophie', 'Lambert', '22222222200022']]) {
       await post('/api/users', {
         username, firstName, lastName, siret, password: PASSWORD, profileId: 'super-admin', role: 'practitioner', isActive: true, officeIds: [officeId],
         invoiceMentions: `Mentions de ${firstName}`
@@ -37,17 +37,17 @@ test('facture au nom du praticien choisi, pas de la personne connectee', async (
     // Nouvelle consultation : la personne connectee est proposee, pas la premiere de la liste.
     await page.goto(`${instance.baseUrl}/patients/${patient.id}/consultations/nouvelle`);
     const list = page.getByLabel('Praticien', { exact: true });
-    await expect(list.locator('option')).toContainText(['Camille Morel', 'Sophie Lambert']);
+    await expect(list.locator('option')).toContainText(['Nadia Morel', 'Sophie Lambert']);
     const own = await list.inputValue();
     expect(own).not.toBe('');
-    expect(own).not.toMatch(/Camille|Sophie/);
+    expect(own).not.toMatch(/Nadia|Sophie/);
 
-    // Consultation de Camille, donnee a Sophie juste avant de facturer, sans enregistrer.
+    // Consultation de Nadia, donnee a Sophie juste avant de facturer, sans enregistrer.
     const { consultation } = await post(`/api/patients/${patient.id}/consultations`, {
-      startedAt: '2026-03-02T09:00:00.000Z', practitioner: 'Camille Morel', title: 'Séance', reasonItems: [], officeId
+      startedAt: '2026-03-02T09:00:00.000Z', practitioner: 'Nadia Morel', title: 'Séance', reasonItems: [], officeId
     });
     await page.goto(`${instance.baseUrl}/patients/${patient.id}/consultations/${consultation.id}`);
-    await expect(list).toHaveValue('Camille Morel');
+    await expect(list).toHaveValue('Nadia Morel');
     await list.selectOption('Sophie Lambert');
     await page.getByRole('tab', { name: 'Paiement' }).click();
     await page.getByRole('button', { name: 'Facturer la consultation' }).click();
