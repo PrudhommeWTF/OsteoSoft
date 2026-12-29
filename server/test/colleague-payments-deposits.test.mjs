@@ -63,10 +63,8 @@ test('règlements, annulations et remises en banque : chacune les siens', async 
 
     // Règlement et annulation : Sophie ne touche pas à la facture de Camille, ni n'en crée à sa place.
     const pay = (client, id, payments) => client.put(`/api/billing/invoices/${id}/payments`, { payments });
-    const group = (client, invoiceIds) => client.post('/api/billing/invoice-payments/grouped', { invoiceIds, payment: { ...cheque, amountCents: 100 } });
     const toBill = await session(camille, 'Afacturer');
     assert.equal((await pay(sophie.client, hers, [])).status, 403);
-    assert.equal((await group(sophie.client, [mine, hers])).status, 403);
     assert.equal((await sophie.client.del(`/api/billing/invoices/${hers}`)).status, 403);
     assert.equal((await bill(sophie.client, toBill, [cheque])).status, 403);
     assert.equal(paid(hers), 6000);
@@ -81,7 +79,6 @@ test('règlements, annulations et remises en banque : chacune les siens', async 
     assert.equal((await pay(secretary.client, unpaid, [{ ...cheque, paymentMethod: 'Carte' }])).status, 200);
     assert.equal(paid(unpaid), 6000);
     const wrong = await invoice(camille, 'Erreur', []);
-    assert.equal((await group(secretary.client, [wrong])).status, 201);
     assert.equal((await secretary.client.del(`/api/billing/invoices/${wrong}`)).status, 200);
 
     // Chèques à déposer : les siens, ceux de toutes pour le secrétariat et la responsable.

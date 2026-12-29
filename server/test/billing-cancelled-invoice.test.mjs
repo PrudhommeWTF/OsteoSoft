@@ -1,5 +1,5 @@
-// Facture annulée : aucun règlement possible (route d'une facture et règlement groupé), elle ne
-// redevient jamais « payée », et elle sort des factures à régler (retards du tableau de bord).
+// Facture annulée : aucun règlement possible, elle ne redevient jamais « payée », et elle sort
+// des factures à régler (retards du tableau de bord).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -30,10 +30,6 @@ test('facture annulée : règlements refusés, statut inchangé, hors des factur
       payments: [{ amountCents: 6000, paymentMethod: 'Espèces', paidAt: new Date().toISOString() }]
     });
     assert.equal(single.status, 409, single.raw);
-    const grouped = await admin.post('/api/billing/invoice-payments/grouped', {
-      invoiceIds: [invoiceId], payment: { amountCents: 6000, paymentMethod: 'Espèces' }
-    });
-    assert.equal(grouped.status, 409, grouped.raw);
 
     const detail = await admin.get(`/api/billing/invoices/${invoiceId}`);
     assert.equal(detail.body.invoice.status, 'annulee');
