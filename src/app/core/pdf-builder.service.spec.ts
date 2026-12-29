@@ -104,9 +104,9 @@ describe('PdfBuilderService', () => {
   });
 
   it('keeps every invoice text readable whatever the colour', () => {
-    expect(invoiceColors('')).toEqual({ fill: [220, 220, 220], onFill: [0, 0, 0], heading: [0, 0, 0] });
-    expect(invoiceColors('#000000')).toEqual({ fill: [0, 0, 0], onFill: [255, 255, 255], heading: [0, 0, 0] });
-    expect(invoiceColors('#1f4e79')).toEqual({ fill: [31, 78, 121], onFill: [255, 255, 255], heading: [31, 78, 121] });
+    expect(invoiceColors('')).toEqual({ fill: [220, 220, 220], onFill: [0, 0, 0], heading: [0, 0, 0], frame: [200, 200, 200] });
+    expect(invoiceColors('#000000')).toEqual({ fill: [0, 0, 0], onFill: [255, 255, 255], heading: [0, 0, 0], frame: [153, 153, 153] });
+    expect(invoiceColors('#1f4e79')).toEqual({ fill: [31, 78, 121], onFill: [255, 255, 255], heading: [31, 78, 121], frame: [165, 184, 201] });
     const pale = invoiceColors('#ffff99');
     expect(pale.fill).toEqual([255, 255, 153]);
     expect(pale.onFill).toEqual([0, 0, 0]);

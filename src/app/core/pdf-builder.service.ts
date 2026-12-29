@@ -34,9 +34,6 @@ export interface ConsultationInvoiceFormData {
 
 type Rgb = [number, number, number];
 
-/** Filet des cadres de la facture : gris clair, quelle que soit la couleur du cabinet. */
-const INVOICE_FRAME: Rgb = [200, 200, 200];
-
 /** Rapport de contraste WCAG entre deux couleurs, de 1 à 21. */
 function contrastRatio(a: Rgb, b: Rgb): number {
   const luminance = (color: Rgb): number => {
@@ -52,21 +49,23 @@ function contrastRatio(a: Rgb, b: Rgb): number {
 
 /**
  * Couleurs de la facture : le fond est la couleur choisie ; son texte est noir ou blanc, le plus
- * lisible des deux ; le nom du cabinet, sur fond blanc, est foncé jusqu'à un contraste de 4,5.
+ * lisible des deux ; le nom du cabinet, sur fond blanc, est foncé jusqu'à un contraste de 4,5 ;
+ * le filet des cadres en est une teinte claire.
  */
-export function invoiceColors(color: string | null | undefined): { fill: Rgb; onFill: Rgb; heading: Rgb } {
+export function invoiceColors(color: string | null | undefined): { fill: Rgb; onFill: Rgb; heading: Rgb; frame: Rgb } {
   const black: Rgb = [0, 0, 0];
   const white: Rgb = [255, 255, 255];
   const hex = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(String(color ?? '').trim());
   if (!hex) {
-    return { fill: [220, 220, 220], onFill: black, heading: black };
+    return { fill: [220, 220, 220], onFill: black, heading: black, frame: [200, 200, 200] };
   }
   const fill = hex.slice(1).map((part) => parseInt(part, 16)) as Rgb;
   let heading = fill;
   while (contrastRatio(heading, white) < 4.5) {
     heading = heading.map((channel) => Math.floor(channel * 0.95)) as Rgb;
   }
-  return { fill, onFill: contrastRatio(fill, black) >= contrastRatio(fill, white) ? black : white, heading };
+  const frame = heading.map((channel) => Math.round(255 - (255 - channel) * 0.4)) as Rgb;
+  return { fill, onFill: contrastRatio(fill, black) >= contrastRatio(fill, white) ? black : white, heading, frame };
 }
 
 /** Contenu d'un compte rendu de consultation ; les textes sont déjà en clair (sans HTML). */
@@ -545,7 +544,7 @@ export class PdfBuilderService {
 
     // ── Prestation ──
     const columns = [{ x: left, w: 425.2 }, { x: 453.55, w: 42.52 }, { x: 496.07, w: 70.87 }];
-    const radius = 7;
+    const radius = 6;
     const center = (index: number): number => columns[index].x + columns[index].w / 2;
     pdf.setLineWidth(0.75);
     let y = 394.02;
@@ -553,7 +552,7 @@ export class PdfBuilderService {
     const itemH = 26 + (labelLines.length - 1) * lineH;
     const tableW = right - left;
     this.fillRoundedBox(pdf, left, y, tableW, rowH, [radius, radius, 0, 0], colors.fill);
-    pdf.setDrawColor(...INVOICE_FRAME);
+    pdf.setDrawColor(...colors.frame);
     pdf.roundedRect(left, y, tableW, rowH + itemH, radius, radius, 'S');
     setFont('bold');
     pdf.setTextColor(...colors.onFill);
@@ -580,7 +579,7 @@ export class PdfBuilderService {
     const totalsX = 396.85;
     const totalsH = totals.length * rowH;
     this.fillRoundedBox(pdf, totalsX, y, 99.21, totalsH, [radius, 0, 0, radius], colors.fill);
-    pdf.setDrawColor(...INVOICE_FRAME);
+    pdf.setDrawColor(...colors.frame);
     pdf.roundedRect(totalsX, y, right - totalsX, totalsH, radius, radius, 'S');
     totals.forEach(([label, value], index) => {
       const rowY = y + index * rowH;
