@@ -251,7 +251,7 @@ export function createAppointmentSeries(db, { resolveAppointmentCalendarId, firs
     if (expectedIds && (new Set(expectedIds).size !== ids.length || !ids.every((/** @type {number} */ id) => expectedIds.includes(id)))) {
       throw new SeriesRefusal(409, {
         code: 'SERIES_CHANGED', ids, kept,
-        message: 'La série a changé entre-temps. Rien n\'a été annulé : vérifiez le nombre de rendez-vous, puis validez à nouveau.'
+        message: 'La série a changé entre-temps. Rien n\'a été modifié : vérifiez le nombre de rendez-vous, puis validez à nouveau.'
       });
     }
     return { ids, kept };

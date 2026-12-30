@@ -775,6 +775,24 @@ export type DashboardEvent = {
   consultationPractitioner: string;
 };
 
+/** Absence de plusieurs créneaux personnels, créés ensemble. */
+export type CreateAbsencePayload = {
+  privateReason: string;
+  practitioner: string;
+  reason: string;
+  localCalendarId: number | null;
+  officeId: number | null;
+  starts: string[];
+};
+
+/** Un créneau personnel et ceux saisis avec lui ; `endsAt` est la fin, exclue. */
+export type PersonalAbsence = { ids: number[]; startsAt: string; endsAt: string; label: string };
+
+/** Ce que donnerait une nouvelle plage ; `conflicts` : ce qui l'occupe déjà, et qui est gardé. */
+export type AbsencePreview = { ids: number[]; count: number; conflicts: Array<{ id: number; startsAt: string }> };
+
+export type PersonalSlotScope = 'one' | 'absence' | SeriesGroupScope;
+
 export type UpdateAppointmentConsultationMetaPayload = {
   title: string;
   practitioner: string;

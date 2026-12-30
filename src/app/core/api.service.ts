@@ -119,6 +119,10 @@ import {
   SeriesOccurrence,
   SeriesRulePayload,
   CancelAppointmentPayload,
+  AbsencePreview,
+  CreateAbsencePayload,
+  PersonalAbsence,
+  PersonalSlotScope,
   SystemUpdateInfo,
   SystemUpdateStatus,
   UpdateChannel,
@@ -1466,6 +1470,29 @@ export class ApiService {
       this.http.patch<{ appointment: { status: string; attendanceDetail: AttendanceDetail | null } }>(`${this.baseUrl}/appointments/${id}/attendance`, { attendance })
     );
     return { status: appointment.status, attendanceDetail: appointment.attendanceDetail };
+  }
+
+  /** Crée tous les créneaux d'une absence, ou aucun. */
+  async createAbsence(payload: CreateAbsencePayload): Promise<void> {
+    await firstValueFrom(this.http.post<void>(`${this.baseUrl}/appointments/absence`, payload));
+  }
+
+  async getPersonalAbsence(id: number): Promise<PersonalAbsence> {
+    return firstValueFrom(this.http.get<PersonalAbsence>(`${this.baseUrl}/appointments/${id}/absence`));
+  }
+
+  async previewPersonalAbsence(id: number, range: { startsAt: string; endsAt: string | null }): Promise<AbsencePreview> {
+    return firstValueFrom(this.http.post<AbsencePreview>(`${this.baseUrl}/appointments/${id}/absence/preview`, range));
+  }
+
+  /** `ids` et `conflictIds` : ce que la personne a vu ; refus si l'agenda a changé depuis. */
+  async updatePersonalAbsence(id: number, change: { startsAt: string; endsAt: string | null; label: string; ids: number[]; conflictIds: number[] }): Promise<void> {
+    await firstValueFrom(this.http.put<void>(`${this.baseUrl}/appointments/${id}/absence`, change));
+  }
+
+  /** Suppression définitive de créneaux personnels ; le serveur refuse le rendez-vous d'un patient. */
+  async deletePersonalSlots(id: number, scope: PersonalSlotScope, ids: number[]): Promise<void> {
+    await firstValueFrom(this.http.delete<void>(`${this.baseUrl}/appointments/${id}/personal`, { body: { scope, ids } }));
   }
 
   async cancelAppointment(id: number, payload: CancelAppointmentPayload): Promise<void> {

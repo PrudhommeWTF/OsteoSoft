@@ -14,6 +14,7 @@ import { AuthService } from '../../core/auth.service';
 import { patientInitials } from '../../core/patient-name';
 import { apiErrorMessage } from '../../core/system-update.service';
 import { OccurrenceList } from './occurrence-list';
+import { PersonalSlotDialog } from './personal-slot-dialog';
 
 type ConsultationConflictCandidate = {
   id: number;
@@ -91,7 +92,7 @@ interface MonthDayCell extends CalendarDay {
 @Component({
   selector: 'app-week-calendar',
   standalone: true,
-  imports: [BsTooltipDirective, ReactiveFormsModule, DatePickerComponent, RouterLink, DialogFocusDirective, NgTemplateOutlet, OccurrenceList],
+  imports: [BsTooltipDirective, ReactiveFormsModule, DatePickerComponent, RouterLink, DialogFocusDirective, NgTemplateOutlet, OccurrenceList, PersonalSlotDialog],
   templateUrl: './week-calendar.html',
   styleUrl: './week-calendar.scss',
   changeDetection: ChangeDetectionStrategy.OnPush
@@ -156,6 +157,11 @@ export class WeekCalendar {
   readonly moveCount = computed(() => (this.movePreview() ?? []).filter((row) => row.selected).length);
   /** Rendez-vous qu'une annulation groupée toucherait ; null tant que le serveur n'a pas répondu. */
   readonly cancelTargetIds = signal<number[] | null>(null);
+
+  /** Fenêtre ouverte sur le créneau personnel choisi : il se modifie ou se supprime, il ne s'annule pas. */
+  readonly personalDialog = signal<'edit' | 'delete' | null>(null);
+  readonly canEditAppointment = computed(() => this.auth.hasPermission('edit-appointment'));
+  readonly canDeleteAppointment = computed(() => this.auth.hasPermission('delete-appointment'));
 
   readonly isCancelModalOpen = signal(false);
   readonly cancelReason = signal<string>('patient');
@@ -613,6 +619,7 @@ export class WeekCalendar {
     this.consultationMetaSuccess.set('');
     this.isRescheduleModalOpen.set(false);
     this.isCancelModalOpen.set(false);
+    this.personalDialog.set(null);
     this.closeConsultationConflictModal();
   }
 
@@ -783,6 +790,11 @@ export class WeekCalendar {
 
   private focusRescheduleDate(): void {
     setTimeout(() => document.querySelector<HTMLElement>('#reschedule-datetime .os-dp-field')?.focus(), 0);
+  }
+
+  onPersonalSlotSaved(): void {
+    this.closeAppointmentModal();
+    this.appointmentChanged.emit();
   }
 
   openCancelModal(): void {

@@ -374,7 +374,7 @@
   }
 
   @if (selectedEvent(); as event) {
-    @if (!isRescheduleModalOpen() && !isCancelModalOpen()) {
+    @if (!isRescheduleModalOpen() && !isCancelModalOpen() && !personalDialog()) {
       <div class="wc-rdv-backdrop" (click)="closeAppointmentModal()" aria-hidden="true"></div>
       <div class="wc-rdv-wrap" role="dialog" aria-modal="true" aria-labelledby="rdv-detail-title" appDialogFocus (dialogEscape)="closeAppointmentModal()">
         <div class="wc-rdv-modal">
@@ -459,9 +459,16 @@
           </div>
 
           <div class="wc-rdv-footer">
-            <button type="button" class="wc-rdv-btn-outline" (click)="openRescheduleModal()">
-              <i class="fa-solid fa-calendar-day" aria-hidden="true"></i>Reprogrammer
-            </button>
+            @if (!event.isPrivate || event.isRecurring) {
+              <button type="button" class="wc-rdv-btn-outline" (click)="openRescheduleModal()">
+                <i class="fa-solid fa-calendar-day" aria-hidden="true"></i>Reprogrammer
+              </button>
+            }
+            @if (event.isPrivate && canEditAppointment()) {
+              <button type="button" class="wc-rdv-btn-primary" (click)="personalDialog.set('edit')">
+                <i class="fa-solid fa-pen" aria-hidden="true"></i>Modifier
+              </button>
+            }
             @if (!event.isPrivate) {
               <!-- Vrais liens quand le patient est connu (Ctrl/Cmd-clic = nouvel onglet) ; sinon bouton qui va le chercher. -->
               @if (eventPatientId(event); as patientId) {
@@ -489,12 +496,22 @@
                 </button>
               }
             }
-            <button type="button" class="wc-rdv-btn-danger-link" (click)="openCancelModal()">
-              Annuler le rendez-vous
-            </button>
+            @if (!event.isPrivate) {
+              <button type="button" class="wc-rdv-btn-danger-link" (click)="openCancelModal()">
+                Annuler le rendez-vous
+              </button>
+            } @else if (canDeleteAppointment()) {
+              <button type="button" class="wc-rdv-btn-danger-link" (click)="personalDialog.set('delete')">
+                Supprimer
+              </button>
+            }
           </div>
         </div>
       </div>
+    }
+
+    @if (personalDialog(); as mode) {
+      <app-personal-slot-dialog [event]="event" [mode]="mode" (closed)="personalDialog.set(null)" (saved)="onPersonalSlotSaved()" />
     }
 
     @if (isRescheduleModalOpen()) {
@@ -623,7 +640,7 @@
                 }
               </p>
             } @else {
-            <p id="rdv-cancel-desc" class="wc-cancel-desc">Cette action annulera définitivement le rendez-vous de <strong>{{ event.isPrivate ? (event.privateReason || 'ce créneau') : event.patient }}</strong> prévu le {{ formatEventDateTime(event.start) }}.</p>
+            <p id="rdv-cancel-desc" class="wc-cancel-desc">Cette action annulera définitivement le rendez-vous de <strong>{{ event.patient }}</strong> prévu le {{ formatEventDateTime(event.start) }}.</p>
             }
 
             <div class="wc-form-field">

@@ -1,0 +1,121 @@
+<div class="wc-rdv-backdrop" (click)="close()" aria-hidden="true"></div>
+@if (mode() === 'edit') {
+  <div class="wc-rdv-wrap" role="dialog" aria-modal="true" aria-labelledby="personal-slot-title" appDialogFocus (dialogEscape)="close()">
+    <form class="wc-rdv-modal" (submit)="$event.preventDefault(); save()" novalidate>
+      <div class="wc-rdv-modal-header">
+        <h3 id="personal-slot-title" class="wc-rdv-modal-title">
+          <i class="fa-solid fa-pen" aria-hidden="true"></i>Modifier le créneau personnel
+        </h3>
+        <button type="button" class="wc-rdv-close" aria-label="Fermer" (click)="close()">
+          <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+        </button>
+      </div>
+
+      <div class="wc-rdv-body" [attr.aria-busy]="busy()">
+        @if (absence(); as current) {
+          @if (current.ids.length > 1) {
+            <p class="wc-series-count">Vous modifiez toute l'absence, d'un bloc.</p>
+          }
+          @if (event().isRecurring) {
+            <p class="wc-series-count">Seul ce jour est modifié, pas les autres dates de la répétition.</p>
+          }
+          <div class="wc-form-field">
+            <label class="wc-form-label" for="personal-slot-label">Intitulé</label>
+            <input id="personal-slot-label" name="personal-slot-label" type="text" class="wc-form-input" maxlength="180" autocomplete="off"
+              [ngModel]="label()" (ngModelChange)="label.set($event)" />
+          </div>
+          <div class="wc-form-field">
+            <label class="wc-form-label" for="personal-slot-date">Date</label>
+            <app-date-picker id="personal-slot-date" name="personal-slot-date" mode="date" [ngModel]="date()" (ngModelChange)="changeRange('date', $event)" />
+          </div>
+          <div class="wc-form-row">
+            <div class="wc-form-field">
+              <label class="wc-form-label" for="personal-slot-start">Début</label>
+              <input id="personal-slot-start" name="personal-slot-start" type="time" step="900" class="wc-form-input tabular-nums"
+                [ngModel]="start()" (ngModelChange)="changeRange('start', $event)" />
+            </div>
+            <div class="wc-form-field">
+              <label class="wc-form-label" for="personal-slot-end">Fin</label>
+              <input id="personal-slot-end" name="personal-slot-end" type="time" step="900" class="wc-form-input tabular-nums" aria-describedby="personal-slot-hint"
+                [ngModel]="end()" (ngModelChange)="changeRange('end', $event)" />
+            </div>
+          </div>
+          <div id="personal-slot-hint" role="status">
+            @if (preview(); as result) {
+              @if (result.count > 0) {
+                <p class="wc-series-count">{{ result.count === 1 ? '1 créneau sera bloqué.' : result.count + ' créneaux seront bloqués.' }}</p>
+              }
+              @if (result.conflicts.length > 0) {
+                <p class="wc-slot-warning">
+                  <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
+                  <span>
+                    Déjà pris sur cette plage&nbsp;: {{ conflictTimes() }}. {{ result.conflicts.length === 1 ? 'Ce rendez-vous est gardé' : 'Ces rendez-vous sont gardés' }}, l'absence se place autour.
+                    @if (result.count === 0) { Il ne reste aucun horaire libre&nbsp;: choisissez une autre plage. }
+                  </span>
+                </p>
+              }
+            }
+          </div>
+        } @else if (!error()) {
+          <p class="wc-series-count" role="status">Lecture du créneau…</p>
+        }
+        @if (error()) {
+          <div class="wc-modal-alert" role="alert">{{ error() }}</div>
+        }
+      </div>
+
+      <div class="wc-rdv-modal-footer">
+        <button type="button" class="wc-rdv-btn-ghost" (click)="close()" [disabled]="busy()">Annuler</button>
+        <button type="submit" class="wc-rdv-btn-primary" [disabled]="busy() || !preview()?.count" [attr.aria-busy]="busy()">Enregistrer</button>
+      </div>
+    </form>
+  </div>
+} @else {
+  <div class="wc-rdv-wrap" role="alertdialog" aria-modal="true" aria-labelledby="personal-slot-title" aria-describedby="personal-slot-desc" appDialogFocus (dialogEscape)="close()">
+    <div class="wc-rdv-modal">
+      <div class="wc-cancel-header">
+        <div class="wc-cancel-alert-icon" aria-hidden="true"><i class="fa-solid fa-trash-can" aria-hidden="true"></i></div>
+        <div class="wc-cancel-header-text">
+          <h3 id="personal-slot-title" class="wc-cancel-title">Supprimer le créneau personnel&nbsp;?</h3>
+        </div>
+        <button type="button" class="wc-rdv-close" aria-label="Fermer" (click)="close()">
+          <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+        </button>
+      </div>
+
+      <div class="wc-rdv-body" [attr.aria-busy]="busy()">
+        <p id="personal-slot-desc" class="wc-cancel-desc">
+          <strong>{{ event().privateReason || 'Créneau personnel' }}</strong>, {{ dayLabel(event().start) }}. La suppression est définitive.
+        </p>
+        @if (absence()) {
+          @if (scopeOptions().length > 1) {
+            <fieldset class="wc-series-scope">
+              <legend class="wc-form-label">Que voulez-vous supprimer&nbsp;?</legend>
+              @for (option of scopeOptions(); track option.value) {
+                <label>
+                  <input type="radio" name="personal-slot-scope" [value]="option.value" [checked]="scope() === option.value" [disabled]="busy()" (change)="setScope(option.value)" />
+                  {{ option.label }}
+                </label>
+              }
+            </fieldset>
+          }
+          @if (kept() > 0) {
+            <p class="wc-series-count" role="status">Laissés tels quels&nbsp;: {{ kept() }} (passés ou déjà annulés).</p>
+          }
+        } @else if (!error()) {
+          <p class="wc-series-count" role="status">Lecture du créneau…</p>
+        }
+        @if (error()) {
+          <div class="wc-modal-alert" role="alert">{{ error() }}</div>
+        }
+      </div>
+
+      <div class="wc-rdv-modal-footer">
+        <button type="button" class="wc-rdv-btn-ghost" (click)="close()" [disabled]="busy()">Garder</button>
+        <button type="button" class="wc-rdv-btn-danger-solid" (click)="remove()" [disabled]="busy() || !absence() || !targetIds()?.length" [attr.aria-busy]="busy()">
+          {{ (targetIds()?.length ?? 0) > 1 ? 'Supprimer ' + targetIds()?.length + ' créneaux' : 'Supprimer' }}
+        </button>
+      </div>
+    </div>
+  </div>
+}
