@@ -110,6 +110,7 @@ export const BACKUP_WHOLE_TABLES = [
   { key: 'doctolibIntegrationTokens', table: 'doctolib_integration_tokens' },
   { key: 'patientRelations', table: 'patient_relations' },
   { key: 'doctolibAppointmentLinks', table: 'doctolib_appointment_links' },
+  { key: 'doctolibAbsenceSlots', table: 'doctolib_absence_slots' },
   { key: 'statisticsCharts', table: 'statistics_charts' }
 ];
 
@@ -179,7 +180,8 @@ export const BACKUP_COLLECTION_LIMITS = {
   microsoft365Accounts: envLimit('MAX_BACKUP_USERS', 500),
   doctolibIntegrationTokens: envLimit('MAX_BACKUP_DOCTOLIB_TOKENS', 20000),
   patientRelations: envLimit('MAX_BACKUP_PATIENT_RELATIONS', 300000),
-  doctolibAppointmentLinks: envLimit('MAX_BACKUP_DOCTOLIB_LINKS', 300000)
+  doctolibAppointmentLinks: envLimit('MAX_BACKUP_DOCTOLIB_LINKS', 300000),
+  doctolibAbsenceSlots: envLimit('MAX_BACKUP_DOCTOLIB_LINKS', 300000)
 };
 
 /**
@@ -447,7 +449,8 @@ function filterWholeTablesByOffices(data, officeIds, userIds, patientIds) {
     ...pick('microsoft365Accounts', never),
     ...pick('doctolibIntegrationTokens', (row) => inOffice(row) || ofUser(row)),
     ...pick('patientRelations', (row) => patientIds.has(Number(row.patient_id)) && patientIds.has(Number(row.related_patient_id))),
-    ...pick('doctolibAppointmentLinks', inOffice)
+    ...pick('doctolibAppointmentLinks', inOffice),
+    ...pick('doctolibAbsenceSlots', inOffice)
   };
 }
 

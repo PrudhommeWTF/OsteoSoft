@@ -42,7 +42,13 @@ précédente. Un agenda décoché dans Doctolib reste pris en compte jusqu'au re
 
 **Ce qui est envoyé, et quand.** Rien sans clic. Au clic, pour les agendas reliés seulement : empreinte SHA-256 de
 l'identifiant, début, statut, nom, prénom, nom et date de naissance (et si cette date est sûrement complète). À la confirmation s'y ajoutent, pour les
-nouveaux patients seulement, sexe, téléphones, e-mail et adresse. Motifs, notes et documents ne sont pas lus.
+nouveaux patients seulement, sexe, téléphones, e-mail et adresse. Motifs, notes et documents des patients ne sont pas lus.
+
+**Absences.** Lues dans `GET /calendar_display/recurring_events`, que la page appelle pour la même période : `blck` est une
+absence, `open` une plage d'ouverture (ignorée), `title` la note. Envoyées avec les rendez-vous : empreinte, début, fin et note. OsteoSoft en fait des créneaux personnels, un
+par séance, avec la note comme titre (`server/lib/doctolib-absences.mjs`). Avant d'envoyer une note, l'extension demande à
+OsteoSoft si le cabinet la masque (`hideAbsenceNotes`) ; sans réponse claire, elle ne part pas. Sans le champ `absences`,
+OsteoSoft ne touche pas à celles déjà reprises.
 
 **Étapes.** Résumé (rien n'est écrit), « Confirmer », résultat. Le serveur recalcule tout à la confirmation et
 refuse d'écrire si la situation a changé. Les règles sont dans `server/lib/doctolib-sync.mjs`.
@@ -114,6 +120,8 @@ RDV → `POST /api/appointments` : `start_date` → `startsAt`, `status` → `'A
 - **Statuts Doctolib** : mappés en `'A confirmer'` par défaut ; affiner si besoin.
 - **Motif** (`visit_motive_id`) : non résolu en libellé (nécessiterait un appel
   supplémentaire) ; `reason` est générique pour l'instant.
+- **Absences** : relevé du 30/12/2026, sur la forme seulement. À vérifier : une absence qui se répète arrive-t-elle bien une
+  fois par jour affiché, et comment finit une absence de journée entière ?
 - **Agenda** : la vue mois donne-t-elle le détail des rendez-vous ? L'identifiant d'un rendez-vous reste-t-il le même
   d'un jour à l'autre, et est-il le même dans l'agenda et dans la fiche ? Le résumé nomme toujours la période lue.
   Relevé le 28/12/2026 : bornes « 2026-11-30 00:00:00 » et « 2027-01-10 23:59:59 » (dernier jour affiché), adresse

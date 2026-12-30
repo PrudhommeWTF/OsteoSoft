@@ -29,6 +29,7 @@ import { createFreeSlots } from './lib/free-slots.mjs';
 import { createDoctolibIntegration, officesUsingDoctolib } from './lib/doctolib-integration.mjs';
 import { ATTENDANCES, attendanceDetailSql, cancellationOrigins, planAttendance, statusSql, summarizeAttendance } from './lib/attendance.mjs';
 import { createDoctolibSync, SyncRefusal, DOCTOLIB_STATUSES, SYNC_MAX_APPOINTMENTS, SYNC_MAX_DAYS } from './lib/doctolib-sync.mjs';
+import { SYNC_MAX_ABSENCES } from './lib/doctolib-absences.mjs';
 import { mapAuditLogRow, createAuditLog, auditRequestContext, backfillAuditActorNames, AUDIT_AUTHOR_SQL } from './lib/audit.mjs';
 import {
   SUPER_ADMIN_PROFILE_ID,
@@ -661,6 +662,7 @@ db.exec(`
     payment_reminder_letter_content TEXT NOT NULL DEFAULT '',
     patient_letters_json TEXT NOT NULL DEFAULT '[]',
     uses_doctolib INTEGER NOT NULL DEFAULT 0,
+    hide_doctolib_absence_notes INTEGER NOT NULL DEFAULT 0,
     is_active INTEGER NOT NULL DEFAULT 1,
     display_order INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -1268,6 +1270,14 @@ runMigrations(db, [{
       database.prepare('SELECT * FROM doctolib_integration_tokens').all(),
       new Date()
     );
+  }
+}, {
+  version: 12,
+  name: 'cabinets: note des absences Doctolib masquée (hide_doctolib_absence_notes)',
+  up: (database) => {
+    if (!database.prepare('PRAGMA table_info(offices)').all().some((column) => column.name === 'hide_doctolib_absence_notes')) {
+      database.exec('ALTER TABLE offices ADD COLUMN hide_doctolib_absence_notes INTEGER NOT NULL DEFAULT 0');
+    }
   }
 }], { log: (message) => console.log(message) });
 
@@ -2264,6 +2274,7 @@ function mapOfficeRow(row) {
     officeUserDelegations: Number.isInteger(officeId) && officeId > 0 ? readOfficeUserDelegations(officeId) : [],
     isActive: Boolean(officeFields.isActive),
     usesDoctolib: Boolean(officeFields.usesDoctolib),
+    hideDoctolibAbsenceNotes: Boolean(officeFields.hideDoctolibAbsenceNotes),
     openingHours: parseOfficeOpeningHours(openingHoursJson),
     consultationProfiles: parseOfficeConsultationProfiles(consultationProfilesJson)
   };
@@ -5379,7 +5390,17 @@ const doctolibAgendaSchema = z.object({
         sex: true, mobilePhone: true, landlinePhone: true, email: true, address1: true, postalCode: true, city: true, country: true, socialSecurityNumber: true
       }).optional()
     })
-  }))
+  })),
+  // Absences du praticien, avec leur note comme titre. Sans le champ, celles déjà reprises restent telles quelles.
+  absences: z.array(z.object({
+    ref: doctolibRefSchema,
+    agendaId: z.string().min(1).max(40),
+    startsAt: z.string().datetime({ offset: true }),
+    endsAt: z.string().datetime({ offset: true }),
+    title: z.string().max(300).optional().default('')
+  })).max(SYNC_MAX_ABSENCES).optional(),
+  // Faux si une absence n'a pas pu être lue : aucune n'est alors retirée.
+  absencesComplete: z.boolean().optional().default(true)
 });
 
 const freeSlotsQuerySchema = z.object({
@@ -6276,6 +6297,10 @@ app.put('/api/profile/home-layout', authMiddleware, requirePermission('read-dash
 });
 
 /** Ce cabinet prend-il ses rendez-vous sur Doctolib ? @param {number} officeId */
+function hidesDoctolibAbsenceNotes(officeId) {
+  return Boolean(db.prepare('SELECT hide_doctolib_absence_notes FROM offices WHERE id = ?').get(officeId)?.hide_doctolib_absence_notes);
+}
+
 function usesDoctolib(officeId) {
   return Boolean(db.prepare('SELECT uses_doctolib FROM offices WHERE id = ?').get(officeId)?.uses_doctolib);
 }
@@ -6301,7 +6326,7 @@ app.get('/api/offices', authMiddleware, requirePermission('read-office-settings'
            consultation_profiles_json as consultationProfilesJson,
            payment_reminder_letter_title as paymentReminderLetterTitle,
            payment_reminder_letter_content as paymentReminderLetterContent,
-           patient_letters_json as patientLettersJson, uses_doctolib as usesDoctolib,
+           patient_letters_json as patientLettersJson, uses_doctolib as usesDoctolib, hide_doctolib_absence_notes as hideDoctolibAbsenceNotes,
            is_active as isActive,
            display_order as displayOrder, created_at as createdAt, updated_at as updatedAt
     FROM offices`;
@@ -6435,7 +6460,7 @@ app.post('/api/offices', authMiddleware, requirePermission('create-office'), par
              consultation_profiles_json as consultationProfilesJson,
              payment_reminder_letter_title as paymentReminderLetterTitle,
              payment_reminder_letter_content as paymentReminderLetterContent,
-             patient_letters_json as patientLettersJson, uses_doctolib as usesDoctolib,
+             patient_letters_json as patientLettersJson, uses_doctolib as usesDoctolib, hide_doctolib_absence_notes as hideDoctolibAbsenceNotes,
              is_active as isActive,
              display_order as displayOrder, created_at as createdAt, updated_at as updatedAt
       FROM offices WHERE id = ?
@@ -6503,6 +6528,7 @@ app.put('/api/offices/:id', authMiddleware, requirePermission('update-office-set
     serviceTypes,
     paymentMethods,
     usesDoctolib: requestedUsesDoctolib,
+    hideDoctolibAbsenceNotes: requestedHideAbsenceNotes,
     isActive
   } = req.body;
 
@@ -6537,6 +6563,8 @@ app.put('/api/offices/:id', authMiddleware, requirePermission('update-office-set
   // Sans le champ, le réglage reste tel quel.
   const previousUsesDoctolib = usesDoctolib(officeId);
   const nextUsesDoctolib = typeof requestedUsesDoctolib === 'boolean' ? requestedUsesDoctolib : previousUsesDoctolib;
+  const previousHideAbsenceNotes = hidesDoctolibAbsenceNotes(officeId);
+  const nextHideAbsenceNotes = typeof requestedHideAbsenceNotes === 'boolean' ? requestedHideAbsenceNotes : previousHideAbsenceNotes;
   const normalizedPaymentReminderLetterTitle = normalizeOfficeLetterTitle(paymentReminderLetterTemplate?.title);
   const normalizedPaymentReminderLetterContent = normalizeOfficeLetterContent(paymentReminderLetterTemplate?.content);
   const normalizedPatientLettersJson = JSON.stringify(normalizePatientLetterTemplates(patientLetterTemplates));
@@ -6549,7 +6577,7 @@ app.put('/api/offices/:id', authMiddleware, requirePermission('update-office-set
           phone_mobile = ?, phone_landline = ?, phone_fax = ?, email = ?, website = ?,
           vat_number = ?, logo_data = ?, opening_hours_json = ?, consultation_profiles_json = ?,
           payment_reminder_letter_title = ?, payment_reminder_letter_content = ?,
-          patient_letters_json = ?, uses_doctolib = ?, invoice_color = coalesce(?, invoice_color),
+          patient_letters_json = ?, uses_doctolib = ?, hide_doctolib_absence_notes = ?, invoice_color = coalesce(?, invoice_color),
           is_active = coalesce(?, is_active), updated_at = CURRENT_TIMESTAMP
       WHERE id = ?
     `);
@@ -6563,13 +6591,16 @@ app.put('/api/offices/:id', authMiddleware, requirePermission('update-office-set
       JSON.stringify(normalizedConsultationProfiles),
       normalizedPaymentReminderLetterTitle,
       normalizedPaymentReminderLetterContent,
-      normalizedPatientLettersJson, nextUsesDoctolib ? 1 : 0,
+      normalizedPatientLettersJson, nextUsesDoctolib ? 1 : 0, nextHideAbsenceNotes ? 1 : 0,
       // Sans le champ, la couleur reste telle quelle.
       invoiceColor === undefined ? null : normalizeOfficeInvoiceColor(invoiceColor),
       // Sans le champ, l'état du cabinet reste tel quel (l'écran ne l'envoie pas).
       isActive === undefined ? null : isActive ? 1 : 0,
       officeId
     );
+
+    // Les notes déjà reprises de Doctolib disparaissent tout de suite, sans attendre la prochaine mise à jour.
+    if (nextHideAbsenceNotes && !previousHideAbsenceNotes) doctolibSync.hideAbsenceNotes(officeId);
 
     replaceOfficeBusinessSettings(officeId, serviceTypes, paymentMethods);
     if (updatesDelegations) {
@@ -6580,6 +6611,7 @@ app.put('/api/offices/:id', authMiddleware, requirePermission('update-office-set
 
     writeAuditLog(req.user.sub, 'UPDATE', 'office', officeId, {
       ...(nextUsesDoctolib !== previousUsesDoctolib ? { 'rendez-vous sur Doctolib': nextUsesDoctolib ? 'oui' : 'non' } : {}),
+      ...(nextHideAbsenceNotes !== previousHideAbsenceNotes ? { 'notes des absences Doctolib masquées': nextHideAbsenceNotes ? 'oui' : 'non' } : {}),
       name, city, defaultSessionDurationMinutes: normalizedDefaultSessionDurationMinutes
     });
 
@@ -6594,7 +6626,7 @@ app.put('/api/offices/:id', authMiddleware, requirePermission('update-office-set
                   consultation_profiles_json as consultationProfilesJson,
                   payment_reminder_letter_title as paymentReminderLetterTitle,
                   payment_reminder_letter_content as paymentReminderLetterContent,
-                  patient_letters_json as patientLettersJson, uses_doctolib as usesDoctolib,
+                  patient_letters_json as patientLettersJson, uses_doctolib as usesDoctolib, hide_doctolib_absence_notes as hideDoctolibAbsenceNotes,
                   is_active as isActive,
              display_order as displayOrder, created_at as createdAt, updated_at as updatedAt
       FROM offices WHERE id = ?
@@ -6703,7 +6735,7 @@ app.post('/api/offices/reorder', authMiddleware, requirePermission('reorder-offi
              phone_landline as phoneLandline, phone_fax as phoneFax, email, website,
              siret, adeli_code as adeliCode, rpps_code as rppsCode, ape_naf_code as apeNafCode,
              vat_number as vatNumber, logo_data as logoData, opening_hours_json as openingHoursJson,
-             consultation_profiles_json as consultationProfilesJson, uses_doctolib as usesDoctolib, is_active as isActive,
+             consultation_profiles_json as consultationProfilesJson, uses_doctolib as usesDoctolib, hide_doctolib_absence_notes as hideDoctolibAbsenceNotes, is_active as isActive,
              display_order as displayOrder, created_at as createdAt, updated_at as updatedAt
       FROM offices ORDER BY display_order ASC
     `).all() || [];
@@ -15129,6 +15161,9 @@ const personalAbsences = createPersonalAbsences(db, {
 // --- Agenda Doctolib vers OsteoSoft (server/lib/doctolib-sync.mjs) ---
 const doctolibSync = createDoctolibSync(db, {
   decrypt: decryptSensitiveField,
+  encrypt: encryptSensitiveField,
+  privatePatientId: findOrCreatePrivatePlaceholderPatient,
+  hidesNotes: hidesDoctolibAbsenceNotes,
   canUserAccessPatient,
   resolveAppointmentCalendarId,
   firstCalendarIdByOffice,
@@ -15174,7 +15209,9 @@ const doctolibAgendaRoute = (action) => [
       `SELECT c.id, c.name, c.office_id, o.name AS office_name FROM local_calendars c JOIN offices o ON o.id = c.office_id
        ORDER BY o.display_order ASC, o.id ASC, c.display_order ASC, c.id ASC`
     ).all().filter((row) => accessibleIds.has(Number(row.id)))
-      .map((row) => ({ id: Number(row.id), name: String(row.name ?? '').trim(), officeId: Number(row.office_id), officeName: String(row.office_name ?? '') }));
+      .map((row) => ({ id: Number(row.id), name: String(row.name ?? '').trim(), officeId: Number(row.office_id), officeName: String(row.office_name ?? ''),
+        // L'extension lit ce réglage avant d'envoyer la note d'une absence : masquée, elle ne part pas.
+        hideAbsenceNotes: hidesDoctolibAbsenceNotes(Number(row.office_id)) }));
     const body = req.body ?? {};
     // Aucun agenda relié : l'extension demande la liste où choisir.
     if (action === 'preview' && Array.isArray(body.agendas) && body.agendas.length === 0) {

@@ -563,6 +563,7 @@ export function createWebOsteoImport(db, {
       db.prepare('DELETE FROM appointments WHERE office_id = ?').run(officeId);
       // Tout l'agenda du cabinet est remplacé : ses rendez-vous Doctolib pourront être repris à nouveau.
       db.prepare('DELETE FROM doctolib_appointment_links WHERE office_id = ?').run(officeId);
+      db.prepare('DELETE FROM doctolib_absence_slots WHERE office_id = ?').run(officeId);
       db.prepare(
         "DELETE FROM accounting_operation_meta WHERE source_type = 'invoice' AND source_id IN (SELECT id FROM invoices WHERE office_id = ?)"
       ).run(officeId);

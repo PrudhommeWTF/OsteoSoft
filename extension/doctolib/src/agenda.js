@@ -21,6 +21,8 @@ const CHANGED_MESSAGE = 'Doctolib a changé : l\'extension ne reconnaît plus so
  * location, puis from, to, agendaIds, items, unreadable, unreadableIds, ou problem.
  */
 const reads = new Map();
+/** Même chose pour les absences, que Doctolib donne à part : lue, une lecture porte absences et partial. */
+const eventReads = new Map();
 
 const isText = (value, max) => typeof value === 'string' && value.trim() !== '' && value.length <= max;
 const isOptionalText = (value, max) => value === null || value === undefined || (typeof value === 'string' && value.length <= max);
@@ -116,6 +118,49 @@ function readAgenda({ ids, start, end }, body) {
   };
 }
 
+/**
+ * Absences (type « blck ») parmi les plages de l'agenda ; « open » = heures d'ouverture, ignorées. Le titre
+ * est la note de l'absence. Relevé du 30/12/2026 : une absence qui se répète porte en plus first_start_date,
+ * et start_date est la date de la répétition affichée.
+ * partial : une plage n'a pas pu être lue, donc OsteoSoft ne retire rien.
+ */
+function readEvents({ start, end }, body) {
+  if (!Array.isArray(body?.data ?? body) || !start || !end) return { problem: true };
+  const from = new Date(`${start.day}T00:00:00`).getTime();
+  const to = new Date(`${addDays(end.day, 1)}T00:00:00`).getTime();
+  let partial = false;
+  const found = [];
+  for (const raw of body.data ?? body) {
+    if (raw?.type === 'open') continue;
+    const readable = raw?.type === 'blck' && ['string', 'number'].includes(typeof raw.id) && String(raw.id) !== '' && Number.isInteger(raw.agenda_id)
+      && INSTANT.test(raw.start_date) && INSTANT.test(raw.end_date) && !Number.isNaN(Date.parse(raw.start_date)) && !Number.isNaN(Date.parse(raw.end_date))
+      && isOptionalText(raw.title, 5000);
+    if (!readable) { partial = true; continue; }
+    const starts = new Date(raw.start_date);
+    const ends = new Date(raw.end_date);
+    if (raw.all_day === true) {
+      starts.setHours(0, 0, 0, 0);
+      // Fin à minuit : déjà le lendemain, sauf si elle ne dépasse pas le début.
+      if (ends <= starts || ends.getHours() + ends.getMinutes() > 0) ends.setHours(24, 0, 0, 0);
+    }
+    if (ends <= starts) { partial = true; continue; }
+    if (ends <= from || starts >= to) {
+      // Une répétition hors de la période : Doctolib ne donne alors que la règle, qui n'est pas calculée ici.
+      if (raw.recurring === true) partial = true;
+      continue;
+    }
+    found.push({ raw, day: localDay(starts), startsAt: starts.toISOString(), endsAt: ends.toISOString() });
+  }
+  const repeated = (id) => new Set(found.filter((item) => item.raw.id === id).map((item) => item.startsAt)).size > 1;
+  const absences = new Map();
+  for (const { raw, day, startsAt, endsAt } of found) {
+    // Une répétition garde le même numéro : le jour la distingue.
+    const id = raw.recurring === true || repeated(raw.id) ? `event:${raw.id}@${day}` : `event:${raw.id}`;
+    absences.set(`${raw.agenda_id} ${id}`, { id, agendaId: String(raw.agenda_id), startsAt, endsAt, note: raw.title || '' });
+  }
+  return { partial, absences: [...absences.values()] };
+}
+
 const currentLocation = () => window.location.pathname + window.location.search;
 
 /** La lecture est-elle celle de la page affichée ? Le jour de l'adresse doit être dans la période lue. */
@@ -128,7 +173,24 @@ function isDisplayed({ asked: { start, end, view }, location }) {
 }
 
 function forgetOldReads() {
-  for (const [key, read] of reads) if (Date.now() - read.at > AGENDA_MAX_AGE_MS) reads.delete(key);
+  for (const kept of [reads, eventReads]) {
+    for (const [key, read] of kept) if (Date.now() - read.at > AGENDA_MAX_AGE_MS) kept.delete(key);
+  }
+}
+
+/** Absences de la même période, pour tous ces agendas ; {} si l'une des lectures manque : rien n'est alors touché. */
+function currentAbsences(parts) {
+  const { period } = parts[0].asked;
+  const wanted = new Set(parts.flatMap((read) => read.asked.ids));
+  const events = [...eventReads.values()].filter((read) => read.asked.period === period && read.asked.ids.some((id) => wanted.has(id)));
+  if (events.some((read) => read.pending)) return { problem: LOADING_MESSAGE };
+  const covered = new Set(events.filter((read) => !read.problem).flatMap((read) => read.asked.ids));
+  if ([...wanted].some((id) => !covered.has(id))) return {};
+  return {
+    absences: events.filter((read) => !read.problem).sort((a, b) => a.asked.ids.join().localeCompare(b.asked.ids.join()))
+      .flatMap((read) => read.absences).filter((absence) => wanted.has(absence.agendaId)),
+    absencesPartial: events.some((read) => read.partial)
+  };
 }
 
 /** L'agenda affiché, réuni s'il a été lu en plusieurs appels (un par agenda) ; { problem } ou null sinon. */
@@ -145,13 +207,16 @@ function currentAgenda() {
   if (parts.some((read) => read.pending)) return { problem: LOADING_MESSAGE };
   const failed = parts.find((read) => read.problem);
   if (failed) return { problem: failed.problem };
+  const absences = currentAbsences(parts);
+  if (absences.problem) return absences;
   return {
     from: parts[0].from,
     to: parts.map((read) => read.to).sort().at(-1),
     agendaIds: [...new Set(parts.flatMap((read) => read.agendaIds))],
     items: parts.flatMap((read) => read.items),
     unreadable: parts.reduce((total, read) => total + read.unreadable, 0),
-    unreadableIds: parts.flatMap((read) => read.unreadableIds)
+    unreadableIds: parts.flatMap((read) => read.unreadableIds),
+    ...absences
   };
 }
 
@@ -159,19 +224,21 @@ window.addEventListener('message', (event) => {
   if (event.source !== window || event.origin !== window.location.origin || event.data?.source !== 'osteosoft-doctolib') return;
   const { kind, data } = event.data;
   if (kind !== 'agenda-start' && kind !== 'agenda') return;
+  const isEvents = data.content === 'events';
+  const kept = isEvents ? eventReads : reads;
   const asked = readQuery(data.query);
   const key = `${asked.ids.join()} ${asked.period}`;
   if (kind === 'agenda-start') {
     // Relecture demandée : les lectures précédentes de ces agendas, pour cette période, ne valent plus.
-    for (const [other, read] of reads) {
-      if (read.asked.period === asked.period && read.asked.ids.some((id) => asked.ids.includes(id))) reads.delete(other);
+    for (const [other, read] of kept) {
+      if (read.asked.period === asked.period && read.asked.ids.some((id) => asked.ids.includes(id))) kept.delete(other);
     }
-    reads.set(key, { id: data.id, at: Date.now(), asked, location: data.startLocation, pending: true });
-  } else if (!(reads.get(key)?.id > data.id)) {
+    kept.set(key, { id: data.id, at: Date.now(), asked, location: data.startLocation, pending: true });
+  } else if (!(kept.get(key)?.id > data.id)) {
     // Accepté même si le début de l'appel n'a pas été entendu (tout premier appel de la page).
     // L'adresse ne désigne la lecture que si elle n'a pas changé pendant l'appel.
     const location = data.location === data.startLocation ? data.location : null;
-    reads.set(key, { id: data.id, at: Date.now(), asked, location, ...readAgenda(asked, data.body) });
+    kept.set(key, { id: data.id, at: Date.now(), asked, location, ...(isEvents ? readEvents : readAgenda)(asked, data.body) });
   }
 });
 
@@ -253,7 +320,8 @@ function periodLabel({ from, to }) {
   return `Du ${formatDay(from)} au ${formatDay(addDays(to, -1))}`;
 }
 
-const hasChanges = (counts) => ['create', 'move', 'cancel', 'absent', 'done', 'link'].some((kind) => counts[kind] > 0);
+const hasChanges = ({ counts, absences }) => ['create', 'move', 'cancel', 'absent', 'done', 'link'].some((kind) => counts[kind] > 0)
+  || Boolean(absences && ['create', 'update', 'remove'].some((kind) => absences.counts[kind] > 0));
 
 function sentence(counts, done) {
   const parts = [
@@ -286,18 +354,56 @@ function entryLine(entry, read, done) {
     + (entry.reason ? `. ${entry.reason}` : ''));
 }
 
+function absenceSentence(counts, done) {
+  return [
+    counts.create && plural(counts.create, done ? 'créée' : 'à créer', done ? 'créées' : 'à créer'),
+    counts.update && plural(counts.update, done ? 'mise à jour' : 'à mettre à jour', done ? 'mises à jour' : 'à mettre à jour'),
+    counts.remove && plural(counts.remove, done ? 'retirée' : 'à retirer', done ? 'retirées' : 'à retirer'),
+    counts.same && `${counts.same} déjà à jour`,
+    counts.check && `${counts.check} à vérifier`,
+    counts.skipped && plural(counts.skipped, 'laissée de côté', 'laissées de côté')
+  ].filter(Boolean).join(', ');
+}
+
+const ABSENCE_LABELS = { create: 'à créer', update: 'à mettre à jour', same: 'déjà à jour', check: 'à vérifier', skipped: 'laissée de côté' };
+const ABSENCE_DONE_LABELS = { ...ABSENCE_LABELS, create: 'créée', update: 'mise à jour' };
+const absenceSpan = ({ startsAt, endsAt }) => `Absence du ${formatInstant(startsAt)} au ${formatInstant(endsAt)}`;
+
+/** Absences : { check, others }, lignes à vérifier et lignes du détail. */
+function absenceLines({ entries, removed }, read, done) {
+  const line = (entry) => el('li', '', `${absenceSpan(read.absences[entry.index])} : ${(done ? ABSENCE_DONE_LABELS : ABSENCE_LABELS)[entry.kind]}${entry.reason ? `. ${entry.reason}` : ''}`);
+  return {
+    check: [
+      ...entries.filter((entry) => entry.kind === 'check').map(line),
+      ...removed.filter((absence) => absence.reason).map((absence) => el('li', '', `${absenceSpan(absence)}, plus dans Doctolib. ${absence.reason}`)),
+      ...[...new Set(entries.flatMap((entry) => entry.conflicts))].sort().map((at) => el('li', '', `${formatInstant(at)}, rendez-vous pendant une absence : il est gardé.`))
+    ],
+    others: [
+      ...entries.filter((entry) => entry.kind !== 'check').map(line),
+      ...removed.filter((absence) => !absence.reason).map((absence) => el('li', '', `${absenceSpan(absence)} : ${done ? 'retirée' : 'à retirer'}, plus dans Doctolib`))
+    ]
+  };
+}
+
 const list = (lines) => { const node = el('ul', '', ''); node.append(...lines); return node; };
 
 /** Corps commun au résumé et au résultat. */
 function report(res, read, done) {
+  const absences = res.absences ? absenceLines(res.absences, read, done) : { check: [], others: [] };
   const toCheck = [
     ...res.entries.filter((entry) => entry.kind === 'check').map((entry) => entryLine(entry, read, done)),
-    ...res.missing.map(({ startsAt, reason }) => el('li', '', `${formatInstant(startsAt)}, rendez-vous OsteoSoft. ${reason}`))
+    ...res.missing.map(({ startsAt, reason }) => el('li', '', `${formatInstant(startsAt)}, rendez-vous OsteoSoft. ${reason}`)),
+    ...absences.check
   ];
-  const others = res.entries.filter((entry) => entry.kind !== 'check').map((entry) => entryLine(entry, read, done));
+  const others = [...res.entries.filter((entry) => entry.kind !== 'check').map((entry) => entryLine(entry, read, done)), ...absences.others];
   const nodes = [paragraph(`${periodLabel(read)} : ${sentence(res.counts, done)}.`), paragraph(`Agenda OsteoSoft : ${res.calendars.join(', ')}.`)];
+  const absenceText = res.absences ? absenceSentence(res.absences.counts, done) : '';
+  if (absenceText) nodes.splice(1, 0, paragraph(`Absences : ${absenceText}.`));
   if (res.counts.overlap) nodes.push(paragraph(`${plural(res.counts.overlap, 'rendez-vous en chevauche', 'rendez-vous en chevauchent')} un autre : Doctolib fait foi, voyez le détail.`, 'osd-warn'));
   if (res.unlinked) nodes.push(paragraph(`${plural(res.unlinked, 'agenda Doctolib affiché n\'est pas relié : il est ignoré', 'agendas Doctolib affichés ne sont pas reliés : ils sont ignorés')}. Pour le relier, affichez-le seul et rechargez la page.`, 'osd-warn'));
+  if (!read.absences) nodes.push(paragraph('Les absences n\'ont pas été lues : celles d\'OsteoSoft restent telles quelles. Rechargez la page Doctolib pour les reprendre.', 'osd-warn'));
+  else if (!res.absences) nodes.push(paragraph('Les absences ne sont pas reprises : mettez OsteoSoft à jour.', 'osd-warn'));
+  else if (read.absencesPartial) nodes.push(paragraph('Une partie des absences n\'a pas pu être lue : aucune absence n\'est retirée d\'OsteoSoft.', 'osd-warn'));
   if (read.unreadable) nodes.push(paragraph(`${plural(read.unreadable, 'élément de l\'agenda Doctolib n\'a pas pu être lu : il est laissé', 'éléments de l\'agenda Doctolib n\'ont pas pu être lus : ils sont laissés')} de côté.`, 'osd-warn'));
   if (toCheck.length > 0) nodes.push(el('h3', '', 'À vérifier'), list(toCheck));
   if (others.length > 0) {
@@ -359,7 +465,7 @@ function showStep(res, read, notice = res.notice) {
     show('OsteoSoft est à jour', [...report(res, read, true), agendaLink(res.agendaUrl)]);
   } else {
     const warning = notice ? [paragraph(notice, 'osd-warn')] : [];
-    if (!hasChanges(res.counts)) {
+    if (!hasChanges(res)) {
       show('Rien à mettre à jour', [...warning, ...report(res, read, false), agendaLink(res.agendaUrl)]);
     } else {
       show('Mettre à jour OsteoSoft', [...warning, ...report(res, read, false), paragraph('Rien n\'est encore écrit.')],

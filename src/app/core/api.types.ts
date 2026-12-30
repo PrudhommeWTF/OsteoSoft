@@ -1563,6 +1563,8 @@ export type Office = {
   /** Couleur des factures (« #rrggbb ») ; vide : noir et gris d'origine. */
   invoiceColor?: string;
   usesDoctolib?: boolean;
+  /** Les absences reprises de Doctolib s'appellent « Absence Doctolib » : leur note n'est pas reprise. */
+  hideDoctolibAbsenceNotes?: boolean;
   addressLine1?: string;
   addressLine2?: string;
   postalCode?: string;
@@ -1599,6 +1601,8 @@ export type CreateOfficePayload = {
   /** Couleur des factures (« #rrggbb ») ; vide : noir et gris d'origine. */
   invoiceColor?: string;
   usesDoctolib?: boolean;
+  /** Les absences reprises de Doctolib s'appellent « Absence Doctolib » : leur note n'est pas reprise. */
+  hideDoctolibAbsenceNotes?: boolean;
   addressLine1?: string;
   addressLine2?: string;
   postalCode?: string;

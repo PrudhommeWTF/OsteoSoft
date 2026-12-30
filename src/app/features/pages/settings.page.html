@@ -443,6 +443,13 @@
                 <p id="office-uses-doctolib-help" class="small text-secondary mb-0">
                   Si oui, le bouton « Trouver un créneau » disparaît de l'agenda&nbsp;: OsteoSoft ne connaît pas tous les rendez-vous pris sur Doctolib et proposerait des créneaux déjà pris. Rien d'autre ne change.
                 </p>
+                <div class="form-check form-switch mt-3">
+                  <input id="office-hide-absence-notes" type="checkbox" class="form-check-input" formControlName="hideDoctolibAbsenceNotes" aria-describedby="office-hide-absence-notes-help" />
+                  <label class="form-check-label" for="office-hide-absence-notes">Masquer la note des absences Doctolib</label>
+                </div>
+                <p id="office-hide-absence-notes-help" class="small text-secondary mb-0">
+                  Une absence reprise de Doctolib porte sa note comme titre&nbsp;: toute personne qui voit l'agenda peut la lire. Si vous la masquez, le titre devient «&nbsp;Absence Doctolib&nbsp;», y compris pour les absences déjà reprises, et l'extension n'envoie plus la note.
+                </p>
               }
               @case ('agenda') {
                 <div class="alert alert-info py-2 mb-3" role="status">
