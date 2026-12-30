@@ -43,12 +43,12 @@ test('le paquet firefox est à jour, avec un manifeste adapté à Firefox', asyn
   assert.ok(manifest.browser_specific_settings.gecko.id);
 });
 
-test('les paquets des boutiques : manifeste à la racine, https seulement, données déclarées à Mozilla', async () => {
+test('les paquets des boutiques : manifeste à la racine, https ou cet ordinateur, données déclarées à Mozilla', async () => {
   const manifest = JSON.parse(fs.readFileSync(path.join(root, 'extension/doctolib/manifest.json'), 'utf8'));
   for (const make of [storeManifest, firefoxStoreManifest]) {
     const zip = await JSZip.loadAsync(await flatZip(make(manifest)));
     const packed = JSON.parse(await zip.files['manifest.json'].async('string'));
-    assert.deepEqual(packed.optional_host_permissions, ['https://*/*']);
+    assert.deepEqual(packed.optional_host_permissions, ['https://*/*', 'http://localhost/*', 'http://127.0.0.1/*']);
     assert.equal(packed.version, manifest.version);
   }
   const { gecko } = firefoxStoreManifest(manifest).browser_specific_settings;

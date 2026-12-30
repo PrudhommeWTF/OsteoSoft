@@ -3,9 +3,13 @@
 // cross-origin du service worker.
 /** Même valeur que dans background.js. */
 const CONSENT_VERSION = 1;
-// La version des boutiques n'a que https:// ; celle téléchargée depuis OsteoSoft accepte aussi http:// (voir extension/package.mjs).
+// La version des boutiques n'accepte http:// que vers cet ordinateur ; celle téléchargée depuis OsteoSoft, partout (voir extension/package.mjs).
 const HTTP_ALLOWED = chrome.runtime.getManifest().optional_host_permissions.includes('http://*/*');
 const $ = (id) => document.getElementById(id);
+/** Adresse http:// d'un autre ordinateur : les données passeraient en clair sur le réseau. */
+const isClearText = (baseUrl) => /^http:/.test(baseUrl) && !/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/.test(baseUrl);
+/** Sans le port : Firefox le refuse dans les demandes d'accès. */
+const originPattern = (baseUrl) => { const { protocol, hostname } = new URL(baseUrl); return `${protocol}//${hostname}/*`; };
 
 function setStatus(message, ok) {
   const el = $('status');
@@ -46,7 +50,7 @@ async function renderConsent() {
 async function withdraw() {
   const { baseUrl } = await chrome.storage.local.get(['baseUrl']);
   await chrome.storage.local.clear();
-  if (baseUrl) await chrome.permissions.remove({ origins: [`${new URL(baseUrl).origin}/*`] }).catch(() => false);
+  if (baseUrl) await chrome.permissions.remove({ origins: [originPattern(baseUrl)] }).catch(() => false);
   $('baseUrl').value = '';
   $('token').value = '';
   await renderConsent();
@@ -59,8 +63,8 @@ async function load() {
   const { baseUrl, token } = await chrome.storage.local.get(['baseUrl', 'token']);
   await renderConsent();
   $('http-hint').textContent = HTTP_ALLOWED
-    ? 'Préférez une adresse en https:// : en http://, les données des patients circulent en clair sur le réseau.'
-    : 'Elle doit commencer par https://.';
+    ? 'OsteoSoft est installé sur cet ordinateur : http://localhost:4199 convient. Sinon, préférez https:// : en http://, les données des patients circulent en clair sur le réseau.'
+    : 'Si OsteoSoft est installé sur cet ordinateur : http://localhost:4199. Sinon, elle doit commencer par https://.';
   if (baseUrl) $('baseUrl').value = baseUrl;
   if (token) $('token').value = token;
 }
@@ -74,8 +78,8 @@ async function save() {
     $('consent').focus();
     return;
   }
-  if (!HTTP_ALLOWED && /^http:/.test(baseUrl)) {
-    setStatus('L\'adresse doit commencer par https://. Une adresse http:// ferait circuler les données des patients en clair.', false);
+  if (!HTTP_ALLOWED && isClearText(baseUrl)) {
+    setStatus('L\'adresse doit commencer par https://. Seul un OsteoSoft installé sur cet ordinateur peut garder http://localhost.', false);
     return;
   }
   if (!/^https?:\/\//.test(baseUrl)) {
@@ -91,7 +95,7 @@ async function save() {
   // L'origine de l'interface sert à retrouver l'onglet OsteoSoft ouvert (clic sur l'icône).
   let origins;
   try {
-    origins = [`${new URL(baseUrl).origin}/*`];
+    origins = [originPattern(baseUrl)];
   } catch {
     setStatus('Adresse invalide.', false);
     return;
@@ -109,7 +113,7 @@ async function save() {
   await renderConsent();
   await renderAgendas();
   await chrome.storage.local.remove('appUrl'); // ancien réglage « adresse de l'interface »
-  setStatus(baseUrl.startsWith('http://') ? 'Réglages enregistrés. Attention : cette adresse n\'est pas chiffrée.' : 'Réglages enregistrés.', true);
+  setStatus(isClearText(baseUrl) ? 'Réglages enregistrés. Attention : cette adresse n\'est pas chiffrée.' : 'Réglages enregistrés.', true);
 }
 
 $('save').addEventListener('click', save);

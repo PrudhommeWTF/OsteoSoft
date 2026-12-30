@@ -137,7 +137,7 @@ servis depuis `public/downloads/` : un zip pour Chrome / Edge, un zip pour Firef
 adapté par `extension/package.mjs`) et une app macOS pour Safari.
 
 La commande écrit aussi, dans `dist/extension-boutiques/` (hors du dépôt), les deux zips à envoyer aux boutiques : manifeste à la
-racine et adresses `https://` seulement. Les textes des fiches sont dans [../boutiques.md](../boutiques.md).
+racine, adresses `https://`, ou `http://localhost` quand OsteoSoft tourne sur le même ordinateur. Les textes des fiches sont dans [../boutiques.md](../boutiques.md).
 
 Après toute modification de ce dossier, régénérez-les avec `npm run package:extension` (sur macOS avec Xcode,
 sinon le paquet Safari n'est pas reconstruit). Le test `server/test/extension-packages.test.mjs` échoue tant

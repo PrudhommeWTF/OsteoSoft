@@ -30,9 +30,10 @@ async function osteo(method, path, body) {
   if (!baseUrl || !token) {
     throw new Error('Extension non configurée (URL OsteoSoft + jeton).');
   }
-  // La version des boutiques n'a pas accès aux adresses http:// (voir extension/package.mjs) : le dire clairement.
-  if (baseUrl.startsWith('http://') && !chrome.runtime.getManifest().optional_host_permissions.includes('http://*/*')) {
-    throw new Error('L\'adresse d\'OsteoSoft doit commencer par https:// : changez-la dans les réglages de l\'extension.');
+  // La version des boutiques n'a accès en http:// qu'à l'ordinateur lui-même (voir extension/package.mjs) : le dire clairement.
+  if (baseUrl.startsWith('http://') && !['localhost', '127.0.0.1'].includes(new URL(baseUrl).hostname)
+    && !chrome.runtime.getManifest().optional_host_permissions.includes('http://*/*')) {
+    throw new Error('L\'adresse d\'OsteoSoft doit commencer par https://, sauf s\'il est installé sur cet ordinateur (http://localhost) : changez-la dans les réglages de l\'extension.');
   }
   const res = await fetch(`${baseUrl}${path}`, {
     method,

@@ -20,7 +20,7 @@ Rien n'est envoyé automatiquement.
 
 > OsteoSoft Integrations évite aux ostéopathes de ressaisir leurs rendez-vous. Sur un rendez-vous Doctolib Pro, un menu OsteoSoft indique si le patient existe déjà dans votre logiciel et permet de créer sa fiche, le rendez-vous ou la consultation. Sur l'agenda, le bouton « Mettre à jour OsteoSoft » reprend la période affichée, après un résumé que vous confirmez.
 >
-> Il faut un compte Doctolib Pro et un OsteoSoft installé, accessible par une adresse https.
+> Il faut un compte Doctolib Pro et un OsteoSoft installé, sur cet ordinateur ou à une adresse https.
 >
 > Vos données : avec votre accord, l'extension lit l'identité et les coordonnées des patients ainsi que leurs rendez-vous, et les envoie à l'adresse de votre OsteoSoft, nulle part ailleurs. À l'ouverture d'un rendez-vous, l'identité du patient est envoyée sans autre clic, pour savoir s'il existe déjà. L'éditeur ne reçoit aucune donnée. Rien n'est modifié dans Doctolib.
 >
@@ -38,7 +38,7 @@ Le formulaire est lu par des relecteurs anglophones.
 |---|---|
 | `storage` | Stores the user's OsteoSoft address, access token, linked calendars and consent. No patient data is stored. |
 | `https://pro.doctolib.fr/*` | Adds the OsteoSoft menu and button, and reads the appointment data the page has already loaded. The extension sends no request to Doctolib. |
-| `https://*/*` (optional) | OsteoSoft is self-hosted: each practice has its own address. At setup, the extension requests access to that single address only. |
+| `https://*/*`, `http://localhost/*`, `http://127.0.0.1/*` (optional) | OsteoSoft is self-hosted: each practice has its own address. At setup, the extension requests access to that single address only. Plain HTTP is accepted only for the user's own computer (OsteoSoft running locally in Docker): patient data then never crosses a network. Any other address must use HTTPS. |
 
 **Remote code** : no.
 

@@ -2,7 +2,7 @@
 //   public/downloads/osteosoft-doctolib-chrome.zip  (Chrome / Edge, à charger en « non empaquetée »)
 //   public/downloads/osteosoft-doctolib-firefox.zip (Firefox : mêmes sources, manifeste adapté, fichiers à la racine)
 //   public/downloads/osteosoft-doctolib-safari.zip  (app macOS contenant l'extension Safari)
-//   dist/extension-boutiques/*.zip (à envoyer aux boutiques : https:// seulement, manifeste à la racine)
+//   dist/extension-boutiques/*.zip (à envoyer aux boutiques : https://, ou http:// vers l'ordinateur lui-même, manifeste à la racine)
 // Usage : npm run package:extension — à relancer après toute modification de extension/doctolib
 // (server/test/extension-packages.test.mjs échoue tant que les paquets ne sont pas à jour).
 import { execFileSync } from 'node:child_process';
@@ -53,11 +53,12 @@ export function firefoxManifest(manifest) {
 const UPDATES_URL = 'https://prudhommewtf.github.io/OsteoSoft/extension/firefox-updates.json';
 
 /**
- * Manifeste envoyé aux boutiques : https:// seulement, car elles exigent des échanges chiffrés.
+ * Manifeste envoyé aux boutiques, qui exigent des échanges chiffrés sur le réseau : https://, ou http:// quand OsteoSoft
+ * tourne sur l'ordinateur lui-même (Docker), car rien ne passe alors sur le réseau.
  * @param {any} manifest
  */
 export function storeManifest(manifest) {
-  return { ...manifest, optional_host_permissions: ['https://*/*'] };
+  return { ...manifest, optional_host_permissions: ['https://*/*', 'http://localhost/*', 'http://127.0.0.1/*'] };
 }
 
 /**
