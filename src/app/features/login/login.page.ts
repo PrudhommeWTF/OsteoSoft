@@ -6,7 +6,7 @@ import { Router, RouterLink } from '@angular/router';
 import { AuthService } from '../../core/auth.service';
 import { ApiService } from '../../core/api.service';
 import { ConfigService } from '../../core/config.service';
-import { AuthUser, MfaEnrollResult } from '../../core/api.types';
+import { AuthUser, DemoAccount, MfaEnrollResult } from '../../core/api.types';
 import { MfaEnrollComponent, apiMessage, passkeysUsable } from '../mfa/mfa-enroll.component';
 import { RecoveryCodesComponent } from '../mfa/recovery-codes.component';
 
@@ -28,6 +28,8 @@ export class LoginPage {
   readonly errorMessage = signal('');
   /** Lien « Mot de passe oublié » : seulement si l'application sait envoyer un e-mail. */
   readonly passwordResetAvailable = signal(false);
+  /** Comptes d'exemple : seulement sur une instance de démonstration. */
+  readonly demoAccounts = signal<DemoAccount[]>([]);
   readonly passkeysUsable = passkeysUsable();
   readonly useRecoveryCode = signal(false);
   /** Codes de secours de la première activation, montrés avant d'entrer dans le logiciel. */
@@ -38,6 +40,7 @@ export class LoginPage {
       (available) => this.passwordResetAvailable.set(available),
       () => this.passwordResetAvailable.set(false)
     );
+    this.apiService.getSetupStatus().then((status) => this.demoAccounts.set(status.demoAccounts ?? []), () => undefined);
   }
 
   readonly form = this.formBuilder.nonNullable.group({
@@ -45,6 +48,12 @@ export class LoginPage {
     password: ['', [Validators.required]],
     remember: [true]
   });
+
+  useDemoAccount({ username, password }: DemoAccount): void {
+    // Pas de session longue sur un compte d'exemple : on passe souvent de l'un à l'autre.
+    this.form.setValue({ username, password, remember: false });
+    void this.submit();
+  }
 
   async submit(): Promise<void> {
     if (this.isSubmitting()) {

@@ -49,11 +49,15 @@ export type OfficeOption = {
   usesDoctolib?: boolean;
 };
 
+export type DemoAccount = { username: string; password: string; label: string };
+
 export type SetupStatus = {
   requiresSetup: boolean;
   hasEncryptionKey: boolean;
   /** Instance de démonstration : bandeau permanent (absent des serveurs plus anciens). */
   demoInstance?: boolean;
+  /** Comptes d'exemple de la démo, sans ceux dont le mot de passe a changé. */
+  demoAccounts?: DemoAccount[];
 };
 
 export type AccessManagedUser = {

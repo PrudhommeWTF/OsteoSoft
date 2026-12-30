@@ -137,6 +137,23 @@
         <p class="lf-forgot">Mot de passe oublié&nbsp;? Demandez à l’administrateur de votre cabinet de vous en créer un nouveau.</p>
       }
     </form>
+
+    @if (demoAccounts().length) {
+      <section class="login-demo" aria-labelledby="login-demo-title" data-testid="demo-accounts">
+        <h3 id="login-demo-title">Comptes de démonstration</h3>
+        <p>Choisissez un compte pour vous connecter.</p>
+        <ul>
+          @for (account of demoAccounts(); track account.username) {
+            <li>
+              <button type="button" [attr.aria-disabled]="isSubmitting() ? 'true' : null" (click)="useDemoAccount(account)">
+                <strong>{{ account.label }}</strong>
+                <span>Identifiant <code>{{ account.username }}</code>, mot de passe <code>{{ account.password }}</code></span>
+              </button>
+            </li>
+          }
+        </ul>
+      </section>
+    }
     }
   </section>
 
