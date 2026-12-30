@@ -13,7 +13,11 @@ import { ADMIN_PASSWORD, installOffice, launch, login } from './helpers.mjs';
 
 const [executable, releaseDir, target] = process.argv.slice(2);
 assert.ok(executable && releaseDir && target, 'arguments manquants');
-const userDir = fs.mkdtempSync(path.join(os.tmpdir(), 'osteosoft-maj-'));
+// Sous Windows, l'installateur rouvre l'application sans nos variables d'environnement : l'essai se fait dans
+// le vrai dossier de données, donc seulement sur une machine jetable et si ce dossier n'existe pas.
+const realDir = process.platform === 'win32';
+const userDir = realDir ? path.join(String(process.env.APPDATA), 'OsteoSoft') : fs.mkdtempSync(path.join(os.tmpdir(), 'osteosoft-maj-'));
+if (realDir) assert.ok(process.env.CI && !fs.existsSync(userDir), `essai refusé : ${userDir} contient peut-être de vraies données`);
 
 const github = http.createServer((req, res) => {
   const url = new URL(req.url ?? '/', 'http://x');
@@ -46,7 +50,7 @@ try {
   let page;
   ({ app, page } = await launch({
     executable,
-    userDir,
+    userDir: realDir ? undefined : userDir,
     env: {
       OSTEOSOFT_GITHUB_API: base,
       OSTEOSOFT_DESKTOP_DOWNLOADS: `${base}/telechargements`,

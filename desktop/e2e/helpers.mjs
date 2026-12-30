@@ -3,14 +3,14 @@ import { _electron } from 'playwright-core';
 
 export const ADMIN_PASSWORD = 'Str0ng!Passw0rd';
 
-/** @param {{ executable?: string, userDir: string, env?: Record<string, string> }} options */
+/** @param {{ executable?: string, userDir?: string, env?: Record<string, string> }} options */
 export async function launch({ executable, userDir, env = {} }) {
   // En conteneur, Chromium refuse le compte root sans cette option.
   const args = process.platform === 'linux' ? ['--no-sandbox'] : [];
   const app = await _electron.launch({
     executablePath: executable,
     args: executable ? args : [...args, path.resolve(import.meta.dirname, '..')],
-    env: { ...process.env, OSTEOSOFT_DESKTOP_USER_DIR: userDir, ...env },
+    env: { ...process.env, ...(userDir ? { OSTEOSOFT_DESKTOP_USER_DIR: userDir } : {}), ...env },
     timeout: 60_000
   });
   const page = await app.firstWindow({ timeout: 60_000 });
