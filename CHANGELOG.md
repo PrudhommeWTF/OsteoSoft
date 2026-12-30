@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [0.4.1-rc.62](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.61...v0.4.1-rc.62) (2026-12-30)
+
+
+### Corrections de bugs
+
+* une facture réglée par chèque s'enregistre : la banque et le numéro sont demandés dès la facturation, et le message d'erreur s'affiche à côté du bouton ([#48](https://github.com/PrudhommeWTF/OsteoSoft/issues/48)) ([511daaf](https://github.com/PrudhommeWTF/OsteoSoft/commit/511daafd674f3c308609c3079119e75250112387))
+* sur l'accueil, « Paiements en attente » n'inverse plus le jour et le mois ([#48](https://github.com/PrudhommeWTF/OsteoSoft/issues/48)) ([511daaf](https://github.com/PrudhommeWTF/OsteoSoft/commit/511daafd674f3c308609c3079119e75250112387))
+* l'export Excel de l'agenda, de la liste des patients et du répertoire fonctionne de nouveau ([#48](https://github.com/PrudhommeWTF/OsteoSoft/issues/48)) ([511daaf](https://github.com/PrudhommeWTF/OsteoSoft/commit/511daafd674f3c308609c3079119e75250112387))
+
 ### [0.4.1-rc.61](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.60...v0.4.1-rc.61) (2026-12-30)
 
 
