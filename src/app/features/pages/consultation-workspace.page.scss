@@ -1154,6 +1154,15 @@
   align-items: center;
 }
 
+/* Banque et numéro : sous la ligne du règlement, sur toute la largeur. */
+.cw-split-cheque {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 8px;
+
+  .cw-input { flex: 1; min-width: 0; }
+}
+
 .cw-split-remove {
   width: 32px;
   height: 32px;
