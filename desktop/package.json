@@ -1,0 +1,28 @@
+{
+  "name": "osteosoft-desktop",
+  "productName": "OsteoSoft",
+  "description": "OsteoSoft installé sur l'ordinateur du praticien, sans Docker",
+  "version": "0.0.0",
+  "private": true,
+  "license": "Elastic-2.0",
+  "author": "TPH-IT",
+  "type": "module",
+  "main": "main.mjs",
+  "scripts": {
+    "stage": "node scripts/stage.mjs",
+    "start": "electron .",
+    "test": "node --test test/*.test.mjs",
+    "test:app": "node e2e/app.mjs",
+    "test:update": "node e2e/update.mjs",
+    "dist": "electron-builder --config electron-builder.config.mjs --publish never"
+  },
+  "dependencies": {
+    "electron-updater": "6.8.11"
+  },
+  "devDependencies": {
+    "better-sqlite3": "13.2.0",
+    "electron": "45.8.3",
+    "electron-builder": "26.18.0",
+    "playwright-core": "1.56.1"
+  }
+}

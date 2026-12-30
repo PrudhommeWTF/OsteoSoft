@@ -995,6 +995,8 @@ export type SystemUpdateInfo = {
   checkEnabled: boolean;
   selfUpdate: boolean;
   selfUpdateReason: 'disabled' | 'missing' | null;
+  /** Application de bureau (Electron) : la mise à jour s'installe sur l'ordinateur. */
+  desktop?: boolean;
   canInstall: boolean;
   status: SystemUpdateStatus;
   checkedAt?: string;

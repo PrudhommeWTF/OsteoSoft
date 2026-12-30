@@ -166,6 +166,18 @@ jobs:
           cat ./*.sha256
           gh release upload "$TAG" ./* --clobber
 
+  desktop:
+    name: Application de bureau
+    needs: release
+    # Pas pour une version saisie a la main (image seule). Un echec ici ne bloque ni la release ni l'image.
+    if: ${{ !inputs.version }}
+    permissions:
+      contents: write
+    uses: ./.github/workflows/desktop.yml
+    with:
+      tag: ${{ needs.release.outputs.tag }}
+    secrets: inherit
+
   image:
     name: Image Docker (ghcr.io)
     needs: release
