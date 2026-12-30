@@ -69,12 +69,14 @@ try {
   console.log(`ok - mise à jour demandée depuis l'écran (${before} vers ${target})`);
 
   let now = null;
-  for (let i = 0; i < 120 && now !== target; i += 1) {
+  // Dix minutes au plus : sur la machine Windows ARM de GitHub, une installation seule en prend près de trois.
+  const asked = Date.now();
+  while (now !== target && Date.now() - asked < 600_000) {
     await new Promise((done) => { setTimeout(done, 1000); });
     now = await version();
   }
   assert.equal(now, target);
-  console.log('ok - application fermée, remplacée et rouverte toute seule');
+  console.log(`ok - application fermée, remplacée et rouverte toute seule (${Math.round((Date.now() - asked) / 1000)} s)`);
 
   if (process.platform === 'win32') {
     // En-tête du programme installé : la mise à jour a-t-elle pris l'installateur de ce processeur ?
