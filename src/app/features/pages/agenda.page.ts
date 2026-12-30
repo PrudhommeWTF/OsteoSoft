@@ -22,7 +22,7 @@ import { OccurrenceList } from './occurrence-list';
 import { WeekCalendar } from './week-calendar';
 import { DialogFocusDirective } from '../../core/dialog-focus.directive';
 import { localDay } from '../../core/local-day';
-import { sanitizeCellValue } from '../../core/xlsx-export.utils';
+import { loadExcelJs, sanitizeCellValue } from '../../core/xlsx-export.utils';
 import { splitPatientName } from '../../core/patient-name';
 import { PhoneCalendarDialog } from './phone-calendar-dialog';
 import { PickedSlot, SlotSearchDialog, freeSlotLabel } from './slot-search-dialog';
@@ -965,7 +965,7 @@ export class AgendaPage implements OnDestroy {
         const fileName = `agenda-export-${fileDate}.json`;
         this.downloadBlob(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' }), fileName);
       } else {
-        const ExcelJS = await import('exceljs');
+        const ExcelJS = await loadExcelJs();
         const sheetRows = rows.map((event) => ({
           date: new Intl.DateTimeFormat('fr-FR', {
             year: 'numeric',

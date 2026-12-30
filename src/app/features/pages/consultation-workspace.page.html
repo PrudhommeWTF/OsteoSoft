@@ -552,7 +552,8 @@
   @if (activeTab() === 'paiement') {
     <div class="cw-tab-content" role="tabpanel" id="cw-panel-paiement" aria-labelledby="cw-tab-paiement">
 
-      @if (documentActionError()) {
+      <!-- Pendant la saisie d'une facture, le message s'affiche à côté du bouton « Générer », en bas. -->
+      @if (documentActionError() && (billingState() || billingChoice() !== 'bill' || !canInvoiceConsultation())) {
         <div class="cw-error-inline" role="alert">{{ documentActionError() }}</div>
       }
 
@@ -843,6 +844,12 @@
                         <button type="button" class="cw-split-remove" (click)="removePaymentSplit(split.id)" [attr.aria-label]="'Supprimer le règlement ' + (splitIndex + 1)" title="Supprimer ce règlement">
                           <i class="fa-solid fa-xmark" aria-hidden="true"></i>
                         </button>
+                        @if (isChequeMethod(split.method)) {
+                          <div class="cw-split-cheque">
+                            <input type="text" name="split-bank" autocomplete="off" class="cw-input" [id]="'cw-split-bank-' + split.id" [attr.aria-label]="'Banque du chèque, règlement ' + (splitIndex + 1)" [value]="split.bankName" (input)="updatePaymentSplitCheque(split.id, 'bankName', $any($event.target).value)" placeholder="Banque, ex.&nbsp;: Crédit Agricole…" />
+                            <input type="text" inputmode="numeric" name="split-cheque" autocomplete="off" spellcheck="false" class="cw-input tabular-nums" [id]="'cw-split-cheque-' + split.id" [attr.aria-label]="'Numéro du chèque, règlement ' + (splitIndex + 1)" [value]="split.chequeNumber" (input)="updatePaymentSplitCheque(split.id, 'chequeNumber', $any($event.target).value)" placeholder="Numéro du chèque" />
+                          </div>
+                        }
                       </div>
                     }
                   </div>
@@ -859,6 +866,9 @@
 
               <!-- Commentaire + total + action -->
               <p class="cw-kpi-hint">Une facture enregistrée entre en comptabilité&nbsp;: elle ne peut plus être modifiée ni effacée, seulement annulée.</p>
+              @if (documentActionError()) {
+                <div class="cw-error-inline" role="alert">{{ documentActionError() }}</div>
+              }
               <div class="cw-billing-form-footer">
                 <div class="cw-form-row cw-billing-comment-row">
                   <label class="cw-label" for="cw-billing-comment">Commentaire interne <span class="cw-label-optional">(facultatif)</span></label>
