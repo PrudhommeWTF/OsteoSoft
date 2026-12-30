@@ -638,7 +638,7 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex,
       ).all(),
       appointments: db.prepare(
         `SELECT id, patient_id, starts_at, reason_cipher, status, local_calendar_id, consultation_id, office_id,
-                practitioner, user_id, is_private, private_label_cipher, series_id, attendance_detail, created_at
+                practitioner, user_id, is_private, private_label_cipher, series_id, absence_id, attendance_detail, created_at
          FROM appointments
          ORDER BY id ASC`
       ).all(),
@@ -917,9 +917,9 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex,
       const insertAppointment = db.prepare(
         `INSERT INTO appointments (
           id, patient_id, starts_at, reason_cipher, status, local_calendar_id, consultation_id, office_id,
-          practitioner, user_id, is_private, private_label_cipher, series_id, attendance_detail, created_at
+          practitioner, user_id, is_private, private_label_cipher, series_id, absence_id, attendance_detail, created_at
          )
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       );
       const insertInvoice = db.prepare(
         `INSERT INTO invoices (
@@ -1246,6 +1246,7 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex,
           Number(row.is_private) ? 1 : 0,
           String(row.private_label_cipher ?? ''),
           row.series_id ? String(row.series_id) : null, // absent des sauvegardes d'avant les séries
+          row.absence_id ? String(row.absence_id) : null, // absent des sauvegardes d'avant : relié ensuite (migration 11)
           row.attendance_detail ? String(row.attendance_detail) : null, // absent des sauvegardes d'avant le suivi de présence
           row.created_at ?? new Date().toISOString()
         );

@@ -225,7 +225,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
   readonly billingState = signal<ConsultationBillingState | null>(null);
   readonly isInvoiceMenuOpen = signal(false);
   readonly billingChoice = signal<'bill' | 'free' | null>(null);
-  readonly paymentSplits = signal<Array<{ id: string; method: string; amount: string }>>([]);
+  readonly paymentSplits = signal<Array<{ id: string; method: string; amount: string; bankName: string; chequeNumber: string }>>([]);
   readonly isGeneratingInvoice = signal(false);
   readonly isSavingPayment = signal(false);
   readonly editingPaymentId = signal<string | null>(null);
@@ -1174,7 +1174,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
   addPaymentSplit(): void {
     this.paymentSplits.update(splits => [
       ...splits,
-      { id: this.createTempKey('split'), method: '', amount: '' }
+      { id: this.createTempKey('split'), method: '', amount: '', bankName: '', chequeNumber: '' }
     ]);
   }
 
@@ -1198,6 +1198,10 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     this.paymentSplits.update(splits => splits.map(s => s.id === id ? { ...s, amount } : s));
   }
 
+  updatePaymentSplitCheque(id: string, field: 'bankName' | 'chequeNumber', value: string): void {
+    this.paymentSplits.update(splits => splits.map(s => s.id === id ? { ...s, [field]: value } : s));
+  }
+
   onBillingServiceChange(serviceLabel: string): void {
     this.billingForm.controls.serviceLabel.setValue(serviceLabel.trim());
     const selected = this.billingServiceOptions().find((item) => item.label === serviceLabel.trim());
@@ -1219,13 +1223,23 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
       this.documentActionError.set(
         lastName.invalid ? 'Indiquez le nom du patient à écrire sur la facture.'
           : quantity.invalid ? 'Indiquez une quantité supérieure à 0.' : 'Les mentions supplémentaires sont trop longues.');
-      // Le message est en haut de l'onglet, le bouton en bas : le curseur va sur le champ à corriger.
+      // Le curseur va sur le champ à corriger, souvent plus haut que le bouton.
       document.getElementById(lastName.invalid ? 'cw-billing-last-name' : quantity.invalid ? 'cw-billing-quantity' : 'cw-billing-mentions')?.focus();
       return;
     }
 
     if (!String(this.editForm.controls.practitioner.value ?? '').trim() && this.practitioners().length > 0) {
       this.documentActionError.set('Choisissez le praticien de la consultation : la facture est établie à son nom.');
+      return;
+    }
+
+    // Le serveur refuse un chèque sans banque ni numéro : on les demande avant d'enregistrer quoi que ce soit.
+    const incomplete = this.paymentSplits().find((s) =>
+      this.isChequeMethod(s.method) && this.parsePaymentAmount(s.amount) > 0 && (!s.bankName.trim() || !s.chequeNumber.trim()));
+    if (incomplete) {
+      const missingBank = !incomplete.bankName.trim();
+      this.documentActionError.set(missingBank ? 'Indiquez la banque du chèque.' : 'Indiquez le numéro du chèque.');
+      document.getElementById(`cw-split-${missingBank ? 'bank' : 'cheque'}-${incomplete.id}`)?.focus();
       return;
     }
 
@@ -1272,8 +1286,8 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
           amount: parseFloat(String(s.amount).replace(',', '.')) || 0,
           currency,
           method: s.method,
-          bankName: '',
-          chequeNumber: '',
+          bankName: this.isChequeMethod(s.method) ? s.bankName.trim() : '',
+          chequeNumber: this.isChequeMethod(s.method) ? s.chequeNumber.trim() : '',
           comment: paymentComment,
           paidAt: nowIso
         }));
@@ -2370,7 +2384,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     return Number.isFinite(parsed) && parsed > 0 ? Number(parsed.toFixed(2)) : 0;
   }
 
-  private isChequeMethod(method: string): boolean {
+  isChequeMethod(method: string): boolean {
     const normalized = String(method ?? '').trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
     return normalized.includes('cheque') || normalized.includes('chq') || normalized.includes('check');
   }

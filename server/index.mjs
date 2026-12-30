@@ -24,6 +24,7 @@ import { createCalendarFeed } from './lib/calendar-feed.mjs';
 import {
   SERIES_MAX_APPOINTMENTS, SERIES_MAX_WEEKS, SeriesRefusal, buildSeriesDates, createAppointmentSeries, formatSeriesDate
 } from './lib/appointment-series.mjs';
+import { ABSENCE_MAX_SLOTS, absenceIdsByDay, createPersonalAbsences, linkEarlierAbsences } from './lib/personal-absences.mjs';
 import { createFreeSlots } from './lib/free-slots.mjs';
 import { createDoctolibIntegration, officesUsingDoctolib } from './lib/doctolib-integration.mjs';
 import { ATTENDANCES, attendanceDetailSql, cancellationOrigins, planAttendance, statusSql, summarizeAttendance } from './lib/attendance.mjs';
@@ -431,6 +432,7 @@ db.exec(`
     is_private INTEGER NOT NULL DEFAULT 0,
     private_label_cipher TEXT NOT NULL DEFAULT '',
     series_id TEXT,
+    absence_id TEXT,
     attendance_detail TEXT,
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY(patient_id) REFERENCES patients(id),
@@ -1199,6 +1201,18 @@ const MINOR_RETENTION_MIGRATION = {
   up: () => { extendMinorRetention(); }
 };
 
+// Créneaux personnels d'une même absence reliés entre eux (server/lib/personal-absences.mjs).
+const ABSENCES_MIGRATION = {
+  version: 11,
+  name: 'agenda: créneaux d\'une même absence reliés (absence_id)',
+  up: () => {
+    if (!db.prepare('PRAGMA table_info(appointments)').all().some((column) => column.name === 'absence_id')) {
+      db.exec('ALTER TABLE appointments ADD COLUMN absence_id TEXT');
+    }
+    console.log(`  Agenda : ${linkEarlierAbsences(db, decryptSensitiveField)} absence(s) de plusieurs créneaux reliée(s).`);
+  }
+};
+
 // Migrations de données rejouées après une restauration, pour une sauvegarde faite avant elles
 // (voir migrationsToReplayAfterRestore). shippedAt : publication de la version qui l'a apportée
 // (0.4.1-rc.18, 0.4.1-rc.33 et 0.4.1-rc.57). La migration 5 est déjà rejouée après chaque restauration
@@ -1208,7 +1222,9 @@ const MIGRATIONS_REPLAYED_ON_RESTORE = [
   { ...PRIMARY_DOCTORS_MIGRATION, shippedAt: '2026-12-13T22:58:22Z' },
   { ...ANTECEDENT_DATES_MIGRATION, shippedAt: '2026-12-16T00:10:13Z' },
   { ...AUDIT_TITLES_MIGRATION, shippedAt: '2026-12-29T12:00:00Z' },
-  { ...MINOR_RETENTION_MIGRATION, shippedAt: '2026-12-29T12:00:00Z' }
+  { ...MINOR_RETENTION_MIGRATION, shippedAt: '2026-12-29T12:00:00Z' },
+  // Première version après la 1.0.0 : date au plus tôt. Rejouer cette reprise ne change rien aux absences déjà reliées.
+  { ...ABSENCES_MIGRATION, shippedAt: '2027-02-01T00:00:00Z' }
 ];
 
 // Contrôle d'accès lié à la base (server/lib/access.mjs) : contexte utilisateur,
@@ -2451,7 +2467,7 @@ const {
   retentionYears: PATIENT_RETENTION_YEARS,
   retentionMinorUntilAge: PATIENT_RETENTION_MINOR_UNTIL_AGE
 });
-runMigrations(db, [AUDIT_TITLES_MIGRATION, MINOR_RETENTION_MIGRATION], { log: (message) => console.log(message) });
+runMigrations(db, [AUDIT_TITLES_MIGRATION, MINOR_RETENTION_MIGRATION, ABSENCES_MIGRATION], { log: (message) => console.log(message) });
 
 function mapDirectoryContactRow(row) {
   const firstName = String(row.first_name ?? '').trim();
@@ -5389,6 +5405,19 @@ const createSeriesSchema = createAppointmentSchema.omit({ startsAt: true, consul
   until: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable()
 }).refine((data) => Boolean(data.until) !== Boolean(data.count), 'Une date de fin ou un nombre de fois');
 const seriesScopeSchema = z.enum(['following', 'upcoming']);
+// Absence : une suite de créneaux personnels, créés ensemble.
+const createAbsenceSchema = createAppointmentSchema.pick({
+  practitioner: true, reason: true, localCalendarId: true, officeId: true
+}).extend({
+  privateReason: z.string().trim().min(1).max(300),
+  starts: z.array(z.string().datetime({ offset: true })).min(1).max(ABSENCE_MAX_SLOTS)
+});
+// Fin exclue ; null : une seule séance.
+const absenceRangeSchema = z.object({
+  startsAt: z.string().datetime({ offset: true }),
+  endsAt: z.string().datetime({ offset: true }).nullable()
+});
+const appointmentIdsSchema = z.array(z.number().int().positive()).max(ABSENCE_MAX_SLOTS);
 
 if (trustedProxies !== false) {
   app.set('trust proxy', trustedProxies);
@@ -14954,17 +14983,17 @@ function resolveAppointmentPatient(req, { patientId, patientFirstName, patientLa
 
 /**
  * @param {{ patientId: number, startsAt: string, status: string, reason: string, practitioner: string, calendarId: number,
- *   officeId: number | null, consultationId?: number | null, privateReason: string | null, seriesId?: string | null, attendanceDetail?: string | null }} appointment
- *   privateReason : libellé d'un créneau personnel, null pour un patient
+ *   officeId: number | null, consultationId?: number | null, privateReason: string | null, seriesId?: string | null, absenceId?: string | null, attendanceDetail?: string | null }} appointment
+ *   privateReason : libellé d'un créneau personnel, null pour un patient ; absenceId : commun aux créneaux d'une même absence
  */
-function insertAppointment({ patientId, startsAt, status, reason, practitioner, calendarId, officeId, consultationId = null, privateReason, seriesId = null, attendanceDetail = null }) {
+function insertAppointment({ patientId, startsAt, status, reason, practitioner, calendarId, officeId, consultationId = null, privateReason, seriesId = null, absenceId = null, attendanceDetail = null }) {
   return db
     .prepare(
       `INSERT INTO appointments (
          patient_id, starts_at, reason_cipher, status, local_calendar_id, consultation_id, office_id,
-         practitioner, user_id, is_private, private_label_cipher, series_id, attendance_detail
+         practitioner, user_id, is_private, private_label_cipher, series_id, absence_id, attendance_detail
        )
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .run(
       patientId,
@@ -14979,6 +15008,7 @@ function insertAppointment({ patientId, startsAt, status, reason, practitioner, 
       privateReason !== null ? 1 : 0,
       encryptSensitiveField(privateReason ?? ''),
       seriesId,
+      absenceId,
       attendanceDetail
     );
 }
@@ -15090,6 +15120,11 @@ app.post('/api/appointments', authSessionOrToken, requirePermission('create-appo
 // --- Rendez-vous récurrents (server/lib/appointment-series.mjs) ---
 // Session seulement : le jeton de l'extension Doctolib ne crée ni ne modifie de série.
 const appointmentSeries = createAppointmentSeries(db, { resolveAppointmentCalendarId, firstCalendarIdByOffice });
+
+// --- Créneaux personnels (server/lib/personal-absences.mjs) ---
+const personalAbsences = createPersonalAbsences(db, {
+  appointmentSeries, insertAppointment, encrypt: encryptSensitiveField, decrypt: decryptSensitiveField
+});
 
 // --- Agenda Doctolib vers OsteoSoft (server/lib/doctolib-sync.mjs) ---
 const doctolibSync = createDoctolibSync(db, {
@@ -15276,7 +15311,8 @@ app.post('/api/appointments/series', authMiddleware, requirePermission('create-a
     if (patient.refusal) throw new SeriesRefusal(patient.refusal.status, patient.refusal.body);
     // Une seule date gardée : c'est un rendez-vous ordinaire.
     const seriesId = accepted.length > 1 ? crypto.randomUUID() : null;
-    const ids = accepted.map((startsAt) => Number(insertAppointment({
+    const absenceIds = isPrivateAppointment ? absenceIdsByDay(accepted) : [];
+    const ids = accepted.map((startsAt, index) => Number(insertAppointment({
       patientId: patient.patientId,
       startsAt,
       status: data.status,
@@ -15285,7 +15321,8 @@ app.post('/api/appointments/series', authMiddleware, requirePermission('create-a
       calendarId: place.calendarId,
       officeId: place.officeId,
       privateReason: isPrivateAppointment ? privateReason : null,
-      seriesId
+      seriesId,
+      absenceId: absenceIds[index] ?? null
     }).lastInsertRowid));
     writeAuditLog(req.user.sub, 'CREATE', 'appointments', String(ids[0]), {
       résumé: `Série de ${ids.length} rendez-vous créée, toutes les ${data.everyWeeks > 1 ? `${data.everyWeeks} ` : ''}semaines, du ${formatSeriesDate(accepted[0])} au ${formatSeriesDate(accepted[accepted.length - 1])}`,
@@ -15803,7 +15840,8 @@ app.patch('/api/appointments/:id/reschedule', authMiddleware, requirePermission(
     return res.status(403).json({ message: 'Accès refusé - rendez-vous d\'un autre cabinet' });
   }
 
-  db.prepare('UPDATE appointments SET starts_at = ? WHERE id = ?').run(startsAtIso, id);
+  // Un créneau déplacé seul quitte son absence : il ne sera ni modifié ni supprimé avec elle.
+  db.prepare('UPDATE appointments SET starts_at = ?, absence_id = NULL WHERE id = ?').run(startsAtIso, id);
 
   writeAuditLog(req.user.sub, 'UPDATE', 'appointments', String(id), {
     source: 'agenda-reschedule',
@@ -15910,20 +15948,36 @@ app.patch('/api/appointments/:id/cancel', authMiddleware, requirePermission('edi
 });
 
 /** Rendez-vous d'où part une action groupée, avec les droits de la personne. @param {any} req */
-function readSeriesAnchor(req) {
+function readAnchor(req) {
   /** @type {any} */
   const anchor = db.prepare(
-    `SELECT a.id, a.office_id, a.patient_id, a.starts_at, a.series_id, a.local_calendar_id, p.office_id AS patient_office_id
+    `SELECT a.id, a.office_id, a.patient_id, a.starts_at, a.status, a.series_id, a.absence_id, a.local_calendar_id, a.practitioner,
+            a.is_private, a.private_label_cipher, a.reason_cipher, p.office_id AS patient_office_id
      FROM appointments a LEFT JOIN patients p ON p.id = a.patient_id WHERE a.id = ?`
   ).get(Number(req.params.id));
   if (!anchor) throw new SeriesRefusal(404, { message: 'Rendez-vous introuvable' });
   const place = seriesPlace(req, anchor.office_id);
-  if (!canUserAccessAppointment(anchor, req.userAccess)
-    || !place.calendarIds.includes(Number(resolveAppointmentCalendarId(anchor, firstCalendarIdByOffice())))) {
+  const calendarId = Number(resolveAppointmentCalendarId(anchor, firstCalendarIdByOffice()));
+  if (!canUserAccessAppointment(anchor, req.userAccess) || !place.calendarIds.includes(calendarId)) {
     throw new SeriesRefusal(403, { message: 'Accès refusé - rendez-vous d\'un autre cabinet ou d\'un agenda non partagé' });
   }
-  if (!anchor.series_id) throw new SeriesRefusal(400, { message: 'Ce rendez-vous ne fait pas partie d\'une série.' });
-  return { anchor, place };
+  return { anchor, place, calendarId };
+}
+
+/** @param {any} req */
+function readSeriesAnchor(req) {
+  const found = readAnchor(req);
+  if (!found.anchor.series_id) throw new SeriesRefusal(400, { message: 'Ce rendez-vous ne fait pas partie d\'une série.' });
+  return found;
+}
+
+/** Créneau personnel visé : un rendez-vous de patient est toujours refusé. @param {any} req */
+function readPersonalAnchor(req) {
+  const found = readAnchor(req);
+  if (Number(found.anchor.is_private) !== 1) {
+    throw new SeriesRefusal(400, { message: 'Ce rendez-vous est celui d\'un patient : il s\'annule, il ne se supprime pas.' });
+  }
+  return found;
 }
 
 /** @param {'following' | 'upcoming'} scope @param {string} startsAt */
@@ -15996,6 +16050,101 @@ app.patch('/api/appointments/:id/series/cancel', authMiddleware, requirePermissi
       reason
     });
     return { cancelled: ids.length, kept };
+  }).immediate());
+});
+
+// Créneaux personnels : absence créée, lue, modifiée d'un bloc, ou supprimée pour de bon. Session seulement.
+app.post('/api/appointments/absence', authMiddleware, requirePermission('create-appointment'), (req, res) => {
+  const parsed = createAbsenceSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ message: 'Absence invalide : vérifiez l\'intitulé, la date et les heures.' });
+  }
+  const { starts, privateReason, practitioner, reason } = parsed.data;
+  return answerSeries(res, () => db.transaction(() => {
+    const place = resolveAppointmentPlace(req, parsed.data, true);
+    if (place.refusal) throw new SeriesRefusal(place.refusal.status, place.refusal.body);
+    const dates = [...new Set(starts.map((value) => new Date(value).toISOString()))].sort();
+    if (new Set(dates.map(localDateKey)).size > 1) throw new SeriesRefusal(400, { message: 'Une absence tient dans une seule journée.' });
+    const patientId = findOrCreatePrivatePlaceholderPatient(place.officeId);
+    const absenceIds = absenceIdsByDay(dates);
+    dates.forEach((startsAt, index) => insertAppointment({
+      patientId,
+      startsAt,
+      status: 'A confirmer',
+      reason,
+      practitioner: String(practitioner ?? '').trim(),
+      calendarId: place.calendarId,
+      officeId: place.officeId,
+      privateReason,
+      absenceId: absenceIds[index]
+    }));
+    return { created: dates.length };
+  }).immediate());
+});
+
+app.get('/api/appointments/:id/absence', authMiddleware, requireAnyPermission(['edit-appointment', 'delete-appointment']), (req, res) =>
+  answerSeries(res, () => personalAbsences.describe(readPersonalAnchor(req).anchor)));
+
+app.post('/api/appointments/:id/absence/preview', authMiddleware, requirePermission('edit-appointment'), (req, res) => {
+  const parsed = absenceRangeSchema.safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ message: 'Choisissez une date et des heures valides.' });
+  }
+  return answerSeries(res, () => {
+    const { anchor, calendarId } = readPersonalAnchor(req);
+    const { ids, count, conflicts } = personalAbsences.plan(anchor, calendarId, parsed.data.startsAt, parsed.data.endsAt);
+    return { ids, count, conflicts };
+  });
+});
+
+app.put('/api/appointments/:id/absence', authMiddleware, requirePermission('edit-appointment'), (req, res) => {
+  const parsed = absenceRangeSchema.extend({
+    label: z.string().trim().min(1).max(300), ids: appointmentIdsSchema, conflictIds: z.array(z.number().int().positive()).max(1000)
+  }).safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ message: 'Vérifiez l\'intitulé, la date et les heures.' });
+  }
+  return answerSeries(res, () => db.transaction(() => {
+    const { anchor, calendarId } = readPersonalAnchor(req);
+    const before = personalAbsences.describe(anchor);
+    const saved = personalAbsences.apply(anchor, calendarId, parsed.data);
+    writeAuditLog(req.user.sub, 'UPDATE', 'appointments', String(anchor.id), {
+      résumé: `Créneau personnel modifié : ${saved.count} créneau(x) le ${formatSeriesDate(parsed.data.startsAt)}`,
+      source: 'agenda-absence',
+      previousStartsAt: before.startsAt,
+      previousCount: before.ids.length,
+      newStartsAt: parsed.data.startsAt,
+      newCount: saved.count
+    });
+    return saved;
+  }).immediate());
+});
+
+app.delete('/api/appointments/:id/personal', authMiddleware, requirePermission('delete-appointment'), (req, res) => {
+  // « one » : ce créneau ; « absence » : ceux saisis avec lui ; les deux autres : la répétition, comme pour une annulation.
+  const parsed = z.object({ scope: z.enum(['one', 'absence']).or(seriesScopeSchema), ids: appointmentIdsSchema.min(1) }).safeParse(req.body);
+  if (!parsed.success) {
+    return res.status(400).json({ message: 'Payload invalide' });
+  }
+  const { scope, ids: seen } = parsed.data;
+  return answerSeries(res, () => db.transaction(() => {
+    const { anchor } = readPersonalAnchor(req);
+    let ids = [Number(anchor.id)];
+    if (scope === 'absence') ids = personalAbsences.members(anchor).map((slot) => slot.id);
+    if (scope === 'following' || scope === 'upcoming') {
+      if (!anchor.series_id) throw new SeriesRefusal(400, { message: 'Ce créneau ne se répète pas.' });
+      ids = appointmentSeries.planCancel(anchor, scope, new Date()).ids;
+    }
+    personalAbsences.confirmIds(ids, seen);
+    personalAbsences.remove(ids);
+    writeAuditLog(req.user.sub, 'DELETE', 'appointments', String(anchor.id), {
+      résumé: `Créneau personnel supprimé : ${ids.length} créneau(x), à partir du ${formatSeriesDate(anchor.starts_at)}`,
+      source: 'agenda-creneau-personnel',
+      startsAt: String(anchor.starts_at),
+      scope,
+      ids
+    });
+    return { deleted: ids.length };
   }).immediate());
 });
 

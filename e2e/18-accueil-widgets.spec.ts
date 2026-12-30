@@ -64,3 +64,25 @@ test('accueil : ajouter, retirer et ranger les widgets', async ({ page }) => {
     instance.stop();
   }
 });
+
+test('accueil : une séance du 4 mai en attente de paiement est datée du 04/05, pas du 05/04', async ({ page }) => {
+  const instance = await startInstance();
+  try {
+    await createOffice(instance, 'Cabinet des dates');
+    await page.goto(`${instance.baseUrl}/login`);
+    await page.locator('#username').fill(ADMIN_USERNAME);
+    await page.locator('#password').fill(ADMIN_PASSWORD);
+    await page.getByRole('button', { name: 'Se connecter' }).click();
+    await page.waitForURL('**/accueil');
+    const headers = { 'x-csrf-token': (await page.context().cookies(instance.baseUrl)).find((cookie) => cookie.name === 'os_csrf')?.value ?? '' };
+    const { patient } = await (await page.request.post(`${instance.baseUrl}/api/patients`, { headers, data: { sex: 'Femme', lastName: 'Attente', firstName: 'Alix', consentSigned: true } })).json();
+    const created = await page.request.post(`${instance.baseUrl}/api/patients/${patient.id}/consultations`, {
+      headers, data: { startedAt: '2026-05-04T09:00:00.000Z', title: 'Séance', practitioner: 'Praticien', reasonItems: [] }
+    });
+    expect(created.status(), await created.text()).toBe(201);
+    await page.reload();
+    await expect(page.locator('.payment-meta')).toContainText('04/05/2026');
+  } finally {
+    instance.stop();
+  }
+});

@@ -119,6 +119,20 @@ export const HELP_GUIDES: readonly HelpScreenGuide[] = [
         ]
       },
       {
+        title: 'Modifier ou supprimer un créneau personnel',
+        manipulations: [
+          'Cliquez sur le créneau dans l’agenda. Un créneau personnel ne s’annule pas\u00a0: il se modifie ou se supprime.',
+          '«\u00a0Modifier\u00a0»\u00a0: changez l’intitulé, la date, le début ou la fin. Une absence de plusieurs créneaux se modifie d’un bloc.',
+          'Un rendez-vous déjà pris sur la nouvelle plage est signalé avant l’enregistrement. Il est toujours gardé\u00a0: l’absence se place autour.',
+          '«\u00a0Supprimer\u00a0»\u00a0: le créneau disparaît pour de bon, sans motif à donner. Pour une absence, choisissez ce créneau ou toute l’absence. Il faut le droit «\u00a0Supprimer un rendez-vous\u00a0».',
+          'Si le créneau se répète, vous pouvez aussi supprimer les suivants, ou toute la répétition à venir.'
+        ],
+        useCases: [
+          'Rentrer plus tôt que prévu et rouvrir l’après-midi.',
+          'Une réunion est annulée\u00a0: libérer l’horaire.'
+        ]
+      },
+      {
         title: 'Déplacer ou annuler un rendez-vous',
         manipulations: [
           'Cliquez sur le rendez-vous dans l’agenda.',

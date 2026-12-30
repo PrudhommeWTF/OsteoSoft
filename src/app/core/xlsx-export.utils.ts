@@ -10,3 +10,9 @@ export function sanitizeCellValue(value: string | number | null | undefined): st
   }
   return str;
 }
+
+/** Charge exceljs à la demande : le navigateur reçoit ce module sous « default », sans « Workbook » à la racine. */
+export async function loadExcelJs(): Promise<typeof import('exceljs')> {
+  const module = await import('exceljs');
+  return (module as { default?: typeof import('exceljs') }).default ?? module;
+}

@@ -22,7 +22,7 @@ import { OccurrenceList } from './occurrence-list';
 import { WeekCalendar } from './week-calendar';
 import { DialogFocusDirective } from '../../core/dialog-focus.directive';
 import { localDay } from '../../core/local-day';
-import { sanitizeCellValue } from '../../core/xlsx-export.utils';
+import { loadExcelJs, sanitizeCellValue } from '../../core/xlsx-export.utils';
 import { splitPatientName } from '../../core/patient-name';
 import { PhoneCalendarDialog } from './phone-calendar-dialog';
 import { PickedSlot, SlotSearchDialog, freeSlotLabel } from './slot-search-dialog';
@@ -846,15 +846,20 @@ export class AgendaPage implements OnDestroy {
         this.isCreatingAppointment.set(false);
         return;
       }
-      if (picked && startsAtList.length === 1) {
+      if (startsAtList.length > 1) {
+        await this.api.createAbsence({
+          privateReason: common.privateReason,
+          practitioner: common.practitioner,
+          reason: common.reason,
+          localCalendarId: common.localCalendarId,
+          officeId: common.officeId,
+          starts: startsAtList.map((startsAt) => new Date(startsAt).toISOString())
+        });
+      } else if (picked) {
         await this.api.createAppointment({ ...common, startsAt: picked.slot.startsAt, onlyIfFree: true });
       } else {
-        for (const startsAt of startsAtList) {
-          await this.api.createAppointment({
-            ...common,
-            startsAt: startsAt ? new Date(startsAt).toISOString() : startsAt
-          });
-        }
+        const [startsAt] = startsAtList;
+        await this.api.createAppointment({ ...common, startsAt: startsAt ? new Date(startsAt).toISOString() : startsAt });
       }
 
       this.finishCreation(
@@ -869,8 +874,6 @@ export class AgendaPage implements OnDestroy {
       if (this.askAboutSameName(error)) return;
       this.createAppointmentError.set('Le rendez-vous n\'a pas pu être enregistré. Vérifiez que l\'horaire est libre, puis réessayez.');
       this.isCreatingAppointment.set(false);
-      // Une plage peut avoir été créée en partie : l'agenda affiche ce qui existe réellement.
-      if (isPrivate) void this.load();
     }
   }
 
@@ -965,7 +968,7 @@ export class AgendaPage implements OnDestroy {
         const fileName = `agenda-export-${fileDate}.json`;
         this.downloadBlob(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json;charset=utf-8' }), fileName);
       } else {
-        const ExcelJS = await import('exceljs');
+        const ExcelJS = await loadExcelJs();
         const sheetRows = rows.map((event) => ({
           date: new Intl.DateTimeFormat('fr-FR', {
             year: 'numeric',
