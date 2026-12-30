@@ -16,6 +16,9 @@ let app;
 try {
   let page;
   ({ app, page } = await launch({ executable, userDir }));
+  // Une version x64 émulée sur une puce ARM marcherait aussi, en plus lent : on veut la version native.
+  assert.equal(await app.evaluate(() => process.arch), process.arch);
+  step(`version native : ${process.platform} ${process.arch}`);
   await installOffice(page);
   step('cabinet créé, code d\'installation rempli par l\'application');
   await login(page);

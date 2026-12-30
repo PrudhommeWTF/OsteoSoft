@@ -36,6 +36,19 @@ explique l'installation a la main. La base est copiee aussi au premier lancement
 `release.yml` appelle `desktop.yml`, qui joint a chaque release les installateurs et les fichiers
 `latest*.yml` lus par l'application.
 
+Fichiers d'une release, environ 150 Mo chacun :
+
+| Fichier | Pour |
+|---|---|
+| `OsteoSoft-…-Mac-puce-Apple.dmg` | Mac a puce Apple (M1 et suivantes) |
+| `OsteoSoft-…-Mac-puce-Intel.dmg` | Mac a puce Intel |
+| `OsteoSoft-…-Windows-x64.exe` | Windows, presque tous les PC (Intel et AMD) |
+| `OsteoSoft-…-Windows-arm64.exe` | Windows sur puce ARM (Snapdragon) |
+| `…-mac-*.zip`, `*.blockmap`, `latest*.yml` | mise a jour automatique, rien a telecharger a la main |
+
+La mise a jour garde la version de la puce : `desktop/e2e/mac-files.mjs` et `desktop/e2e/update.mjs` le
+verifient. `argon2` n'est pas livre pour Windows ARM : `npm run stage -- --windows-arm` le compile.
+
 ## Signature
 
 - Mac : secrets GitHub `MAC_CSC_LINK`, `MAC_CSC_KEY_PASSWORD`, `APPLE_API_KEY_P8`, `APPLE_API_KEY_ID`,

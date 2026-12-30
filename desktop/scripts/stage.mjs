@@ -37,5 +37,16 @@ fs.rmSync(sqlite, { recursive: true, force: true });
 for (const name of ['lib', 'prebuilds', 'package.json', 'LICENSE']) {
   fs.cpSync(path.join(desktop, 'node_modules/better-sqlite3', name), path.join(sqlite, name), { recursive: true });
 }
+
+// argon2 (mots de passe) n'est pas livré pour Windows ARM : compilé ici, avec les outils C++ de Visual Studio.
+if (process.argv.includes('--windows-arm')) {
+  const argon2 = path.join(stage, 'node_modules/argon2');
+  const gyp = path.join(desktop, 'node_modules/node-gyp/bin/node-gyp.js');
+  execFileSync(process.execPath, [gyp, 'rebuild', '--arch=arm64'], { cwd: argon2, stdio: 'inherit' });
+  fs.mkdirSync(path.join(argon2, 'prebuilds/win32-arm64'), { recursive: true });
+  fs.copyFileSync(path.join(argon2, 'build/Release/argon2.node'), path.join(argon2, 'prebuilds/win32-arm64/argon2.armv8.glibc.node'));
+  // Sinon ce dossier passerait avant les binaires livrés, y compris dans la version x64.
+  fs.rmSync(path.join(argon2, 'build'), { recursive: true });
+}
 fs.rmSync(path.join(stage, 'package-lock.json'));
 console.log(`Prêt : ${stage} (OsteoSoft ${manifest.version})`);

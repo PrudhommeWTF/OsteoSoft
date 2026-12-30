@@ -36,8 +36,20 @@ export default {
     hardenedRuntime: macSigned,
     notarize: macSigned && Boolean(process.env.APPLE_API_KEY || process.env.APPLE_ID)
   },
+  // Le zip ne sert qu'à la mise à jour automatique : le praticien, lui, ne télécharge que le dmg.
+  dmg: { writeUpdateInfo: false },
+  // Un dmg par puce, avec un nom que l'on comprend. Le zip garde « arm64 » : la mise à jour s'y fie pour choisir.
+  afterAllArtifactBuild: ({ artifactPaths }) => {
+    for (const file of artifactPaths.filter((name) => name.endsWith('.dmg'))) {
+      fs.renameSync(file, file.replace(/-mac-arm64\.dmg$/, '-Mac-puce-Apple.dmg').replace(/-mac-x64\.dmg$/, '-Mac-puce-Intel.dmg'));
+    }
+    return [];
+  },
   win: { target: ['nsis'] },
   nsis: {
+    // Un installateur par type de processeur. « x64 » et « arm64 » restent dans le nom : la mise à jour s'y fie.
+    artifactName: 'OsteoSoft-${version}-Windows-${arch}.${ext}',
+    buildUniversalInstaller: false,
     oneClick: true,
     perMachine: false,
     // Désinstaller ne supprime jamais les dossiers des patients.

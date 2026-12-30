@@ -57,6 +57,7 @@ try {
       ...(process.platform === 'linux' ? { APPIMAGE_EXTRACT_AND_RUN: '1', ELECTRON_DISABLE_SANDBOX: '1' } : {})
     }
   }));
+  const arch = await app.evaluate(() => process.arch);
   await installOffice(page);
   await login(page);
   const before = await version();
@@ -74,6 +75,14 @@ try {
   }
   assert.equal(now, target);
   console.log('ok - application fermée, remplacée et rouverte toute seule');
+
+  if (process.platform === 'win32') {
+    // En-tête du programme installé : la mise à jour a-t-elle pris l'installateur de ce processeur ?
+    const program = fs.readFileSync(executable);
+    const machine = program.readUInt16LE(program.readUInt32LE(0x3c) + 4);
+    assert.equal(machine, arch === 'arm64' ? 0xaa64 : 0x8664);
+    console.log(`ok - la nouvelle version est bien celle du processeur (${arch})`);
+  }
 
   await new Promise((done) => { setTimeout(done, 1500); });
   const status = JSON.parse(fs.readFileSync(path.join(userDir, 'data', 'update-status.json'), 'utf8'));
