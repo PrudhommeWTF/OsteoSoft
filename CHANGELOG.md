@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [0.4.1-rc.63](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.62...v0.4.1-rc.63) (2026-12-30)
+
+
+### Nouvelles fonctionnalités
+
+* « Mettre à jour OsteoSoft », dans Doctolib, reprend aussi les absences : elles deviennent des créneaux personnels, avec leur note comme titre, et suivent les changements faits dans Doctolib. Un rendez-vous pris pendant une absence est gardé et signalé. Un réglage du cabinet permet de masquer la note ([#55](https://github.com/PrudhommeWTF/OsteoSoft/issues/55)) ([7d0c5dd](https://github.com/PrudhommeWTF/OsteoSoft/commit/7d0c5ddc9e7c1fde09311f54e22667b693ccbbb8))
+* un créneau personnel se supprime pour de bon, sans motif, et une absence de plusieurs heures se modifie ou se supprime d'un bloc. Il faut le droit « Supprimer un rendez-vous » ([#52](https://github.com/PrudhommeWTF/OsteoSoft/issues/52)) ([548284d](https://github.com/PrudhommeWTF/OsteoSoft/commit/548284d5c39f4abd560d885e7f7ed1012ee979de))
+* l'extension Doctolib (0.3.0) n'envoie plus rien sans un accord, à donner une fois dans ses réglages après la mise à jour. Il faut réinstaller l'extension pour l'avoir ([#49](https://github.com/PrudhommeWTF/OsteoSoft/issues/49)) ([6358494](https://github.com/PrudhommeWTF/OsteoSoft/commit/635849401660eac12155369f90e675452605271a))
+
 ### [0.4.1-rc.62](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.61...v0.4.1-rc.62) (2026-12-30)
 
 
