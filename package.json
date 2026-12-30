@@ -48,7 +48,7 @@
     "@simplewebauthn/browser": "^14.2.0",
     "@simplewebauthn/server": "^14.2.0",
     "argon2": "^0.44.0",
-    "better-sqlite3": "^12.9.0",
+    "better-sqlite3": "^13.2.0",
     "bootstrap": "^5.3.8",
     "chart.js": "^4.5.1",
     "cookie-parser": "^1.4.7",
