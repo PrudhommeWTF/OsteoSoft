@@ -2,7 +2,7 @@ import { test, expect, type Page } from '@playwright/test';
 
 import { ADMIN_PASSWORD, ADMIN_USERNAME } from './helpers/app';
 import { createOffice, startInstance, type Instance } from './helpers/instance';
-import { DOCTOLIB, fakeAppointment, openFakeDoctolib, type FakeDoctolib } from './helpers/fake-doctolib';
+import { DOCTOLIB, fakeAppointment, fakeEvent, openFakeDoctolib, type FakeDoctolib } from './helpers/fake-doctolib';
 
 // Parcours 13 : extension Doctolib sur une fausse page, reliee a une vraie instance OsteoSoft.
 // Donnees inventees, semaine du 1er janvier 2035. Aucun appel ne sort vers le vrai Doctolib.
@@ -103,7 +103,7 @@ test('premier usage, resume, confirmation, relance ; clavier ; aucun appel vers 
   expect(doctolib.calls.slice(calls), 'l\'extension n\'appelle jamais Doctolib').toEqual([]);
   expect(await page.evaluate(() => (window as unknown as { __shadowModes: string[] }).__shadowModes)).toEqual(['closed', 'closed']);
   const stored = await doctolib.storage();
-  expect(Object.keys(stored).sort()).toEqual(['agendaLinks', 'baseUrl', 'token']);
+  expect(Object.keys(stored).sort()).toEqual(['agendaLinks', 'baseUrl', 'consent', 'token']);
   expect(JSON.stringify(stored)).not.toMatch(/zorglub|odette/i);
 });
 
@@ -370,4 +370,82 @@ test('nee un 1er du mois, agenda : date gardee, rendez-vous suivant reconnu, pui
   await page.getByRole('button', { name: /^OsteoSoft/ }).click();
   await expect(page.getByRole('menuitem', { name: 'Ouvrir la fiche OsteoSoft' })).toHaveAttribute('href', `${instance.baseUrl}/patients/${patients[0].id}`);
   await expect(page.getByRole('menu')).toContainText('RDV déjà dans OsteoSoft');
+});
+
+test('sans accord dans les reglages : rien ne part, ni a l\'ouverture d\'un rendez-vous ni depuis l\'agenda', async ({ context }) => {
+  const detail = fakeAppointment('rdv9', '2035-01-06T15:00:00+01:00', 'Sansaccord', 'Lia');
+  const doctolib = await openFakeDoctolib(context, instance.baseUrl, token, { detail, consent: false });
+  const { page } = doctolib;
+  const sent: string[] = [];
+  context.on('request', (request) => { if (request.url().includes('/api/integrations/') || request.url().includes('/api/patients')) sent.push(request.url()); });
+  await doctolib.open('/pages/appointments/rdv9');
+  await page.getByRole('button', { name: /^OsteoSoft/ }).click();
+  await expect(page.getByRole('menu')).toContainText('donnez votre accord');
+  await expect(page.getByRole('menuitem', { name: 'Ouvrir les réglages de l\'extension' })).toBeVisible();
+  await openWeek(doctolib);
+  await button(page).click();
+  await expect(dialog(page)).toContainText('Votre accord est nécessaire');
+  expect(sent).toEqual([]);
+});
+
+test('absences : creees avec leur note, repetees, deplacees, retirees ; note masquee par le cabinet', async ({ context }) => {
+  const doctolib = await openFakeDoctolib(context, instance.baseUrl, token, { monday: '2035-06-04' });
+  const { page } = doctolib;
+  const bodies: string[] = [];
+  context.on('request', (request) => { if (request.url().includes('/doctolib/agenda/')) bodies.push(request.postData() ?? ''); });
+  const slots = async () => ((await (await fetch(`${instance.baseUrl}/api/dashboard?from=2035-06-01&to=2035-07-01`, { headers })).json()).events as Array<{ start: string; isPrivate: boolean; privateReason: string }>)
+    .filter((row) => row.isPrivate && row.start.startsWith('2035-06-')).map((row) => `${row.start.slice(8, 16)} ${row.privateReason}`).sort();
+  const sync = async () => {
+    await openWeek(doctolib, '/calendar/2035-06-04/week');
+    await button(page).click();
+    const confirm = dialog(page).getByRole('button', { name: 'Confirmer' });
+    const choice = dialog(page).getByText('Quel agenda OsteoSoft');
+    await expect(confirm.or(choice)).toBeVisible();
+    if (await choice.isVisible()) await chooseAgenda(page);
+    await confirm.click();
+    await expect(dialog(page).getByRole('heading', { name: 'OsteoSoft est à jour' })).toBeVisible();
+  };
+  const lunch = (day: string) => fakeEvent(502, `${day}T12:00:00.000+02:00`, `${day}T13:00:00.000+02:00`, { recurring: true, on: ['1', '2'], first_start_date: '2034-01-02T12:00:00.000+01:00', first_end_date: '2034-01-02T13:00:00.000+01:00' });
+  const opening = fakeEvent(503, '2035-06-04T09:00:00.000+02:00', '2035-06-04T18:00:00.000+02:00', { kind: 'open', type: 'open', recurring: true, title: 'Ouverture' });
+  const training = (start: string, end: string) => fakeEvent(501, start, end, { title: 'Formation  Rennes' });
+  const wholeDay = fakeEvent(504, '2035-06-08T00:00:00.000+02:00', '2035-06-08T23:59:59.000+02:00', { all_day: true, title: 'Congé' });
+
+  doctolib.respond({ data: [fakeAppointment('abs-rdv', '2035-06-05T10:00:00.000+02:00', 'Pendant', 'Lise')], meta: {} });
+  doctolib.respondEvents([opening, training('2035-06-05T09:00:00.000+02:00', '2035-06-05T12:00:00.000+02:00'), lunch('2035-06-04'), lunch('2035-06-05')]);
+  await sync();
+  await expect(dialog(page)).toContainText('Absences : 3 créées.');
+  await expect(dialog(page)).toContainText('rendez-vous pendant une absence : il est gardé');
+  expect(await slots()).toEqual(['04T10:00 Absence Doctolib', '05T07:00 Formation Rennes', '05T09:00 Formation Rennes', '05T10:00 Absence Doctolib']);
+  await dialog(page).screenshot({ path: test.info().outputPath('absences.png') });
+
+  // Deplacee, une repetition supprimee, une journee entiere ajoutee.
+  doctolib.respondEvents([opening, training('2035-06-06T09:00:00.000+02:00', '2035-06-06T10:00:00.000+02:00'), lunch('2035-06-04'), wholeDay]);
+  await sync();
+  await expect(dialog(page)).toContainText('Absences : 1 créée, 1 mise à jour, 1 retirée, 1 déjà à jour.');
+  const friday = (await slots()).filter((slot) => slot.startsWith('08'));
+  expect(friday.length).toBeGreaterThan(6);
+  expect(friday.every((slot) => slot.endsWith(' Congé') && slot.slice(3, 5) >= '05')).toBe(true);
+  expect((await slots()).filter((slot) => !slot.startsWith('08'))).toEqual(['04T10:00 Absence Doctolib', '06T07:00 Formation Rennes']);
+
+  // Plage illisible : rien n'est retire. Appel inconnu : les absences ne bougent pas.
+  doctolib.respondEvents([{ ...opening, type: 'autre' }]);
+  await openWeek(doctolib, '/calendar/2035-06-04/week');
+  await button(page).click();
+  await expect(dialog(page).getByRole('heading', { name: 'Rien à mettre à jour' })).toBeVisible();
+  await expect(dialog(page)).toContainText('aucune absence n\'est retirée');
+  doctolib.respondEvents({ erreur: true });
+  await openWeek(doctolib, '/calendar/2035-06-04/week');
+  await button(page).click();
+  await expect(dialog(page)).toContainText('Les absences n\'ont pas été lues');
+
+  const { offices } = await (await fetch(`${instance.baseUrl}/api/offices`, { headers })).json();
+  const saved = await fetch(`${instance.baseUrl}/api/offices/${offices[0].id}`, { method: 'PUT', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ ...offices[0], hideDoctolibAbsenceNotes: true }) });
+  expect(saved.status).toBe(200);
+  expect((await slots()).every((slot) => slot.endsWith(' Absence Doctolib'))).toBe(true);
+  bodies.length = 0;
+  doctolib.respondEvents([training('2035-06-07T09:00:00.000+02:00', '2035-06-07T10:00:00.000+02:00')]);
+  await sync();
+  expect(bodies.length).toBeGreaterThan(1);
+  expect(bodies.join()).not.toContain('Formation');
+  expect(await slots()).toEqual(['07T07:00 Absence Doctolib']);
 });

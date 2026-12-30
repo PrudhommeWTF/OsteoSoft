@@ -33,17 +33,18 @@ class ViewController: NSViewController, WKNavigationDelegate, WKScriptMessageHan
             }
 
             DispatchQueue.main.async {
-                if #available(macOS 13, *) {
-                    webView.evaluateJavaScript("show(\(state.isEnabled), true)")
-                } else {
-                    webView.evaluateJavaScript("show(\(state.isEnabled), false)")
-                }
+                webView.evaluateJavaScript("show(\(state.isEnabled))")
             }
         }
     }
 
     func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-        if (message.body as! String != "open-preferences") {
+        if (message.body as? String == "open-privacy") {
+            NSWorkspace.shared.open(URL(string: "https://prudhommewtf.github.io/OsteoSoft/confidentialite-extension.html")!)
+            return;
+        }
+
+        if (message.body as? String != "open-preferences") {
             return;
         }
 

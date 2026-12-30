@@ -110,6 +110,7 @@ export const BACKUP_WHOLE_TABLES = [
   { key: 'doctolibIntegrationTokens', table: 'doctolib_integration_tokens' },
   { key: 'patientRelations', table: 'patient_relations' },
   { key: 'doctolibAppointmentLinks', table: 'doctolib_appointment_links' },
+  { key: 'doctolibAbsenceSlots', table: 'doctolib_absence_slots' },
   { key: 'statisticsCharts', table: 'statistics_charts' }
 ];
 
@@ -179,7 +180,8 @@ export const BACKUP_COLLECTION_LIMITS = {
   microsoft365Accounts: envLimit('MAX_BACKUP_USERS', 500),
   doctolibIntegrationTokens: envLimit('MAX_BACKUP_DOCTOLIB_TOKENS', 20000),
   patientRelations: envLimit('MAX_BACKUP_PATIENT_RELATIONS', 300000),
-  doctolibAppointmentLinks: envLimit('MAX_BACKUP_DOCTOLIB_LINKS', 300000)
+  doctolibAppointmentLinks: envLimit('MAX_BACKUP_DOCTOLIB_LINKS', 300000),
+  doctolibAbsenceSlots: envLimit('MAX_BACKUP_DOCTOLIB_LINKS', 300000)
 };
 
 /**
@@ -447,7 +449,8 @@ function filterWholeTablesByOffices(data, officeIds, userIds, patientIds) {
     ...pick('microsoft365Accounts', never),
     ...pick('doctolibIntegrationTokens', (row) => inOffice(row) || ofUser(row)),
     ...pick('patientRelations', (row) => patientIds.has(Number(row.patient_id)) && patientIds.has(Number(row.related_patient_id))),
-    ...pick('doctolibAppointmentLinks', inOffice)
+    ...pick('doctolibAppointmentLinks', inOffice),
+    ...pick('doctolibAbsenceSlots', inOffice)
   };
 }
 
@@ -638,7 +641,7 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex,
       ).all(),
       appointments: db.prepare(
         `SELECT id, patient_id, starts_at, reason_cipher, status, local_calendar_id, consultation_id, office_id,
-                practitioner, user_id, is_private, private_label_cipher, series_id, attendance_detail, created_at
+                practitioner, user_id, is_private, private_label_cipher, series_id, absence_id, attendance_detail, created_at
          FROM appointments
          ORDER BY id ASC`
       ).all(),
@@ -917,9 +920,9 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex,
       const insertAppointment = db.prepare(
         `INSERT INTO appointments (
           id, patient_id, starts_at, reason_cipher, status, local_calendar_id, consultation_id, office_id,
-          practitioner, user_id, is_private, private_label_cipher, series_id, attendance_detail, created_at
+          practitioner, user_id, is_private, private_label_cipher, series_id, absence_id, attendance_detail, created_at
          )
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       );
       const insertInvoice = db.prepare(
         `INSERT INTO invoices (
@@ -1246,6 +1249,7 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex,
           Number(row.is_private) ? 1 : 0,
           String(row.private_label_cipher ?? ''),
           row.series_id ? String(row.series_id) : null, // absent des sauvegardes d'avant les séries
+          row.absence_id ? String(row.absence_id) : null, // absent des sauvegardes d'avant : relié ensuite (migration 11)
           row.attendance_detail ? String(row.attendance_detail) : null, // absent des sauvegardes d'avant le suivi de présence
           row.created_at ?? new Date().toISOString()
         );

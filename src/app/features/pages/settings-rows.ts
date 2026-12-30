@@ -95,7 +95,7 @@ export const SETTING_GROUPS: SettingGroup[] = [
     rows: [
       office('horaires', 'Horaires d\'ouverture', 'agendas', 'jours heures ouverture fermeture planning semaine créneau'),
       office('duree', 'Durée d\'une séance', 'general', 'minutes rendez-vous consultation'),
-      office('rendez-vous', 'Prise de rendez-vous', 'agendas', 'doctolib trouver un créneau'),
+      office('rendez-vous', 'Prise de rendez-vous', 'agendas', 'doctolib trouver un créneau absence note masquer'),
       office('agenda', 'Agenda', 'agendas', 'calendrier couleur nom visibilité qui peut voir', { ownButtons: true })
     ]
   },

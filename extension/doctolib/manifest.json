@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "OsteoSoft Integrations",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Reprend dans OsteoSoft vos rendez-vous Doctolib Pro : un par un, ou tout l'agenda affiché.",
   "permissions": ["storage"],
   "host_permissions": ["https://pro.doctolib.fr/*"],
