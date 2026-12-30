@@ -22,6 +22,13 @@ ouverte du praticien et parle à OsteoSoft via un **jeton d'intégration**.
    - rendez-vous : `POST /api/appointments` (avec l'empreinte du rendez-vous Doctolib)
    - agenda : `POST /api/integrations/doctolib/agenda/preview`, puis `/apply`
 
+## Accord avant tout envoi
+
+Rien ne part vers OsteoSoft tant que la case d'accord des réglages n'est pas cochée (`requireConsent` dans `background.js`).
+Ouvrir un rendez-vous envoie ensuite, sans autre clic, l'identité du patient à OsteoSoft (`match`) : le texte d'accord le dit.
+Si les données envoyées changent, mettez à jour le texte de `options.html`, `docs/confidentialite-extension.html`, et augmentez
+`CONSENT_VERSION` dans `background.js` et `options.js` : l'accord est alors redemandé.
+
 ## Agenda : « Mettre à jour OsteoSoft »
 
 `agenda.js` affiche le bouton sur `/calendar/<date ou today>/<vue>`, à un endroit où il ne couvre aucune commande.
@@ -117,7 +124,7 @@ RDV → `POST /api/appointments` : `start_date` → `startsAt`, `status` → `'A
 - Permissions minimales : `pro.doctolib.fr` (contenu) + l'origine OsteoSoft
   (demandée à la configuration). Aucun accès large par défaut.
 - Le jeton est révocable à tout moment depuis OsteoSoft.
-- Aucune donnée de patient sur le disque : le stockage de l'extension contient l'adresse, le jeton et les agendas reliés.
+- Aucune donnée de patient sur le disque : le stockage de l'extension contient l'adresse, le jeton, les agendas reliés et l'accord.
 - Un script de la page Doctolib ne peut ni lire le menu OsteoSoft (racine fantôme fermée : si la personne est
   patiente du cabinet, lien de sa fiche), ni déclencher ses actions : seuls les clics réels de la personne sont acceptés.
 - ⚠️ L'accès automatisé à Doctolib peut contrevenir à ses CGU (risque de suspension
@@ -128,6 +135,9 @@ RDV → `POST /api/appointments` : `start_date` → `startsAt`, `status` → `'A
 Les praticiens installent l'extension depuis OsteoSoft (Réglages → Intégrations), qui propose trois paquets
 servis depuis `public/downloads/` : un zip pour Chrome / Edge, un zip pour Firefox (mêmes sources, manifeste
 adapté par `extension/package.mjs`) et une app macOS pour Safari.
+
+La commande écrit aussi, dans `dist/extension-boutiques/` (hors du dépôt), les deux zips à envoyer aux boutiques : manifeste à la
+racine et adresses `https://` seulement. Les textes des fiches sont dans [../boutiques.md](../boutiques.md).
 
 Après toute modification de ce dossier, régénérez-les avec `npm run package:extension` (sur macOS avec Xcode,
 sinon le paquet Safari n'est pas reconstruit). Le test `server/test/extension-packages.test.mjs` échoue tant

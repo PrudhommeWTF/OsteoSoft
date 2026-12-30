@@ -74,7 +74,7 @@ export type FakeDoctolib = {
   storage: () => Promise<Record<string, unknown>>;
 };
 
-export async function openFakeDoctolib(context: BrowserContext, osteosoftUrl: string, token: string, options: { detail?: FakeAppointment; monday?: string } = {}): Promise<FakeDoctolib> {
+export async function openFakeDoctolib(context: BrowserContext, osteosoftUrl: string, token: string, options: { detail?: FakeAppointment; monday?: string; consent?: boolean } = {}): Promise<FakeDoctolib> {
   const calls: string[] = [];
   let body: unknown = { data: [], meta: {} };
   await context.route(`${DOCTOLIB}/**`, async (route) => {
@@ -98,14 +98,14 @@ export async function openFakeDoctolib(context: BrowserContext, osteosoftUrl: st
   // Service worker : meme code, dans un onglet a l'adresse d'OsteoSoft.
   const worker = await context.newPage();
   await worker.addInitScript(`(() => {
-    const store = ${JSON.stringify({ baseUrl: osteosoftUrl, token })};
+    const store = ${JSON.stringify({ baseUrl: osteosoftUrl, token, ...(options.consent === false ? {} : { consent: { version: 1 } }) })};
     window.__store = store;
     window.chrome = {
       storage: { local: {
         get: async (keys) => Object.fromEntries(keys.filter((key) => key in store).map((key) => [key, JSON.parse(JSON.stringify(store[key]))])),
         set: async (values) => { Object.assign(store, JSON.parse(JSON.stringify(values))); }
       } },
-      runtime: { onMessage: { addListener: (listener) => { window.__send = (message) => new Promise((done) => listener(message, {}, done)); } } },
+      runtime: { getManifest: () => (${readFileSync(join(REPO_ROOT, 'extension', 'doctolib', 'manifest.json'), 'utf8')}), onInstalled: { addListener() {} }, openOptionsPage: async () => { window.__optionsOpened = true; }, onMessage: { addListener: (listener) => { window.__send = (message) => new Promise((done) => listener(message, {}, done)); } } },
       action: { onClicked: { addListener() {} } }
     };
     ${source('background.js')}

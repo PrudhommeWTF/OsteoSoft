@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Confidentialité de l’extension OsteoSoft Integrations</title>
+  <meta name="description" content="Quelles données l’extension OsteoSoft Integrations lit dans Doctolib Pro, où elle les envoie et comment tout effacer.">
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+  <style>
+    @font-face { font-family: 'Manrope'; src: url('assets/fonts/manrope-latin-wght-normal.woff2') format('woff2'); font-weight: 200 800; font-display: swap; }
+    body { margin: 0; background: #fbfcfd; color: #1d2a3a; font: 17px/1.65 Manrope, system-ui, sans-serif; }
+    main { max-width: 760px; margin: 0 auto; padding: 48px 20px 80px; }
+    h1, h2 { color: #14304f; line-height: 1.2; letter-spacing: -0.02em; }
+    h1 { font-size: clamp(1.9rem, 5vw, 2.6rem); margin: 24px 0 12px; }
+    h2 { font-size: 1.35rem; margin: 40px 0 8px; }
+    a { color: #2b5290; }
+    li { margin: 8px 0; }
+    .soft { color: #55657a; }
+    :focus-visible { outline: 3px solid #3a68a8; outline-offset: 3px; }
+  </style>
+</head>
+<body>
+  <main>
+    <a href="./">OsteoSoft</a>
+    <h1>Confidentialité de l’extension OsteoSoft Integrations</h1>
+    <p class="soft">Version du 30 décembre 2026, pour l’extension 0.3.0 et suivantes.</p>
+    <p>L’extension reprend des rendez-vous et des patients de Doctolib Pro dans l’OsteoSoft de votre cabinet. Elle envoie ces données à une seule adresse, celle de l’OsteoSoft que vous indiquez. Son éditeur ne les reçoit pas, et elle ne contient ni publicité ni mesure d’audience.</p>
+
+    <h2>Ce qui est lu et envoyé</h2>
+    <p>Rien n’est envoyé tant que vous n’avez pas donné votre accord dans les réglages de l’extension.</p>
+    <ul>
+      <li><strong>À l’ouverture d’un rendez-vous dans Doctolib Pro, sans autre clic :</strong> nom, nom de naissance, prénom, date de naissance, heure du rendez-vous et empreinte de son identifiant, pour savoir si le patient et le rendez-vous existent déjà dans OsteoSoft.</li>
+      <li><strong>Quand vous cliquez sur « Créer le patient » :</strong> nom, prénom, date de naissance, sexe, téléphones, e-mail, adresse et, si Doctolib l’affiche, numéro de sécurité sociale.</li>
+      <li><strong>Quand vous cliquez sur « Créer le RDV » :</strong> l’heure du rendez-vous, l’empreinte de son identifiant et le patient concerné.</li>
+      <li><strong>Quand vous cliquez sur « Mettre à jour OsteoSoft » :</strong> pour la période affichée et les agendas que vous avez reliés, heure et statut des rendez-vous, empreinte de leur identifiant, nom, prénom, nom et date de naissance des patients. Après votre confirmation, le sexe et les coordonnées des nouveaux patients seulement.</li>
+    </ul>
+    <p>L’extension lit les réponses que Doctolib Pro envoie déjà à votre navigateur. Elle n’envoie aucune demande à Doctolib et n’y modifie rien. Elle ne lit pas vos identifiants Doctolib, et n’envoie ni les notes ni les documents.</p>
+
+    <h2>Ce qui est gardé sur votre ordinateur</h2>
+    <ul>
+      <li>L’adresse de votre OsteoSoft, le jeton d’accès, les agendas reliés, la date et la version de votre accord. Ils restent jusqu’à ce que vous retiriez votre accord ou l’extension.</li>
+      <li>L’agenda affiché, en mémoire seulement, 10 minutes au plus. Le dernier rendez-vous ouvert, en mémoire, jusqu’à la fermeture ou au rechargement de la page.</li>
+    </ul>
+    <p>Aucune donnée de patient n’est enregistrée sur le disque par l’extension.</p>
+
+    <h2>Qui est responsable des données</h2>
+    <p>Les données arrivent dans l’OsteoSoft du cabinet, qui reste responsable de leur usage, de leur durée de conservation et des demandes de ses patients. Elles ne sont ni vendues, ni transmises à un tiers, ni utilisées à une autre fin que celle décrite ici.</p>
+
+    <h2>Protection des échanges</h2>
+    <p>La version des boutiques n’accepte qu’une adresse OsteoSoft en <code>https://</code>, donc des échanges chiffrés. La version téléchargée depuis OsteoSoft accepte aussi une adresse en <code>http://</code> sur le réseau du cabinet : les données y circulent alors sans chiffrement, et l’extension le signale.</p>
+
+    <h2>Retirer votre accord et tout effacer</h2>
+    <ol>
+      <li>Dans les réglages de l’extension, cliquez sur « Retirer mon accord et effacer les réglages ». Plus rien n’est envoyé.</li>
+      <li>Dans OsteoSoft, ouvrez Réglages, puis Intégrations, et révoquez le jeton.</li>
+      <li>Supprimez l’extension si vous n’en avez plus besoin.</li>
+    </ol>
+    <p>Les patients et rendez-vous déjà créés restent dans OsteoSoft : ils se gèrent depuis OsteoSoft.</p>
+
+    <h2>Une question</h2>
+    <p>Écrivez-nous depuis la <a href="https://github.com/PrudhommeWTF/OsteoSoft/issues/new">page des questions d’OsteoSoft</a>. Elle est publique : n’y mettez aucune donnée de patient.</p>
+    <p class="soft">OsteoSoft Integrations n’est pas affiliée à Doctolib. Doctolib est une marque de son propriétaire.</p>
+  </main>
+</body>
+</html>

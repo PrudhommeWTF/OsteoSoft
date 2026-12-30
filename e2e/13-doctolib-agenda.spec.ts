@@ -103,7 +103,7 @@ test('premier usage, resume, confirmation, relance ; clavier ; aucun appel vers 
   expect(doctolib.calls.slice(calls), 'l\'extension n\'appelle jamais Doctolib').toEqual([]);
   expect(await page.evaluate(() => (window as unknown as { __shadowModes: string[] }).__shadowModes)).toEqual(['closed', 'closed']);
   const stored = await doctolib.storage();
-  expect(Object.keys(stored).sort()).toEqual(['agendaLinks', 'baseUrl', 'token']);
+  expect(Object.keys(stored).sort()).toEqual(['agendaLinks', 'baseUrl', 'consent', 'token']);
   expect(JSON.stringify(stored)).not.toMatch(/zorglub|odette/i);
 });
 
@@ -370,4 +370,20 @@ test('nee un 1er du mois, agenda : date gardee, rendez-vous suivant reconnu, pui
   await page.getByRole('button', { name: /^OsteoSoft/ }).click();
   await expect(page.getByRole('menuitem', { name: 'Ouvrir la fiche OsteoSoft' })).toHaveAttribute('href', `${instance.baseUrl}/patients/${patients[0].id}`);
   await expect(page.getByRole('menu')).toContainText('RDV déjà dans OsteoSoft');
+});
+
+test('sans accord dans les reglages : rien ne part, ni a l\'ouverture d\'un rendez-vous ni depuis l\'agenda', async ({ context }) => {
+  const detail = fakeAppointment('rdv9', '2035-01-06T15:00:00+01:00', 'Sansaccord', 'Lia');
+  const doctolib = await openFakeDoctolib(context, instance.baseUrl, token, { detail, consent: false });
+  const { page } = doctolib;
+  const sent: string[] = [];
+  context.on('request', (request) => { if (request.url().includes('/api/integrations/') || request.url().includes('/api/patients')) sent.push(request.url()); });
+  await doctolib.open('/pages/appointments/rdv9');
+  await page.getByRole('button', { name: /^OsteoSoft/ }).click();
+  await expect(page.getByRole('menu')).toContainText('donnez votre accord');
+  await expect(page.getByRole('menuitem', { name: 'Ouvrir les réglages de l\'extension' })).toBeVisible();
+  await openWeek(doctolib);
+  await button(page).click();
+  await expect(dialog(page)).toContainText('Votre accord est nécessaire');
+  expect(sent).toEqual([]);
 });

@@ -13,10 +13,26 @@ async function getConfig() {
   return { baseUrl: (baseUrl || '').replace(/\/+$/, ''), token: token || '' };
 }
 
+/** Version du texte d'accord des réglages (options.html) : à augmenter si les données envoyées changent. */
+const CONSENT_VERSION = 1;
+
+/** Aucune donnée ne part vers OsteoSoft sans l'accord donné dans les réglages. */
+async function requireConsent() {
+  const { consent } = await chrome.storage.local.get(['consent']);
+  if (consent?.version !== CONSENT_VERSION) {
+    throw Object.assign(new Error('Avant de continuer, donnez votre accord dans les réglages de l\'extension. Rien n\'a été envoyé.'), { needsConsent: true });
+  }
+}
+
 async function osteo(method, path, body) {
+  await requireConsent();
   const { baseUrl, token } = await getConfig();
   if (!baseUrl || !token) {
     throw new Error('Extension non configurée (URL OsteoSoft + jeton).');
+  }
+  // La version des boutiques n'a pas accès aux adresses http:// (voir extension/package.mjs) : le dire clairement.
+  if (baseUrl.startsWith('http://') && !chrome.runtime.getManifest().optional_host_permissions.includes('http://*/*')) {
+    throw new Error('L\'adresse d\'OsteoSoft doit commencer par https:// : changez-la dans les réglages de l\'extension.');
   }
   const res = await fetch(`${baseUrl}${path}`, {
     method,
@@ -243,6 +259,10 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           await linkAgenda(message.payload);
           sendResponse({ ok: true });
           break;
+        case 'openOptions':
+          await chrome.runtime.openOptionsPage();
+          sendResponse({ ok: true });
+          break;
         case 'open': {
           // Uniquement vers OsteoSoft : le message vient d'une page Doctolib.
           const { baseUrl } = await getConfig();
@@ -256,10 +276,16 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           sendResponse({ error: 'Action inconnue' });
       }
     } catch (err) {
-      sendResponse({ error: err instanceof Error ? err.message : 'Erreur inconnue' });
+      sendResponse({ error: err instanceof Error ? err.message : 'Erreur inconnue', needsConsent: Boolean(err?.needsConsent) });
     }
   })();
   return true; // réponse asynchrone
+});
+
+// À l'installation, et après une mise à jour qui demande un nouvel accord : ouvre les réglages.
+chrome.runtime.onInstalled.addListener(async () => {
+  const { consent } = await chrome.storage.local.get(['consent']);
+  if (consent?.version !== CONSENT_VERSION) await chrome.runtime.openOptionsPage();
 });
 
 // Clic gauche sur l'icône : va sur l'onglet OsteoSoft déjà ouvert, sinon en ouvre un.

@@ -329,6 +329,10 @@ async function ask(type, payload, waiting) {
   show(waiting, [paragraph('Un instant…')]);
   const res = await send(type, payload).catch(() => null);
   if (current !== dialogRun) return null;
+  if (res?.needsConsent) {
+    show('Votre accord est nécessaire', [paragraph(res.error)], [button('Ouvrir les réglages', 'osd-btn osd-primary', () => void send('openOptions'))]);
+    return null;
+  }
   if (!res || res.error) {
     show('Mise à jour impossible', [paragraph(res?.error || 'L\'extension ne répond pas. Rechargez la page Doctolib.')]);
     return null;
