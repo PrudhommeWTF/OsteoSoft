@@ -15,8 +15,10 @@
 Historiquement toute la logique serveur vivait dans `server/index.mjs` (environ
 19 500 lignes). Le fichier a ete allege par extractions successives vers
 `server/lib/` (voir modules.md). `index.mjs` conserve la creation du schema, la
-configuration des intergiciels, et surtout les ROUTES HTTP : les routes n'ont pas
-ete deplacees, elles appellent les primitives extraites.
+configuration des intergiciels et une partie des routes HTTP. Celles des patients,
+des rendez-vous, de la facturation, de l'accueil, du repertoire, des brouillons, des
+integrations et des statistiques sont dans `server/lib/routes/`, enregistrees dans le
+meme ordre qu'avant.
 
 ## Deux patrons d'extraction
 

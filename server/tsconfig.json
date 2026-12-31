@@ -1,5 +1,5 @@
 {
-  "//": "Vérification de types (checkJs) SANS compilation, appliquée progressivement aux modules extraits de index.mjs (Priorité 2, option B). Node exécute les .mjs tels quels ; tsc ne fait que --noEmit. Élargir 'include' au fur et à mesure du découpage.",
+  "//": "Vérification de types (checkJs) SANS compilation, appliquée progressivement aux modules extraits de index.mjs (Priorité 2, option B). Node exécute les .mjs tels quels ; tsc ne fait que --noEmit. lib/routes (routes HTTP, req et res sans types) n'y est pas encore. Élargir 'include' au fur et à mesure du découpage.",
   "compilerOptions": {
     "target": "ES2022",
     "module": "NodeNext",
@@ -13,5 +13,6 @@
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true
   },
-  "include": ["lib/**/*.mjs"]
+  "include": ["lib/**/*.mjs"],
+  "exclude": ["lib/routes"]
 }
