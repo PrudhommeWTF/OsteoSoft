@@ -4,7 +4,7 @@ All notable changes to this project will be documented in this file. See [standa
 
 ## [1.0.0](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.63...v1.0.0) (2027-01-01)
 
-Première version stable. Le logiciel est exactement celui de la 0.4.1-rc.63 : seuls le numéro de version et ces notes changent. Les nouveautés et corrections de chaque préversion sont détaillées plus bas.
+Première version stable. Le logiciel est exactement celui de la 0.4.1-rc.63 : seuls le numéro de version et ces notes changent. Les nouveautés et corrections de chaque préversion sont détaillées dans le [CHANGELOG](https://github.com/PrudhommeWTF/OsteoSoft/blob/main/CHANGELOG.md).
 
 
 ### Ce que contient la 1.0.0
