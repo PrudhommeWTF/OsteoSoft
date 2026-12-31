@@ -119,6 +119,20 @@ export const HELP_GUIDES: readonly HelpScreenGuide[] = [
         ]
       },
       {
+        title: 'Modifier ou supprimer un créneau personnel',
+        manipulations: [
+          'Cliquez sur le créneau dans l’agenda. Un créneau personnel ne s’annule pas\u00a0: il se modifie ou se supprime.',
+          '«\u00a0Modifier\u00a0»\u00a0: changez l’intitulé, la date, le début ou la fin. Une absence de plusieurs créneaux se modifie d’un bloc.',
+          'Un rendez-vous déjà pris sur la nouvelle plage est signalé avant l’enregistrement. Il est toujours gardé\u00a0: l’absence se place autour.',
+          '«\u00a0Supprimer\u00a0»\u00a0: le créneau disparaît pour de bon, sans motif à donner. Pour une absence, choisissez ce créneau ou toute l’absence. Il faut le droit «\u00a0Supprimer un rendez-vous\u00a0».',
+          'Si le créneau se répète, vous pouvez aussi supprimer les suivants, ou toute la répétition à venir.'
+        ],
+        useCases: [
+          'Rentrer plus tôt que prévu et rouvrir l’après-midi.',
+          'Une réunion est annulée\u00a0: libérer l’horaire.'
+        ]
+      },
+      {
         title: 'Déplacer ou annuler un rendez-vous',
         manipulations: [
           'Cliquez sur le rendez-vous dans l’agenda.',
@@ -160,6 +174,8 @@ export const HELP_GUIDES: readonly HelpScreenGuide[] = [
           'Une fiche existante n’est jamais modifiée. Un rendez-vous créé dans OsteoSoft, terminé, ou lié à une consultation ou une facture n’est ni déplacé ni annulé.',
           'Une séance déjà faite dans OsteoSoft est reconnue même si elle n’a pas commencé à l’heure prévue\u00a0: même patient, même jour. Elle garde son heure et n’est pas créée une deuxième fois.',
           'Un rendez-vous qui n’est plus dans Doctolib est signalé, jamais annulé tout seul.',
+          'Vos absences Doctolib deviennent des créneaux personnels, avec leur note comme titre. Déplacées ou supprimées dans Doctolib, elles le sont aussi dans OsteoSoft à la mise à jour suivante. Un rendez-vous pris pendant une absence est gardé et signalé.',
+          'Pour que l’équipe ne lise pas ces notes\u00a0: Paramètres, onglet «\u00a0Cabinet\u00a0», ligne «\u00a0Prise de rendez-vous\u00a0», «\u00a0Masquer la note des absences Doctolib\u00a0».',
           'Vous pouvez recommencer autant de fois que vous voulez\u00a0: rien n’est créé en double, et rien n’est écrit dans Doctolib.',
           'Message «\u00a0Rechargez la page\u00a0»\u00a0: l’agenda affiché date de plus de 10 minutes ou n’a pas été lu. Rechargez Doctolib, puis cliquez à nouveau.'
         ],

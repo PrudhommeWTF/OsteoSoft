@@ -775,6 +775,24 @@ export type DashboardEvent = {
   consultationPractitioner: string;
 };
 
+/** Absence de plusieurs créneaux personnels, créés ensemble. */
+export type CreateAbsencePayload = {
+  privateReason: string;
+  practitioner: string;
+  reason: string;
+  localCalendarId: number | null;
+  officeId: number | null;
+  starts: string[];
+};
+
+/** Un créneau personnel et ceux saisis avec lui ; `endsAt` est la fin, exclue. */
+export type PersonalAbsence = { ids: number[]; startsAt: string; endsAt: string; label: string };
+
+/** Ce que donnerait une nouvelle plage ; `conflicts` : ce qui l'occupe déjà, et qui est gardé. */
+export type AbsencePreview = { ids: number[]; count: number; conflicts: Array<{ id: number; startsAt: string }> };
+
+export type PersonalSlotScope = 'one' | 'absence' | SeriesGroupScope;
+
 export type UpdateAppointmentConsultationMetaPayload = {
   title: string;
   practitioner: string;
@@ -1547,6 +1565,8 @@ export type Office = {
   /** Couleur des factures (« #rrggbb ») ; vide : noir et gris d'origine. */
   invoiceColor?: string;
   usesDoctolib?: boolean;
+  /** Les absences reprises de Doctolib s'appellent « Absence Doctolib » : leur note n'est pas reprise. */
+  hideDoctolibAbsenceNotes?: boolean;
   addressLine1?: string;
   addressLine2?: string;
   postalCode?: string;
@@ -1583,6 +1603,8 @@ export type CreateOfficePayload = {
   /** Couleur des factures (« #rrggbb ») ; vide : noir et gris d'origine. */
   invoiceColor?: string;
   usesDoctolib?: boolean;
+  /** Les absences reprises de Doctolib s'appellent « Absence Doctolib » : leur note n'est pas reprise. */
+  hideDoctolibAbsenceNotes?: boolean;
   addressLine1?: string;
   addressLine2?: string;
   postalCode?: string;

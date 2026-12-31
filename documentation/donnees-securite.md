@@ -146,12 +146,15 @@ Modules : `server/lib/doctolib-integration.mjs` (jetons), `server/lib/doctolib-s
   date de naissance (et si elle est surement complete), pour savoir si la fiche
   existe. Pour l'agenda, rien sans clic :
   debut, statut, nom, prenom, nom et date de naissance ; les coordonnees seulement
-  a la confirmation et pour un nouveau patient. Toujours dans le corps de la
+  a la confirmation et pour un nouveau patient. Pour les absences du praticien : heures
+  et note, sauf si le cabinet la masque (`hide_doctolib_absence_notes`). Toujours dans le corps de la
   demande, jamais dans l'adresse.
 - **Ce qu'OsteoSoft garde** : les fiches et rendez-vous crees (chiffres comme les
   autres), et `doctolib_appointment_links` : empreinte SHA-256 de l'identifiant
-  Doctolib, cabinet, rendez-vous. Pas de nom. Sauvegardee et restauree ; une
-  sauvegarde plus ancienne, sans cette table, se restaure.
+  Doctolib, cabinet, rendez-vous. Pas de nom. Les absences sont des creneaux
+  personnels (`server/lib/doctolib-absences.mjs`), suivis dans `doctolib_absence_slots`,
+  avec leur note en titre chiffre. Tables sauvegardees et restaurees ; une
+  sauvegarde plus ancienne, sans elles, se restaure.
 - **Acces** : ces routes n'acceptent que le jeton, limite a son cabinet et aux droits
   de la personne, relus a chaque demande. 500 rendez-vous, 45 jours et 1 Mo au plus
   par envoi, 30 demandes par minute et par jeton.

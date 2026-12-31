@@ -15,7 +15,8 @@
   // Agenda : GET /calendar_display/appointments, que la page appelle à chaque changement de vue ou de
   // période, un appel par agenda, sauf si elle a déjà la réponse. On relaie le début de l'appel (l'extension
   // oublie alors la lecture précédente de cette période), puis la réponse.
-  const AGENDA_PATH = '/calendar_display/appointments';
+  // Les absences viennent d'un second appel, sur la même période : GET /calendar_display/recurring_events.
+  const AGENDA_PATHS = { '/calendar_display/appointments': 'appointments', '/calendar_display/recurring_events': 'events' };
   let agendaCalls = 0;
 
   function post(kind, data) {
@@ -25,10 +26,10 @@
   /** Début d'un appel : renvoie de quoi relayer sa réponse, ou null si ce n'est pas l'agenda. */
   function agendaCall(method, rawUrl) {
     const url = new URL(String(rawUrl), window.location.href);
-    if (String(method || 'GET').toUpperCase() !== 'GET' || url.origin !== window.location.origin || url.pathname !== AGENDA_PATH) return null;
+    if (String(method || 'GET').toUpperCase() !== 'GET' || url.origin !== window.location.origin || !Object.hasOwn(AGENDA_PATHS, url.pathname)) return null;
     // Une réponse partielle (nouveautés, page suivante) ne décrit pas toute la période.
     if ([...url.searchParams.keys()].some((name) => /since|updated|after|cursor|page|limit/i.test(name))) return null;
-    const call = { id: agendaCalls += 1, query: url.search, startLocation: window.location.pathname + window.location.search };
+    const call = { id: agendaCalls += 1, content: AGENDA_PATHS[url.pathname], query: url.search, startLocation: window.location.pathname + window.location.search };
     post('agenda-start', call);
     return (text) => {
       let body = null;

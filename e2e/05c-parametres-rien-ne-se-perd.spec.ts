@@ -65,7 +65,7 @@ async function change(page: Page, selector: string, value: string): Promise<void
 // Ligne → champs de l'écran, et champs du serveur qui ont le droit de changer.
 const OFFICE_ROWS: Array<[label: string, fields: Array<[string, string]>, keys: string[]]> = [
   ['Durée d\'une séance', [['#office-default-duration', '45']], ['defaultSessionDurationMinutes']],
-  ['Prise de rendez-vous', [['#office-uses-doctolib', '']], ['usesDoctolib']],
+  ['Prise de rendez-vous', [['#office-uses-doctolib', ''], ['#office-hide-absence-notes', '']], ['hideDoctolibAbsenceNotes', 'usesDoctolib']],
   ['Numéros de facture', [['#office-invoice-number-format', ''], ['#office-numbering-configuration', '']], ['invoiceNumberFormat', 'invoiceNumberingConfiguration', 'numberingConfiguration']],
   ['Présentation des factures', [['#office-vat-number', 'FR12345678901'], ['#office-show-insurance-fields', ''], ['#office-invoice-color', '#225588'], ['#office-hide-vat-mention', '']], ['alwaysShowSocialSecurityAndMutuelle', 'hideVatMention', 'invoiceColor', 'invoiceHideVatMention', 'invoiceShowInsuranceFields', 'vatNumber']],
   ['Relance de paiement', [['#office-payment-reminder-title', 'Votre règlement'], ['#office-payment-reminder-content', 'Bonjour, merci de régler votre séance.']], ['paymentReminderLetterTemplate']],

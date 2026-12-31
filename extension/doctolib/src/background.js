@@ -13,10 +13,27 @@ async function getConfig() {
   return { baseUrl: (baseUrl || '').replace(/\/+$/, ''), token: token || '' };
 }
 
+/** Version du texte d'accord des réglages (options.html) : à augmenter si les données envoyées changent. */
+const CONSENT_VERSION = 1;
+
+/** Aucune donnée ne part vers OsteoSoft sans l'accord donné dans les réglages. */
+async function requireConsent() {
+  const { consent } = await chrome.storage.local.get(['consent']);
+  if (consent?.version !== CONSENT_VERSION) {
+    throw Object.assign(new Error('Avant de continuer, donnez votre accord dans les réglages de l\'extension. Rien n\'a été envoyé.'), { needsConsent: true });
+  }
+}
+
 async function osteo(method, path, body) {
+  await requireConsent();
   const { baseUrl, token } = await getConfig();
   if (!baseUrl || !token) {
     throw new Error('Extension non configurée (URL OsteoSoft + jeton).');
+  }
+  // La version des boutiques n'a accès en http:// qu'à l'ordinateur lui-même (voir extension/package.mjs) : le dire clairement.
+  if (baseUrl.startsWith('http://') && !['localhost', '127.0.0.1'].includes(new URL(baseUrl).hostname)
+    && !chrome.runtime.getManifest().optional_host_permissions.includes('http://*/*')) {
+    throw new Error('L\'adresse d\'OsteoSoft doit commencer par https://, sauf s\'il est installé sur cet ordinateur (http://localhost) : changez-la dans les réglages de l\'extension.');
   }
   const res = await fetch(`${baseUrl}${path}`, {
     method,
@@ -137,6 +154,22 @@ async function getAgendaLinks() {
  * Résumé (planId absent) ou application du résumé confirmé. Seuls partent les agendas reliés et les champs
  * utiles ; les coordonnées, seulement à l'application et pour les nouveaux patients (`newPatients`).
  */
+/**
+ * Absences des agendas reliés. La note n'est envoyée que si OsteoSoft dit que le cabinet ne la masque pas ;
+ * sans réponse claire (ancienne version d'OsteoSoft), elle ne part pas.
+ */
+async function absencePayload(absences, links) {
+  let shown = new Set();
+  if (absences.some((absence) => absence.note)) {
+    const { calendars } = await osteo('POST', '/api/integrations/doctolib/agenda/preview', { agendas: [] });
+    shown = new Set(calendars.filter((calendar) => calendar.hideAbsenceNotes === false).map((calendar) => calendar.id));
+  }
+  return Promise.all(absences.map(async ({ id, agendaId, startsAt, endsAt, note }) => ({
+    ref: await doctolibRef(id), agendaId, startsAt, endsAt,
+    title: shown.has(links[agendaId].calendarId) ? String(note || '').replace(/\s+/g, ' ').trim().slice(0, 180) : ''
+  })));
+}
+
 async function syncAgenda({ agenda, planId, newPatients = [] }) {
   const links = await getAgendaLinks();
   const linked = agenda.agendaIds.filter((id) => links[id]);
@@ -150,7 +183,10 @@ async function syncAgenda({ agenda, planId, newPatients = [] }) {
   }
   // Position dans l'envoi -> position dans l'agenda lu : le résumé revient par position, sans nom.
   const indexes = agenda.items.flatMap((item, index) => (linked.includes(item.agendaId) ? [index] : []));
+  // Pas d'absences dans la lecture : le champ n'est pas envoyé, et OsteoSoft ne touche pas à celles déjà reprises.
+  const absenceIndexes = (agenda.absences ?? []).flatMap((absence, index) => (linked.includes(absence.agendaId) ? [index] : []));
   const body = {
+    ...(agenda.absences ? { absences: await absencePayload(absenceIndexes.map((index) => agenda.absences[index]), links), absencesComplete: !agenda.absencesPartial } : {}),
     ...(planId ? { planId } : {}),
     from: agenda.from,
     to: agenda.to,
@@ -178,6 +214,7 @@ async function syncAgenda({ agenda, planId, newPatients = [] }) {
     counts: result.counts,
     entries: result.entries.map((entry) => ({ ...entry, index: indexes[entry.index] })),
     missing: result.missing,
+    ...(result.absences ? { absences: { ...result.absences, entries: result.absences.entries.map((entry) => ({ ...entry, index: absenceIndexes[entry.index] })) } } : {}),
     calendars: linked.map((id) => links[id].label)
   });
   try {
@@ -243,6 +280,10 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           await linkAgenda(message.payload);
           sendResponse({ ok: true });
           break;
+        case 'openOptions':
+          await chrome.runtime.openOptionsPage();
+          sendResponse({ ok: true });
+          break;
         case 'open': {
           // Uniquement vers OsteoSoft : le message vient d'une page Doctolib.
           const { baseUrl } = await getConfig();
@@ -256,10 +297,16 @@ chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
           sendResponse({ error: 'Action inconnue' });
       }
     } catch (err) {
-      sendResponse({ error: err instanceof Error ? err.message : 'Erreur inconnue' });
+      sendResponse({ error: err instanceof Error ? err.message : 'Erreur inconnue', needsConsent: Boolean(err?.needsConsent) });
     }
   })();
   return true; // réponse asynchrone
+});
+
+// À l'installation, et après une mise à jour qui demande un nouvel accord : ouvre les réglages.
+chrome.runtime.onInstalled.addListener(async () => {
+  const { consent } = await chrome.storage.local.get(['consent']);
+  if (consent?.version !== CONSENT_VERSION) await chrome.runtime.openOptionsPage();
 });
 
 // Clic gauche sur l'icône : va sur l'onglet OsteoSoft déjà ouvert, sinon en ouvre un.
