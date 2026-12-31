@@ -273,9 +273,19 @@ export function placeDysfunctionText(/** @type {Record<string, any>} */ sections
     schemaHtml = JSON.stringify(zones);
   }
   const current = String(sections.dysfunctionHtml ?? '');
-  const isBlank = !text.replace(/<[^>]*>|&nbsp;/g, '').trim();
+  const isBlank = !stripTags(text).replaceAll('&nbsp;', '').trim();
   const dysfunctionHtml = isBlank || current.includes(text) ? current : current.trim() ? `${current}<br>${text}` : text;
   return { ...sections, schemaHtml, dysfunctionHtml };
+}
+
+/**
+ * Retire les balises d'un texte. Après le dernier « > », il n'y en a plus : le reste est rendu tel quel,
+ * sans y chercher la fin d'une balise.
+ * @param {string} html @param {string} [replacement]
+ */
+export function stripTags(html, replacement = '') {
+  const end = html.lastIndexOf('>') + 1;
+  return html.slice(0, end).replace(/<[^>]*>/g, replacement) + html.slice(end);
 }
 
 function parseJsonObject(/** @type {string} */ value) {
