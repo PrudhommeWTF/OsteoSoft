@@ -38,6 +38,13 @@ test('trouver un creneau : reglage du cabinet, recherche, creation, creneau pris
     await page.getByRole('button', { name: 'Se connecter' }).click();
     await page.waitForURL('**/accueil');
 
+    // Samedi et dimanche affiches : lance un jeudi, le parcours place son rendez-vous un samedi, masque par defaut.
+    const csrf = (await page.context().cookies(instance.baseUrl)).find((cookie) => cookie.name === 'os_csrf')?.value ?? '';
+    const preferencesUrl = `${instance.baseUrl}/api/profile/agenda-preferences`;
+    const { preferences } = await (await page.request.get(preferencesUrl)).json();
+    const saved = await page.request.put(preferencesUrl, { data: { ...preferences, showWeekend: true }, headers: { 'x-csrf-token': csrf } });
+    expect(saved.status(), await saved.text()).toBe(200);
+
     const find = page.getByRole('button', { name: 'Trouver un créneau' });
     const search = page.getByRole('dialog', { name: 'Trouver un créneau' });
     const create = page.getByRole('dialog', { name: 'Nouveau rendez-vous' });
