@@ -88,7 +88,13 @@
         @if (mode() === 'create' && restoredDraftAt()) {
           <div class="cw-draft-banner" role="status">
             <i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i>
-            <span><strong>Votre saisie a été retrouvée.</strong> Brouillon du {{ restoredDraftLabel() }}. Vous pouvez continuer là où vous vous étiez arrêté.</span>
+            <span><strong>Votre saisie a été retrouvée.</strong> Brouillon du {{ restoredDraftLabel() }}.
+              @if (draftAlreadySaved()) {
+                Cette séance figure déjà dans le dossier&nbsp;: l'enregistrer ici la remplacera par cette saisie, sans créer de doublon. Pour noter une autre séance, repartez de zéro.
+              } @else {
+                Vous pouvez continuer là où vous vous étiez arrêté.
+              }
+            </span>
             <button type="button" class="cw-btn-ghost" (click)="discardDraft()" [disabled]="isDiscardingDraft()">Repartir de zéro</button>
           </div>
         }

@@ -464,7 +464,11 @@
                   <input type="checkbox" class="form-check-input fac-check" name="operation-pointed" [attr.aria-label]="'Pointer\u00a0: ' + operation.title" [checked]="operation.isPointed" (change)="togglePointed(operation, !!$any($event.target).checked)" />
                 </td>
                 <td class="tabular-nums text-nowrap" [title]="formatDateTime(operation.occurredAt)">{{ formatDay(operation.occurredAt) }}</td>
-                <td class="text-break">{{ operation.sourceType === 'expense' ? 'Dépense\u00a0: ' : '' }}{{ operation.title }}</td>
+                <td class="text-break">{{ operation.sourceType === 'expense' ? 'Dépense\u00a0: ' : '' }}{{ operation.title }}
+                  @if (operation.sourceType === 'expense' && canManageBilling() && !operation.isPointed) {
+                    <button type="button" class="btn btn-sm btn-link link-danger py-0" [disabled]="isSaving()" [attr.aria-label]="'Supprimer la dépense\u00a0: ' + operation.title" (click)="deleteExpense(operation)">Supprimer</button>
+                  }
+                </td>
                 <td class="tabular-nums">{{ operation.invoiceNumber }}</td>
                 <td class="text-end tabular-nums text-nowrap">
                   @if (operation.bankDepositCents) {

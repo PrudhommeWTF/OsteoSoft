@@ -2209,6 +2209,36 @@
                   </div>
                 </div>
 
+                <p class="d-flex flex-wrap align-items-center gap-2">
+                  <button type="button" class="btn btn-sm btn-outline-primary" [disabled]="isAuditIntegrityLoading()" (click)="checkAuditIntegrity()">
+                    <i class="fa-solid fa-shield-halved me-1" aria-hidden="true"></i>Contrôler le journal
+                  </button>
+                  <span class="small text-secondary">Vérifie qu'aucune ligne n'a été modifiée ou supprimée après coup.</span>
+                </p>
+                @if (auditIntegrity(); as check) {
+                  @if (check.intact) {
+                    <p class="alert alert-success py-2" role="status">
+                      <i class="fa-solid fa-circle-check me-1" aria-hidden="true"></i><strong>Journal intact.</strong>
+                      {{ check.checkedRows.toLocaleString('fr-FR') }} lignes contrôlées&nbsp;: aucune modification après coup n'a été trouvée.
+                    </p>
+                  } @else {
+                    <div class="alert alert-danger" role="alert">
+                      <p class="mb-1"><strong>Le journal ne correspond plus à son sceau.</strong>
+                        {{ check.brokenLinks.length.toLocaleString('fr-FR') }} anomalie(s) sur {{ check.checkedRows.toLocaleString('fr-FR') }} lignes contrôlées. Chaque ligne ci-dessous a été modifiée après coup, ou une ligne qui la précède a été supprimée.</p>
+                      <ul class="mb-1">
+                        @for (link of check.brokenLinks.slice(0, 10); track link.id) {
+                          <li class="tabular-nums">{{ formatAuditLogDateTime(link.createdAt) }}&nbsp;: {{ link.action }}, {{ link.entity }} (ligne {{ link.id }})</li>
+                        }
+                      </ul>
+                      <p class="mb-0">Gardez une sauvegarde de cet état et prévenez la personne qui gère votre serveur.</p>
+                    </div>
+                  }
+                } @else if (auditIntegrityError()) {
+                  <p class="alert alert-warning py-2" role="alert">Le contrôle du journal n'a pas pu être fait. Réessayez dans un instant.</p>
+                } @else if (isAuditIntegrityLoading()) {
+                  <p class="text-secondary" role="status">Contrôle du journal en cours…</p>
+                }
+
                 <article class="settings-security-panel mb-4" aria-label="Incidents de sécurité pendant l'installation">
                   <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
                     <div>

@@ -1069,6 +1069,8 @@ export type NewConsultationDraft = {
   step: number;
   payload: CreatePatientConsultationPayload;
   updatedAt: string;
+  /** Séance déjà enregistrée depuis ce brouillon, sinon null. */
+  savedConsultationId: number | null;
 };
 
 export type NewConsultationDraftPayload = {
@@ -1253,6 +1255,13 @@ export type SystemAuditLog = {
   entity: string;
   entityId: string | null;
   metadata: Record<string, unknown> | null;
+};
+
+/** Contrôle du sceau du journal : lignes modifiées après coup, ou qui suivent une ligne supprimée. */
+export type AuditLogIntegrity = {
+  checkedRows: number;
+  intact: boolean;
+  brokenLinks: { id: number; createdAt: string; action: string; entity: string }[];
 };
 
 export type ServiceTypeSetting = {

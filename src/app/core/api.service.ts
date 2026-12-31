@@ -41,6 +41,7 @@ import {
   BillingDepositListItem,
   BillingDepositPayload,
   BillingForecastPayload,
+  AuditLogIntegrity,
   BillingExpensePayload,
   BillingInvoiceCreatePayload,
   BillingInvoiceDetail,
@@ -557,6 +558,10 @@ export class ApiService {
     );
 
     return Number(response.expenseId ?? 0);
+  }
+
+  async deleteBillingExpense(expenseId: number): Promise<void> {
+    await firstValueFrom(this.http.delete<void>(`${this.baseUrl}/billing/expenses/${expenseId}`));
   }
 
   async createBillingDeposit(payload: BillingDepositPayload): Promise<number> {
@@ -1293,6 +1298,10 @@ export class ApiService {
     );
 
     return response.logs;
+  }
+
+  async getAuditLogIntegrity(): Promise<AuditLogIntegrity> {
+    return firstValueFrom(this.http.get<AuditLogIntegrity>(`${this.baseUrl}/audit-logs/integrity`));
   }
 
   async getSetupSecurityAuditLogs(limit = 100, event = ''): Promise<SystemAuditLog[]> {
