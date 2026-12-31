@@ -49,6 +49,19 @@ Fichiers d'une release, environ 150 Mo chacun :
 La mise a jour garde la version de la puce : `desktop/e2e/mac-files.mjs` et `desktop/e2e/update.mjs` le
 verifient. `argon2` n'est pas livre pour Windows ARM : `npm run stage -- --windows-arm` le compile.
 
+## Passer d'un serveur a l'application
+
+1. Sur le serveur : Parametres > Donnees > Telecharger une sauvegarde, avec une phrase de passe (`.osteobackup`).
+2. Ne plus rien saisir sur le serveur ensuite : deux bases donneraient deux fois le meme numero de facture.
+3. Premier lancement de l'application : Restaurer. Noter les mots de passe temporaires affiches.
+4. Recreer le jeton de l'extension Doctolib (l'ancien est refuse), avec l'adresse `http://localhost:4199`.
+
+`desktop/e2e/transfer.mjs` fait ce parcours avec des donnees inventees.
+
+Une base par session de l'ordinateur : si plusieurs personnes partagent le poste, une seule session macOS ou
+Windows, et un compte OsteoSoft chacun. Ouverte dans une deuxieme session, l'application refuse de demarrer
+tant que la premiere tourne (port 4199 pris) ; seule, elle y partirait d'une base vide.
+
 ## Signature
 
 - Mac : secrets GitHub `MAC_CSC_LINK`, `MAC_CSC_KEY_PASSWORD`, `APPLE_API_KEY_P8`, `APPLE_API_KEY_ID`,

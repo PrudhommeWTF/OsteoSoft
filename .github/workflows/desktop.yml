@@ -108,11 +108,13 @@ jobs:
             macOS)
               codesign --verify --deep --strict out/mac-arm64/OsteoSoft.app
               node e2e/mac-files.mjs out
-              node e2e/app.mjs out/mac-arm64/OsteoSoft.app/Contents/MacOS/OsteoSoft ;;
+              node e2e/app.mjs out/mac-arm64/OsteoSoft.app/Contents/MacOS/OsteoSoft
+              node e2e/transfer.mjs out/mac-arm64/OsteoSoft.app/Contents/MacOS/OsteoSoft ;;
             Linux)
               mkdir "$RUNNER_TEMP/ancienne" && cp out/*.AppImage "$RUNNER_TEMP/ancienne/"
               echo "APP=$(ls "$RUNNER_TEMP"/ancienne/*.AppImage)" >> "$GITHUB_ENV"
-              xvfb-run -a node e2e/app.mjs out/linux-unpacked/osteosoft-desktop ;;
+              xvfb-run -a node e2e/app.mjs out/linux-unpacked/osteosoft-desktop
+              xvfb-run -a node e2e/transfer.mjs out/linux-unpacked/osteosoft-desktop ;;
           esac
 
       # Une version 99.0.0 factice, jamais publiee, sert de mise a jour a celle qui vient d'etre installee.
