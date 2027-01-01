@@ -2077,6 +2077,10 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
         this.treatmentsHtml.set(payload.treatmentsHtml ?? '');
         this.remarksHtml.set(payload.remarksHtml ?? '');
         if (payload.notBillable) this.restoreFreeChoice(payload);
+        else if (payload.notBillable === false) {
+          this.billingChoice.set('bill');
+          if (this.paymentSplits().length === 0) this.addPaymentSplit();
+        }
         this.pendingDocuments.set(
           (payload.consultationDocuments ?? []).map((doc) => ({
             tempKey: this.createTempKey('draft-doc'),
@@ -2240,7 +2244,8 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
       treatmentsHtml: this.treatmentsHtml(),
       remarksHtml: this.remarksHtml(),
       officeId: this.officeId(),
-      ...(this.billingChoice() === 'free' ? this.freeChoice() : {}),
+      // « À facturer » part aussi : la séance déjà enregistrée depuis ce brouillon peut être restée gratuite.
+      ...(this.billingChoice() ? this.freeChoice() : {}),
       consultationDocuments: this.pendingDocuments().map((doc) => ({
         documentRef: doc.documentRef,
         fileName: doc.fileName,

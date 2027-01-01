@@ -124,6 +124,8 @@ sans lien avec un compte reel.
 - Modification sur place de la fiche patient (`39-modifier-sur-place.spec.ts`, sur sa propre
   instance) : un crayon par information, seul le champ corrige est envoye, saisie gardee si
   l'enregistrement echoue, confirmation avant de quitter, pas d'enregistrement automatique ;
+- Nouveautes croisees (`42-nouveautes-croisees.spec.ts`, sur sa propre instance) : seance gratuite dont la
+  reponse se perd, reprise avec un ordre d'elements choisi, puis remise a facturer, sans doublon ;
 - Premier creneau disponible (`12-trouver-un-creneau.spec.ts`, sur sa propre
   instance) : reglage Doctolib du cabinet, recherche a la souris et au clavier,
   filtres sans resultat, saisie conservee, creneau pris avant la validation,

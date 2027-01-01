@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import { DEMO_ADMIN_USERNAME, TEST_HOSTED } from '../server/test/helpers/deployment.mjs';
 import { ADMIN_PASSWORD, ADMIN_USERNAME } from './helpers/app';
-import { REPO_ROOT, createOffice, startInstance } from './helpers/instance';
+import { REPO_ROOT, createOffice, setupCode, startInstance } from './helpers/instance';
 
 // Parcours 11 : le bandeau « Instance de démonstration » est affiché sur une démo, à chaque écran,
 // connexion comprise, sans bouton pour le fermer ; il est absent d'une instance normale.
@@ -60,8 +60,26 @@ test('instance normale : aucun bandeau', async ({ page }) => {
     await expect(page.locator('#username')).toBeVisible();
     await page.waitForLoadState('networkidle');
     await expect(page.getByTestId('demo-banner')).toHaveCount(0);
+    await expect(page.getByTestId('demo-accounts')).toHaveCount(0);
     await login(page, instance.baseUrl, ADMIN_USERNAME, ADMIN_PASSWORD);
     await expect(page.getByText('Instance de démonstration')).toHaveCount(0);
+  } finally {
+    instance.stop();
+  }
+});
+
+test('démo de l\'assistant : un clic sur un compte d\'exemple connecte, une instance normale n\'en montre pas', async ({ page }) => {
+  test.skip(TEST_HOSTED, 'L\'offre hébergée ne montre jamais ces comptes.');
+  const instance = await startInstance();
+  try {
+    const response = await page.request.post(`${instance.baseUrl}/api/setup/demo`, { data: {}, headers: { 'x-setup-code': setupCode(instance) } });
+    expect(response.status(), await response.text()).toBe(201);
+    await page.goto(`${instance.baseUrl}/login`);
+    const accounts = page.getByTestId('demo-accounts').getByRole('button');
+    await expect(accounts).toHaveCount(3);
+    await accounts.filter({ hasText: 'claire.martin' }).click();
+    await page.waitForURL(/\/accueil$/);
+    expect((await (await page.request.get(`${instance.baseUrl}/api/profile/me`)).json()).profile.username).toBe('claire.martin');
   } finally {
     instance.stop();
   }
