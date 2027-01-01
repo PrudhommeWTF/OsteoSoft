@@ -38,6 +38,13 @@ test('trouver un creneau : reglage du cabinet, recherche, creation, creneau pris
     await page.getByRole('button', { name: 'Se connecter' }).click();
     await page.waitForURL('**/accueil');
 
+    // Samedi et dimanche affiches : lance un jeudi, le parcours place son rendez-vous un samedi, masque par defaut.
+    const csrf = (await page.context().cookies(instance.baseUrl)).find((cookie) => cookie.name === 'os_csrf')?.value ?? '';
+    const preferencesUrl = `${instance.baseUrl}/api/profile/agenda-preferences`;
+    const { preferences } = await (await page.request.get(preferencesUrl)).json();
+    const saved = await page.request.put(preferencesUrl, { data: { ...preferences, showWeekend: true }, headers: { 'x-csrf-token': csrf } });
+    expect(saved.status(), await saved.text()).toBe(200);
+
     const find = page.getByRole('button', { name: 'Trouver un créneau' });
     const search = page.getByRole('dialog', { name: 'Trouver un créneau' });
     const create = page.getByRole('dialog', { name: 'Nouveau rendez-vous' });
@@ -139,7 +146,9 @@ test('trouver un creneau : reglage du cabinet, recherche, creation, creneau pris
     // Annuler un rendez-vous rend son horaire libre dans la fenetre de creation.
     await page.getByRole('button', { name: 'Mois', exact: true }).click();
     const event = page.locator('.wc-month-event').filter({ hasText: 'Fictif' });
-    if (await event.count() === 0) await page.getByRole('button', { name: 'Période suivante' }).click();
+    // Le mois se charge apres le clic : attendre avant de conclure que le rendez-vous est au mois suivant.
+    const inThisMonth = await event.first().waitFor({ timeout: 5_000 }).then(() => true, () => false);
+    if (!inThisMonth) await page.getByRole('button', { name: 'Période suivante' }).click();
     await event.first().click();
     await page.getByRole('button', { name: 'Annuler le rendez-vous' }).click();
     await page.getByRole('button', { name: 'Confirmer l\'annulation' }).click();
