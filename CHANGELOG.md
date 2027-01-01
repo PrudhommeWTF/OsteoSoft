@@ -2,9 +2,9 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
-## [1.0.0](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.63...v1.0.0) (2027-01-01)
+## [1.0.0](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.64...v1.0.0) (2027-01-01)
 
-Première version stable. Le logiciel est exactement celui de la 0.4.1-rc.63 : seuls le numéro de version et ces notes changent. Les nouveautés et corrections de chaque préversion sont détaillées dans le [CHANGELOG](https://github.com/PrudhommeWTF/OsteoSoft/blob/main/CHANGELOG.md).
+Première version stable. Le logiciel est exactement celui de la 0.4.1-rc.64 : seuls le numéro de version et ces notes changent. Les nouveautés et corrections de chaque préversion sont détaillées dans le [CHANGELOG](https://github.com/PrudhommeWTF/OsteoSoft/blob/main/CHANGELOG.md).
 
 
 ### Ce que contient la 1.0.0
@@ -21,6 +21,13 @@ Première version stable. Le logiciel est exactement celui de la 0.4.1-rc.63 : s
 * sauvegarder d'abord, et garder `OSTEOSOFT_DATA_KEY` et la phrase de passe hors du serveur
 * ne pas revenir ensuite à une version antérieure à la 0.4.1-rc.60 : y enregistrer une consultation effacerait le schéma dysfonctionnel. Pour revenir en arrière, restaurer une sauvegarde
 * dans Safari, l'extension Doctolib n'est pas encore signée : elle est à réactiver à chaque ouverture de Safari
+
+### [0.4.1-rc.64](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.63...v0.4.1-rc.64) (2027-01-01)
+
+
+### Corrections de bugs
+
+* une facture annulée dans WebOsteo après avoir été réglée n'est plus comptée dans la comptabilité ni dans le livre des recettes. Pour corriger des factures déjà importées, relancez l'import WebOsteo, en remplacement ou avec « Compléter »
 
 ### [0.4.1-rc.63](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.62...v0.4.1-rc.63) (2026-12-30)
 

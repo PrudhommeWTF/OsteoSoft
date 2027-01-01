@@ -64,7 +64,8 @@ Journal chronologique des recettes ENCAISSEES, tenu en tresorerie.
 - Une ligne par encaissement, datee par la date de paiement (pas par la date
   d'emission de la facture). Source : `invoice_payments` jointes aux factures et
   patients. Une facture annulee a ses paiements supprimes, donc elle est
-  naturellement absente du livre.
+  naturellement absente du livre. Meme regle a l'import WebOsteo : une facture
+  annulee y reste marquee « payee », elle est reprise annulee et sans reglement.
 - Route : `GET /api/billing/recettes` (format `json` pour l'affichage, `csv` pour
   le livre telechargeable avec ligne de total ; export csv reserve au droit
   `export-billing`). Colonnes : date d'encaissement, client, numero de facture,
