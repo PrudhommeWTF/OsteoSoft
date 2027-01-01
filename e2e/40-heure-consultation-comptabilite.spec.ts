@@ -89,7 +89,8 @@ test('comptabilite : heure de passage, tri et acces au patient et a la consultat
     await expect(rows.filter({ hasText: /Gratien/i }).getByRole('link')).toHaveCount(2);
     await testInfo.attach('comptabilite', { body: await page.screenshot({ fullPage: true }), contentType: 'image/png' });
     await page.setViewportSize({ width: 390, height: 844 });
-    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    // La page ne se remet en place qu'à l'image suivante : la mesurer tout de suite échoue de temps en temps.
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
     await page.setViewportSize({ width: 1360, height: 900 });
 
     await rows.nth(1).getByRole('link', { name: /Voir la consultation/ }).click();
