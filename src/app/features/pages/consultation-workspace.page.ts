@@ -318,6 +318,13 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
   readonly canCancelInvoice = computed(() => this.authService.hasPermission('cancel-invoice'));
   readonly canManagePayments = computed(() => this.authService.hasPermission('mark-payment'));
 
+  /** Âge, métier puis sport, sans séparateur orphelin quand l'un d'eux manque. */
+  readonly patientSummary = computed(() => {
+    const patient = this.patient();
+    return [patient?.age ? `${patient.age}\u00a0ans` : '', patient?.occupationOrSchool, patient?.hobbies]
+      .map((part) => part?.trim()).filter(Boolean).join(' · ');
+  });
+
   readonly patientInitials = computed(() => patientInitials(this.patient()?.fullName ?? ''));
 
   readonly sexIcon = computed(() => {

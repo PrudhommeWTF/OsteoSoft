@@ -4,9 +4,9 @@ import { ADMIN_PASSWORD, ADMIN_USERNAME } from './helpers/app';
 import { createOffice, startInstance } from './helpers/instance';
 
 // Parcours 38 : le travail et le sport du patient se lisent dans le bloc « Habitus » de sa fiche, sous
-// « Coordonnées », et non plus dans une étiquette à côté du nom.
+// « Coordonnées », et non plus dans une étiquette à côté du nom. L'écran de consultation les rappelle après l'âge.
 
-test('fiche patient : travail et sport dans le bloc Habitus', async ({ page }) => {
+test('fiche patient : travail et sport dans le bloc Habitus, rappelés dans la consultation', async ({ page }) => {
   const instance = await startInstance();
   try {
     await createOffice(instance, 'Cabinet des habitus');
@@ -35,13 +35,34 @@ test('fiche patient : travail et sport dans le bloc Habitus', async ({ page }) =
     await expect(page.locator('.pd-sidebar .pd-card-header').nth(1)).toHaveText('Habitus');
     if (process.env['CAPTURE']) await page.screenshot({ path: process.env['CAPTURE'] });
 
+    // Consultation : âge, métier, sport. Un texte long passe à la ligne sans élargir la page, même sur téléphone.
+    const consultation = `${instance.baseUrl}/patients/${patient.id}/consultations/nouvelle`;
+    const summary = page.locator('.cw-patient-sub');
+    await page.goto(consultation);
+    await expect(summary).toHaveText(/^\d+\sans · Infirmière · Natation, course à pied$/);
+    if (process.env['CAPTURE_CONSULTATION']) await page.screenshot({ path: process.env['CAPTURE_CONSULTATION'] });
+    const fillHabitus = async (occupation: string, hobbies: string) => {
+      await page.goto(`${instance.baseUrl}/patients/${patient.id}`);
+      await page.getByRole('button', { name: /^Modifier( la fiche)?$/ }).first().click();
+      await page.locator('#edit-occupation').fill(occupation);
+      await page.locator('#edit-hobbies').fill(hobbies);
+      await page.getByRole('button', { name: /^Enregistrer/ }).first().click();
+    };
+    const long = 'Escalade en salle le mardi, '.repeat(12) + 'x'.repeat(120);
+    await fillHabitus('', long);
+    await expect(habitus).toContainText('x'.repeat(120));
+    await page.setViewportSize({ width: 390, height: 740 });
+    await page.goto(consultation);
+    await expect(summary).toHaveText(new RegExp(`^\\d+\\sans · ${long}$`));
+    expect(await page.locator('#contenu').evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
+    await page.setViewportSize({ width: 1280, height: 720 });
+
     // Vider les deux champs dans « Modifier la fiche » laisse un bloc vide, sans ligne orpheline.
-    await page.getByRole('button', { name: /^Modifier( la fiche)?$/ }).first().click();
-    await page.locator('#edit-occupation').fill('');
-    await page.locator('#edit-hobbies').fill('');
-    await page.getByRole('button', { name: /^Enregistrer/ }).first().click();
+    await fillHabitus('', '');
     await expect(habitus).toContainText('Aucun habitus renseigné');
     await expect(habitus.locator('.pd-info-row')).toHaveCount(0);
+    await page.goto(consultation);
+    await expect(summary).toHaveText(/^\d+\sans$/);
   } finally {
     instance.stop();
   }
