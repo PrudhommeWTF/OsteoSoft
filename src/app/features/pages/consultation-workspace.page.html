@@ -649,6 +649,9 @@
                 <div class="cw-payment-info">
                   <span class="cw-payment-amount tabular-nums">{{ formatAmount(payment.amount) }}&nbsp;€ par {{ payment.method }}</span>
                   <span class="cw-payment-date tabular-nums">le {{ formatPaymentDate(payment.paidAt) }}</span>
+                  @if (isChequeMethod(payment.method)) {
+                    <span class="cw-payment-date d-block text-break">{{ chequeDetails(payment) }}</span>
+                  }
                 </div>
                 @if (canManagePayments()) {
                   <div class="cw-payment-actions">
@@ -848,6 +851,7 @@
                           <div class="cw-split-cheque">
                             <input type="text" name="split-bank" autocomplete="off" class="cw-input" [id]="'cw-split-bank-' + split.id" [attr.aria-label]="'Banque du chèque, règlement ' + (splitIndex + 1)" [value]="split.bankName" (input)="updatePaymentSplitCheque(split.id, 'bankName', $any($event.target).value)" placeholder="Banque, ex.&nbsp;: Crédit Agricole…" />
                             <input type="text" inputmode="numeric" name="split-cheque" autocomplete="off" spellcheck="false" class="cw-input tabular-nums" [id]="'cw-split-cheque-' + split.id" [attr.aria-label]="'Numéro du chèque, règlement ' + (splitIndex + 1)" [value]="split.chequeNumber" (input)="updatePaymentSplitCheque(split.id, 'chequeNumber', $any($event.target).value)" placeholder="Numéro du chèque" />
+                            <input type="text" name="split-comment" autocomplete="off" maxlength="200" class="cw-input cw-split-cheque-comment" [attr.aria-label]="'Nom sur le chèque ou commentaire, règlement ' + (splitIndex + 1)" [value]="split.comment" (input)="updatePaymentSplitCheque(split.id, 'comment', $any($event.target).value)" placeholder="Nom sur le chèque ou commentaire (facultatif)" />
                           </div>
                         }
                       </div>
@@ -938,8 +942,8 @@
           <app-date-picker id="cw-payment-date" formControlName="paidAtLocal" [mode]="'datetime'"></app-date-picker>
         </div>
         <div class="cw-form-row">
-          <label class="cw-label" for="cw-payment-comment">Commentaire <span class="cw-label-optional">(facultatif)</span></label>
-          <input id="cw-payment-comment" type="text" name="payment-comment" autocomplete="off" class="cw-input" formControlName="comment" placeholder="Ex.&nbsp;: acompte…" />
+          <label class="cw-label" for="cw-payment-comment">{{ isChequeSelected() ? 'Nom sur le chèque ou commentaire' : 'Commentaire' }} <span class="cw-label-optional">(facultatif)</span></label>
+          <input id="cw-payment-comment" type="text" name="payment-comment" autocomplete="off" class="cw-input" formControlName="comment" maxlength="200" [placeholder]="isChequeSelected() ? 'Ex. : chèque de Mme Durand, sa mère…' : 'Ex. : acompte…'" />
         </div>
         @if (documentActionError()) {
           <div class="cw-error-inline" role="alert">{{ documentActionError() }}</div>

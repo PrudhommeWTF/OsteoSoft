@@ -72,6 +72,9 @@ type ConsultationUploadDocument = Omit<ConsultationDocumentUploadPayload, 'docum
   tempKey: string;
 };
 
+/** Écrit sur un règlement sans commentaire ; le serveur l'ignore dans les remises en banque. */
+const DEFAULT_PAYMENT_COMMENT = 'Paiement enregistré lors de la facturation';
+
 type ConsultationPaymentStatus = 'paid' | 'partial' | 'pending';
 
 type ConsultationPaymentEntry = {
@@ -225,7 +228,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
   readonly billingState = signal<ConsultationBillingState | null>(null);
   readonly isInvoiceMenuOpen = signal(false);
   readonly billingChoice = signal<'bill' | 'free' | null>(null);
-  readonly paymentSplits = signal<Array<{ id: string; method: string; amount: string; bankName: string; chequeNumber: string }>>([]);
+  readonly paymentSplits = signal<Array<{ id: string; method: string; amount: string; bankName: string; chequeNumber: string; comment: string }>>([]);
   readonly isGeneratingInvoice = signal(false);
   readonly isSavingPayment = signal(false);
   readonly editingPaymentId = signal<string | null>(null);
@@ -1174,7 +1177,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
   addPaymentSplit(): void {
     this.paymentSplits.update(splits => [
       ...splits,
-      { id: this.createTempKey('split'), method: '', amount: '', bankName: '', chequeNumber: '' }
+      { id: this.createTempKey('split'), method: '', amount: '', bankName: '', chequeNumber: '', comment: '' }
     ]);
   }
 
@@ -1198,7 +1201,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     this.paymentSplits.update(splits => splits.map(s => s.id === id ? { ...s, amount } : s));
   }
 
-  updatePaymentSplitCheque(id: string, field: 'bankName' | 'chequeNumber', value: string): void {
+  updatePaymentSplitCheque(id: string, field: 'bankName' | 'chequeNumber' | 'comment', value: string): void {
     this.paymentSplits.update(splits => splits.map(s => s.id === id ? { ...s, [field]: value } : s));
   }
 
@@ -1278,7 +1281,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
       const quantity = Number(raw.quantity ?? 1);
       const amountHt = Number(raw.amountHt ?? 0);
       const tvaRate = Number(raw.tvaRate ?? 0);
-      const paymentComment = String(raw.internalComment ?? '').trim() || 'Paiement enregistré lors de la facturation';
+      const paymentComment = String(raw.internalComment ?? '').trim() || DEFAULT_PAYMENT_COMMENT;
       const payments: ConsultationPaymentEntry[] = this.paymentSplits()
         .filter(s => s.method && (parseFloat(String(s.amount).replace(',', '.')) || 0) > 0)
         .map(s => ({
@@ -1288,7 +1291,8 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
           method: s.method,
           bankName: this.isChequeMethod(s.method) ? s.bankName.trim() : '',
           chequeNumber: this.isChequeMethod(s.method) ? s.chequeNumber.trim() : '',
-          comment: paymentComment,
+          // Chèque : son propre commentaire (qui l'a signé). Le commentaire interne reste sur la facture.
+          comment: this.isChequeMethod(s.method) ? s.comment.trim() : paymentComment,
           paidAt: nowIso
         }));
       const status = this.computePaymentStatus(totalAmount, payments);
@@ -1554,6 +1558,12 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
 
   formatAmount(amount: number): string {
     return this.formatAmountFr(amount);
+  }
+
+  /** Banque, numéro et commentaire d'un chèque, sous son montant. */
+  chequeDetails(payment: ConsultationPaymentEntry): string {
+    const comment = payment.comment === DEFAULT_PAYMENT_COMMENT ? '' : payment.comment;
+    return [payment.bankName, payment.chequeNumber && `n°\u00a0${payment.chequeNumber}`, comment].filter(Boolean).join(' · ');
   }
 
   // ── Payment ───────────────────────────────────────────────────────────────
