@@ -23,6 +23,7 @@ import { markBaselineIfEmpty, migrationsToReplayAfterRestore, runMigrations } fr
 import { createCalendarFeed } from './lib/calendar-feed.mjs';
 import { createAppointmentSeries } from './lib/appointment-series.mjs';
 import { linkEarlierAbsences } from './lib/personal-absences.mjs';
+import { freeNoteFields } from './lib/free-consultation.mjs';
 import { createDoctolibIntegration, officesUsingDoctolib } from './lib/doctolib-integration.mjs';
 import { createDoctolibSync } from './lib/doctolib-sync.mjs';
 import { mapAuditLogRow, createAuditLog, auditRequestContext, backfillAuditActorNames, AUDIT_AUTHOR_SQL } from './lib/audit.mjs';
@@ -50,7 +51,7 @@ import {
 } from './lib/zip-limits.mjs';
 import { rekeyBackupData, isBackupFromAnotherKey } from './lib/backup-rekey.mjs';
 import { createWebOsteoImport } from './lib/webosteo-import.mjs';
-import { installDemoMarkerGuards, isDemoInstance, markDemoInstance, isDemoBackupData } from './lib/demo-instance.mjs';
+import { DEMO_ACCOUNTS, createDemoAccountList, installDemoMarkerGuards, isDemoInstance, markDemoInstance, isDemoBackupData } from './lib/demo-instance.mjs';
 import { createWebosteoReconciliation } from './lib/webosteo-reconciliation.mjs';
 import { createPrimaryDoctorDirectory } from './lib/primary-doctor-directory.mjs';
 import { createPatientSearch } from './lib/patient-search.mjs';
@@ -667,6 +668,7 @@ db.exec(`
     patient_remarks_display TEXT NOT NULL DEFAULT 'hidden',
     appointment_color_mode TEXT NOT NULL DEFAULT 'calendar',
     home_layout_json TEXT,
+    consultation_block_order_json TEXT,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
   );
@@ -730,6 +732,7 @@ db.exec(`
     eva_after INTEGER NOT NULL DEFAULT 0,
     profile TEXT NOT NULL DEFAULT 'Adulte',
     not_billable INTEGER NOT NULL DEFAULT 0,
+    free_note_cipher TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY(patient_id) REFERENCES patients(id),
     FOREIGN KEY(office_id) REFERENCES offices(id) ON DELETE SET NULL,
@@ -3371,8 +3374,8 @@ async function installDemoInstanceData() {
   const demoUsers = [
     {
       reuseBootstrapAdmin: true,
-      username: 'admin',
-      password: 'admin',
+      username: DEMO_ACCOUNTS.admin.username,
+      password: DEMO_ACCOUNTS.admin.password,
       role: 'admin',
       profileId: SUPER_ADMIN_PROFILE_ID,
       firstName: '',
@@ -3384,8 +3387,8 @@ async function installDemoInstanceData() {
     {
       reuseBootstrapAdmin: false,
       assignedOfficeIndex: 0,
-      username: 'claire.martin',
-      password: 'demo-claire',
+      username: DEMO_ACCOUNTS.claire.username,
+      password: DEMO_ACCOUNTS.claire.password,
       role: 'practitioner',
       profileId: 'cabinet-member',
       firstName: 'Claire',
@@ -3397,8 +3400,8 @@ async function installDemoInstanceData() {
     {
       reuseBootstrapAdmin: false,
       assignedOfficeIndex: 1,
-      username: 'antoine.rousseau',
-      password: 'demo-antoine',
+      username: DEMO_ACCOUNTS.antoine.username,
+      password: DEMO_ACCOUNTS.antoine.password,
       role: 'practitioner',
       profileId: 'cabinet-member',
       firstName: 'Antoine',
@@ -4004,6 +4007,9 @@ async function ensureSeedData() {
   // Bénéficiaire relié à son compte ; le nom seul reste pour les reprises WebOsteo et les confrères sans compte.
   ensureColumn('users', 'retrocession_user_id', 'retrocession_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL');
   ensureColumn('accounting_operation_meta', 'retrocession_user_id', 'retrocession_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL');
+  // Rétrocession retirée de cette facture (server/lib/retrocession.mjs) : quand, et par qui.
+  ensureColumn('accounting_operation_meta', 'retrocession_waived_at', 'retrocession_waived_at TEXT');
+  ensureColumn('accounting_operation_meta', 'retrocession_waived_by', 'retrocession_waived_by INTEGER REFERENCES users(id) ON DELETE SET NULL');
   // Opération retrouvée sur le relevé de compte par le praticien.
   ensureColumn('accounting_operation_meta', 'pointed_at', 'pointed_at TEXT');
   ensureColumn('users', 'default_agenda_view', "default_agenda_view TEXT NOT NULL DEFAULT 'Semaine'");
@@ -4045,6 +4051,8 @@ async function ensureSeedData() {
   ensureColumn('offices', 'consultation_profiles_json', "consultation_profiles_json TEXT NOT NULL DEFAULT '[]'");
   // Consultation gratuite ou non facturable : elle ne compte pas parmi les paiements en attente.
   ensureColumn('consultations', 'not_billable', 'not_billable INTEGER NOT NULL DEFAULT 0');
+  // Motif et commentaire d'une consultation gratuite (server/lib/free-consultation.mjs), chiffrés.
+  ensureColumn('consultations', 'free_note_cipher', "free_note_cipher TEXT NOT NULL DEFAULT ''");
   // Envoi d'où vient la séance (voir creationKey) : un second envoi la complète au lieu d'en créer une autre.
   ensureColumn('consultations', 'creation_key', 'creation_key TEXT');
   ensureColumn('offices', 'payment_reminder_letter_title', "payment_reminder_letter_title TEXT NOT NULL DEFAULT ''");
@@ -4070,6 +4078,7 @@ async function ensureSeedData() {
   ensureColumn('user_preference', 'slot_duration_minutes', 'slot_duration_minutes INTEGER NOT NULL DEFAULT 15');
   ensureColumn('user_preference', 'display_height', 'display_height INTEGER NOT NULL DEFAULT 14');
   ensureColumn('user_preference', 'home_layout_json', 'home_layout_json TEXT');
+  ensureColumn('user_preference', 'consultation_block_order_json', 'consultation_block_order_json TEXT');
   ensureColumn('user_preference', 'theme_mode', "theme_mode TEXT NOT NULL DEFAULT 'system'");
 
   // These indexes depend on columns (user_id, series_id) added by ensureColumn above, so they must run after migrations.
@@ -5029,6 +5038,9 @@ const updateConsultationSchema = z.object({
 });
 
 const createPatientConsultationSchema = updateConsultationSchema.extend({
+  // Consultation gratuite, choisie avant le premier enregistrement (ou gardée dans le brouillon).
+  notBillable: z.boolean().optional(),
+  ...freeNoteFields,
   // Choisie par l'écran et gardée quand il renvoie la même séance après une erreur.
   creationKey: z.string().min(8).max(80).optional(),
   officeId: z.number().int().positive().nullable().optional().default(null),
@@ -5092,7 +5104,8 @@ const updatePatientSchema = z.object({
   antecedentRemarks: z.string().max(5000).optional(),
   relatedPeople: z.string().max(1000).optional(),
   relatedPatients: z.array(z.object({ id: z.number().int().positive(), relation: z.string().max(200).optional().default('') })).max(200).optional(),
-  medicalHistory: z.string().max(MAX_MEDICAL_HISTORY).optional()
+  medicalHistory: z.string().max(MAX_MEDICAL_HISTORY).optional(),
+  isDeceased: z.boolean().optional()
 });
 
 const createAccessProfileSchema = z.object({
@@ -5297,7 +5310,9 @@ const userAgendaPreferencesSchema = z.object({
   showPatientLandlinePhone: z.boolean(),
   showAppointmentComment: z.boolean(),
   patientRemarksDisplay: z.enum(['hidden', 'edit', 'readonly']),
-  appointmentColorMode: z.enum(['calendar', 'user'])
+  appointmentColorMode: z.enum(['calendar', 'user']),
+  // Le navigateur ignore les éléments qu'il ne connaît pas et ajoute ceux qui manquent. Absent : ordre gardé.
+  consultationBlockOrder: z.array(z.string().regex(/^[A-Za-z]{1,40}$/)).max(40).optional()
 });
 
 const createAppointmentSchema = z.object({
@@ -6960,17 +6975,20 @@ app.get('/api/offices/:id/delegations/export', authMiddleware, requirePermission
   return res.status(200).send(`\uFEFF${lines.join('\n')}`);
 });
 
-app.get('/api/setup/status', (_req, res) => {
+const listDemoAccounts = createDemoAccountList(db, (hash, password) => argon2.verify(hash, password));
+
+app.get('/api/setup/status', async (_req, res) => {
   // Offre hébergée : le cabinet est créé par l'hébergeur (server/scripts/provision-office.mjs),
   // l'interface ne propose jamais l'assistant de premier démarrage ni la saisie de la clé.
   // demoInstance : l'interface affiche alors le bandeau permanent « Instance de démonstration ».
-  // Le champ n'apparaît que sur une démo : la réponse d'une instance réelle reste celle d'avant.
+  // demoAccounts : comptes d'exemple proposés sur la page de connexion (jamais dans l'offre hébergée).
+  // Ces champs n'apparaissent que sur une démo : la réponse d'une instance réelle reste celle d'avant.
   const demo = isDemoInstance(db) ? { demoInstance: true } : {};
   if (deployment === 'hosted') {
     return res.json({ requiresSetup: false, hasEncryptionKey: true, ...demo });
   }
   const { requiresSetup } = getSetupStatusSnapshot();
-  return res.json({ requiresSetup, hasEncryptionKey: !!rawDataKey, ...demo });
+  return res.json({ requiresSetup, hasEncryptionKey: !!rawDataKey, ...demo, ...(demo.demoInstance ? { demoAccounts: await listDemoAccounts() } : {}) });
 });
 
 const DATA_IMPORT_PATIENTS_SHEET = 'Patients';
@@ -11729,7 +11747,7 @@ const {
 // Comptabilité (server/lib/accounting.mjs) : agrégation du registre des
 // opérations, réutilisée par les routes billing (relevé, aperçus, prévisions,
 // alertes, dépôts, export). Instanciée avant les statistiques, qui en dépendent.
-const { getBillingOperationsData, getRecettesJournal, resolveOwnerScope, practitionerFinder, invoiceOwnerFinder } = createAccountingService(db, {
+const { getBillingOperationsData, getConsultationDisplay, getRecettesJournal, resolveOwnerScope, practitionerFinder, invoiceOwnerFinder } = createAccountingService(db, {
   decryptSensitiveField,
   normalizePersonNameKey,
   getBillingOfficeOptions,
@@ -11743,10 +11761,10 @@ registerStatisticsRoutes(app, {
 
 registerBillingRoutes(app, {
   allocateNextInvoiceNumber, appendInvoicePayment, authMiddleware, canUserAccessPatient, db, decryptSensitiveField,
-  encryptSensitiveField, formatDateFr, getBillingOperationsData, getInvoiceDetail, getRecettesJournal,
-  invoiceOwnerFinder, isOfficeAccessible, practitionerFinder, refreshInvoicePaymentState, requirePermission,
-  resolveOwnerScope, retrocessionRecipientError, safeDecryptField, serializeCsvCell, writeAuditLog,
-  writeAuthSecurityLog
+  encryptSensitiveField, formatDateFr, getBillingOperationsData, getConsultationDisplay, getInvoiceDetail,
+  getRecettesJournal, getUserOfficeIds, invoiceOwnerFinder, isOfficeAccessible, practitionerFinder,
+  refreshInvoicePaymentState, requirePermission, resolveOwnerScope, retrocessionRecipientError, safeDecryptField,
+  serializeCsvCell, writeAuditLog, writeAuthSecurityLog
 });
 
 await ensureSeedData();

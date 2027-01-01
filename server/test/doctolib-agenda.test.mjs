@@ -790,6 +790,17 @@ describe('Absences de Doctolib', () => {
     const twice = await w.preview(undefined, { absences: [...w.extra().absences, ...w.extra().absences] });
     assert.deepEqual(twice.body.absences.entries.map((entry) => entry.kind), ['create', 'skipped']);
   });
+
+  test('absence bien plus longue que la période relue : seule la période est remplie, aux mêmes horaires', async () => {
+    const w = weekWithAbsences().absence('ab10', 0, '00:00', '00:00', 'Congé long', 7);
+    const { absences } = w.extra();
+    const expected = await w.preview(undefined, { absences });
+    const long = await w.preview(undefined, { absences: [{ ...absences[0], startsAt: '2001-01-01T00:00:00.000Z', endsAt: '2099-01-01T00:00:00.000Z' }] });
+    assert.deepEqual(long.body.absences, expected.body.absences);
+    await w.sync(undefined, { absences: [{ ...absences[0], startsAt: '2001-01-01T00:00:00.000Z', endsAt: '2099-01-01T00:00:00.000Z' }] });
+    const slots = slotsOf('ab10').map((row) => row.starts_at);
+    assert.ok(slots.length > 0 && slots.every((at) => at >= w.at(0, '00:00') && at < w.at(7, '00:00')));
+  });
 });
 
 describe('Sauvegarde', () => {

@@ -42,14 +42,14 @@ async function saveRow(page: Page, label: string): Promise<void> {
 /** Donne une valeur différente à un champ, quel que soit son type. */
 async function change(page: Page, selector: string, value: string): Promise<void> {
   const field = page.locator(selector);
-  const kind = await field.evaluate((element) => element.tagName === 'SELECT' ? 'select' : (element as HTMLInputElement).type);
+  const kind = await field.evaluate((element) => element.tagName === 'SELECT' ? 'select' : element.tagName === 'BUTTON' ? 'button' : (element as HTMLInputElement).type);
   if (kind === 'select') {
     const other = await field.evaluate((element) => {
       const select = element as HTMLSelectElement;
       return [...select.options].findIndex((option) => !option.selected && !option.disabled);
     });
     await field.selectOption({ index: other });
-  } else if (kind === 'checkbox') {
+  } else if (kind === 'checkbox' || kind === 'button') {
     await field.click();
   } else if (kind === 'range' || kind === 'color') {
     await field.evaluate((element, next) => {
@@ -67,14 +67,14 @@ const OFFICE_ROWS: Array<[label: string, fields: Array<[string, string]>, keys: 
   ['Durée d\'une séance', [['#office-default-duration', '45']], ['defaultSessionDurationMinutes']],
   ['Prise de rendez-vous', [['#office-uses-doctolib', ''], ['#office-hide-absence-notes', '']], ['hideDoctolibAbsenceNotes', 'usesDoctolib']],
   ['Numéros de facture', [['#office-invoice-number-format', ''], ['#office-numbering-configuration', '']], ['invoiceNumberFormat', 'invoiceNumberingConfiguration', 'numberingConfiguration']],
-  ['Présentation des factures', [['#office-vat-number', 'FR12345678901'], ['#office-show-insurance-fields', ''], ['#office-invoice-color', '#225588'], ['#office-hide-vat-mention', '']], ['alwaysShowSocialSecurityAndMutuelle', 'hideVatMention', 'invoiceColor', 'invoiceHideVatMention', 'invoiceShowInsuranceFields', 'vatNumber']],
+  ['Présentation des factures', [['#office-vat-number', 'FR12345678901'], ['#office-show-insurance-fields', ''], ['#office-invoice-color-other', ''], ['#office-invoice-color', '#225588'], ['#office-hide-vat-mention', '']], ['alwaysShowSocialSecurityAndMutuelle', 'hideVatMention', 'invoiceColor', 'invoiceHideVatMention', 'invoiceShowInsuranceFields', 'vatNumber']],
   ['Relance de paiement', [['#office-payment-reminder-title', 'Votre règlement'], ['#office-payment-reminder-content', 'Bonjour, merci de régler votre séance.']], ['paymentReminderLetterTemplate']],
   ['Adresse', [['#office-address-line1', '1 rue des Essais'], ['#office-address-line2', 'Bâtiment B'], ['#office-postal-code', '35000'], ['#office-city', 'Quimper']], ['addressLine1', 'addressLine2', 'city', 'postalCode']],
   ['Téléphones, e-mail et site', [['#office-phone-mobile', '0600000000'], ['#office-phone-landline', '0200000000'], ['#office-phone-fax', '0200000001'], ['#office-email', 'cabinet@exemple.fr'], ['#office-website', 'https://exemple.fr']], ['email', 'phoneFax', 'phoneLandline', 'phoneMobile', 'website']]
 ];
 
 const ACCOUNT_ROWS: Array<[label: string, fields: Array<[string, string]>, keys: string[]]> = [
-  ['Identité', [['#profile-first-name', 'Prénom modifié'], ['#profile-last-name', 'Essai'], ['#profile-mobile', '0611111111'], ['#profile-name-suffix', 'Ostéopathe D.O.'], ['#profile-color', '#336699']], ['colorHex', 'firstName', 'lastName', 'mobilePhone', 'nameSuffixText']],
+  ['Identité', [['#profile-first-name', 'Prénom modifié'], ['#profile-last-name', 'Essai'], ['#profile-mobile', '0611111111'], ['#profile-name-suffix', 'Ostéopathe D.O.'], ['#profile-color-other', ''], ['#profile-color', '#336699']], ['colorHex', 'firstName', 'lastName', 'mobilePhone', 'nameSuffixText']],
   ['Numéros professionnels', [['#profile-siret', '12345678901234'], ['#profile-adeli', '350000001'], ['#profile-rpps', '10000000001'], ['#profile-ape', '8690E']], ['adeliCode', 'apeNafCode', 'rppsCode', 'siret']],
   ['Vos courriers et factures', [['#profile-letter-header', 'En-tête'], ['#profile-letter-footer', 'Pied'], ['#profile-signature', 'Alix Démo'], ['#profile-invoice-mentions', 'Mention']], ['invoiceMentions', 'letterFooter', 'letterHeader', 'signatureText']],
   ['Banque et rétrocession', [['#profile-bank', 'Banque Essai'], ['#profile-iban', 'FR7630006000011234567890189'], ['#profile-retro-percent', '20']], ['bankName', 'iban', 'retrocessionPercent']],

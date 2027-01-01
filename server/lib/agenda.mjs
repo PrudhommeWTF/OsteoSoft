@@ -24,6 +24,15 @@ export const OFFICE_OPENING_DAY_KEYS = ['monday', 'tuesday', 'wednesday', 'thurs
 // Fiche patient : les consultations d'il y a au moins N années civiles sont repliées par année.
 export const DEFAULT_GROUP_CONSULTATIONS_BY_YEAR_FROM = 3;
 
+/** Ordre enregistré, ou vide s'il est absent ou illisible. @param {string | null | undefined} json */
+function parseBlockOrder(json) {
+  try {
+    return JSON.parse(json ?? '[]');
+  } catch {
+    return [];
+  }
+}
+
 export function normalizeUserAgendaPreferences(/** @type {any} */ rawValue) {
   const source = rawValue && typeof rawValue === 'object' ? rawValue : {};
 
@@ -77,7 +86,9 @@ export function normalizeUserAgendaPreferences(/** @type {any} */ rawValue) {
     showPatientLandlinePhone: Boolean(source.showPatientLandlinePhone),
     showAppointmentComment: Boolean(source.showAppointmentComment),
     patientRemarksDisplay,
-    appointmentColorMode
+    appointmentColorMode,
+    // Vide : ordre d'origine, connu du navigateur.
+    consultationBlockOrder: Array.isArray(source.consultationBlockOrder) ? source.consultationBlockOrder.map(String) : []
   };
 }
 
@@ -140,7 +151,7 @@ export function createAgendaService(db, {
               consultation_order, group_consultations_by_year_from, patient_auto_save_frequency,
                 show_weekend, show_patient_sex, show_patient_mobile_phone,
                 show_patient_landline_phone, show_appointment_comment,
-                patient_remarks_display, appointment_color_mode
+                patient_remarks_display, appointment_color_mode, consultation_block_order_json
          FROM user_preference
          WHERE user_id = ?`
       )
@@ -161,7 +172,8 @@ export function createAgendaService(db, {
         showPatientLandlinePhone: getConfigBoolean('agenda_show_patient_landline_phone', false),
         showAppointmentComment: getConfigBoolean('agenda_show_appointment_comment', true),
         patientRemarksDisplay: getConfigValue('agenda_patient_remarks_display', 'hidden'),
-        appointmentColorMode: getConfigValue('agenda_appointment_color_mode', 'calendar')
+        appointmentColorMode: getConfigValue('agenda_appointment_color_mode', 'calendar'),
+        consultationBlockOrder: []
       };
     }
 
@@ -179,7 +191,8 @@ export function createAgendaService(db, {
       showPatientLandlinePhone: Number(row.show_patient_landline_phone) === 1,
       showAppointmentComment: Number(row.show_appointment_comment) === 1,
       patientRemarksDisplay: row.patient_remarks_display,
-      appointmentColorMode: row.appointment_color_mode
+      appointmentColorMode: row.appointment_color_mode,
+      consultationBlockOrder: parseBlockOrder(row.consultation_block_order_json)
     });
   }
 
@@ -203,9 +216,10 @@ export function createAgendaService(db, {
         show_appointment_comment,
         patient_remarks_display,
         appointment_color_mode,
+        consultation_block_order_json,
         updated_at
       )
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
       ON CONFLICT(user_id)
       DO UPDATE SET
         slot_duration_minutes = excluded.slot_duration_minutes,
@@ -222,6 +236,7 @@ export function createAgendaService(db, {
         show_appointment_comment = excluded.show_appointment_comment,
         patient_remarks_display = excluded.patient_remarks_display,
         appointment_color_mode = excluded.appointment_color_mode,
+        consultation_block_order_json = COALESCE(excluded.consultation_block_order_json, consultation_block_order_json),
         updated_at = CURRENT_TIMESTAMP`
     ).run(
       userId,
@@ -238,7 +253,9 @@ export function createAgendaService(db, {
       preferences.showPatientLandlinePhone ? 1 : 0,
       preferences.showAppointmentComment ? 1 : 0,
       preferences.patientRemarksDisplay,
-      preferences.appointmentColorMode
+      preferences.appointmentColorMode,
+      // Page restée ouverte pendant une mise à jour : elle n'envoie pas l'ordre, on garde celui en place.
+      payload?.consultationBlockOrder ? JSON.stringify(preferences.consultationBlockOrder) : null
     );
 
     return readUserAgendaPreferences(userId);

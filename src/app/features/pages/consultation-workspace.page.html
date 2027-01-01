@@ -75,6 +75,18 @@
   </button>
 </div>
 
+<!-- Bouton « texte de la séance précédente », à côté de la mise en forme de chaque champ. -->
+<ng-template #previousText let-section="section" let-name="name">
+  @if (previousVisit()) {
+    <button type="button" class="cw-toolbar-btn cw-toolbar-btn--previous tabular-nums" (click)="insertPreviousText(section)" [disabled]="!hasPreviousText(section)"
+      [attr.aria-label]="name + ' : reprendre le texte de la séance du ' + previousVisitDate()"
+      [attr.title]="hasPreviousText(section) ? 'Ajouter le texte de la séance précédente (' + previousVisitDate() + ') à la suite de votre saisie' : 'Ce champ est vide dans la séance précédente (' + previousVisitDate() + ')'">
+      <i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i>
+      {{ previousVisitDate() }}
+    </button>
+  }
+</ng-template>
+
 <!-- ══ Body ════════════════════════════════════════════════════════════════ -->
 <div class="cw-body">
 
@@ -117,16 +129,17 @@
                 <i [class]="sexIcon() + ' ' + sexColorClass()" aria-hidden="true"></i>
               }
             </h2>
-            <div class="cw-patient-sub tabular-nums">
-              @if (patient()?.age) { {{ patient()?.age }}&nbsp;ans }
-              @if (patient()?.occupationOrSchool) { · {{ patient()?.occupationOrSchool }} }
-            </div>
+            <div class="cw-patient-sub tabular-nums">{{ patientSummary() }}</div>
           </div>
         </div>
 
         <!-- Titre de la consultation -->
         <input id="cw-title" type="text" name="consultation-title" class="cw-title-input" formControlName="title" placeholder="Titre de la consultation (ex.&nbsp;: lombalgie, suivi…)" aria-label="Titre de la consultation" autocomplete="off" maxlength="200" />
 
+        <!-- Éléments dans l'ordre choisi par la personne (Mon compte) : c'est aussi l'ordre de tabulation. -->
+        @for (block of blockOrder(); track block) {
+        @switch (block) {
+        @case ('motifMainHtml') {
         <!-- Motif principal -->
         <div class="cw-card cw-editor-card">
           <div class="cw-editor-toolbar">
@@ -136,11 +149,14 @@
               <button type="button" class="cw-toolbar-btn" (click)="applyEditorCommand('motifMainHtml', 'italic')" aria-label="Italique" title="Italique"><i class="fa-solid fa-italic" aria-hidden="true"></i></button>
               <button type="button" class="cw-toolbar-btn" (click)="applyEditorCommand('motifMainHtml', 'underline')" aria-label="Souligné" title="Souligné"><i class="fa-solid fa-underline" aria-hidden="true"></i></button>
               <button type="button" class="cw-toolbar-btn" (click)="applyEditorCommand('motifMainHtml', 'insertUnorderedList')" aria-label="Liste à puces" title="Liste à puces"><i class="fa-solid fa-list-ul" aria-hidden="true"></i></button>
+              <ng-container [ngTemplateOutlet]="previousText" [ngTemplateOutletContext]="{ section: 'motifMainHtml', name: 'Motif principal' }" />
             </div>
           </div>
           <div #motifMainEditor class="cw-editor" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Motif principal" placeholder="Ex.&nbsp;: douleur lombaire depuis trois semaines…" spellcheck="true" (input)="onRichTextInput('motifMainHtml', $event)"></div>
         </div>
+        }
 
+        @case ('testsHtml') {
         <!-- Tests -->
         <div class="cw-card cw-editor-card">
           <div class="cw-editor-toolbar">
@@ -149,11 +165,14 @@
               <button type="button" class="cw-toolbar-btn" (click)="applyEditorCommand('testsHtml', 'bold')" aria-label="Gras" title="Gras"><i class="fa-solid fa-bold" aria-hidden="true"></i></button>
               <button type="button" class="cw-toolbar-btn" (click)="applyEditorCommand('testsHtml', 'italic')" aria-label="Italique" title="Italique"><i class="fa-solid fa-italic" aria-hidden="true"></i></button>
               <button type="button" class="cw-toolbar-btn" (click)="applyEditorCommand('testsHtml', 'insertUnorderedList')" aria-label="Liste à puces" title="Liste à puces"><i class="fa-solid fa-list-ul" aria-hidden="true"></i></button>
+              <ng-container [ngTemplateOutlet]="previousText" [ngTemplateOutletContext]="{ section: 'testsHtml', name: 'Examen clinique et tests' }" />
             </div>
           </div>
           <div #testsEditor class="cw-editor" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Examen clinique et tests" placeholder="Ex.&nbsp;: ce que vous avez observé et testé…" spellcheck="true" (input)="onRichTextInput('testsHtml', $event)"></div>
         </div>
+        }
 
+        @case ('dysfunctionHtml') {
         <!-- Schéma dysfonctionnel -->
         <div class="cw-card cw-editor-card">
           <div class="cw-editor-toolbar">
@@ -162,11 +181,14 @@
               <button type="button" class="cw-toolbar-btn" (click)="applyEditorCommand('dysfunctionHtml', 'bold')" aria-label="Gras" title="Gras"><i class="fa-solid fa-bold" aria-hidden="true"></i></button>
               <button type="button" class="cw-toolbar-btn" (click)="applyEditorCommand('dysfunctionHtml', 'italic')" aria-label="Italique" title="Italique"><i class="fa-solid fa-italic" aria-hidden="true"></i></button>
               <button type="button" class="cw-toolbar-btn" (click)="applyEditorCommand('dysfunctionHtml', 'insertUnorderedList')" aria-label="Liste à puces" title="Liste à puces"><i class="fa-solid fa-list-ul" aria-hidden="true"></i></button>
+              <ng-container [ngTemplateOutlet]="previousText" [ngTemplateOutletContext]="{ section: 'dysfunctionHtml', name: 'Schéma dysfonctionnel' }" />
             </div>
           </div>
           <div #dysfunctionEditor class="cw-editor" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Schéma dysfonctionnel" placeholder="Ex.&nbsp;: dysfonctions trouvées et liens entre elles…" spellcheck="true" (input)="onRichTextInput('dysfunctionHtml', $event)"></div>
         </div>
+        }
 
+        @case ('treatmentsHtml') {
         <!-- Traitements -->
         <div class="cw-card cw-editor-card">
           <div class="cw-editor-toolbar">
@@ -175,11 +197,14 @@
               <button type="button" class="cw-toolbar-btn" (click)="applyEditorCommand('treatmentsHtml', 'bold')" aria-label="Gras" title="Gras"><i class="fa-solid fa-bold" aria-hidden="true"></i></button>
               <button type="button" class="cw-toolbar-btn" (click)="applyEditorCommand('treatmentsHtml', 'italic')" aria-label="Italique" title="Italique"><i class="fa-solid fa-italic" aria-hidden="true"></i></button>
               <button type="button" class="cw-toolbar-btn" (click)="applyEditorCommand('treatmentsHtml', 'insertUnorderedList')" aria-label="Liste à puces" title="Liste à puces"><i class="fa-solid fa-list-ul" aria-hidden="true"></i></button>
+              <ng-container [ngTemplateOutlet]="previousText" [ngTemplateOutletContext]="{ section: 'treatmentsHtml', name: 'Techniques réalisées' }" />
             </div>
           </div>
           <div #treatmentsEditor class="cw-editor" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Techniques réalisées" placeholder="Ex.&nbsp;: ce que vous avez fait pendant la séance…" spellcheck="true" (input)="onRichTextInput('treatmentsHtml', $event)"></div>
         </div>
+        }
 
+        @case ('remarksHtml') {
         <!-- Remarques -->
         <div class="cw-card cw-editor-card">
           <div class="cw-editor-toolbar">
@@ -187,11 +212,14 @@
             <div class="cw-toolbar-btns" role="group" aria-label="Mise en forme">
               <button type="button" class="cw-toolbar-btn" (click)="applyEditorCommand('remarksHtml', 'bold')" aria-label="Gras" title="Gras"><i class="fa-solid fa-bold" aria-hidden="true"></i></button>
               <button type="button" class="cw-toolbar-btn" (click)="applyEditorCommand('remarksHtml', 'italic')" aria-label="Italique" title="Italique"><i class="fa-solid fa-italic" aria-hidden="true"></i></button>
+              <ng-container [ngTemplateOutlet]="previousText" [ngTemplateOutletContext]="{ section: 'remarksHtml', name: 'Remarques' }" />
             </div>
           </div>
           <div #remarksEditor class="cw-editor cw-editor--short" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Remarques" placeholder="Ex.&nbsp;: conseils donnés, suite à prévoir…" spellcheck="true" (input)="onRichTextInput('remarksHtml', $event)"></div>
         </div>
+        }
 
+        @case ('schemaHtml') {
         <!-- Schéma corporel (repliable) -->
         <div class="cw-schema-wrap">
           <button type="button" class="cw-schema-toggle" [attr.aria-expanded]="isSchemaExpanded()" aria-controls="cw-schema-panel" (click)="isSchemaExpanded.set(!isSchemaExpanded())">
@@ -213,6 +241,9 @@
             </div>
           }
         </div>
+        }
+        }
+        }
 
       </div>
 
@@ -594,7 +625,16 @@
               <div class="cw-card-title-row">
                 <h2 class="cw-card-title">Rétrocession</h2>
                 @if (canInvoiceConsultation() && !isEditingRetrocession()) {
-                  <button type="button" class="cw-btn-outline cw-btn-sm" (click)="editRetrocession()">Modifier</button>
+                  <div class="d-flex flex-wrap gap-2">
+                    @if (retrocession.waived) {
+                      <button type="button" class="cw-btn-outline cw-btn-sm" (click)="setRetrocessionWaived(false)" [disabled]="isSavingRetrocession()">Remettre la rétrocession</button>
+                    } @else {
+                      @if (retrocession.percent > 0 && retrocession.recipient) {
+                        <button type="button" class="cw-btn-outline cw-btn-sm" (click)="setRetrocessionWaived(true)" [disabled]="isSavingRetrocession()">Pas de rétrocession</button>
+                      }
+                      <button type="button" class="cw-btn-outline cw-btn-sm" (click)="editRetrocession()">Modifier</button>
+                    }
+                  </div>
                 }
               </div>
               @if (isEditingRetrocession()) {
@@ -623,13 +663,19 @@
                   </div>
                 </form>
               } @else {
-                <p class="cw-kpi-hint mb-0">
-                  @if (retrocession.percent > 0 && retrocession.recipient) {
+                <p class="cw-kpi-hint mb-0" role="status">
+                  @if (retrocession.waived; as waived) {
+                    <strong>Pas de rétrocession sur cette consultation.</strong>
+                    Retirée le {{ formatPaymentDate(waived.at) }}{{ waived.by ? ' par ' + waived.by : '' }}. {{ retrocession.recipient }} le voit dans sa comptabilité.
+                  } @else if (retrocession.percent > 0 && retrocession.recipient) {
                     <span class="tabular-nums">{{ retrocession.percent }}&nbsp;%</span> pour {{ retrocession.recipient }}
                   } @else {
                     Aucune pour cette consultation.
                   }
                 </p>
+                @if (retrocessionError()) {
+                  <div class="cw-error-inline mt-2" role="alert">{{ retrocessionError() }}</div>
+                }
               }
             </div>
           }
@@ -655,6 +701,9 @@
                 <div class="cw-payment-info">
                   <span class="cw-payment-amount tabular-nums">{{ formatAmount(payment.amount) }}&nbsp;€ par {{ payment.method }}</span>
                   <span class="cw-payment-date tabular-nums">le {{ formatPaymentDate(payment.paidAt) }}</span>
+                  @if (isChequeMethod(payment.method)) {
+                    <span class="cw-payment-date d-block text-break">{{ chequeDetails(payment) }}</span>
+                  }
                 </div>
                 @if (canManagePayments()) {
                   <div class="cw-payment-actions">
@@ -854,6 +903,7 @@
                           <div class="cw-split-cheque">
                             <input type="text" name="split-bank" autocomplete="off" class="cw-input" [id]="'cw-split-bank-' + split.id" [attr.aria-label]="'Banque du chèque, règlement ' + (splitIndex + 1)" [value]="split.bankName" (input)="updatePaymentSplitCheque(split.id, 'bankName', $any($event.target).value)" placeholder="Banque, ex.&nbsp;: Crédit Agricole…" />
                             <input type="text" inputmode="numeric" name="split-cheque" autocomplete="off" spellcheck="false" class="cw-input tabular-nums" [id]="'cw-split-cheque-' + split.id" [attr.aria-label]="'Numéro du chèque, règlement ' + (splitIndex + 1)" [value]="split.chequeNumber" (input)="updatePaymentSplitCheque(split.id, 'chequeNumber', $any($event.target).value)" placeholder="Numéro du chèque" />
+                            <input type="text" name="split-comment" autocomplete="off" maxlength="200" class="cw-input cw-split-cheque-comment" [attr.aria-label]="'Nom sur le chèque ou commentaire, règlement ' + (splitIndex + 1)" [value]="split.comment" (input)="updatePaymentSplitCheque(split.id, 'comment', $any($event.target).value)" placeholder="Nom sur le chèque ou commentaire (facultatif)" />
                           </div>
                         }
                       </div>
@@ -869,6 +919,27 @@
                   </div>
                 }
               </div>
+
+              <!-- Rétrocession habituelle du praticien : elle peut être retirée pour cette seule consultation -->
+              @if (usualRetrocession(); as usual) {
+                @if (usual.percent > 0) {
+                  <div class="cw-billing-splits-section" role="group" aria-labelledby="cw-usual-retro-title">
+                    <div class="cw-billing-splits-header">
+                      <h3 class="cw-billing-section-label" id="cw-usual-retro-title">Rétrocession</h3>
+                      <button type="button" class="cw-btn-outline cw-btn-sm" (click)="waiveRetrocession.set(!waiveRetrocession())">
+                        {{ waiveRetrocession() ? 'Remettre la rétrocession' : 'Pas de rétrocession' }}
+                      </button>
+                    </div>
+                    <p class="cw-kpi-hint mt-0 mb-0" role="status">
+                      @if (waiveRetrocession()) {
+                        <strong>Pas de rétrocession sur cette consultation.</strong> {{ usual.recipient }} le verra dans sa comptabilité, sans le nom du patient.
+                      } @else {
+                        <span class="tabular-nums">{{ usual.percent }}&nbsp;%</span> pour {{ usual.recipient }}
+                      }
+                    </p>
+                  </div>
+                }
+              }
 
               <!-- Commentaire + total + action -->
               <p class="cw-kpi-hint">Une facture enregistrée entre en comptabilité&nbsp;: elle ne peut plus être modifiée ni effacée, seulement annulée.</p>
@@ -896,6 +967,25 @@
             <div class="cw-billing-free-notice">
               <i class="fa-solid fa-circle-check" aria-hidden="true"></i>
               Cette consultation est marquée comme gratuite — aucune facture ne sera générée.
+            </div>
+
+            <div class="cw-free-note">
+              <div class="cw-form-row" role="group" aria-labelledby="cw-free-reason-label">
+                <span class="cw-label" id="cw-free-reason-label">Pourquoi est-elle gratuite&nbsp;? <span class="cw-label-optional">(facultatif)</span></span>
+                <div class="cw-free-reasons">
+                  @for (option of freeReasonOptions; track option.value) {
+                    <button type="button" class="cw-billing-choice cw-free-reason" [class.cw-billing-choice--selected]="freeReason() === option.value" [attr.aria-pressed]="freeReason() === option.value" (click)="toggleFreeReason(option.value)">{{ option.label }}</button>
+                  }
+                </div>
+              </div>
+              <div class="cw-form-row">
+                <label class="cw-label" for="cw-free-comment">Commentaire <span class="cw-label-optional">(facultatif)</span></label>
+                <textarea id="cw-free-comment" name="free-comment" class="cw-textarea" rows="3" maxlength="1000" autocomplete="off" aria-describedby="cw-free-help" [value]="freeComment()" (input)="updateFreeComment($any($event.target).value)" (blur)="flushBillingChoice()"></textarea>
+                <p class="cw-free-help" id="cw-free-help">
+                  Reste dans le dossier du patient&nbsp;: n'apparaît ni en comptabilité, ni sur une facture.
+                  <span role="status">{{ billingChoiceState() === 'saving' ? 'Enregistrement…' : billingChoiceState() === 'saved' ? 'Enregistré.' : billingChoiceState() === 'error' ? 'Non enregistré.' : '' }}</span>
+                </p>
+              </div>
             </div>
           }
         </div>
@@ -944,8 +1034,8 @@
           <app-date-picker id="cw-payment-date" formControlName="paidAtLocal" [mode]="'datetime'"></app-date-picker>
         </div>
         <div class="cw-form-row">
-          <label class="cw-label" for="cw-payment-comment">Commentaire <span class="cw-label-optional">(facultatif)</span></label>
-          <input id="cw-payment-comment" type="text" name="payment-comment" autocomplete="off" class="cw-input" formControlName="comment" placeholder="Ex.&nbsp;: acompte…" />
+          <label class="cw-label" for="cw-payment-comment">{{ isChequeSelected() ? 'Nom sur le chèque ou commentaire' : 'Commentaire' }} <span class="cw-label-optional">(facultatif)</span></label>
+          <input id="cw-payment-comment" type="text" name="payment-comment" autocomplete="off" class="cw-input" formControlName="comment" maxlength="200" [placeholder]="isChequeSelected() ? 'Ex. : chèque de Mme Durand, sa mère…' : 'Ex. : acompte…'" />
         </div>
         @if (documentActionError()) {
           <div class="cw-error-inline" role="alert">{{ documentActionError() }}</div>

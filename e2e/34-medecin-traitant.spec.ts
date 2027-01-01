@@ -4,7 +4,7 @@ import { ADMIN_PASSWORD, ADMIN_USERNAME } from './helpers/app';
 import { createOffice, startInstance } from './helpers/instance';
 
 // Parcours 34 : sur la fiche patient, un clic sur le medecin traitant ouvre ses informations, reprises
-// du repertoire. Sans contact a ce nom, la fiche le dit. Personnes inventees, sur sa propre instance.
+// du repertoire. La fiche ne montre que le nom. Sans contact a ce nom, la fenetre le dit. Personnes inventees, sur sa propre instance.
 
 test('fiche patient : le medecin traitant se consulte d un clic', async ({ page }) => {
   test.setTimeout(90_000);
@@ -33,6 +33,9 @@ test('fiche patient : le medecin traitant se consulte d un clic', async ({ page 
 
     await page.goto(`${instance.baseUrl}/patients/${patient.id}`);
     const doctor = page.getByRole('button', { name: /Dr Camille Martin/ });
+    await expect(doctor).toBeVisible();
+    await expect(page.getByText('06 00 00 00 00')).toHaveCount(0);
+    await expect(page.getByText('camille.martin@exemple.test')).toHaveCount(0);
     await doctor.click();
     const dialog = page.getByRole('dialog', { name: 'MARTIN Camille' });
     for (const text of ['Médecin généraliste', '06 00 00 00 00', 'camille.martin@exemple.test', '1 rue des Tilleuls', '69000 Lyon']) {
@@ -48,11 +51,15 @@ test('fiche patient : le medecin traitant se consulte d un clic', async ({ page 
     await dialog.getByRole('link', { name: 'Voir dans le répertoire' }).click();
     await expect(page.locator('.dir-card-name')).toHaveText(['MARTIN Camille']);
 
-    // Contact retire du repertoire : la fiche le signale au lieu d'afficher un nom sans explication.
+    // Contact retire du repertoire : la fenetre le signale.
     expect((await page.request.delete(`${instance.baseUrl}/api/directory/contacts/${contacts[0].id}`, { headers })).ok()).toBe(true);
     await page.goto(`${instance.baseUrl}/patients/${patient.id}`);
-    await expect(page.getByText('Aucun contact à ce nom dans le répertoire')).toBeVisible();
-    await expect(doctor).toHaveCount(0);
+    await doctor.click();
+    const missing = page.getByRole('dialog', { name: 'Dr Camille Martin' });
+    await expect(missing.getByText('Aucun contact à ce nom dans le répertoire')).toBeVisible();
+    if (process.env['CAPTURE']) await page.screenshot({ path: process.env['CAPTURE'].replace('.png', '-absent.png') });
+    await missing.getByRole('link', { name: 'Ouvrir le répertoire' }).click();
+    await page.waitForURL('**/repertoire');
   } finally {
     instance.stop();
   }

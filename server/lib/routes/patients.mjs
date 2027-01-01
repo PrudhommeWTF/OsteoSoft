@@ -5,6 +5,7 @@
 
 import crypto from 'node:crypto';
 import { z } from 'zod';
+import { freeNoteCipher, freeNoteFields, readFreeNote } from '../free-consultation.mjs';
 import { attendanceDetailSql, cancellationOrigins, statusSql, summarizeAttendance } from '../attendance.mjs';
 import { AUDIT_AUTHOR_SQL } from '../audit.mjs';
 import { SUPER_ADMIN_PROFILE_ID, hasPermission, getAccessibleBillingOfficeIds } from '../access.mjs';
@@ -837,7 +838,7 @@ export function registerPatientRoutes(app, deps) {
       consultationRows = db
         .prepare(
           `SELECT c.id, c.started_at, c.practitioner, c.title, c.important, c.height_cm, c.weight_kg,
-                eva_before, eva_after, profile, c.not_billable,
+                eva_before, eva_after, profile, c.not_billable, c.free_note_cipher,
                 (
                   SELECT i.id
                   FROM invoices i
@@ -882,7 +883,8 @@ export function registerPatientRoutes(app, deps) {
         remarksHtml: sections.remarksHtml,
         status: 'Termine',
         billingInvoiceId: row.billing_invoice_id != null ? Number(row.billing_invoice_id) : null,
-        notBillable: Boolean(row.not_billable)
+        notBillable: Boolean(row.not_billable),
+        ...readFreeNote(row.free_note_cipher, decryptSensitiveField)
       };
     });
 
@@ -922,7 +924,7 @@ export function registerPatientRoutes(app, deps) {
   // Marque une consultation comme gratuite / non facturable (ou la remet à facturer).
   app.put('/api/consultations/:id/billable', authMiddleware, requirePermission('create-consultation'), (req, res) => {
     const consultationId = Number(req.params.id);
-    const parsed = z.object({ notBillable: z.boolean() }).safeParse(req.body);
+    const parsed = z.object({ notBillable: z.boolean(), ...freeNoteFields }).safeParse(req.body);
     if (!Number.isInteger(consultationId) || consultationId <= 0 || !parsed.success) {
       return res.status(400).json({ message: 'Payload invalide' });
     }
@@ -933,7 +935,13 @@ export function registerPatientRoutes(app, deps) {
     if (!canUserAccessPatient(Number(consultation.patient_id), req.userAccess)) {
       return res.status(403).json({ error: 'Access denied' });
     }
-    db.prepare('UPDATE consultations SET not_billable = ? WHERE id = ?').run(parsed.data.notBillable ? 1 : 0, consultationId);
+    const note = freeNoteCipher(parsed.data, encryptSensitiveField);
+    if (note && isPatientProcessingRestricted(Number(consultation.patient_id))) {
+      return res.status(409).json({ message: PROCESSING_RESTRICTED_MESSAGE, code: 'PROCESSING_RESTRICTED' });
+    }
+    db.prepare('UPDATE consultations SET not_billable = ?, free_note_cipher = COALESCE(?, free_note_cipher) WHERE id = ?')
+      .run(parsed.data.notBillable ? 1 : 0, note ?? null, consultationId);
+    // Le journal dit que la consultation est gratuite, jamais pourquoi (donnée de santé).
     writeAuditLog(req.user.sub, 'UPDATE_CONSULTATION_BILLABLE', 'consultation', consultationId, { notBillable: parsed.data.notBillable });
     return res.json({ notBillable: parsed.data.notBillable });
   });
@@ -1120,6 +1128,11 @@ export function registerPatientRoutes(app, deps) {
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).run(...values, patientId, payload.creationKey ?? null).lastInsertRowid);
 
+      if (payload.notBillable !== undefined) {
+        db.prepare('UPDATE consultations SET not_billable = ?, free_note_cipher = COALESCE(?, free_note_cipher) WHERE id = ?')
+          .run(payload.notBillable ? 1 : 0, freeNoteCipher(payload, encryptSensitiveField) ?? null, consultationId);
+      }
+
       replaceConsultationReasonItems(consultationId, normalizedReasonItems);
       replaceConsultationSections(consultationId, {
         motifMainHtml: payload.motifMainHtml,
@@ -1296,7 +1309,8 @@ export function registerPatientRoutes(app, deps) {
       ...(data.generalRemarks !== undefined && { generalRemarks: data.generalRemarks.trim() }),
       ...(data.antecedentRemarks !== undefined && { antecedentRemarks: data.antecedentRemarks.trim() }),
       ...(data.relatedPeople !== undefined && { relatedPeople: formatRelatedPeople(parseRelatedPeople(data.relatedPeople)) }),
-      ...(data.medicalHistory !== undefined && { medicalHistory: data.medicalHistory.trim() })
+      ...(data.medicalHistory !== undefined && { medicalHistory: data.medicalHistory.trim() }),
+      ...(data.isDeceased !== undefined && { isDeceased: data.isDeceased })
     };
 
     // Même repli que l'affichage de la fiche : le numéro principal ne sert de portable que si la fiche n'en a pas la case.
@@ -1327,7 +1341,8 @@ export function registerPatientRoutes(app, deps) {
       generalRemarks: existingNotes.generalRemarks ?? '',
       antecedentRemarks: existingNotes.antecedentRemarks ?? '',
       relatedPeople: existingNotes.relatedPeople ?? '',
-      medicalHistory: existingNotes.medicalHistory ?? ''
+      medicalHistory: existingNotes.medicalHistory ?? '',
+      isDeceased: existingNotes.isDeceased ? 'Oui' : 'Non'
     };
 
     const newSex =
@@ -1373,7 +1388,8 @@ export function registerPatientRoutes(app, deps) {
       generalRemarks: updatedNotes.generalRemarks ?? '',
       antecedentRemarks: updatedNotes.antecedentRemarks ?? '',
       relatedPeople: updatedNotes.relatedPeople ?? '',
-      medicalHistory: updatedNotes.medicalHistory ?? ''
+      medicalHistory: updatedNotes.medicalHistory ?? '',
+      isDeceased: updatedNotes.isDeceased ? 'Oui' : 'Non'
     };
 
     let changes = [];
@@ -1475,7 +1491,7 @@ export function registerPatientRoutes(app, deps) {
       consultationRows = db
         .prepare(
           `SELECT id, started_at, practitioner, title, important, height_cm, weight_kg,
-                eva_before, eva_after, profile
+                eva_before, eva_after, profile, not_billable, free_note_cipher
          FROM consultations WHERE patient_id = ? ORDER BY started_at DESC`
         )
         .all(id);
@@ -1526,6 +1542,8 @@ export function registerPatientRoutes(app, deps) {
         evaBefore: consultation.eva_before ?? 0,
         evaAfter: consultation.eva_after ?? 0,
         profile: consultation.profile ?? 'Adulte',
+        notBillable: Boolean(consultation.not_billable),
+        ...readFreeNote(consultation.free_note_cipher, decryptSensitiveField),
         reasonItems,
         motifMain: sections.motifMainHtml,
         tests: sections.testsHtml,
