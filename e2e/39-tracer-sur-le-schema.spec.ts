@@ -113,6 +113,8 @@ test('schéma corporel : crayon, gomme, annulation, stylet et doigt, tracé enre
     await back.scrollIntoViewIfNeeded();
     const before = await onScreen(page, 'dos', [82, 300]);
     await page.getByRole('button', { name: 'Zones', exact: true }).click();
+    // L'affichage suit le clic d'un instant : cliquer plus tôt toucherait encore la feuille à dessin.
+    await expect(back).not.toHaveClass(/drawing/);
     const spot = await onScreen(page, 'dos', [82, 300]);
     expect(spot, 'changer d outil ne décale pas la silhouette').toEqual(before);
     await page.mouse.click(spot.x, spot.y);
