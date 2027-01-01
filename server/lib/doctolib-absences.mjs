@@ -81,13 +81,14 @@ export function createDoctolibAbsences(db, deps) {
   /**
    * Horaires à bloquer, jour par jour. Une absence qui commence ou finit à minuit (jour entier, vacances) suit
    * les horaires du cabinet ce jour-là : la nuit et les jours de fermeture ne sont pas remplis de créneaux.
-   * @param {number} start @param {number} end @param {number} officeId
+   * Seuls les jours de la période relue sont parcourus : une absence peut durer des mois.
+   * @param {number} start @param {number} end @param {number} officeId @param {number} periodStart @param {number} periodEnd fin exclue
    */
-  function slotTimes(start, end, officeId) {
+  function slotTimes(start, end, officeId, periodStart, periodEnd) {
     const { durationMs, openingHours } = deps.readOfficeSchedule(officeId);
     const hasHours = OFFICE_OPENING_DAY_KEYS.some((key) => (openingHours[key] ?? []).length > 0);
     const times = [];
-    for (let day = new Date(new Date(start).setHours(0, 0, 0, 0)); day.getTime() < end;) {
+    for (let day = new Date(new Date(Math.max(start, periodStart)).setHours(0, 0, 0, 0)); day.getTime() < Math.min(end, periodEnd);) {
       const midnight = day.getTime();
       const next = new Date(day);
       next.setDate(next.getDate() + 1);
@@ -149,7 +150,7 @@ export function createDoctolibAbsences(db, deps) {
       entry.conflicts = [...new Set(patients.filter((other) => inPeriod(other.time) && other.time < to && other.time + Number(duration.get(calendar.id)) > from)
         .map((other) => new Date(other.time).toISOString()))].sort();
 
-      const times = slotTimes(from, to, calendar.officeId);
+      const times = slotTimes(from, to, calendar.officeId, start, end);
       const known = slots.filter((/** @type {any} */ slot) => slot.key === key);
       for (const slot of known) {
         // Hors de la période affichée, on ne sait que les heures de l'absence : un créneau qu'elle couvre reste.
