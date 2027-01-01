@@ -1589,7 +1589,7 @@ export type Office = {
   numberingConfiguration: InvoiceNumberingConfiguration;
   alwaysShowSocialSecurityAndMutuelle: boolean;
   hideVatMention: boolean;
-  /** Couleur des factures (« #rrggbb ») ; vide : noir et gris d'origine. */
+  /** Couleur des factures (« #rrggbb ») ; « gris » : noir et gris. */
   invoiceColor?: string;
   usesDoctolib?: boolean;
   /** Les absences reprises de Doctolib s'appellent « Absence Doctolib » : leur note n'est pas reprise. */
@@ -1627,7 +1627,7 @@ export type CreateOfficePayload = {
   numberingConfiguration: InvoiceNumberingConfiguration;
   alwaysShowSocialSecurityAndMutuelle: boolean;
   hideVatMention: boolean;
-  /** Couleur des factures (« #rrggbb ») ; vide : noir et gris d'origine. */
+  /** Couleur des factures (« #rrggbb ») ; « gris » : noir et gris. */
   invoiceColor?: string;
   usesDoctolib?: boolean;
   /** Les absences reprises de Doctolib s'appellent « Absence Doctolib » : leur note n'est pas reprise. */

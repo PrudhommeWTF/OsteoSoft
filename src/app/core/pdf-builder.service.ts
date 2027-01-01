@@ -50,18 +50,18 @@ function contrastRatio(a: Rgb, b: Rgb): number {
 }
 
 /**
- * Couleurs de la facture : le fond est la couleur choisie ; son texte est noir ou blanc, le plus
- * lisible des deux ; le nom du cabinet et les totaux sont foncés jusqu'à un contraste de 4,5 sur
+ * Couleurs de la facture. « gris » : noir et gris ; sans couleur valable : bleu d'OsteoSoft.
+ * Le fond est la couleur choisie ; son texte est noir ou blanc, le plus lisible des deux ; le nom du cabinet et les totaux sont foncés jusqu'à un contraste de 4,5 sur
  * la pastille du total, qui en est une teinte très claire.
  */
 export function invoiceColors(color: string | null | undefined): { fill: Rgb; onFill: Rgb; heading: Rgb; pill: Rgb } {
   const black: Rgb = [0, 0, 0];
   const white: Rgb = [255, 255, 255];
-  const hex = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(String(color ?? '').trim());
-  if (!hex) {
+  if (color === 'gris') {
     return { fill: [220, 220, 220], onFill: black, heading: black, pill: [238, 238, 238] };
   }
-  const fill = hex.slice(1).map((part) => parseInt(part, 16)) as Rgb;
+  const hex = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(String(color ?? '').trim());
+  const fill = (hex?.slice(1) ?? ['3a', '68', 'a8']).map((part) => parseInt(part, 16)) as Rgb;
   const pill = fill.map((channel) => Math.round(255 - (255 - channel) * 0.14)) as Rgb;
   let heading = fill;
   while (contrastRatio(heading, pill) < 4.5) {
