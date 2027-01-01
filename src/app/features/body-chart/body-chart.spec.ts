@@ -93,7 +93,7 @@ describe('schéma corporel', () => {
   it('dessine les silhouettes tracées dans le compte rendu PDF', () => {
     const build = (chart: string) => new PdfBuilderService().buildConsultationReportPdf({
       patientName: 'Alix Roux', startedAt: '2026-01-15T10:00:00.000Z', practitioner: '', title: '', profile: '', heightCm: null, weightKg: null,
-      evaBefore: 0, evaAfter: 0, reasons: [], motifMain: '', tests: '', dysfunction: '', treatments: '', remarks: '',
+      evaBefore: 0, evaAfter: 0, occupationOrSchool: null, hobbies: null, reasons: [], motifMain: '', tests: '', dysfunction: '', treatments: '', remarks: '',
       ...bodyChartReport(chart, plain)
     } as ConsultationReportData, null, null, 'Cabinet');
     const text = (chart: string) => new TextDecoder('latin1').decode(build(chart).output('arraybuffer'));
