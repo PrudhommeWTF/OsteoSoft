@@ -1482,6 +1482,7 @@ export type UpdatePatientPayload = {
   relatedPeople?: string;
   relatedPatients?: Array<{ id: number; relation: string }>;
   medicalHistory?: string;
+  isDeceased?: boolean;
 };
 
 export type AccessRightsByDomain = Record<string, Record<string, boolean>>;
