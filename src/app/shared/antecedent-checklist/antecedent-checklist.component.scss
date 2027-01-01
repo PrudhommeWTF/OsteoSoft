@@ -1,0 +1,121 @@
+.ac-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgb(15 23 42 / 48%);
+  z-index: 1100;
+}
+
+.ac-dialog {
+  position: fixed;
+  inset: 1rem;
+  margin: auto;
+  max-width: 1180px;
+  height: fit-content;
+  max-height: calc(100dvh - 2rem);
+  display: flex;
+  flex-direction: column;
+  background: var(--bs-body-bg);
+  border: 1px solid var(--bs-border-color);
+  border-radius: 1rem;
+  box-shadow: 0 22px 52px rgb(15 23 42 / 30%);
+  z-index: 1110;
+}
+
+.ac-header,
+.ac-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.85rem 1.1rem;
+}
+
+.ac-header { border-bottom: 1px solid var(--bs-border-color); }
+.ac-footer { border-top: 1px solid var(--bs-border-color); justify-content: flex-end; }
+
+.ac-hint {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: var(--text-soft);
+}
+
+.ac-body {
+  padding: 1rem 1.1rem;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: 1rem;
+}
+
+// Colonnes de texte : les groupes gardent leur ordre, de haut en bas, sans trous entre eux.
+.ac-groups {
+  columns: 3 320px;
+  column-gap: 1.5rem;
+}
+
+.ac-group {
+  break-inside: avoid;
+  margin-bottom: 1.1rem;
+}
+
+.ac-group-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--accent);
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 4px;
+  margin-bottom: 4px;
+}
+
+.ac-row {
+  padding: 2px 6px;
+  border-radius: 8px;
+}
+
+.ac-row--checked { background: var(--accent-soft, var(--surface)); }
+
+.ac-line {
+  display: grid;
+  grid-template-columns: minmax(0, 9.5rem) minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+}
+
+.ac-label,
+.ac-important {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13.5px;
+  line-height: 1.2;
+  cursor: pointer;
+
+  .form-check-input {
+    flex-shrink: 0;
+    margin: 0;
+    border-color: var(--text-soft);
+  }
+}
+
+.ac-label { min-height: 32px; }
+
+.ac-details {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 0 6px;
+}
+
+.ac-date { flex: 0 1 170px; min-width: 0; }
+
+.ac-noted {
+  margin: 0 0 4px 23px;
+  font-size: 12px;
+  color: var(--text-soft);
+  overflow-wrap: anywhere;
+}
+
+.ac-error { margin: 0 1.1rem 0.75rem; }
+
+@media (max-width: 576px) {
+  .ac-dialog { inset: 0.5rem; max-height: calc(100dvh - 1rem); }
+}

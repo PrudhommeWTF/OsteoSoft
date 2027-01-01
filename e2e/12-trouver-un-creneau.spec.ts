@@ -146,7 +146,9 @@ test('trouver un creneau : reglage du cabinet, recherche, creation, creneau pris
     // Annuler un rendez-vous rend son horaire libre dans la fenetre de creation.
     await page.getByRole('button', { name: 'Mois', exact: true }).click();
     const event = page.locator('.wc-month-event').filter({ hasText: 'Fictif' });
-    if (await event.count() === 0) await page.getByRole('button', { name: 'Période suivante' }).click();
+    // Le mois se charge apres le clic : attendre avant de conclure que le rendez-vous est au mois suivant.
+    const inThisMonth = await event.first().waitFor({ timeout: 5_000 }).then(() => true, () => false);
+    if (!inThisMonth) await page.getByRole('button', { name: 'Période suivante' }).click();
     await event.first().click();
     await page.getByRole('button', { name: 'Annuler le rendez-vous' }).click();
     await page.getByRole('button', { name: 'Confirmer l\'annulation' }).click();

@@ -25,7 +25,7 @@ export async function seedBackupData(client, adminPassword) {
   if (relative.status !== 201) throw new Error(`proche : ${relative.status} ${relative.raw?.slice(0, 200)}`);
 
   const consultation = await client.post(`/api/patients/${patientId}/consultations`, {
-    startedAt: '2026-06-10T09:00:00.000Z', title: 'Lombalgie fictive', practitioner: 'Praticien', reasonItems: [],
+    startedAt: '2026-06-10T09:00:00.000Z', title: 'Lombalgie fictive', notBillable: true, freeReason: 'sav', freeComment: 'Commentaire de gratuité fictif', practitioner: 'Praticien', reasonItems: [],
     heightCm: null, weightKg: null, evaBefore: 6, evaAfter: 2, profile: 'Adulte', important: false,
     motifMainHtml: '<p>Douleur lombaire fictive</p>', testsHtml: '', dysfunctionHtml: '<p>Schéma dysfonctionnel fictif</p>', schemaHtml: '', treatmentsHtml: '<p>Traitement fictif</p>', remarksHtml: ''
   });

@@ -11,6 +11,7 @@ import {
   buildBillingDateRange,
   normalizeInvoiceLineItems,
   normalizeInvoicePayments,
+  visiblePaymentComment,
   computeInvoiceStatusFromPayments,
   buildMonthToDateRanges
 } from '../lib/billing.mjs';
@@ -35,6 +36,12 @@ describe('Méthodes de paiement', () => {
   test('normalizeBillingPaymentMethod met en minuscules et retire les accents', () => {
     assert.equal(normalizeBillingPaymentMethod('Espèces'), 'especes');
     assert.equal(normalizeBillingPaymentMethod('  CHÈQUE '), 'cheque');
+  });
+
+  test('visiblePaymentComment ne garde que ce qui a été saisi', () => {
+    assert.equal(visiblePaymentComment(' Mme Payeuse [encaissement groupe G-1] '), 'Mme Payeuse');
+    assert.equal(visiblePaymentComment('Paiement enregistré lors de la facturation'), '');
+    assert.equal(visiblePaymentComment(null), '');
   });
 
   test('billingPaymentMethodMatchesDepositType associe méthode et type de remise', () => {

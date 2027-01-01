@@ -110,16 +110,6 @@
 
 .pd-meta-sep { opacity: 0.4; }
 
-.pd-tag {
-  display: inline-block;
-  padding: 2px 8px;
-  border-radius: 99px;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  font-size: 11.5px;
-  color: var(--text-soft);
-}
-
 .pd-summary-actions {
   display: flex;
   align-items: center;
@@ -413,14 +403,7 @@
   &:hover { text-decoration: underline; }
 }
 
-// Coordonnées du médecin traitant, reprises du répertoire, sous son nom.
-.pd-doctor-contact {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin-top: 4px;
-}
-
+// Médecin traitant : seul son nom est affiché, ses coordonnées sont dans la fenêtre.
 .pd-doctor-name {
   padding: 0;
   border: 0;
@@ -458,6 +441,58 @@
   color: var(--text-soft);
   font-style: italic;
 }
+
+/* ── Modification sur place ── */
+.pd-pen {
+  flex-shrink: 0;
+  margin: -4px -4px -4px auto;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-soft);
+  font-size: 11px;
+  line-height: 1.2;
+
+  &:hover,
+  &:focus-visible { background: var(--accent-soft); color: var(--accent); }
+
+  .pd-patient-name &,
+  .pd-antecedent-remarks & { margin-left: 2px; }
+
+  @media (pointer: coarse) { padding: 10px 12px; margin-block: -8px; }
+}
+
+.pd-inline-form {
+  margin-bottom: 9px;
+  padding: 10px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-sm);
+
+  /* Colonne étroite : un champ par ligne. */
+  .pd-sidebar & [class*='col-'] { width: 100%; }
+
+  .sex-card { min-width: 0; padding: 6px 12px; flex-direction: row; gap: 6px; }
+
+  .related-pill { flex-wrap: wrap; width: 100%; white-space: normal; text-align: start; }
+
+  .related-pill-link { white-space: normal; text-align: start; }
+
+  /* Identité : toute la largeur, sous le portrait et les boutons. */
+  .pd-summary-info:has(> &) { flex: 1 1 100%; order: 1; }
+}
+
+.pd-inline-actions,
+.pd-inline-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.pd-inline-add:first-child { margin: 0 0 10px; }
+
+.pd-tab-actions .pd-inline-add { margin: 0 6px 0 0; }
 
 /* ── Antécédents : frise verticale, une étape par année ── */
 .pd-antecedent-remarks {
@@ -570,6 +605,7 @@
   flex-shrink: 0;
 }
 
+.pd-antecedent-family,
 .pd-antecedent-date {
   font-size: 12px;
   color: var(--text-soft);
@@ -1306,8 +1342,7 @@
 .pd-consult-section-content,
 .pd-antecedent-desc,
 .pd-info-remark,
-.pd-technique-pill,
-.pd-tag {
+.pd-technique-pill {
   overflow-wrap: anywhere;
 }
 

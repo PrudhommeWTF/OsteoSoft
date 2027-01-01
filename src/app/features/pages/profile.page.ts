@@ -5,6 +5,7 @@ import { ActivatedRoute, Router } from '@angular/router';
 import { ApiService } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
 import { Practitioner, UpdateMyUserProfilePayload } from '../../core/api.types';
+import { ColorFieldComponent } from './color-field.component';
 import { SettingRowComponent } from './setting-row.component';
 import { SignatureFieldComponent } from './signature-field.component';
 import { ThemeMode, ThemeService } from '../../core/theme.service';
@@ -80,7 +81,7 @@ const PREFERENCES_CONTROL_TABS: Readonly<Record<string, ProfileTab>> = {
 
 @Component({
   selector: 'app-profile-page',
-  imports: [ReactiveFormsModule, SettingRowComponent, SignatureFieldComponent, MfaEnrollComponent, RecoveryCodesComponent],
+  imports: [ReactiveFormsModule, ColorFieldComponent, SettingRowComponent, SignatureFieldComponent, MfaEnrollComponent, RecoveryCodesComponent],
   templateUrl: './profile.page.html',
   styleUrls: ['./profile.page.scss', './settings-blocks.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush

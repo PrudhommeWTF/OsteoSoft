@@ -188,7 +188,9 @@ test('parametres : onglets, recherche, ligne modifiee sur place, extension Docto
   await page.getByRole('button', { name: 'Envoyer la facture par e-mail' }).click();
   const dialog = page.getByRole('dialog', { name: 'Envoyer par e-mail' });
   await expect(dialog.getByText('Envoyé depuis praticien@cabinet.example')).toBeVisible();
-  await expect(dialog.getByLabel('Objet')).toHaveValue('Votre facture');
+  await expect(dialog.getByLabel('Objet')).toHaveValue('Votre facture d\'ostéopathie');
+  // L'objet est le même pour toutes les factures : le numéro et la date sont dans le message.
+  await expect(dialog.getByLabel('Message')).toHaveValue(/ci-joint votre facture n° \S+ du \d{2}\/\d{2}\/\d{4}\.$/);
   await expect(dialog.getByText(/\.pdf$/)).toBeVisible();
 
   // Le patient n'a pas d'adresse enregistree : l'envoi est bloque tant qu'elle manque.
@@ -200,6 +202,15 @@ test('parametres : onglets, recherche, ligne modifiee sur place, extension Docto
   await expect(dialog.getByRole('status')).toContainText('E-mail envoyé depuis praticien@cabinet.example');
   await dialog.getByRole('button', { name: 'Fermer' }).last().click();
   await expect(dialog).toBeHidden();
+
+  // Même objet et même message quand la facture part de la fiche patient.
+  await page.goto(page.url().replace(/(\/patients\/\d+).*/, '$1'));
+  await page.getByRole('tab', { name: /Facturation/ }).click();
+  await expect(page.locator('.pd-invoice-num')).toHaveCount(1);
+  await page.getByRole('button', { name: /^Envoyer par e-mail / }).first().click();
+  await expect(dialog.getByLabel('Objet')).toHaveValue('Votre facture d\'ostéopathie');
+  await expect(dialog.getByLabel('Message')).toHaveValue(/ci-joint votre facture n° \S+ du \d{2}\/\d{2}\/\d{4}\.$/);
+  await dialog.getByRole('button', { name: 'Annuler' }).click();
 
   // Envoi d'e-mail (SMTP) : un faux serveur local (voir e2e/serve-for-e2e.mjs). Un mauvais mot de passe
   // n'enregistre rien ; le bon est verifie puis enregistre, et Microsoft 365 reste prioritaire.

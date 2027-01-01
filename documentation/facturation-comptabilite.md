@@ -35,8 +35,9 @@ mentions repris des factures WebOsteo, style propre a OsteoSoft (bandeau arrondi
   nom, titre, SIRET, RPPS, APE, ADELI et signature. C'est celui de la consultation, pas la
   personne connectee. Sans compte (praticien parti, reprise de WebOsteo), seul le nom ecrit
   dans la consultation est imprime ; la personne connectee ne sert que si ce nom manque aussi.
-- Couleur du cabinet (`offices.invoice_color`, vide = noir et gris) : nom du cabinet, en-tete du
+- Couleur du cabinet (`offices.invoice_color`, vide = jamais choisie, bleu d'OsteoSoft ; `gris` = noir et gris) : nom du cabinet, en-tete du
   tableau et lignes de total. Contraste garde par `invoiceColors`.
+  Couleurs pretes et couleur libre : `ColorFieldComponent`.
 - Lignes securite sociale et mutuelle vides : selon le reglage du cabinet.
 - Detail HT et TVA : seulement si un taux de TVA est applique.
 - Un PDF deja enregistre dans le dossier du patient n'est jamais refait.
@@ -64,7 +65,8 @@ Journal chronologique des recettes ENCAISSEES, tenu en tresorerie.
 - Une ligne par encaissement, datee par la date de paiement (pas par la date
   d'emission de la facture). Source : `invoice_payments` jointes aux factures et
   patients. Une facture annulee a ses paiements supprimes, donc elle est
-  naturellement absente du livre.
+  naturellement absente du livre. Meme regle a l'import WebOsteo : une facture
+  annulee y reste marquee « payee », elle est reprise annulee et sans reglement.
 - Route : `GET /api/billing/recettes` (format `json` pour l'affichage, `csv` pour
   le livre telechargeable avec ligne de total ; export csv reserve au droit
   `export-billing`). Colonnes : date d'encaissement, client, numero de facture,
@@ -100,3 +102,13 @@ recoivent un 403. Une facture sans praticien n'apparait que dans `userId=all`.
 `PUT /api/billing/operations/:id/pointage` (`pointed`) enregistre la date dans
 `accounting_operation_meta.pointed_at`. Simple repere du praticien : aucun montant n'en
 depend.
+
+A l'ecran, une consultation porte son heure de passage (`consultationAt`, lue dans
+`consultations.started_at`), pas l'heure de la facture, et le tri suit cette heure. La
+periode et l'export restent a la date de la facture : une seance facturee un autre jour
+affiche « facturee le ». Sans seance rattachee, seule la date de la facture s'affiche.
+
+Les seances sans facture (gratuites, ou pas encore facturees) arrivent a part, dans
+`unbilledConsultations`, a la date de la seance : visibles dans « Toutes », jamais
+comptees dans les totaux, le pointage ou les exports. Deux reglages du compte
+s'appliquent : `include_free_consultations` et `show_consultation_hour`.

@@ -1403,6 +1403,14 @@ export function createWebOsteoImport(db, {
        WHERE source_type = 'invoice' AND source_id = ? AND retrocession_user_id IS NULL AND retrocession_recipient = ?`
     );
 
+    // Annuler une facture réglée la laisse « payee » dans WebOsteo : son état l'emporte sur son règlement.
+    const isCancelledInWeo = (/** @type {any} */ wf) => str(wf?.etat).toLowerCase() === 'annulee';
+    const factureById = new Map(weoFactures.map((/** @type {any} */ f) => [str(f.id), f]));
+    const dropDepositLinks = db.prepare(
+      "DELETE FROM accounting_deposit_items WHERE source_type = 'payment' AND source_id IN (SELECT id FROM invoice_payments WHERE invoice_id = ?)"
+    );
+    const dropPayments = db.prepare('DELETE FROM invoice_payments WHERE invoice_id = ?');
+
     for (const wf of weoFactures) {
       try {
         // Find patient via personne
@@ -1428,12 +1436,14 @@ export function createWebOsteoImport(db, {
 
         const amountCents = Math.round(num(wf.montant_ttc) * 100);
         const etatPaiement = str(wf.etat_paiement).toLowerCase();
-        const etat = str(wf.etat).toLowerCase();
+        const isCreditNote = str(wf.famille).toLowerCase() === 'avoirs';
         let invoiceStatus = 'impayee';
+        // Une facture annulée n'est pas une recette, réglée ou non, ni l'avoir qui l'annule.
+        if (isCancelledInWeo(wf) || (isCreditNote && isCancelledInWeo(factureById.get(str(wf.id_facture_origine))))) invoiceStatus = 'annulee';
         // « payee » (ou « paye » dans d'anciens schémas) ; un trop-perçu est une facture réglée.
-        if (etatPaiement.startsWith('paye') || etatPaiement === 'troppercu') invoiceStatus = 'payee';
+        else if (etatPaiement.startsWith('paye') || etatPaiement === 'troppercu') invoiceStatus = 'payee';
         // Un avoir (montant négatif) solde la facture qu'il annule : ce n'est pas un impayé.
-        else if (etat === 'annulee' || str(wf.famille).toLowerCase() === 'avoirs') invoiceStatus = 'annulee';
+        else if (isCreditNote) invoiceStatus = 'annulee';
 
         const consultationId = weoConsultationIdToOsteoId.get(str(wf.id_consultation)) ?? null;
         // Use formatted number if available, otherwise raw number, otherwise generate unique fallback
@@ -1444,7 +1454,8 @@ export function createWebOsteoImport(db, {
         const existingInvoice = matchIndex >= 0 ? sameDayAndAmount.splice(matchIndex, 1)[0] : null;
         if (existingInvoice) {
           // Déjà importée : seuls son état (réglée ou annulée depuis) et ses nouveaux règlements sont repris.
-          if (existingInvoice.status === 'impayee' && invoiceStatus !== 'impayee') {
+          // Annulée dans WebOsteo : corrige aussi celles qu'une version antérieure a reprises « payées ».
+          if (existingInvoice.status !== invoiceStatus && (existingInvoice.status === 'impayee' || invoiceStatus === 'annulee')) {
             db.prepare('UPDATE invoices SET status = ? WHERE id = ?').run(invoiceStatus, existingInvoice.id);
           }
           invoiceByWeoId.set(str(wf.id), { id: existingInvoice.id, number: existingInvoice.invoice_number, base: '', notes: [], isNew: false });
@@ -1515,8 +1526,16 @@ export function createWebOsteoImport(db, {
           }
         }
 
+        // Une facture annulée, dans WebOsteo ou depuis dans OsteoSoft, n'a aucun règlement (même règle que
+        // l'annulation dans OsteoSoft) : sinon il compterait dans le livre des recettes.
+        const isCancelled = invoiceStatus === 'annulee' || existingInvoice?.status === 'annulee';
+        if (isCancelled && existingInvoice) {
+          dropDepositLinks.run(invoiceId);
+          dropPayments.run(invoiceId);
+        }
+
         // Payments
-        const paiementFactures = paiementsByFacture.get(str(wf.id)) ?? [];
+        const paiementFactures = isCancelled ? [] : paiementsByFacture.get(str(wf.id)) ?? [];
         // Facture déjà importée : ses règlements présents sont retrouvés par jour et montant.
         const knownPayments = /** @type {any[]} */ (existingInvoice ? db.prepare('SELECT id, paid_at, amount_cents FROM invoice_payments WHERE invoice_id = ?').all(invoiceId) : []);
         const hadPayments = knownPayments.length > 0;
@@ -1557,7 +1576,7 @@ export function createWebOsteoImport(db, {
         // Fallback: if no paiement_facture rows exist for this paid invoice, synthesize
         // a payment using the invoice amount and date (date_paiement / mode_paiement do not
         // exist as columns in the WebOsteo facture table, so we use issuedAt and empty method)
-        if (paiementFactures.length === 0 && invoiceStatus === 'payee' && !hadPayments) {
+        if (!isCancelled && paiementFactures.length === 0 && invoiceStatus === 'payee' && !hadPayments) {
           try {
             db.prepare(
               `INSERT INTO invoice_payments (invoice_id, paid_at, amount_cents, currency, payment_method, bank_name_cipher, cheque_number, reference, notes)
