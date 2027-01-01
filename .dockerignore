@@ -5,6 +5,7 @@ dist
 .github
 .vscode
 tmp
+desktop
 server/data
 npm-debug.log
 yarn-error.log

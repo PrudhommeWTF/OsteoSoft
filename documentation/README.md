@@ -21,6 +21,8 @@ Pages) et n'a pas vocation a documenter l'implementation.
 
 - [architecture.md](architecture.md) : vue d'ensemble, pile technique, decoupage
   du serveur, patrons de conception, ordre d'initialisation.
+- [application-bureau.md](application-bureau.md) : application de bureau Electron
+  (`desktop/`), cle, mises a jour, signature, essais.
 - [modules.md](modules.md) : reference des modules `server/lib/`.
 - [donnees-securite.md](donnees-securite.md) : chiffrement au repos, journal
   d'audit inviolable, cloisonnement par cabinet, sauvegardes chiffrees, reprise

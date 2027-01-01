@@ -145,6 +145,8 @@ const {
   publicUrl,
   platformSmtp,
   port,
+  host,
+  desktop,
   dataDir,
   dbPath,
   jwtSecret,
@@ -5712,6 +5714,8 @@ app.get('/api/system/update', authMiddleware, adminOnlyMiddleware, async (req, r
     checkEnabled: updateCheckEnabled,
     selfUpdate: capability.possible,
     selfUpdateReason: capability.reason ?? null,
+    // Application de bureau : l'écran explique une installation sur l'ordinateur, pas sur un serveur.
+    desktop,
     // Le déclenchement est réservé au super-administrateur application.
     canInstall: isApplicationSuperAdmin(req.userAccess),
     status: readUpdateStatus(dataDir)
@@ -11822,7 +11826,7 @@ app.use((err, req, res, _next) => {
 if (process.env.OSTEOSOFT_SCRIPT_MODE !== '1') {
   // Express 5 passe l'échec d'écoute au rappel : sans ce contrôle, un port déjà pris laissait le
   // processus tourner en annonçant « ready » alors que personne ne lui répondait.
-  app.listen(port, (/** @type {any} */ error) => {
+  app.listen(...(host ? [port, host] : [port]), (/** @type {any} */ error) => {
     if (error) {
       console.error(error.code === 'EADDRINUSE'
         ? `Démarrage impossible : le port ${port} est déjà utilisé par un autre programme (un autre OsteoSoft est-il lancé ?). `

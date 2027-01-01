@@ -98,6 +98,13 @@
           <div class="alert alert-info py-2 mb-0" role="note">
             Seul le super-administrateur de l'application peut lancer l'installation.
           </div>
+        } @else if (!info()!.selfUpdate && info()!.desktop) {
+          <div class="alert alert-info py-2 mb-0" role="note" data-testid="update-desktop-manual">
+            Sur cet ordinateur, la mise à jour s'installe à la main&nbsp;: faites d'abord une sauvegarde,
+            téléchargez la nouvelle version depuis la page GitHub ci-dessus, quittez OsteoSoft, puis installez-la
+            par-dessus l'ancienne. Vos données sont conservées. Prenez le fichier «&nbsp;Mac-puce-Apple&nbsp;» ou
+            «&nbsp;Mac-puce-Intel&nbsp;» selon votre Mac (menu Pomme, puis À propos de ce Mac).
+          </div>
         } @else if (!info()!.selfUpdate) {
           <div class="alert alert-info py-2 mb-0" role="note">
             @if (info()!.selfUpdateReason === 'disabled') {
@@ -111,9 +118,14 @@
         } @else if (!isBusy()) {
           <form class="upd-install" (ngSubmit)="install()">
             <p class="small mb-2">
+              @if (info()!.desktop) {
+              OsteoSoft télécharge la nouvelle version, copie la base sur cet ordinateur, puis se ferme et se rouvre.
+              Enregistrez d'abord votre travail en cours.
+              } @else {
               L'application sera indisponible une à trois minutes. La base est sauvegardée avant
               l'installation&nbsp;; si la nouvelle version ne démarre pas, l'ancienne est remise en place
               automatiquement (code et base).
+              }
             </p>
             <label class="form-label mb-1" for="update-password">Votre mot de passe, pour confirmer</label>
             <div class="d-flex flex-wrap gap-2">

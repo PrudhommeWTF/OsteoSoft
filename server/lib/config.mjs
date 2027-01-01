@@ -126,6 +126,11 @@ export function loadServerConfig(env = process.env, { cwd = process.cwd() } = {}
     // Réglages imposés par le mode hosted (noms seulement, journalisés au démarrage).
     forcedSettings: /** @type {string[]} */ ([]),
     port: Number(env.API_PORT ?? 4199),
+    // Adresse d'écoute. Vide : toutes les interfaces, comme toujours (Docker, LXC). L'application de
+    // bureau met 127.0.0.1 : les autres appareils du réseau n'atteignent pas les dossiers.
+    host: String(env.API_HOST ?? '').trim(),
+    // Lancé par l'application de bureau (desktop/) : c'est elle qui installe les mises à jour.
+    desktop: env.OSTEOSOFT_DESKTOP === '1',
     dataDir,
     dbPath: path.resolve(dataDir, 'osteo.db'),
     jwtSecret,

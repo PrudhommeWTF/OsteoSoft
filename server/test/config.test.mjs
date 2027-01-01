@@ -11,6 +11,8 @@ describe('loadServerConfig, valeurs par défaut', () => {
   test('applique les valeurs par défaut quand l environnement est vide', () => {
     const cfg = loadServerConfig({}, { cwd: '/app' });
     assert.equal(cfg.port, 4199);
+    assert.equal(cfg.host, '', 'toutes les interfaces, comme avant');
+    assert.equal(cfg.desktop, false);
     assert.equal(cfg.dataDir, path.resolve('/app', 'server/data'));
     assert.equal(cfg.dbPath, path.resolve('/app', 'server/data', 'osteo.db'));
     assert.equal(cfg.jwtSecret, DEV_JWT_SECRET, 'clé absente => sentinelle de développement');

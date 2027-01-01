@@ -1,0 +1,270 @@
+name: Application de bureau
+
+# Construit l'application de bureau (desktop/) et l'essaie pour de vrai sur chaque systeme : premiere
+# installation, PDF, redemarrage, et mise a jour d'une version a la suivante (Windows, Windows ARM et Linux).
+#
+# Sur une pull request : rien n'est publie, les installateurs restent en piece jointe du workflow.
+# Appele par release.yml avec un tag : les installateurs Mac et Windows sont joints a cette release,
+# avec les fichiers latest*.yml que lit l'application pour se mettre a jour.
+#
+# Signature Mac (facultative) : secrets MAC_CSC_LINK, MAC_CSC_KEY_PASSWORD, APPLE_API_KEY_P8,
+# APPLE_API_KEY_ID, APPLE_API_ISSUER. Sans eux : application non signee, mise a jour a la main sur Mac.
+
+on:
+  pull_request:
+    paths:
+      - "desktop/**"
+      - "server/index.mjs"
+      - "server/lib/config.mjs"
+      - "server/lib/self-update.mjs"
+      - "package-lock.json"
+      - ".github/workflows/desktop.yml"
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      tag:
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Windows, os: windows-latest, args: "--win --x64 --arm64", stage: "--windows-arm" }
+          - { name: Mac, os: macos-latest, args: "--mac --arm64 --x64" }
+          - { name: "Linux (essais seulement)", os: ubuntu-24.04, args: "--linux AppImage" }
+    env:
+      NG_CLI_ANALYTICS: "false"
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || '' }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            desktop/package-lock.json
+      - name: Interface
+        run: npm ci && npm run build
+      - name: Tests du code de l'application
+        working-directory: desktop
+        run: npm ci && npm test
+      - name: Contenu embarque
+        working-directory: desktop
+        run: npm run stage -- ${{ matrix.stage }}
+
+      - name: Cle Apple
+        if: runner.os == 'macOS'
+        env:
+          P8: ${{ secrets.APPLE_API_KEY_P8 }}
+        run: |
+          if [ -n "$P8" ]; then
+            printf '%s' "$P8" > "$RUNNER_TEMP/apple.p8"
+            echo "APPLE_API_KEY=$RUNNER_TEMP/apple.p8" >> "$GITHUB_ENV"
+          fi
+      - name: Installateurs
+        working-directory: desktop
+        env:
+          TAG: ${{ inputs.tag }}
+          # Sans cela, electron-builder ne signe rien sur une pull request, meme ad hoc, et macOS refuse d'ouvrir l'application.
+          CSC_FOR_PULL_REQUEST: "true"
+          MAC_CSC_LINK: ${{ secrets.MAC_CSC_LINK }}
+          MAC_CSC_KEY_PASSWORD: ${{ secrets.MAC_CSC_KEY_PASSWORD }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          # Une variable CSC_LINK vide ferait echouer electron-builder : posee seulement si elle existe.
+          # Le certificat ne sert qu'aux releases ; une pull request reste en signature ad hoc.
+          if [ "$RUNNER_OS" = macOS ] && [ -n "$TAG" ] && [ -n "$MAC_CSC_LINK" ]; then
+            export CSC_LINK="$MAC_CSC_LINK" CSC_KEY_PASSWORD="$MAC_CSC_KEY_PASSWORD"
+          fi
+          npm run dist -- ${{ matrix.args }}
+          ls -la out
+
+      - name: Essai de l'application construite
+        working-directory: desktop
+        run: |
+          case "$RUNNER_OS" in
+            Windows)
+              cp out/OsteoSoft-*-Windows-x64.exe "$RUNNER_TEMP/installer.exe"
+              powershell -Command "Start-Process -Wait -FilePath '$(cygpath -w "$RUNNER_TEMP/installer.exe")' -ArgumentList '/S'"
+              app="$(find "$(cygpath "$LOCALAPPDATA")/Programs" -name OsteoSoft.exe | head -1)"
+              echo "APP=$(cygpath -w "$app")" >> "$GITHUB_ENV"
+              node e2e/app.mjs "$(cygpath -w "$app")" ;;
+            macOS)
+              codesign --verify --deep --strict out/mac-arm64/OsteoSoft.app
+              node e2e/mac-files.mjs out
+              node e2e/app.mjs out/mac-arm64/OsteoSoft.app/Contents/MacOS/OsteoSoft
+              node e2e/transfer.mjs out/mac-arm64/OsteoSoft.app/Contents/MacOS/OsteoSoft ;;
+            Linux)
+              mkdir "$RUNNER_TEMP/ancienne" && cp out/*.AppImage "$RUNNER_TEMP/ancienne/"
+              echo "APP=$(ls "$RUNNER_TEMP"/ancienne/*.AppImage)" >> "$GITHUB_ENV"
+              xvfb-run -a node e2e/app.mjs out/linux-unpacked/osteosoft-desktop
+              xvfb-run -a node e2e/transfer.mjs out/linux-unpacked/osteosoft-desktop ;;
+          esac
+
+      # Une version 99.0.0 factice, jamais publiee, sert de mise a jour a celle qui vient d'etre installee.
+      - name: Essai de la mise a jour
+        if: runner.os != 'macOS'
+        working-directory: desktop
+        run: |
+          cp stage/package.json "$RUNNER_TEMP/package.json"
+          node -e "const f='stage/package.json',fs=require('fs'),p=JSON.parse(fs.readFileSync(f));p.version='99.0.0';fs.writeFileSync(f,JSON.stringify(p))"
+          npm run dist -- ${{ matrix.args }} -c.directories.output=out-essai
+          cp "$RUNNER_TEMP/package.json" stage/package.json
+          if [ "$RUNNER_OS" = Linux ]; then xvfb-run -a node e2e/update.mjs "$APP" out-essai 99.0.0
+          else node e2e/update.mjs "$APP" out-essai 99.0.0; fi
+
+      # Une piece jointe par ordinateur : GitHub reunit en un seul zip tout ce qui part ensemble.
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: osteosoft-Windows
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            desktop/out/OsteoSoft-*-Windows-x64.exe
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: osteosoft-Windows-ARM
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            desktop/out/OsteoSoft-*-Windows-arm64.exe
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: osteosoft-Windows-mise-a-jour-automatique
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            desktop/out/OsteoSoft-*.blockmap
+            desktop/out/latest.yml
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'macOS'
+        with:
+          name: osteosoft-Mac-puce-Apple
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            desktop/out/OsteoSoft-*-Mac-puce-Apple.dmg
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'macOS'
+        with:
+          name: osteosoft-Mac-puce-Intel
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            desktop/out/OsteoSoft-*-Mac-puce-Intel.dmg
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'macOS'
+        with:
+          name: osteosoft-Mac-mise-a-jour-automatique
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            desktop/out/OsteoSoft-*.zip
+            desktop/out/OsteoSoft-*.zip.blockmap
+            desktop/out/latest-mac.yml
+      # Version 99.0.0 factice pour l'essai sur Windows ARM : son nom l'exclut de la publication.
+      - uses: actions/upload-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: essai-Windows-99.0.0
+          if-no-files-found: error
+          retention-days: 1
+          path: |
+            desktop/out-essai/OsteoSoft-*.exe
+            desktop/out-essai/OsteoSoft-*.blockmap
+            desktop/out-essai/latest.yml
+
+  # Construites sur une machine d'un autre type : ces deux versions s'essaient sur une vraie machine du leur.
+  natif:
+    name: ${{ matrix.name }}
+    needs: build
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Mac Intel, os: macos-15-intel, artifact: osteosoft-Mac-puce-Intel }
+          - { name: Windows ARM, os: windows-11-arm, artifact: osteosoft-Windows-ARM }
+    defaults:
+      run:
+        shell: bash
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || '' }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: desktop/package-lock.json
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: desktop/recu
+      - run: npm ci
+      - name: Installer, puis essayer (Mac Intel)
+        if: runner.os == 'macOS'
+        run: |
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/dmg" recu/*.dmg
+          ditto "$RUNNER_TEMP/dmg/OsteoSoft.app" "$RUNNER_TEMP/OsteoSoft.app"
+          codesign --verify --deep --strict "$RUNNER_TEMP/OsteoSoft.app"
+          node e2e/app.mjs "$RUNNER_TEMP/OsteoSoft.app/Contents/MacOS/OsteoSoft"
+      - uses: actions/download-artifact@v4
+        if: runner.os == 'Windows'
+        with:
+          name: essai-Windows-99.0.0
+          path: desktop/out-essai
+      - name: Installer, essayer, mettre a jour (Windows ARM)
+        if: runner.os == 'Windows'
+        run: |
+          cp recu/*.exe "$RUNNER_TEMP/installer.exe"
+          powershell -Command "Start-Process -Wait -FilePath '$(cygpath -w "$RUNNER_TEMP/installer.exe")' -ArgumentList '/S'"
+          app="$(cygpath -w "$(find "$(cygpath "$LOCALAPPDATA")/Programs" -name OsteoSoft.exe | head -1)")"
+          node e2e/app.mjs "$app"
+          node e2e/update.mjs "$app" out-essai 99.0.0
+
+  publish:
+    name: Ajout a la release
+    needs: [build, natif]
+    if: ${{ inputs.tag }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: installateurs
+          pattern: osteosoft-*
+          merge-multiple: true
+      # Les latest*.yml en dernier : ils annoncent des fichiers deja en ligne.
+      - name: Envoi
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          cd installateurs && ls -la
+          gh release upload "$TAG" OsteoSoft-* --clobber
+          gh release upload "$TAG" latest*.yml --clobber
