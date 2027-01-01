@@ -627,6 +627,171 @@ describe('Écriture', () => {
   });
 });
 
+describe('Absences de Doctolib', () => {
+  const person = ['Surabsence', 'Rose', '1980-02-11'];
+  const slotsOf = (id) => read(`SELECT a.* FROM doctolib_absence_slots s JOIN appointments a ON a.id = s.appointment_id WHERE s.doctolib_ref = ? ORDER BY a.starts_at`, ref(id));
+  const titles = (rows) => [...new Set(rows.map((row) => decryptField(server.dataKey, row.private_label_cipher)))];
+  const office = async () => (await ctx.admin.get('/api/offices')).body.offices.find((row) => row.id === ctx.officeA);
+  const hideNotes = async (hideDoctolibAbsenceNotes) => {
+    const r = await ctx.admin.put(`/api/offices/${ctx.officeA}`, { ...(await office()), hideDoctolibAbsenceNotes });
+    assert.equal(r.status, 200, r.raw);
+    assert.equal(r.body.office.hideDoctolibAbsenceNotes, hideDoctolibAbsenceNotes);
+  };
+  /** Semaine avec des absences : absence(id, jour, début, fin, note, jour de fin). */
+  function weekWithAbsences(options) {
+    const w = week(options);
+    const absences = new Map();
+    const extra = (more = {}) => ({ absences: [...absences.values()], ...more });
+    return Object.assign(Object.create(w), {
+      absence(id, dayIndex, start, end, title = '', endDay = dayIndex) {
+        absences.set(id, { ref: ref(id), agendaId: '11', startsAt: w.at(dayIndex, start), endsAt: w.at(endDay, end), title });
+        return this;
+      },
+      forget(id) { absences.delete(id); return this; },
+      extra,
+      async sync(token, more) {
+        const preview = await w.preview(token, extra(more));
+        assert.equal(preview.status, 200, preview.raw);
+        const applied = await w.apply(preview.body.planId, token, extra(more));
+        assert.equal(applied.status, 200, applied.raw);
+        assert.deepEqual(applied.body.absences, preview.body.absences);
+        return applied.body.absences;
+      }
+    });
+  }
+
+  test('créée avec la note en titre, relancée sans changement, déplacée, renommée, puis retirée', async () => {
+    const w = weekWithAbsences().absence('ab1', 0, '09:00', '12:00', '  Formation\n Rennes ').absence('ab2', 1, '14:00', '15:00');
+    const first = await w.sync();
+    assert.deepEqual([first.counts.create, first.entries.map((entry) => entry.kind)], [2, ['create', 'create']]);
+    const slots = slotsOf('ab1');
+    assert.deepEqual(slots.map((row) => row.starts_at), [w.at(0, '09:00'), w.at(0, '10:00'), w.at(0, '11:00')]);
+    assert.deepEqual([slots.every((row) => row.is_private === 1 && row.local_calendar_id === calendars.a), new Set(slots.map((row) => row.absence_id)).size, titles(slots)], [true, 1, ['Formation Rennes']]);
+    assert.ok(slots[0].absence_id);
+    assert.deepEqual([titles(slotsOf('ab2')), slotsOf('ab2')[0].absence_id], [['Absence Doctolib'], null], 'note vide');
+    assert.equal(JSON.stringify(first).includes('Formation'), false);
+
+    const before = totals();
+    assert.deepEqual((await w.sync()).counts, { create: 0, update: 0, remove: 0, same: 2, skipped: 0, check: 0, conflicts: 0 });
+    assert.deepEqual(totals(), before);
+
+    const moved = await w.absence('ab1', 2, '10:00', '12:00', 'Congrès').sync();
+    assert.deepEqual([moved.counts.update, moved.counts.same], [1, 1]);
+    assert.deepEqual([slotsOf('ab1').map((row) => row.starts_at), titles(slotsOf('ab1'))], [[w.at(2, '10:00'), w.at(2, '11:00')], ['Congrès']]);
+    assert.equal((await w.absence('ab1', 2, '10:00', '12:00', 'Salon').sync()).counts.update, 1);
+    assert.deepEqual(titles(slotsOf('ab1')), ['Salon']);
+
+    const gone = await w.forget('ab1').sync();
+    assert.deepEqual([gone.counts.remove, gone.removed.map((row) => [row.startsAt, row.endsAt])], [1, [[w.at(2, '10:00'), w.at(2, '12:00')]]]);
+    assert.deepEqual([slotsOf('ab1').length, slotsOf('ab2').length], [0, 1]);
+    assert.equal(read("SELECT metadata FROM audit_logs WHERE entity <> 'http_request'").some((row) => /Formation Rennes|Congrès|Salon/.test(row.metadata)), false, 'journal sans note');
+  });
+
+  test('sans le champ, ou lecture incomplète : rien n\'est retiré', async () => {
+    const w = weekWithAbsences().absence('ab3', 0, '09:00', '11:00');
+    await w.sync();
+    assert.equal((await w.sync(undefined, { absences: undefined })), undefined);
+    assert.equal(slotsOf('ab3').length, 2);
+    assert.equal((await w.forget('ab3').sync(undefined, { absencesComplete: false })).counts.remove, 0);
+    assert.equal(slotsOf('ab3').length, 2);
+    assert.equal((await w.sync()).counts.remove, 1);
+  });
+
+  test('rendez-vous sur une absence : gardé et signalé ; créneaux faits à la main jamais touchés', async () => {
+    const w = weekWithAbsences();
+    const patientId = await addPatient('SURPLACE', 'Yann', '1970-02-03');
+    const kept = await addAppointment(patientId, w.at(0, '10:00'));
+    const byHand = await ctx.a.post('/api/appointments', { isPrivate: true, privateReason: 'Réunion', startsAt: w.at(0, '11:00'), status: 'A confirmer', reason: '', officeId: ctx.officeA, calendarId: calendars.a, localCalendarId: calendars.a });
+    assert.equal(byHand.status, 201, byHand.raw);
+    const done = await w.absence('ab4', 0, '09:00', '13:00', 'Dentiste').sync();
+    assert.deepEqual([done.counts.create, done.counts.conflicts, done.entries[0].conflicts], [1, 1, [w.at(0, '10:00')]]);
+    assert.deepEqual(slotsOf('ab4').map((row) => row.starts_at), [w.at(0, '09:00'), w.at(0, '12:00')]);
+
+    // Un rendez-vous Doctolib arrive sur l'absence : le créneau lui laisse la place, sans faux chevauchement.
+    w.set('sur1', 0, '12:00', person);
+    const preview = await w.preview(undefined, w.extra());
+    assert.deepEqual([preview.body.counts.overlap, preview.body.absences.counts.update, preview.body.absences.counts.conflicts], [0, 1, 2]);
+    await w.sync();
+    assert.deepEqual(slotsOf('ab4').map((row) => row.starts_at), [w.at(0, '09:00')]);
+    // Annulé : l'horaire est de nouveau bloqué.
+    w.set('sur1', 0, '12:00', person, 'deleted');
+    await w.sync();
+    assert.deepEqual(slotsOf('ab4').map((row) => row.starts_at), [w.at(0, '09:00'), w.at(0, '12:00')]);
+    await w.forget('ab4').sync();
+    assert.ok(appointment(kept) && appointment(byHand.body.appointment.id));
+    assert.deepEqual([appointment(kept).status, titles([appointment(byHand.body.appointment.id)])], ['A confirmer', ['Réunion']]);
+  });
+
+  test('supprimé à la main dans OsteoSoft : pas recréé tant que l\'absence ne change pas', async () => {
+    const w = weekWithAbsences().absence('ab5', 0, '09:00', '11:00');
+    await w.sync();
+    write('DELETE FROM appointments WHERE id = ?', slotsOf('ab5')[0].id);
+    assert.equal((await w.sync()).counts.same, 1);
+    assert.equal(slotsOf('ab5').length, 1);
+  });
+
+  test('vacances : horaires du cabinet, ni nuit ni jour fermé ; la semaine suivante reste quand seule la première est relue', async () => {
+    const before = await office();
+    const hours = [{ start: '09:00', end: '12:00' }, { start: '14:00', end: '18:00' }];
+    const openingHours = { ...before.openingHours, monday: hours, tuesday: hours, wednesday: [], thursday: hours, friday: hours, saturday: [], sunday: [] };
+    assert.equal((await ctx.admin.put(`/api/offices/${ctx.officeA}`, { ...before, openingHours })).status, 200);
+    try {
+      const w = weekWithAbsences({ from: '2034-01-09' }).absence('ab6', 3, '14:00', '00:00', 'Vacances', 9);
+      await w.sync();
+      const days = slotsOf('ab6').map((row) => row.starts_at);
+      assert.deepEqual([days[0], days.at(-1), days.length], [w.at(3, '14:00'), w.at(4, '17:00'), 4 + 9]);
+      const next = weekWithAbsences({ from: day(w.from, 7) });
+      const absence = w.extra().absences;
+      await next.sync(undefined, { absences: absence });
+      assert.equal(slotsOf('ab6').length, 13 + 18);
+      await w.sync();
+      assert.equal(slotsOf('ab6').length, 31);
+      // Raccourcie : ce qui dépasse part, même hors de la semaine affichée.
+      await w.absence('ab6', 3, '14:00', '00:00', 'Vacances', 5).sync();
+      assert.equal(slotsOf('ab6').length, 13);
+      const closed = await w.absence('ab7', 2, '00:00', '00:00', '', 3).sync();
+      assert.equal(closed.entries[1].kind, 'skipped');
+    } finally {
+      await ctx.admin.put(`/api/offices/${ctx.officeA}`, before);
+    }
+  });
+
+  test('note masquée par le cabinet : l\'extension le sait, les titres repris sont remplacés tout de suite, la note reçue est ignorée', async () => {
+    const w = weekWithAbsences().absence('ab8', 0, '09:00', '11:00', 'Rendez-vous médical');
+    await w.sync();
+    const list = () => call('/api/integrations/doctolib/agenda/preview', { agendas: [] });
+    assert.deepEqual((await list()).body.calendars.map((row) => row.hideAbsenceNotes), [false]);
+    await hideNotes(true);
+    try {
+      assert.deepEqual((await list()).body.calendars.map((row) => row.hideAbsenceNotes), [true]);
+      assert.deepEqual(titles(slotsOf('ab8')), ['Absence Doctolib']);
+      const { hideDoctolibAbsenceNotes: _hide, ...without } = await office();
+      assert.equal((await ctx.admin.put(`/api/offices/${ctx.officeA}`, without)).body.office.hideDoctolibAbsenceNotes, true, 'sans le champ, inchangé');
+      assert.equal((await w.sync()).counts.same, 1);
+      assert.deepEqual(titles(slotsOf('ab8')), ['Absence Doctolib']);
+    } finally {
+      await hideNotes(false);
+    }
+    await w.sync();
+    assert.deepEqual(titles(slotsOf('ab8')), ['Rendez-vous médical']);
+  });
+
+  test('situation changée depuis le résumé, droits et formes refusées', async () => {
+    const w = weekWithAbsences().absence('ab9', 0, '09:00', '11:00');
+    const preview = await w.preview(undefined, w.extra());
+    await addAppointment(await addPatient('ENTRETEMPS', 'Ana', '1970-02-04'), w.at(0, '09:00'));
+    const refused = await w.apply(preview.body.planId, undefined, w.extra());
+    assert.deepEqual([refused.status, refused.body.code, slotsOf('ab9').length], [409, 'PLAN_CHANGED', 0]);
+    const outside = { ...w.extra().absences[0], startsAt: w.at(20, '09:00'), endsAt: w.at(20, '10:00') };
+    assert.equal((await w.preview(undefined, { absences: [outside] })).status, 400);
+    assert.equal((await w.preview(undefined, { absences: [{ ...outside, endsAt: 'hier' }] })).status, 400);
+    const reversed = await w.preview(undefined, { absences: [{ ...w.extra().absences[0], endsAt: w.at(0, '08:00') }] });
+    assert.equal(reversed.body.absences.entries[0].kind, 'check');
+    const twice = await w.preview(undefined, { absences: [...w.extra().absences, ...w.extra().absences] });
+    assert.deepEqual(twice.body.absences.entries.map((entry) => entry.kind), ['create', 'skipped']);
+  });
+});
+
 describe('Sauvegarde', () => {
   test('le lien est sauvegardé et restauré ; une ancienne sauvegarde sans lien se restaure', async () => {
     const w = week().set('b1', 0, '09:00', ['Sauve', 'Garde', '1980-03-15']);
@@ -634,7 +799,11 @@ describe('Sauvegarde', () => {
     const backup = await downloadBackup(ctx.admin);
     const links = read('SELECT office_id, doctolib_ref, appointment_id, managed FROM doctolib_appointment_links ORDER BY id');
     assert.equal(backup.data.doctolibAppointmentLinks.length, links.length);
-    const { doctolibAppointmentLinks: _links, ...old } = backup.data;
+    const slots = read('SELECT calendar_id, doctolib_ref, slot_at, appointment_id FROM doctolib_absence_slots ORDER BY id');
+    assert.ok(slots.length > 0);
+    const { doctolibAppointmentLinks: _links, doctolibAbsenceSlots: _slots, ...old } = backup.data;
+    // Sauvegarde d'avant le réglage de la note : les cabinets n'ont pas la colonne.
+    old.offices = old.offices.map(({ hide_doctolib_absence_notes: _hide, ...office }) => office);
     for (const [data, expected] of [[backup.data, links], [old, []]]) {
       const target = await startTestServer({ ...MACHINE, dataKey: server.dataKey });
       try {
@@ -643,6 +812,8 @@ describe('Sauvegarde', () => {
         assert.equal(restored.status, 200, restored.raw);
         const db = openTestDb(target);
         assert.deepEqual(db.prepare('SELECT office_id, doctolib_ref, appointment_id, managed FROM doctolib_appointment_links ORDER BY id').all(), expected);
+        assert.deepEqual(db.prepare('SELECT calendar_id, doctolib_ref, slot_at, appointment_id FROM doctolib_absence_slots ORDER BY id').all(), expected.length > 0 ? slots : []);
+        assert.ok(db.prepare('SELECT hide_doctolib_absence_notes AS hide FROM offices').all().every((row) => row.hide === 0));
         db.close();
       } finally {
         await target.stop();

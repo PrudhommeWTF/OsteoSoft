@@ -6,7 +6,9 @@ import assert from 'node:assert/strict';
 import { startTestServer, setupCleanInstance } from './helpers/harness.mjs';
 
 const DAY = 24 * 60 * 60 * 1000;
-const day = (offset) => new Date(Date.now() + offset * DAY).toISOString().slice(0, 10);
+// Jour à l'heure de Paris, comme le serveur : entre minuit et 1 h ou 2 h, le jour UTC est encore la veille.
+const PARIS_DAY = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Paris' });
+const day = (offset) => PARIS_DAY.format(new Date(Date.now() + offset * DAY));
 
 test('rendez-vous : période demandée seulement, chiffres inchangés', async () => {
   const server = await startTestServer();

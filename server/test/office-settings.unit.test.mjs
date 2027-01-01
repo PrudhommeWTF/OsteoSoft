@@ -55,9 +55,10 @@ describe('Réglages simples', () => {
     assert.equal(normalizeOfficeDevise('yen'), 'EUR');
   });
 
-  test('couleur des factures : #rrggbb seulement, sinon présentation d\'origine', () => {
+  test('couleur des factures : #rrggbb ou gris, sinon bleu d\'OsteoSoft', () => {
     assert.equal(normalizeOfficeInvoiceColor(' #1F4E79 '), '#1f4e79');
-    for (const value of ['', null, undefined, 'rouge', '#fff', '#12345g', '#1f4e79;']) assert.equal(normalizeOfficeInvoiceColor(value), '');
+    for (const value of ['', null, undefined, 'rouge', '#fff', '#12345g', '#1f4e79;']) assert.equal(normalizeOfficeInvoiceColor(value), '#3a68a8');
+    assert.equal(normalizeOfficeInvoiceColor('gris'), 'gris');
   });
 
   test('format de numéro de facture limité, défaut AAAA-XXXXXX', () => {

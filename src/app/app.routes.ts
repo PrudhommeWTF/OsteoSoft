@@ -98,6 +98,7 @@ export const routes: Routes = [
         path: 'patients/:id',
         title: 'Fiche patient',
         canActivate: [permissionGuard('read-patient-record')],
+        canDeactivate: [(component: { confirmLeave?: () => boolean }) => component.confirmLeave?.() ?? true],
         loadComponent: () => import('./features/pages/patient-detail.page').then((m) => m.PatientDetailPage)
       },
       {

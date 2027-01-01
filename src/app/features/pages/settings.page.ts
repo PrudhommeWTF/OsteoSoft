@@ -6,6 +6,9 @@ import { WebosteoReconciliationDialog } from './webosteo-reconciliation-dialog';
 import { PatientDuplicatesPanel } from './patient-duplicates-panel';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
+import {
+  DEFAULT_PAYMENT_REMINDER_LETTER_CONTENT, DEFAULT_PAYMENT_REMINDER_LETTER_TITLE, LETTER_COMMON_CODES, LETTER_CONSULTATION_CODES
+} from '../../core/letter-codes';
 import { ApiService, SmtpAccount, SmtpSecurity } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
 import { ConfigService } from '../../core/config.service';
@@ -14,6 +17,7 @@ import { PdfBuilderService } from '../../core/pdf-builder.service';
 import { BsTooltipDirective } from '../../core/bs-tooltip.directive';
 import { UpdatePanelComponent } from '../updates/update-panel.component';
 import { ProfilePage } from './profile.page';
+import { ColorFieldComponent, INVOICE_PRESETS } from './color-field.component';
 import { SettingRowComponent } from './setting-row.component';
 import { SignatureFieldComponent } from './signature-field.component';
 import {
@@ -145,16 +149,10 @@ type UserModalTabDefinition = {
   id: UserModalTabId;
   label: string;
 };
-const DEFAULT_PAYMENT_REMINDER_LETTER_TITLE = 'Relance de règlement';
-const DEFAULT_PAYMENT_REMINDER_LETTER_CONTENT = `{$CIVILITE},
-
-Suite à la consultation ostéopathique du {$DATECONSULTATION}, il apparaît que la somme de {$MONTANTCONSULTATION} {$DEVISE} n'a pas été réglée à ce jour. Si ceci n'est pas une erreur de ma part, je vous prie de bien vouloir régulariser cette situation par retour de courrier.
-
-Je vous remercie par avance, et vous prie d'agréer mes sincères salutations.`;
 
 @Component({
   selector: 'app-settings-page',
-  imports: [ReactiveFormsModule, BsTooltipDirective, UpdatePanelComponent, ProfilePage, SettingRowComponent, SignatureFieldComponent, WebosteoReconciliationDialog, PatientDuplicatesPanel],
+  imports: [ReactiveFormsModule, BsTooltipDirective, UpdatePanelComponent, ProfilePage, SettingRowComponent, SignatureFieldComponent, ColorFieldComponent, WebosteoReconciliationDialog, PatientDuplicatesPanel],
   templateUrl: './settings.page.html',
   styleUrls: ['./settings.page.scss', './settings-blocks.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -406,6 +404,7 @@ export class SettingsPage implements OnDestroy {
     hideVatMention: [false],
     invoiceColor: [''],
     usesDoctolib: [false],
+    hideDoctolibAbsenceNotes: [false],
     addressLine1: ['', [Validators.maxLength(200)]],
     addressLine2: ['', [Validators.maxLength(200)]],
     postalCode: ['', [Validators.maxLength(20)]],
@@ -670,25 +669,8 @@ export class SettingsPage implements OnDestroy {
   ];
   readonly numberingConfigurationOptions = ['Numérotation globale au cabinet', 'Numérotation par praticien'] as const;
   readonly vatRateOptions = [0, 5.5, 10, 20];
-  readonly officeLetterCommonVariables: Array<{ token: string; description: string }> = [
-    { token: '{$DATE}', description: 'Date du jour' },
-    { token: '{$CIVILITE}', description: 'Civilité du patient (Monsieur ou Madame)' },
-    { token: '{$NOM}', description: 'Nom du patient' },
-    { token: '{$PRENOM}', description: 'Prénom du patient' },
-    { token: '{$AGE}', description: 'Âge du patient' },
-    { token: '{$DATE_NAISSANCE}', description: 'Date de naissance du patient' },
-    { token: '{$DATE_DERNIERE_CONSULTATION}', description: 'Date de la dernière consultation enregistrée' },
-    { token: '{$NOMPRATICIEN}', description: 'Nom du praticien connecté' },
-    { token: '{$PRENOMPRATICIEN}', description: 'Prénom du praticien connecté' }
-  ];
-  readonly officeLetterConsultationVariables: Array<{ token: string; description: string }> = [
-    { token: '{$DATECONSULTATION}', description: 'Date de la consultation' },
-    { token: '{$MOTIFSCONSULTATION}', description: 'Motifs de la consultation' },
-    { token: '{$TESTCONSULTATION}', description: 'Tests effectués lors de la consultation' },
-    { token: '{$SCHEMADYSFONCTIONNEL}', description: 'Schéma dysfonctionnel de la consultation' },
-    { token: '{$TRAITEMENTCONSULTATION}', description: 'Traitement effectué lors de la consultation' },
-    { token: '{$REMARQUECONSULTATION}', description: 'Remarques et conseils sur la consultation' }
-  ];
+  readonly officeLetterCommonVariables = LETTER_COMMON_CODES;
+  readonly officeLetterConsultationVariables = LETTER_CONSULTATION_CODES;
   readonly officeWeekDays: OfficeWeekDay[] = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'];
   readonly isCreatingOfficeMode = computed(() => this.isOfficeModalOpen() && !this.editingOfficeId());
 
@@ -1179,7 +1161,7 @@ export class SettingsPage implements OnDestroy {
         numeros: { value: lines(this.invoiceNumberFormatOptions.find((option) => option.value === office.invoiceNumberFormat)?.label ?? office.invoiceNumberFormat, office.numberingConfiguration) },
         presentation: {
           value: lines(
-            office.invoiceColor ? `Couleur ${office.invoiceColor}` : 'Noir et gris',
+            `Couleur : ${INVOICE_PRESETS.find((preset) => preset.value === office.invoiceColor)?.label ?? office.invoiceColor}`,
             office.hideVatMention ? 'TVA non mentionnée' : 'TVA mentionnée',
             office.alwaysShowSocialSecurityAndMutuelle && 'Sécurité sociale et mutuelle toujours affichées',
             office.vatNumber && `N° de TVA ${office.vatNumber}`
@@ -4574,6 +4556,7 @@ export class SettingsPage implements OnDestroy {
           hideVatMention: office.hideVatMention,
           invoiceColor: office.invoiceColor ?? '',
           usesDoctolib: office.usesDoctolib ?? false,
+          hideDoctolibAbsenceNotes: office.hideDoctolibAbsenceNotes ?? false,
           addressLine1: office.addressLine1 || '',
           addressLine2: office.addressLine2 || '',
           postalCode: office.postalCode || '',
@@ -4608,8 +4591,9 @@ export class SettingsPage implements OnDestroy {
         numberingConfiguration: 'Numérotation globale au cabinet',
         alwaysShowSocialSecurityAndMutuelle: false,
         hideVatMention: false,
-        invoiceColor: '',
+        invoiceColor: INVOICE_PRESETS[0].value,
         usesDoctolib: false,
+        hideDoctolibAbsenceNotes: false,
         addressLine1: '',
         addressLine2: '',
         postalCode: '',
@@ -5255,12 +5239,6 @@ export class SettingsPage implements OnDestroy {
     this.officeUserDelegations.set(this.toEditableOfficeUserDelegations(payload.officeUserDelegations));
   }
 
-  /** Chaîne vide : retour au noir et gris d'origine. */
-  setInvoiceColor(color: string): void {
-    this.officeForm.controls.invoiceColor.setValue(color);
-    this.officeForm.controls.invoiceColor.markAsDirty();
-  }
-
   private buildOfficeDraftPayload(): CreateOfficePayload {
     const payload = this.buildOfficePayload();
     return {
@@ -5576,6 +5554,7 @@ export class SettingsPage implements OnDestroy {
       hideVatMention: raw.hideVatMention,
       invoiceColor: raw.invoiceColor,
       usesDoctolib: raw.usesDoctolib,
+      hideDoctolibAbsenceNotes: raw.hideDoctolibAbsenceNotes,
       addressLine1: raw.addressLine1.trim(),
       addressLine2: raw.addressLine2.trim(),
       postalCode: raw.postalCode.trim(),

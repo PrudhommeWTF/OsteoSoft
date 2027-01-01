@@ -30,7 +30,8 @@ test('comptabilité et livre des recettes : chacune les siennes', async () => {
     const sophie = await person('sophie');
 
     const at = new Date(Date.now() - 60_000).toISOString();
-    const day = at.slice(0, 10);
+    // Jour à l'heure de Paris, comme le serveur : entre minuit et 1 h ou 2 h, le jour UTC est encore la veille.
+    const day = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Paris' }).format(new Date(at));
     const invoice = async ({ client, username }, lastName, amountCents) => {
       const patientId = (await client.post('/api/patients', { sex: 'Femme', lastName, firstName: 'Test', consentSigned: true, officeId })).body.patient.id;
       assert.equal((await client.post(`/api/patients/${patientId}/consultations`, { startedAt: at, practitioner: username, title: 'Séance', reasonItems: [], officeId })).status, 201);
@@ -49,6 +50,33 @@ test('comptabilité et livre des recettes : chacune les siennes', async () => {
     const period = `from=${day}&to=${day}&officeId=${officeId}`;
     const credit = async (client) => (await client.get(`/api/billing/operations?${period}`)).body.stats.creditCents;
     assert.deepEqual([await credit(camille.client), await credit(sophie.client)], [6000, 6500]);
+
+    // Séances sans facture : chacune les siennes, hors totaux, selon les réglages du compte.
+    const visit = async ({ client, username }, lastName, free) => {
+      const patientId = (await client.post('/api/patients', { sex: 'Femme', lastName, firstName: 'Test', consentSigned: true, officeId })).body.patient.id;
+      const { consultation } = (await client.post(`/api/patients/${patientId}/consultations`, { startedAt: at, practitioner: username, title: 'Séance', reasonItems: [], officeId })).body;
+      if (free) assert.equal((await client.put(`/api/consultations/${consultation.id}/billable`, { notBillable: true })).status, 200);
+    };
+    await visit(camille, 'Gratien', true);
+    await visit(camille, 'Nouvel', false);
+    await visit(sophie, 'Durand', false);
+    const display = async (client) => {
+      const { body } = await client.get(`/api/billing/operations?${period}`);
+      return [body.showConsultationHour, body.operations.length, ...body.unbilledConsultations.map((row) => `${row.title.split(' ').pop()} ${row.isFree}`).sort()];
+    };
+    const names = (await camille.client.get(`/api/billing/operations?${period}`)).body.unbilledConsultations.map((row) => row.title).join();
+    assert.match(names, /Gratien/i);
+    assert.match(names, /Nouvel/i);
+    assert.doesNotMatch(names, /Durand/i);
+    assert.equal((await display(camille.client)).length, 4);
+    assert.equal((await display(sophie.client)).length, 3);
+    assert.deepEqual([await credit(camille.client), await credit(sophie.client)], [6000, 6500]);
+    const settings = new Database(server.dbPath);
+    settings.prepare('UPDATE users SET include_free_consultations = 0, show_consultation_hour = 0 WHERE id = ?').run(camille.id);
+    settings.close();
+    const [hour, billed, ...unbilled] = await display(camille.client);
+    assert.deepEqual([hour, billed, unbilled.length], [false, 1, 1]);
+    assert.match(unbilled[0], /false$/);
 
     // Livre des recettes, à l'écran et en fichier.
     for (const format of ['json', 'csv']) {

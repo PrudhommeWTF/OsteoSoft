@@ -247,6 +247,7 @@
   font-size: 13px;
   color: var(--text-soft);
   margin-top: 2px;
+  overflow-wrap: anywhere;
 }
 
 /* ── Title input ───────────────────────────────────────────────────────────── */
@@ -327,6 +328,8 @@
   background: var(--surface-2);
   border-bottom: 1px solid var(--border);
   padding: 8px 14px;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .cw-editor-label {
@@ -356,7 +359,10 @@
   justify-content: center;
   transition: background 0.1s, color 0.1s;
 
-  &:hover { background: var(--accent-soft); color: var(--accent); }
+  &:hover:not(:disabled) { background: var(--accent-soft); color: var(--accent); }
+  &:disabled { opacity: 0.5; cursor: default; }
+
+  &--previous { width: auto; padding: 0 8px; gap: 6px; white-space: nowrap; }
 }
 
 .cw-editor {
@@ -1154,6 +1160,17 @@
   align-items: center;
 }
 
+/* Banque et numéro : sous la ligne du règlement, sur toute la largeur. */
+.cw-split-cheque {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+
+  .cw-input { flex: 1; min-width: 0; }
+  .cw-split-cheque-comment { flex-basis: 100%; }
+}
+
 .cw-split-remove {
   width: 32px;
   height: 32px;
@@ -1236,6 +1253,25 @@
   color: var(--ok);
 
   i { font-size: 18px; }
+}
+
+.cw-free-note { margin-top: 16px; }
+
+.cw-free-reasons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.cw-free-reason {
+  flex: 0 1 auto;
+  padding: 10px 14px;
+}
+
+.cw-free-help {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--text-soft);
 }
 
 /* ── Payment rows ──────────────────────────────────────────────────────────── */

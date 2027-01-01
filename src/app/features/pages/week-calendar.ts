@@ -14,6 +14,7 @@ import { AuthService } from '../../core/auth.service';
 import { patientInitials } from '../../core/patient-name';
 import { apiErrorMessage } from '../../core/system-update.service';
 import { OccurrenceList } from './occurrence-list';
+import { PersonalSlotDialog } from './personal-slot-dialog';
 
 type ConsultationConflictCandidate = {
   id: number;
@@ -91,7 +92,7 @@ interface MonthDayCell extends CalendarDay {
 @Component({
   selector: 'app-week-calendar',
   standalone: true,
-  imports: [BsTooltipDirective, ReactiveFormsModule, DatePickerComponent, RouterLink, DialogFocusDirective, NgTemplateOutlet, OccurrenceList],
+  imports: [BsTooltipDirective, ReactiveFormsModule, DatePickerComponent, RouterLink, DialogFocusDirective, NgTemplateOutlet, OccurrenceList, PersonalSlotDialog],
   templateUrl: './week-calendar.html',
   styleUrl: './week-calendar.scss',
   changeDetection: ChangeDetectionStrategy.OnPush
@@ -157,6 +158,11 @@ export class WeekCalendar {
   /** Rendez-vous qu'une annulation groupée toucherait ; null tant que le serveur n'a pas répondu. */
   readonly cancelTargetIds = signal<number[] | null>(null);
 
+  /** Fenêtre ouverte sur le créneau personnel choisi : il se modifie ou se supprime, il ne s'annule pas. */
+  readonly personalDialog = signal<'edit' | 'delete' | null>(null);
+  readonly canEditAppointment = computed(() => this.auth.hasPermission('edit-appointment'));
+  readonly canDeleteAppointment = computed(() => this.auth.hasPermission('delete-appointment'));
+
   readonly isCancelModalOpen = signal(false);
   readonly cancelReason = signal<string>('patient');
   readonly notifyPatient = signal(false);
@@ -221,7 +227,7 @@ export class WeekCalendar {
 
     const dates = new Set(days.map((day) => day.dateStr));
     for (const event of this.events()) {
-      if (!dates.has(event.start.slice(0, 10))) continue;
+      if (!dates.has(this.toDateStr(new Date(event.start)))) continue;
       const date = new Date(event.start);
       const start = date.getHours() * 60 + date.getMinutes();
       open.push({ start, end: Math.min(24 * 60, start + Math.max(5, s.defaultSessionDurationMinutes)) });
@@ -613,6 +619,7 @@ export class WeekCalendar {
     this.consultationMetaSuccess.set('');
     this.isRescheduleModalOpen.set(false);
     this.isCancelModalOpen.set(false);
+    this.personalDialog.set(null);
     this.closeConsultationConflictModal();
   }
 
@@ -783,6 +790,11 @@ export class WeekCalendar {
 
   private focusRescheduleDate(): void {
     setTimeout(() => document.querySelector<HTMLElement>('#reschedule-datetime .os-dp-field')?.focus(), 0);
+  }
+
+  onPersonalSlotSaved(): void {
+    this.closeAppointmentModal();
+    this.appointmentChanged.emit();
   }
 
   openCancelModal(): void {
@@ -1383,7 +1395,7 @@ export class WeekCalendar {
       const d = new Date(ref);
       d.setDate(ref.getDate() + (i - 1));
       const dStr = this.toDateStr(d);
-      const count = events.filter((e) => e.start.slice(0, 10) === dStr).length;
+      const count = events.filter((e) => this.toDateStr(new Date(e.start)) === dStr).length;
       return {
         date: d,
         dateStr: dStr,
@@ -1436,7 +1448,7 @@ export class WeekCalendar {
 
     const s = this.settings();
     const refStr = this.toDateStr(this.referenceDate());
-    const events = this.events().filter((e) => e.start.slice(0, 10) === refStr);
+    const events = this.events().filter((e) => this.toDateStr(new Date(e.start)) === refStr);
     const selectedCals = this.selectedCalendars();
 
     const sessionMin = s.defaultSessionDurationMinutes || 60;

@@ -128,7 +128,7 @@ export class HomePage implements AfterViewInit, OnDestroy {
       .map((p) => ({
         ...p,
         amountLabel: this.eurFormatter.format(p.amountEur),
-        dueDateLabel: this.formatDueAt(p.dueAt)
+        dueDateLabel: p.dueAt // déjà « JJ/MM/AAAA » : la relire comme une date inverserait le jour et le mois
       }));
   });
 
@@ -315,14 +315,6 @@ export class HomePage implements AfterViewInit, OnDestroy {
       return m > 0 ? `${h}\u00a0h\u00a0${String(m).padStart(2, '0')}` : `${h}\u00a0h`;
     }
     return `${minutes}\u00a0min`;
-  }
-
-  formatDueAt(dueAt: string): string {
-    if (!dueAt) return '';
-    const d = new Date(dueAt);
-    return isNaN(d.getTime())
-      ? dueAt
-      : d.toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' });
   }
 
   getEventInitials(patientName: string): string {

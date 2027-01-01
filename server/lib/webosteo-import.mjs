@@ -563,6 +563,7 @@ export function createWebOsteoImport(db, {
       db.prepare('DELETE FROM appointments WHERE office_id = ?').run(officeId);
       // Tout l'agenda du cabinet est remplacé : ses rendez-vous Doctolib pourront être repris à nouveau.
       db.prepare('DELETE FROM doctolib_appointment_links WHERE office_id = ?').run(officeId);
+      db.prepare('DELETE FROM doctolib_absence_slots WHERE office_id = ?').run(officeId);
       db.prepare(
         "DELETE FROM accounting_operation_meta WHERE source_type = 'invoice' AND source_id IN (SELECT id FROM invoices WHERE office_id = ?)"
       ).run(officeId);
@@ -673,6 +674,8 @@ export function createWebOsteoImport(db, {
     }
 
     // ---- Patients ----
+    /** @type {Set<string>} */
+    const primaryDoctors = new Set(); // ajoutés au répertoire après les contacts WebOsteo
     let weoPatients = [];
     try { weoPatients = weoDb.prepare('SELECT * FROM patient').all(); } catch { /* ignore */ }
 
@@ -809,7 +812,10 @@ export function createWebOsteoImport(db, {
           } catch { /* ignore decrypt error */ }
         }
         // En mode « compléter », la fiche existante reçoit plus bas les champs qui lui manquent.
-        if (existingId && !completing) continue;
+        if (existingId && !completing) {
+          primaryDoctors.add(str(wp.medecin));
+          continue;
+        }
 
         const sex = mapSex(wp.sexe);
         const maritalStatus = mapMaritalStatus(wp.statut_marital);
@@ -935,9 +941,9 @@ export function createWebOsteoImport(db, {
                  children_count = CASE WHEN children_count = 0 THEN ? ELSE children_count END
                WHERE id = ?`
             ).run(encryptSensitiveField(JSON.stringify(notes)), fillPhone ? encryptSensitiveField(phone) : row.cipher_phone, maritalStatus, childrenCount, existingId);
-            addPrimaryDoctorToDirectory(notes.primaryDoctor, officeId, userId);
             updatedPatients += 1;
           }
+          primaryDoctors.add(str(notes.primaryDoctor));
           continue;
         }
 
@@ -962,7 +968,7 @@ export function createWebOsteoImport(db, {
         );
 
         const newOsteoId = Number(inserted.lastInsertRowid);
-        addPrimaryDoctorToDirectory(medicalRecord.primaryDoctor, officeId, userId);
+        primaryDoctors.add(medicalRecord.primaryDoctor);
         weoPatientIdToOsteoId.set(pid, newOsteoId);
         webosteoIdByPatientId.set(newOsteoId, pid);
         importedPatients += 1;
@@ -1049,7 +1055,8 @@ export function createWebOsteoImport(db, {
         const { precision, display: dateDisplay, unread } = parseWeoAntecedentDate(ap.date_debut ?? ap.date);
         // Une date illisible est gardée dans la description plutôt que perdue.
         const description = [str(ap.comment) || str(antecedent.nom), unread && `(date WebOsteo : ${unread})`].filter(Boolean).join(' ');
-        const important = Number(ap.important) === 1 ? 1 : 0;
+        // Même lecture que les motifs cochés : la fiche rappelle les antécédents importants, une marque « oui » ne doit pas se perdre.
+        const important = ['', '0', 'non'].includes(str(ap.important).toLowerCase()) ? 0 : 1;
         // Date au format d'OsteoSoft (JJ/MM/AAAA) et tri par date, comme un antécédent saisi à l'écran :
         // l'écran peut ensuite modifier la liste sans l'écarter.
         // Sans date (le cas de WebOsteo) : l'ordre des types d'antécédents de WebOsteo.
@@ -1396,6 +1403,14 @@ export function createWebOsteoImport(db, {
        WHERE source_type = 'invoice' AND source_id = ? AND retrocession_user_id IS NULL AND retrocession_recipient = ?`
     );
 
+    // Annuler une facture réglée la laisse « payee » dans WebOsteo : son état l'emporte sur son règlement.
+    const isCancelledInWeo = (/** @type {any} */ wf) => str(wf?.etat).toLowerCase() === 'annulee';
+    const factureById = new Map(weoFactures.map((/** @type {any} */ f) => [str(f.id), f]));
+    const dropDepositLinks = db.prepare(
+      "DELETE FROM accounting_deposit_items WHERE source_type = 'payment' AND source_id IN (SELECT id FROM invoice_payments WHERE invoice_id = ?)"
+    );
+    const dropPayments = db.prepare('DELETE FROM invoice_payments WHERE invoice_id = ?');
+
     for (const wf of weoFactures) {
       try {
         // Find patient via personne
@@ -1421,12 +1436,14 @@ export function createWebOsteoImport(db, {
 
         const amountCents = Math.round(num(wf.montant_ttc) * 100);
         const etatPaiement = str(wf.etat_paiement).toLowerCase();
-        const etat = str(wf.etat).toLowerCase();
+        const isCreditNote = str(wf.famille).toLowerCase() === 'avoirs';
         let invoiceStatus = 'impayee';
+        // Une facture annulée n'est pas une recette, réglée ou non, ni l'avoir qui l'annule.
+        if (isCancelledInWeo(wf) || (isCreditNote && isCancelledInWeo(factureById.get(str(wf.id_facture_origine))))) invoiceStatus = 'annulee';
         // « payee » (ou « paye » dans d'anciens schémas) ; un trop-perçu est une facture réglée.
-        if (etatPaiement.startsWith('paye') || etatPaiement === 'troppercu') invoiceStatus = 'payee';
+        else if (etatPaiement.startsWith('paye') || etatPaiement === 'troppercu') invoiceStatus = 'payee';
         // Un avoir (montant négatif) solde la facture qu'il annule : ce n'est pas un impayé.
-        else if (etat === 'annulee' || str(wf.famille).toLowerCase() === 'avoirs') invoiceStatus = 'annulee';
+        else if (isCreditNote) invoiceStatus = 'annulee';
 
         const consultationId = weoConsultationIdToOsteoId.get(str(wf.id_consultation)) ?? null;
         // Use formatted number if available, otherwise raw number, otherwise generate unique fallback
@@ -1437,7 +1454,8 @@ export function createWebOsteoImport(db, {
         const existingInvoice = matchIndex >= 0 ? sameDayAndAmount.splice(matchIndex, 1)[0] : null;
         if (existingInvoice) {
           // Déjà importée : seuls son état (réglée ou annulée depuis) et ses nouveaux règlements sont repris.
-          if (existingInvoice.status === 'impayee' && invoiceStatus !== 'impayee') {
+          // Annulée dans WebOsteo : corrige aussi celles qu'une version antérieure a reprises « payées ».
+          if (existingInvoice.status !== invoiceStatus && (existingInvoice.status === 'impayee' || invoiceStatus === 'annulee')) {
             db.prepare('UPDATE invoices SET status = ? WHERE id = ?').run(invoiceStatus, existingInvoice.id);
           }
           invoiceByWeoId.set(str(wf.id), { id: existingInvoice.id, number: existingInvoice.invoice_number, base: '', notes: [], isNew: false });
@@ -1508,8 +1526,16 @@ export function createWebOsteoImport(db, {
           }
         }
 
+        // Une facture annulée, dans WebOsteo ou depuis dans OsteoSoft, n'a aucun règlement (même règle que
+        // l'annulation dans OsteoSoft) : sinon il compterait dans le livre des recettes.
+        const isCancelled = invoiceStatus === 'annulee' || existingInvoice?.status === 'annulee';
+        if (isCancelled && existingInvoice) {
+          dropDepositLinks.run(invoiceId);
+          dropPayments.run(invoiceId);
+        }
+
         // Payments
-        const paiementFactures = paiementsByFacture.get(str(wf.id)) ?? [];
+        const paiementFactures = isCancelled ? [] : paiementsByFacture.get(str(wf.id)) ?? [];
         // Facture déjà importée : ses règlements présents sont retrouvés par jour et montant.
         const knownPayments = /** @type {any[]} */ (existingInvoice ? db.prepare('SELECT id, paid_at, amount_cents FROM invoice_payments WHERE invoice_id = ?').all(invoiceId) : []);
         const hadPayments = knownPayments.length > 0;
@@ -1550,7 +1576,7 @@ export function createWebOsteoImport(db, {
         // Fallback: if no paiement_facture rows exist for this paid invoice, synthesize
         // a payment using the invoice amount and date (date_paiement / mode_paiement do not
         // exist as columns in the WebOsteo facture table, so we use issuedAt and empty method)
-        if (paiementFactures.length === 0 && invoiceStatus === 'payee' && !hadPayments) {
+        if (!isCancelled && paiementFactures.length === 0 && invoiceStatus === 'payee' && !hadPayments) {
           try {
             db.prepare(
               `INSERT INTO invoice_payments (invoice_id, paid_at, amount_cents, currency, payment_method, bank_name_cipher, cheque_number, reference, notes)
@@ -1639,6 +1665,10 @@ export function createWebOsteoImport(db, {
         errors.push({ entity: 'contact', message: `ID ${str(wc.id)}: ${err instanceof Error ? err.message : 'Erreur'}` });
       }
     }
+
+    // Médecins traitants des patients, après les contacts : celui qui y figure déjà, avec ses
+    // coordonnées, n'est pas ajouté une seconde fois.
+    for (const name of primaryDoctors) addPrimaryDoctorToDirectory(name, officeId, userId);
 
     // ---- Documents patients (courriers entrants) ----
     // courrier_entrant stores metadata; the actual file bytes were extracted from the zip's

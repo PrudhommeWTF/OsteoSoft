@@ -110,16 +110,6 @@
 
 .pd-meta-sep { opacity: 0.4; }
 
-.pd-tag {
-  display: inline-block;
-  padding: 2px 8px;
-  border-radius: 99px;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  font-size: 11.5px;
-  color: var(--text-soft);
-}
-
 .pd-summary-actions {
   display: flex;
   align-items: center;
@@ -413,12 +403,25 @@
   &:hover { text-decoration: underline; }
 }
 
-// Coordonnées du médecin traitant, reprises du répertoire, sous son nom.
-.pd-doctor-contact {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin-top: 4px;
+// Médecin traitant : seul son nom est affiché, ses coordonnées sont dans la fenêtre.
+.pd-doctor-name {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  text-align: start;
+
+  &:hover { text-decoration: underline; }
+}
+
+.pd-doctor-details {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 8px 16px;
+  margin: 0;
+
+  dt { color: var(--text-soft); font-weight: 500; }
+  dd { margin: 0; overflow-wrap: anywhere; }
 }
 
 .pd-info-label {
@@ -439,43 +442,139 @@
   font-style: italic;
 }
 
-/* ── Antecedents ── */
-.pd-antecedents {
-  margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px solid var(--border);
-}
-
-.pd-antecedents-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 8px;
-}
-
-.pd-antecedents-title {
-  font-size: 11.5px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
+/* ── Modification sur place ── */
+.pd-pen {
+  flex-shrink: 0;
+  margin: -4px -4px -4px auto;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
   color: var(--text-soft);
+  font-size: 11px;
+  line-height: 1.2;
+
+  &:hover,
+  &:focus-visible { background: var(--accent-soft); color: var(--accent); }
+
+  .pd-patient-name &,
+  .pd-antecedent-remarks & { margin-left: 2px; }
+
+  @media (pointer: coarse) { padding: 10px 12px; margin-block: -8px; }
 }
 
-.pd-antecedent-list {
+.pd-inline-form {
+  margin-bottom: 9px;
+  padding: 10px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-sm);
+
+  /* Colonne étroite : un champ par ligne. */
+  .pd-sidebar & [class*='col-'] { width: 100%; }
+
+  .sex-card { min-width: 0; padding: 6px 12px; flex-direction: row; gap: 6px; }
+
+  .related-pill { flex-wrap: wrap; width: 100%; white-space: normal; text-align: start; }
+
+  .related-pill-link { white-space: normal; text-align: start; }
+
+  /* Identité : toute la largeur, sous le portrait et les boutons. */
+  .pd-summary-info:has(> &) { flex: 1 1 100%; order: 1; }
+}
+
+.pd-inline-actions,
+.pd-inline-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.pd-inline-add:first-child { margin: 0 0 10px; }
+
+.pd-tab-actions .pd-inline-add { margin: 0 6px 0 0; }
+
+/* ── Antécédents : frise verticale, une étape par année ── */
+.pd-antecedent-remarks {
   display: flex;
   flex-direction: column;
-  gap: 7px;
+  margin-bottom: 16px;
+}
+
+.pd-important-list {
+  list-style: none;
+  margin: 2px 0 0;
+  padding: 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+
+  > li + li { margin-top: 6px; }
+  .pd-info-remark { display: block; }
+}
+
+.pd-antecedent-list,
+.pd-antecedent-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.pd-antecedent-group {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+}
+
+.pd-antecedent-year {
+  margin: 0;
+  padding: 7px 14px 0 0;
+  text-align: right;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text);
+}
+
+// Le trait de la frise : continu d'une année à l'autre, il s'arrête au dernier antécédent.
+.pd-antecedent-items {
+  border-left: 2px solid var(--border);
+  padding: 0 0 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+
+  .pd-antecedent-group:last-child > & { padding-bottom: 0; }
 }
 
 .pd-antecedent-item {
+  position: relative;
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
-  padding: 8px 10px;
+  padding: 8px 12px;
+
+  // Le point posé sur le trait.
+  &::before {
+    content: '';
+    position: absolute;
+    top: 11px;
+    left: -28px;
+    width: 12px;
+    height: 12px;
+    border-radius: 50%;
+    background: var(--accent);
+    border: 2px solid var(--surface);
+  }
 
   &.important {
     border-color: var(--danger);
     background: var(--danger-soft);
+
+    &::before { background: var(--danger); }
   }
+}
+
+.pd-antecedent-actions {
+  display: inline-flex;
+  gap: 5px;
+  margin-left: auto;
 }
 
 .pd-antecedent-top {
@@ -487,7 +586,7 @@
 }
 
 .pd-antecedent-cat {
-  font-size: 11.5px;
+  font-size: 13px;
   font-weight: 600;
   color: var(--accent);
 }
@@ -506,14 +605,15 @@
   flex-shrink: 0;
 }
 
+.pd-antecedent-family,
 .pd-antecedent-date {
-  font-size: 11px;
+  font-size: 12px;
   color: var(--text-soft);
-  margin-left: auto;
 }
 
 .pd-antecedent-desc {
-  font-size: 12.5px;
+  font-size: 13.5px;
+  white-space: pre-line;
   color: var(--text);
   margin: 0;
   word-break: break-word;
@@ -700,6 +800,11 @@
   font-size: 11px;
   font-weight: 700;
   padding: 0 5px;
+
+  &--important {
+    background: var(--danger);
+    color: var(--accent-contrast);
+  }
 }
 
 .pd-tab-content {
@@ -1237,8 +1342,7 @@
 .pd-consult-section-content,
 .pd-antecedent-desc,
 .pd-info-remark,
-.pd-technique-pill,
-.pd-tag {
+.pd-technique-pill {
   overflow-wrap: anywhere;
 }
 
@@ -1510,6 +1614,15 @@
 
   .pd-tabs {
     overflow-x: auto;
+  }
+
+  .pd-antecedent-group {
+    grid-template-columns: 52px minmax(0, 1fr);
+  }
+
+  .pd-antecedent-year {
+    padding-right: 10px;
+    font-size: 13px;
   }
 
   .consultation-split {

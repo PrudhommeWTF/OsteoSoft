@@ -119,6 +119,20 @@ export const HELP_GUIDES: readonly HelpScreenGuide[] = [
         ]
       },
       {
+        title: 'Modifier ou supprimer un créneau personnel',
+        manipulations: [
+          'Cliquez sur le créneau dans l’agenda. Un créneau personnel ne s’annule pas\u00a0: il se modifie ou se supprime.',
+          '«\u00a0Modifier\u00a0»\u00a0: changez l’intitulé, la date, le début ou la fin. Une absence de plusieurs créneaux se modifie d’un bloc.',
+          'Un rendez-vous déjà pris sur la nouvelle plage est signalé avant l’enregistrement. Il est toujours gardé\u00a0: l’absence se place autour.',
+          '«\u00a0Supprimer\u00a0»\u00a0: le créneau disparaît pour de bon, sans motif à donner. Pour une absence, choisissez ce créneau ou toute l’absence. Il faut le droit «\u00a0Supprimer un rendez-vous\u00a0».',
+          'Si le créneau se répète, vous pouvez aussi supprimer les suivants, ou toute la répétition à venir.'
+        ],
+        useCases: [
+          'Rentrer plus tôt que prévu et rouvrir l’après-midi.',
+          'Une réunion est annulée\u00a0: libérer l’horaire.'
+        ]
+      },
+      {
         title: 'Déplacer ou annuler un rendez-vous',
         manipulations: [
           'Cliquez sur le rendez-vous dans l’agenda.',
@@ -160,6 +174,8 @@ export const HELP_GUIDES: readonly HelpScreenGuide[] = [
           'Une fiche existante n’est jamais modifiée. Un rendez-vous créé dans OsteoSoft, terminé, ou lié à une consultation ou une facture n’est ni déplacé ni annulé.',
           'Une séance déjà faite dans OsteoSoft est reconnue même si elle n’a pas commencé à l’heure prévue\u00a0: même patient, même jour. Elle garde son heure et n’est pas créée une deuxième fois.',
           'Un rendez-vous qui n’est plus dans Doctolib est signalé, jamais annulé tout seul.',
+          'Vos absences Doctolib deviennent des créneaux personnels, avec leur note comme titre. Déplacées ou supprimées dans Doctolib, elles le sont aussi dans OsteoSoft à la mise à jour suivante. Un rendez-vous pris pendant une absence est gardé et signalé.',
+          'Pour que l’équipe ne lise pas ces notes\u00a0: Paramètres, onglet «\u00a0Cabinet\u00a0», ligne «\u00a0Prise de rendez-vous\u00a0», «\u00a0Masquer la note des absences Doctolib\u00a0».',
           'Vous pouvez recommencer autant de fois que vous voulez\u00a0: rien n’est créé en double, et rien n’est écrit dans Doctolib.',
           'Message «\u00a0Rechargez la page\u00a0»\u00a0: l’agenda affiché date de plus de 10 minutes ou n’a pas été lu. Rechargez Doctolib, puis cliquez à nouveau.'
         ],
@@ -245,16 +261,17 @@ export const HELP_GUIDES: readonly HelpScreenGuide[] = [
     title: 'Fiche patient',
     appRoute: '/patients/:id',
     screenshot: '/help/fiche-patient.png',
-    summary: 'Tout ce qui concerne un patient\u00a0: ses coordonnées, ses consultations, son suivi corporel et ses factures.',
+    summary: 'Tout ce qui concerne un patient\u00a0: ses coordonnées, ses consultations, ses antécédents, son suivi corporel et ses factures.',
     actions: [
       {
         title: 'Utiliser les boutons en haut de la fiche',
         manipulations: [
           '«\u00a0Nouvelle consultation\u00a0»\u00a0: ouvre l’écran de consultation pour ce patient.',
           '«\u00a0Prendre rendez-vous\u00a0»\u00a0: ouvre l’agenda avec ce patient déjà choisi.',
-          '«\u00a0Courrier\u00a0»\u00a0: prépare un courrier pour ce patient.',
+          '«\u00a0Courrier\u00a0»\u00a0: ouvre un nouveau courrier dans la consultation la plus récente du patient. Le bouton apparaît après la première consultation.',
           '«\u00a0Historique\u00a0»\u00a0: montre les modifications apportées à la fiche.',
           '«\u00a0Modifier la fiche\u00a0»\u00a0: permet de corriger les coordonnées et les informations, puis d’enregistrer.',
+          'Le crayon à côté d’une information la corrige sur place, sans ouvrir toute la fiche\u00a0: modifiez, puis «\u00a0Enregistrer\u00a0». Les boutons «\u00a0+\u00a0» ajoutent une information qui manque.',
           '«\u00a0Tous les patients\u00a0», en haut à gauche, ramène à la liste des patients.'
         ],
         useCases: [
@@ -268,6 +285,7 @@ export const HELP_GUIDES: readonly HelpScreenGuide[] = [
         manipulations: [
           'Cliquez sur «\u00a0Nouvelle consultation\u00a0» (ou sur «\u00a0Commencer\u00a0» depuis l’Accueil).',
           'Remplissez ce qui vous est utile\u00a0: motif, examen, schéma dysfonctionnel, techniques réalisées, remarques. Tout est facultatif.',
+          'À côté de la mise en forme de chaque champ, le bouton qui porte la date de la séance précédente ajoute le texte de cette séance à la suite du vôtre. Ctrl+Z (ou Cmd+Z sur Mac) annule l’ajout.',
           'Dans «\u00a0Douleur ressentie\u00a0», notez la douleur de 0 (aucune) à 10 (maximale) «\u00a0Avant la séance\u00a0» puis «\u00a0Après la séance\u00a0».',
           'Votre saisie est gardée automatiquement en brouillon\u00a0: si la page se ferme par erreur, vous la retrouverez.',
           'En bas de l’écran\u00a0: «\u00a0Enregistrer et continuer\u00a0» enregistre sans quitter, «\u00a0Enregistrer et fermer\u00a0» enregistre et revient à la fiche, «\u00a0Annuler\u00a0» quitte sans enregistrer.'
@@ -283,6 +301,8 @@ export const HELP_GUIDES: readonly HelpScreenGuide[] = [
         manipulations: [
           'Dans la fiche, ouvrez l’onglet «\u00a0Consultations\u00a0».',
           'Cliquez sur une consultation pour la relire ou la compléter.',
+          'Pour ajouter des antécédents, cochez-les par groupe dans la même fenêtre, puis complétez au besoin la ligne (précisions, date, important). La date est facultative.',
+          'L’onglet «\u00a0Antécédents\u00a0» les montre année par année, du plus récent au plus ancien. Ceux marqués importants sont aussi rappelés dans «\u00a0Informations médicales\u00a0».',
           'Les onglets «\u00a0Suivi corporel\u00a0» et «\u00a0Facturation\u00a0» montrent le reste du dossier.'
         ],
         useCases: [
@@ -355,7 +375,10 @@ export const HELP_GUIDES: readonly HelpScreenGuide[] = [
         manipulations: [
           'Ouvrez Comptabilité avec votre relevé de compte sous les yeux.',
           'Dans «\u00a0Pointage des opérations\u00a0», cochez chaque opération que vous retrouvez sur le relevé.',
-          'Cliquez sur «\u00a0À pointer\u00a0» pour ne voir que celles qui restent.'
+          'Cliquez sur «\u00a0À pointer\u00a0» pour ne voir que celles qui restent.',
+          'Cliquez sur «\u00a0Date et heure\u00a0» pour suivre l’ordre de passage des patients, comme votre pile de chèques.',
+          'La colonne Paiement montre le moyen de paiement, ou «\u00a0Non payée\u00a0», «\u00a0Gratuite\u00a0» ou «\u00a0Pas encore facturée\u00a0».',
+          'Au bout de la ligne, deux boutons ouvrent la fiche du patient et la consultation.'
         ],
         useCases: [
           'Vérifier que chaque règlement est bien arrivé sur votre compte.',
@@ -367,7 +390,8 @@ export const HELP_GUIDES: readonly HelpScreenGuide[] = [
         manipulations: [
           'Dans Mon profil, ligne «\u00a0Banque et rétrocession\u00a0», indiquez le taux et le praticien à qui vous reversez.',
           'Le taux s’applique à vos prochaines factures\u00a0; celles déjà faites ne changent pas.',
-          'Pour une seule consultation, ouvrez son onglet «\u00a0Paiement\u00a0» puis cliquez sur «\u00a0Modifier\u00a0» dans le cadre Rétrocession.',
+          'Pour ne rien reverser sur une consultation, cliquez sur «\u00a0Pas de rétrocession\u00a0» dans son onglet «\u00a0Paiement\u00a0», avant ou après la facture. Le bénéficiaire le voit dans sa comptabilité, sans le nom du patient.',
+          'Pour changer le taux d’une seule consultation, cliquez sur «\u00a0Modifier\u00a0» dans le cadre Rétrocession, une fois la facture faite.',
           'Dans Comptabilité, la case violette montre le montant à reverser, ou le total que vous recevez.'
         ],
         useCases: [
@@ -380,7 +404,8 @@ export const HELP_GUIDES: readonly HelpScreenGuide[] = [
         manipulations: [
           'Ouvrez la consultation du patient (depuis sa fiche ou depuis l’Accueil).',
           'Ouvrez l’onglet «\u00a0Paiement\u00a0».',
-          'Indiquez le moyen de paiement puis enregistrez.'
+          'Indiquez le moyen de paiement puis enregistrez.',
+          'Chèque signé par un parent ou un proche\u00a0: notez son nom sous la banque et le numéro. Vous le retrouverez dans «\u00a0Remises en banque\u00a0».'
         ],
         useCases: [
           'Le patient règle à la fin de la séance.',

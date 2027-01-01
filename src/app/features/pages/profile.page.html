@@ -136,16 +136,8 @@
                       </div>
 
                       <!-- Color -->
-                      <div class="col-12 profile-horizontal-field">
-                        <label class="form-label" for="profile-color">Ma couleur dans l’agenda</label>
-                        <input
-                          id="profile-color"
-                          name="agenda-color"
-                          type="color"
-                          class="form-control form-control-color w-100"
-                          style="height: 50px"
-                          formControlName="colorHex"
-                        />
+                      <div class="col-12">
+                        <app-color-field label="Ma couleur dans l’agenda" inputId="profile-color" formControlName="colorHex" />
                       </div>
                     </div>
                   </div>

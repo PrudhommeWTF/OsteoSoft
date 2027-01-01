@@ -6,7 +6,7 @@ import { FormControl, ReactiveFormsModule } from '@angular/forms';
 import { ApiService } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
 import { OfficeOption, Patient, Practitioner } from '../../core/api.types';
-import { sanitizeCellValue } from '../../core/xlsx-export.utils';
+import { loadExcelJs, sanitizeCellValue } from '../../core/xlsx-export.utils';
 import { DialogFocusDirective } from '../../core/dialog-focus.directive';
 import { DateRangePickerComponent, DateRangeValue } from '../../shared/date-range-picker/date-range-picker.component';
 import { DatePickerComponent } from '../../shared/date-picker/date-picker.component';
@@ -481,7 +481,7 @@ export class PatientsPage {
           `patients-export-${fileDate}.json`
         );
       } else {
-        const ExcelJS = await import('exceljs');
+        const ExcelJS = await loadExcelJs();
         const sheetRows = rows.map((patient) => ({
           nom: sanitizeCellValue(patient.fullName),
           telephone: sanitizeCellValue(patient.phone),

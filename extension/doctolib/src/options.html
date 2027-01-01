@@ -15,6 +15,12 @@
     .ok { color: #2d7d46; }
     .err { color: #b02a37; }
     h2 { font-size: 16px; margin: 32px 0 4px; }
+    #consent-text { margin: 16px 0; padding: 4px 16px 16px; border: 1px solid #b8c6d8; border-radius: 8px; background: #f4f8fc; }
+    #consent-text h2 { margin-top: 12px; }
+    #consent-text li { margin: 6px 0; }
+    .check { display: flex; gap: 10px; align-items: flex-start; font-weight: 600; }
+    .check input { width: 20px; height: 20px; flex: none; margin: 2px 0 0; }
+    #withdraw { background: #55657a; }
     #agendas { padding: 0; list-style: none; }
     #agendas li { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 0; border-bottom: 1px solid #ddd; }
     #agendas button { margin: 0; padding: 8px 12px; background: #55657a; }
@@ -24,9 +30,24 @@
   <h1>OsteoSoft Integrations</h1>
   <p class="hint">Reliez l'extension à votre instance OsteoSoft. Le jeton se génère dans OsteoSoft&nbsp;: Réglages → Intégrations → Extension Doctolib.</p>
 
+  <section id="consent-text" aria-labelledby="consent-title">
+    <h2 id="consent-title">Données de vos patients : votre accord</h2>
+    <p>L'extension lit des données dans Doctolib Pro et les envoie à une seule adresse : celle de votre OsteoSoft, saisie plus bas. Son éditeur ne les reçoit pas.</p>
+    <ul>
+      <li><strong>Dès que vous ouvrez un rendez-vous, sans autre clic&nbsp;:</strong> nom, nom de naissance, prénom, date de naissance et heure du rendez-vous, pour savoir si le patient existe déjà.</li>
+      <li><strong>Quand vous cliquez sur «&nbsp;Créer le patient&nbsp;»&nbsp;:</strong> en plus, sexe, téléphones, e-mail, adresse et, si Doctolib l'affiche, numéro de sécurité sociale.</li>
+      <li><strong>Quand vous cliquez sur «&nbsp;Créer le RDV&nbsp;»&nbsp;:</strong> l'heure du rendez-vous et le patient concerné.</li>
+      <li><strong>Quand vous cliquez sur «&nbsp;Mettre à jour OsteoSoft&nbsp;»&nbsp;:</strong> les rendez-vous de la période affichée, avec leur statut, les noms et les dates de naissance&nbsp;; vos absences, avec leurs heures et leur note, qui devient leur titre dans l'agenda OsteoSoft (le cabinet peut masquer cette note dans les Paramètres d'OsteoSoft&nbsp;: elle n'est alors pas envoyée). Après votre confirmation, le sexe et les coordonnées des nouveaux patients.</li>
+    </ul>
+    <p>L'extension garde sur cet ordinateur l'adresse d'OsteoSoft, le jeton, vos agendas reliés et votre accord. Elle n'y enregistre aucune donnée de patient.</p>
+    <p><a href="https://prudhommewtf.github.io/OsteoSoft/confidentialite-extension.html" target="_blank" rel="noopener">Politique de confidentialité</a>. L'extension n'est pas affiliée à Doctolib.</p>
+    <label class="check"><input id="consent" type="checkbox" /> J'accepte que l'extension lise ces données dans Doctolib Pro et les envoie à mon OsteoSoft.</label>
+    <button id="withdraw" type="button" hidden>Retirer mon accord et effacer les réglages</button>
+  </section>
+
   <label for="baseUrl">Adresse d'OsteoSoft</label>
   <input id="baseUrl" type="url" placeholder="https://osteosoft.mon-cabinet.fr" />
-  <p class="hint">L'adresse que vous ouvrez dans le navigateur pour utiliser OsteoSoft, sans barre finale. En développement : http://localhost:4200.</p>
+  <p class="hint">L'adresse que vous ouvrez dans le navigateur pour utiliser OsteoSoft, sans barre finale. <span id="http-hint"></span></p>
 
   <label for="token">Jeton d'accès</label>
   <input id="token" type="password" placeholder="osteo_dl_…" autocomplete="off" />

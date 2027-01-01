@@ -6,6 +6,7 @@ import { ApiService } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
 import { Practitioner, UpdateMyUserProfilePayload, UserAgendaPreferences } from '../../core/api.types';
 import { CONSULTATION_BLOCKS, ConsultationBlockId, DEFAULT_BLOCK_ORDER, completeBlockOrder, moveBlock } from './consultation-blocks';
+import { ColorFieldComponent } from './color-field.component';
 import { SettingRowComponent } from './setting-row.component';
 import { SignatureFieldComponent } from './signature-field.component';
 import { ThemeMode, ThemeService } from '../../core/theme.service';
@@ -81,7 +82,7 @@ const PREFERENCES_CONTROL_TABS: Readonly<Record<string, ProfileTab>> = {
 
 @Component({
   selector: 'app-profile-page',
-  imports: [ReactiveFormsModule, SettingRowComponent, SignatureFieldComponent, MfaEnrollComponent, RecoveryCodesComponent],
+  imports: [ReactiveFormsModule, ColorFieldComponent, SettingRowComponent, SignatureFieldComponent, MfaEnrollComponent, RecoveryCodesComponent],
   templateUrl: './profile.page.html',
   styleUrls: ['./profile.page.scss', './settings-blocks.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush

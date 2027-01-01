@@ -16,6 +16,7 @@
 // db est typé de façon lâche (any) : better-sqlite3 n'expose pas de types.
 
 import crypto from 'node:crypto';
+import { createDoctolibAbsences } from './doctolib-absences.mjs';
 import { fold } from './patient-search.mjs';
 
 export const SYNC_MAX_DAYS = 45;
@@ -63,7 +64,8 @@ const REASONS = {
 /** @typedef {{ lastName: string, firstName: string, birthName?: string, birthDate?: string, birthDateComplete?: boolean, deleted?: boolean, contact?: any }} Person */
 /** @typedef {{ ref: string, agendaId: string, startsAt: string, status: string, patient: Person }} SyncItem */
 /** @typedef {{ id: number, name: string, officeId: number, officeName: string }} SyncCalendar */
-/** @typedef {{ from: string, to: string, agendas: Array<{ id: string, calendarId: number }>, unreadableRefs: string[], appointments: SyncItem[] }} SyncRequest */
+/** @typedef {{ from: string, to: string, agendas: Array<{ id: string, calendarId: number }>, unreadableRefs: string[], appointments: SyncItem[],
+ *   absences?: import('./doctolib-absences.mjs').AbsenceItem[], absencesComplete?: boolean }} SyncRequest absences : absent si l'extension ne les a pas lues, rien n'est alors touché */
 /** @typedef {{ access: any, userId: number, calendars: SyncCalendar[], can: (permission: string, officeId: number) => boolean }} SyncUser */
 /**
  * @typedef {{ index: number, kind: 'create' | 'move' | 'cancel' | 'absent' | 'done' | 'link' | 'same' | 'check' | 'skipped' | 'ignored',
@@ -108,7 +110,8 @@ const personKeys = ({ lastName, firstName, birthName }) => [...new Set([lastName
  * @param {Db} db
  * @param {{ decrypt: (value: string) => string, canUserAccessPatient: (id: number, access: any) => boolean,
  *   resolveAppointmentCalendarId: (row: any, calendars: any) => number | null, firstCalendarIdByOffice: () => any,
- *   readOfficeSchedule: (officeId: number) => { durationMs: number }, insertAppointment: (appointment: any) => any,
+ *   readOfficeSchedule: (officeId: number) => { durationMs: number, openingHours: Record<string, any[]> }, encrypt: (value: string) => string,
+ *   privatePatientId: (officeId: number) => number, hidesNotes: (officeId: number) => boolean, insertAppointment: (appointment: any) => any,
  *   insertPatient: (person: Person, officeId: number, userId: number) => number,
  *   writeAuditLog: (userId: number, action: string, entity: string, entityId: any, metadata?: any) => void }} deps
  */
@@ -125,6 +128,8 @@ export function createDoctolibSync(db, deps) {
     );
     CREATE INDEX IF NOT EXISTS idx_doctolib_links_appointment ON doctolib_appointment_links(appointment_id);
   `);
+
+  const absenceSync = createDoctolibAbsences(db, deps);
 
   /** @param {number} officeId @param {string} ref @param {number} appointmentId @param {boolean} managed */
   function recordLink(officeId, ref, appointmentId, managed = true) {
@@ -209,7 +214,7 @@ export function createDoctolibSync(db, deps) {
   }
 
   /** @param {SyncRequest} request @param {SyncUser} user @param {number} now */
-  function plan({ from, to, agendas, unreadableRefs, appointments }, user, now = Date.now()) {
+  function plan({ from, to, agendas, unreadableRefs, appointments, absences, absencesComplete = true }, user, now = Date.now()) {
     // Bornes en jours du cabinet (fuseau du processus) ; `to` est exclu.
     const start = new Date(`${from}T00:00:00`).getTime();
     const end = new Date(`${to}T00:00:00`).getTime();
@@ -383,7 +388,17 @@ export function createDoctolibSync(db, deps) {
         reason: createdFor.has(row.patientId) ? REASONS.possibleMove : REASONS.missing
       }));
 
-    markOverlaps(entries, items, rows);
+    if (absences?.some((item) => !calendarOf.has(item.agendaId) || new Date(item.startsAt).getTime() >= end + DAY_MS || new Date(item.endsAt).getTime() <= start - DAY_MS)) {
+      throw new SyncRefusal(400, { message: 'Une absence ne correspond pas à la période ou aux agendas affichés. Rechargez la page Doctolib.' });
+    }
+    // Un créneau repris d'une absence laisse la place à un rendez-vous : il ne compte pas comme un chevauchement.
+    const ownSlots = absences ? absenceSync.managedIds([...calendarIds]) : new Set();
+    const timetable = finalTimetable(entries, items, rows.filter((/** @type {any} */ row) => !ownSlots.has(row.id)));
+    markOverlaps(items, timetable);
+    const plannedAbsences = absences ? absenceSync.plan({
+      start, end, absences, complete: absencesComplete, calendarOf, can: user.can,
+      busy: timetable.filter((slot) => !slot.off).map(({ time, calendarId, patient }) => ({ time, calendarId, patient }))
+    }) : null;
 
     const count = (/** @type {string} */ kind) => entries.filter((entry) => entry.kind === kind).length;
     const counts = {
@@ -394,24 +409,29 @@ export function createDoctolibSync(db, deps) {
     // Ce que la personne confirme : toute différence au moment d'écrire est un refus.
     const planId = crypto.createHash('sha256').update(JSON.stringify([
       from, to, agendas, missing, entries.map((entry) => [entry, items[entry.index].ref, items[entry.index].time, items[entry.index].status,
-        personKeys(items[entry.index].patient), items[entry.index].patient.birthDate ?? ''])
+        personKeys(items[entry.index].patient), items[entry.index].patient.birthDate ?? '']), plannedAbsences
     ])).digest('hex');
-    return { planId, counts, entries, missing, items, plannedPatients };
+    return { planId, counts, entries, missing, items, plannedPatients, absences: plannedAbsences };
   }
 
-  /** Signale les rendez-vous ajoutés ou déplacés qui en touchent un autre, une fois tout appliqué. @param {SyncEntry[]} entries @param {any[]} items @param {any[]} rows */
-  function markOverlaps(entries, items, rows) {
+  /** L'agenda une fois tout appliqué. @param {SyncEntry[]} entries @param {any[]} items @param {any[]} rows @returns {any[]} */
+  function finalTimetable(entries, items, rows) {
     const changed = new Map(entries.filter((entry) => entry.changes).map((entry) => [entry.appointmentId, entry]));
     // Séance retrouvée : c'est l'heure prévue dans Doctolib qui compte, pas celle où elle a commencé.
     const planned = new Map(entries.filter((entry) => ['link', 'same'].includes(entry.kind)).map((entry) => [entry.appointmentId, items[entry.index].time]));
     const slots = rows.filter((row) => !row.erased).map((row) => {
       const changes = changed.get(row.id)?.changes;
-      return { entry: changed.get(row.id), calendarId: row.calendarId, off: isOff(changes?.status ?? row.status), time: changes?.startsAt ? new Date(changes.startsAt).getTime() : planned.get(row.id) ?? row.time };
+      return { entry: changed.get(row.id), patient: !row.isPrivate, calendarId: row.calendarId, off: isOff(changes?.status ?? row.status), time: changes?.startsAt ? new Date(changes.startsAt).getTime() : planned.get(row.id) ?? row.time };
     });
     for (const entry of entries.filter((candidate) => candidate.kind === 'create')) {
       const item = items[entry.index];
-      slots.push({ entry, calendarId: item.calendar.id, off: isOff(item.target), time: item.time });
+      slots.push({ entry, patient: true, calendarId: item.calendar.id, off: isOff(item.target), time: item.time });
     }
+    return slots;
+  }
+
+  /** Signale les rendez-vous ajoutés ou déplacés qui en touchent un autre. @param {any[]} items @param {any[]} slots */
+  function markOverlaps(items, slots) {
     /** @type {Map<number, number>} */
     const durations = new Map();
     for (const slot of slots) {
@@ -424,11 +444,18 @@ export function createDoctolibSync(db, deps) {
   }
 
   /** Ce que l'extension reçoit : ni identifiant interne, ni donnée que l'extension n'a pas envoyée. @param {ReturnType<typeof plan>} result */
-  const describe = ({ planId, counts, entries, missing }) => ({
+  const describe = ({ planId, counts, entries, missing, absences }) => ({
     planId, counts,
     entries: entries.filter((entry) => entry.kind !== 'ignored')
       .map(({ index, kind, reason, newPatient, previousStartsAt, overlap }) => ({ index, kind, reason, newPatient, previousStartsAt, overlap })),
-    missing: missing.map((/** @type {any} */ { startsAt, reason }) => ({ startsAt, reason }))
+    missing: missing.map((/** @type {any} */ { startsAt, reason }) => ({ startsAt, reason })),
+    ...(absences ? {
+      absences: {
+        counts: absences.counts,
+        entries: absences.entries.map(({ index, kind, reason, conflicts }) => ({ index, kind, reason, conflicts })),
+        removed: absences.removed.filter((absence) => absence.visible).map(({ startsAt, endsAt, reason }) => ({ startsAt, endsAt, reason }))
+      }
+    } : {})
   });
 
   /** Résumé, sans rien écrire. @param {SyncRequest} request @param {SyncUser} user */
@@ -473,9 +500,12 @@ export function createDoctolibSync(db, deps) {
           recordLink(item.calendar.officeId, item.ref, Number(entry.appointmentId), entry.managed);
         }
       }
+      const absenceCounts = current.absences?.counts;
+      if (current.absences) absenceSync.apply(current.absences);
       const { counts } = current;
-      if (['create', 'move', 'cancel', 'absent', 'done', 'link'].some((kind) => /** @type {any} */ (counts)[kind] > 0)) {
-        audit('UPDATE', 'doctolib-agenda', null, { from: request.from, to: request.to, calendarIds: request.agendas.map((agenda) => agenda.calendarId), counts });
+      if (['create', 'move', 'cancel', 'absent', 'done', 'link'].some((kind) => /** @type {any} */ (counts)[kind] > 0)
+        || (absenceCounts && absenceCounts.create + absenceCounts.update + absenceCounts.remove > 0)) {
+        audit('UPDATE', 'doctolib-agenda', null, { from: request.from, to: request.to, calendarIds: request.agendas.map((agenda) => agenda.calendarId), counts, ...(absenceCounts ? { absences: absenceCounts } : {}) });
       }
       return { applied: true, ...describe(current) };
     }).immediate();
@@ -490,5 +520,5 @@ export function createDoctolibSync(db, deps) {
     return { patientId: found?.id ?? null, check: check ?? null };
   }
 
-  return { preview, apply, recordLink, findLink, matchPatient };
+  return { preview, apply, recordLink, findLink, matchPatient, hideAbsenceNotes: absenceSync.hideNotes };
 }

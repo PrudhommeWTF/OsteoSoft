@@ -7,7 +7,7 @@ import { ApiService } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
 import { DirectoryContact, DirectoryContactPayload, OfficeOption } from '../../core/api.types';
 import { AutofocusDirective } from '../../core/autofocus.directive';
-import { sanitizeCellValue } from '../../core/xlsx-export.utils';
+import { loadExcelJs, sanitizeCellValue } from '../../core/xlsx-export.utils';
 import { DialogFocusDirective } from '../../core/dialog-focus.directive';
 
 type ContactKindFilter = 'all' | 'person' | 'company';
@@ -510,7 +510,7 @@ export class DirectoryPage {
           `repertoire-export-${fileDate}.json`
         );
       } else {
-        const ExcelJS = await import('exceljs');
+        const ExcelJS = await loadExcelJs();
         const sheetRows = rows.map((contact) => ({
           nom: sanitizeCellValue(this.contactName(contact)),
           type: sanitizeCellValue(this.kindLabel(contact.kind)),

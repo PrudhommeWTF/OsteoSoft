@@ -17,7 +17,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Location } from '@angular/common';
+import { Location, NgTemplateOutlet } from '@angular/common';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { jsPDF } from 'jspdf';
@@ -27,6 +27,7 @@ import { DialogFocusDirective } from '../../core/dialog-focus.directive';
 import {
   ConsultationContextPayload,
   CreatePatientConsultationPayload,
+  FreeConsultationReason,
   ConsultationDocumentUploadPayload,
   ConsultationRecord,
   ConsultationReasonItem,
@@ -45,12 +46,15 @@ import { HtmlSanitizerService } from '../../core/html-sanitizer.service';
 import { TopbarService } from '../../core/topbar.service';
 import { BsTooltipDirective } from '../../core/bs-tooltip.directive';
 import { PdfBuilderService, PAYMENT_PENDING_LABEL } from '../../core/pdf-builder.service';
-import { bodyChartToText, parseBodyChart } from '../body-chart/body-chart';
+import { bodyChartReport, parseBodyChart } from '../body-chart/body-chart';
 import { BodyChartComponent } from '../body-chart/body-chart.component';
 import { DatePickerComponent } from '../../shared/date-picker/date-picker.component';
 import { PatientEmailService } from '../../core/patient-email.service';
 import { patientInitials } from '../../core/patient-name';
 import { completeBlockOrder } from './consultation-blocks';
+import {
+  DEFAULT_PAYMENT_REMINDER_LETTER_CONTENT, DEFAULT_PAYMENT_REMINDER_LETTER_TITLE, fillLetterCodes, letterCodeValues, patientPostalAddress, remainingLetterCodes
+} from '../../core/letter-codes';
 import { canOpenInBrowser } from '../../core/document-open';
 
 type ConsultationEditorSection = 'motifMainHtml' | 'testsHtml' | 'dysfunctionHtml' | 'schemaHtml' | 'treatmentsHtml' | 'remarksHtml';
@@ -69,6 +73,9 @@ type ConsultationUploadDocument = Omit<ConsultationDocumentUploadPayload, 'docum
   documentRef: string;
   tempKey: string;
 };
+
+/** Écrit sur un règlement sans commentaire ; le serveur l'ignore dans les remises en banque. */
+const DEFAULT_PAYMENT_COMMENT = 'Paiement enregistré lors de la facturation';
 
 type ConsultationPaymentStatus = 'paid' | 'partial' | 'pending';
 
@@ -109,7 +116,7 @@ const CONSULTATION_BILLING_STORAGE_KEY = 'osteosoft:consultation-billing:v1';
 
 @Component({
   selector: 'app-consultation-workspace-page',
-  imports: [RouterLink, ReactiveFormsModule, BsTooltipDirective, BodyChartComponent, DatePickerComponent, DialogFocusDirective],
+  imports: [NgTemplateOutlet, RouterLink, ReactiveFormsModule, BsTooltipDirective, BodyChartComponent, DatePickerComponent, DialogFocusDirective],
   templateUrl: './consultation-workspace.page.html',
   styleUrl: './consultation-workspace.page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -178,6 +185,9 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
   readonly billingServiceOptions = signal<Array<{ label: string; amountHt: number; tvaRate: number; isChild: boolean }>>([]);
   readonly billingPaymentMethodOptions = signal<string[]>([]);
   readonly letterTemplates = signal<OfficePatientLetterTemplate[]>([]);
+  private readonly connectedProfile = signal<MyUserProfile | null>(null);
+  /** Consultations du patient au chargement : date de la dernière, texte de la précédente. */
+  private readonly patientVisits = signal<readonly ConsultationRecord[]>([]);
   readonly isLoadingContext = signal(false);
 
   // UI state
@@ -204,8 +214,10 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
   readonly dysfunctionHtml = signal('');
   readonly schemaHtml = signal('');
   readonly schemaStatus = computed(() => {
-    const count = Object.keys(parseBodyChart(this.schemaHtml()).zones).length;
-    if (count) return ` · ${count} zone${count > 1 ? 's' : ''}`;
+    const { zones, strokes } = parseBodyChart(this.schemaHtml());
+    const count = Object.keys(zones).length;
+    const parts = [count && `${count} zone${count > 1 ? 's' : ''}`, strokes.length && 'tracé'].filter(Boolean);
+    if (parts.length) return ` · ${parts.join(' · ')}`;
     return this.schemaHtml().trim() ? ' · renseigné' : '';
   });
   readonly treatmentsHtml = signal('');
@@ -221,7 +233,16 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
   readonly billingState = signal<ConsultationBillingState | null>(null);
   readonly isInvoiceMenuOpen = signal(false);
   readonly billingChoice = signal<'bill' | 'free' | null>(null);
-  readonly paymentSplits = signal<Array<{ id: string; method: string; amount: string }>>([]);
+  readonly freeReasonOptions: ReadonlyArray<{ value: FreeConsultationReason; label: string }> = [
+    { value: 'sav', label: 'SAV' },
+    { value: 'medecin', label: 'Envoyé chez le médecin' },
+    { value: 'urgences', label: 'Envoyé aux urgences' },
+    { value: 'autre', label: 'Autre' }
+  ];
+  readonly freeReason = signal<FreeConsultationReason | ''>('');
+  readonly freeComment = signal('');
+  readonly billingChoiceState = signal<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  readonly paymentSplits = signal<Array<{ id: string; method: string; amount: string; bankName: string; chequeNumber: string; comment: string }>>([]);
   readonly isGeneratingInvoice = signal(false);
   readonly isSavingPayment = signal(false);
   readonly editingPaymentId = signal<string | null>(null);
@@ -229,6 +250,8 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
   readonly isLetterComposeOpen = signal(false);
   readonly isSavingLetterPdf = signal(false);
   readonly letterComposeError = signal('');
+  /** Codes du modèle choisi pour lesquels le dossier n'a rien. */
+  readonly letterEmptyCodes = signal<string[]>([]);
 
   // Edit form
   readonly editForm = this.fb.nonNullable.group({
@@ -284,6 +307,10 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     content: ['', [Validators.maxLength(20000)]]
   });
 
+  private readonly letterValue = toSignal(this.letterForm.valueChanges, { initialValue: this.letterForm.value });
+  /** Codes encore dans le courrier : il ne peut pas être enregistré, donc ni envoyé, avec eux. */
+  readonly letterRemainingCodes = computed(() => remainingLetterCodes(`${this.letterValue().subject ?? ''}\n${this.letterValue().content ?? ''}`));
+
   // Signals derived from form changes
   private readonly profileValue = toSignal(
     this.editForm.controls.profile.valueChanges,
@@ -297,6 +324,10 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     this.editForm.controls.weightKg.valueChanges,
     { initialValue: this.editForm.controls.weightKg.value }
   );
+  private readonly startedAtValue = toSignal(
+    this.editForm.controls.startedAtLocal.valueChanges,
+    { initialValue: this.editForm.controls.startedAtLocal.value }
+  );
   private readonly billingValue = toSignal(
     this.billingForm.valueChanges,
     { initialValue: this.billingForm.value }
@@ -307,6 +338,13 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
   readonly canInvoiceConsultation = computed(() => this.authService.hasPermission('invoice-consultation'));
   readonly canCancelInvoice = computed(() => this.authService.hasPermission('cancel-invoice'));
   readonly canManagePayments = computed(() => this.authService.hasPermission('mark-payment'));
+
+  /** Âge, métier puis sport, sans séparateur orphelin quand l'un d'eux manque. */
+  readonly patientSummary = computed(() => {
+    const patient = this.patient();
+    return [patient?.age ? `${patient.age}\u00a0ans` : '', patient?.occupationOrSchool, patient?.hobbies]
+      .map((part) => part?.trim()).filter(Boolean).join(' · ');
+  });
 
   readonly patientInitials = computed(() => patientInitials(this.patient()?.fullName ?? ''));
 
@@ -399,6 +437,16 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
       .map((item) => ({ label: item.reason, value: item.value.trim(), important: item.important }))
   );
 
+  /** Séance juste avant celle qui est ouverte, d'après la date affichée : pas forcément la plus récente du dossier. */
+  readonly previousVisit = computed(() => {
+    const openId = this.consultationId();
+    const openedAt = Date.parse(this.startedAtValue());
+    return this.patientVisits()
+      .filter((visit) => visit.id !== openId && Date.parse(visit.startedAt) < openedAt)
+      .reduce<ConsultationRecord | null>((last, visit) => !last || Date.parse(visit.startedAt) > Date.parse(last.startedAt) ? visit : last, null);
+  });
+  readonly previousVisitDate = computed(() => this.formatShortDate(this.previousVisit()?.startedAt ?? ''));
+
   readonly formBmi = computed(() => {
     const height = this.parseNullableNumber(this.heightValue() ?? '');
     const weight = this.parseNullableNumber(this.weightValue() ?? '');
@@ -425,6 +473,34 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
   );
 
   private readonly draftPractitioner = signal('');
+
+  // ── Rétrocession habituelle, montrée avant de facturer ─────────────────────
+
+  private readonly practitionerName = toSignal(this.editForm.controls.practitioner.valueChanges);
+  readonly usualRetrocession = signal<InvoiceRetrocession | null>(null);
+  /** « Pas de rétrocession » choisi avant que la facture existe : envoyé avec elle. */
+  readonly waiveRetrocession = signal(false);
+
+  private readonly billedPractitionerId = computed(() => {
+    this.practitionerName();
+    this.practitioners();
+    return this.canInvoiceConsultation() && this.billingChoice() === 'bill' && !this.billingState()
+      ? this.selectedPractitioner()?.id ?? null : null;
+  });
+  private readonly usualRetrocessionEffect = effect((onCleanup) => {
+    const practitionerId = this.billedPractitionerId();
+    let isStale = false;
+    onCleanup(() => { isStale = true; });
+    // Autre praticien, autre accord : le choix fait pour le précédent ne le suit pas.
+    this.waiveRetrocession.set(false);
+    this.usualRetrocession.set(null);
+    if (practitionerId === null) return;
+    this.api.getUsualRetrocession(practitionerId).then(
+      (retrocession) => { if (!isStale) this.usualRetrocession.set(retrocession); },
+      // Sans réponse, la facture garde la rétrocession habituelle : elle se retire ensuite dans le même onglet.
+      () => undefined
+    );
+  });
 
   /** Praticiens du cabinet, plus le nom déjà enregistré s'il n'y est plus (praticien parti, reprise de WebOsteo). */
   readonly practitionerOptions = computed(() => {
@@ -517,6 +593,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
   ngOnDestroy(): void {
     this.stopAutosave();
     this.clearToastTimer();
+    this.flushBillingChoice();
     // On quitte l'écran avec une saisie pas encore mise au brouillon : on l'enregistre avant de partir.
     this.flushSafetySave();
   }
@@ -524,9 +601,11 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
   /** Fermeture de l'onglet ou rechargement : on enregistre le brouillon et le navigateur demande confirmation. */
   @HostListener('window:beforeunload', ['$event'])
   onBeforeUnload(event: BeforeUnloadEvent): void {
-    const pendingDraft = this.safetySaveTimer !== null;
+    const pendingComment = this.billingChoiceTimer !== null;
+    this.flushBillingChoice();
+    const pendingDraft = this.safetySaveTimer !== null || pendingComment;
     this.flushSafetySave();
-    if (pendingDraft || this.hasUnsavedEdits()) {
+    if (pendingDraft || this.hasUnsavedEdits() || this.billingChoiceState() === 'error') {
       event.preventDefault();
     }
   }
@@ -551,7 +630,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
    * Consultation existante modifiée : on demande avant de perdre les changements.
    */
   confirmLeave(): boolean {
-    if (!this.hasUnsavedEdits()) return true;
+    if (!this.hasUnsavedEdits() && this.billingChoiceState() !== 'error') return true;
     return window.confirm('Vos dernières modifications ne sont pas enregistrées.\n\nQuitter quand même cet écran ?');
   }
 
@@ -577,6 +656,10 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
       this.schemaHtml.set('');
       this.treatmentsHtml.set('');
       this.remarksHtml.set('');
+      this.cancelBillingChoiceTimer();
+      this.billingChoice.set(null);
+      this.freeReason.set('');
+      this.freeComment.set('');
       await this.hydrateCreateMode();
       this.hydrateEditors();
     } catch {
@@ -752,6 +835,26 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     document.execCommand(command, false);
   }
 
+  hasPreviousText(section: ConsultationEditorSection): boolean {
+    return this.htmlToPlain(this.previousVisit()?.[section] ?? '').trim() !== '';
+  }
+
+  /** Ajoute le texte de la séance précédente à la suite de la saisie, sans rien effacer. */
+  insertPreviousText(section: ConsultationEditorSection): void {
+    const el = this.getEditorElement(section);
+    if (!el || !this.hasPreviousText(section)) return;
+    const previous = this.htmlSanitizer.sanitize(this.previousVisit()?.[section] ?? '');
+    const current = el.textContent?.trim() ? el.innerHTML : '';
+    if (current.includes(previous)) return; // double-clic : le texte est déjà là
+    el.focus();
+    const selection = window.getSelection();
+    selection?.selectAllChildren(el);
+    // insertHTML, contrairement à innerHTML, laisse Ctrl+Z (Cmd+Z) défaire l'ajout et déclenche onRichTextInput.
+    document.execCommand('insertHTML', false, current ? `<div>${current}</div><div>${previous}</div>` : previous);
+    selection?.selectAllChildren(el);
+    selection?.collapseToEnd();
+  }
+
   onRichTextInput(section: ConsultationEditorSection, event: Event): void {
     const html = (event.target as HTMLDivElement).innerHTML;
     if (section === 'motifMainHtml') this.motifMainHtml.set(html);
@@ -859,11 +962,13 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
         weightKg: raw.weightKg,
         evaBefore: Number(raw.evaBefore),
         evaAfter: Number(raw.evaAfter),
+        occupationOrSchool: patient.occupationOrSchool,
+        hobbies: patient.hobbies,
         reasons: this.selectedReasonItems(),
         motifMain: this.htmlToPlain(this.motifMainHtml()),
         tests: this.htmlToPlain(this.testsHtml()),
         dysfunction: this.htmlToPlain(this.dysfunctionHtml()),
-        schema: bodyChartToText(this.schemaHtml(), (html) => this.htmlToPlain(html)),
+        ...bodyChartReport(this.schemaHtml(), (html) => this.htmlToPlain(html)),
         treatments: this.htmlToPlain(this.treatmentsHtml()),
         remarks: this.htmlToPlain(this.remarksHtml())
       }, office, profile, this.officeName());
@@ -944,9 +1049,11 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     const patient = this.patient();
     if (!patient) return;
     this.documentActionError.set('');
+    const billing = this.billingState();
+    const invoice = billing?.invoiceDocumentRef === doc.documentRef ? billing : doc.documentType === 'invoice' ? {} : undefined;
     try {
       const detail = await this.api.getPatientDocument(doc.documentRef);
-      await this.email.compose(patient, label, detail.fileName, detail.contentBase64, detail.mimeType);
+      await this.email.compose(patient, label, detail.fileName, detail.contentBase64, detail.mimeType, invoice);
     } catch {
       this.documentActionError.set('Impossible de préparer ce document pour l’envoi.');
     }
@@ -1014,8 +1121,9 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
 
   openLetterCompose(): void {
     const todayIso = new Date().toISOString().slice(0, 10);
-    this.letterForm.reset({ date: todayIso, templateIndex: '', subject: '', recipient: '', content: '' });
+    this.letterForm.reset({ date: todayIso, templateIndex: '', subject: '', recipient: patientPostalAddress(this.patient()), content: '' });
     this.letterComposeError.set('');
+    this.letterEmptyCodes.set([]);
     this.isLetterComposeOpen.set(true);
   }
 
@@ -1036,23 +1144,81 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     if (!Number.isFinite(idx)) return;
     const template = this.letterTemplates()[idx];
     if (!template) return;
-    this.letterForm.patchValue({ subject: template.title, content: template.content });
+    const values = letterCodeValues({
+      today: new Date(),
+      patient: this.patient(),
+      practitioner: this.connectedProfile(),
+      lastConsultationAt: this.lastConsultationAt(),
+      consultation: {
+        startedAt: this.editForm.controls.startedAtLocal.value,
+        reasons: this.selectedReasonItems(),
+        motif: this.htmlToPlain(this.motifMainHtml()),
+        tests: this.htmlToPlain(this.testsHtml()),
+        dysfunction: this.htmlToPlain(this.dysfunctionHtml()),
+        treatments: this.htmlToPlain(this.treatmentsHtml()),
+        remarks: this.htmlToPlain(this.remarksHtml())
+      },
+      invoice: this.billingState()
+    });
+    const subject = fillLetterCodes(template.title, values);
+    const content = fillLetterCodes(template.content, values);
+    this.letterForm.patchValue({ subject: subject.text.replace(/\s+/g, ' ').trim(), content: content.text });
+    this.letterEmptyCodes.set([...new Set([...subject.empty, ...content.empty])]);
+    this.letterComposeError.set('');
+  }
+
+  /** La consultation ouverte compte dès qu'elle est enregistrée, à la date affichée. */
+  private lastConsultationAt(): string | null {
+    const openId = this.mode() === 'edit' ? this.consultation()?.id ?? null : null;
+    const dates = this.patientVisits().filter((visit) => visit.id !== openId).map((visit) => visit.startedAt);
+    if (openId !== null) dates.push(this.editForm.controls.startedAtLocal.value);
+    return dates.filter((date) => !Number.isNaN(Date.parse(date))).sort((a, b) => Date.parse(b) - Date.parse(a))[0] ?? null;
+  }
+
+  private async renderLetterPdf(): Promise<Blob> {
+    const [profile, offices] = await Promise.all([
+      this.api.getMyUserProfile(),
+      this.api.getOffices().catch(() => [] as Office[])
+    ]);
+    return this.buildLetterPdf(this.resolveOffice(offices), profile);
+  }
+
+  /** Montre le PDF dans un onglet ; rien n'est ajouté au dossier du patient. */
+  async previewLetter(): Promise<void> {
+    if (this.isSavingLetterPdf()) return;
+    this.letterComposeError.set('');
+    // Ouvert dès le clic : après un appel au serveur, le navigateur bloquerait l'onglet.
+    const tab = window.open('about:blank', '_blank');
+    if (!tab) {
+      this.letterComposeError.set('Votre navigateur a bloqué l\'aperçu. Autorisez les fenêtres pour ce site, puis réessayez.');
+      return;
+    }
+    this.isSavingLetterPdf.set(true);
+    try {
+      const url = URL.createObjectURL(await this.renderLetterPdf());
+      tab.location.href = url;
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch {
+      tab.close();
+      this.letterComposeError.set('Impossible de préparer l\'aperçu du courrier.');
+    } finally {
+      this.isSavingLetterPdf.set(false);
+    }
   }
 
   async saveLetterAsPdf(): Promise<void> {
     const patientId = this.patientId();
     if (!patientId || this.isSavingLetterPdf()) return;
+    if (this.letterRemainingCodes().length > 0) {
+      this.letterComposeError.set('Courrier non enregistré : remplacez d\'abord les codes signalés par votre texte, ou effacez-les.');
+      return;
+    }
 
     this.isSavingLetterPdf.set(true);
     this.letterComposeError.set('');
 
     try {
-      const [profile, offices] = await Promise.all([
-        this.api.getMyUserProfile(),
-        this.api.getOffices().catch(() => [] as Office[])
-      ]);
-      const office = this.resolveOffice(offices);
-      const pdfBlob = this.buildLetterPdf(office, profile);
+      const pdfBlob = await this.renderLetterPdf();
       const base64 = await this.blobToBase64(pdfBlob);
       const raw = this.letterForm.getRawValue();
       const subject = String(raw.subject ?? '').trim() || 'Courrier';
@@ -1080,16 +1246,61 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     }
   }
 
+  private billingChoiceTimer: ReturnType<typeof setTimeout> | null = null;
+  private billingChoiceQueue: Promise<void> = Promise.resolve();
+
+  /** « Gratuite », motif et commentaire, tels qu'ils sont à l'écran. */
+  private freeChoice(): { notBillable: boolean; freeReason?: FreeConsultationReason | ''; freeComment?: string } {
+    return this.billingChoice() === 'free'
+      ? { notBillable: true, freeReason: this.freeReason(), freeComment: this.freeComment().trim() }
+      : { notBillable: false };
+  }
+
   // Enregistre « gratuite » / « à facturer » sur la consultation. Sans consultation
-  // enregistrée, le choix est envoyé juste après sa création (voir createConsultation).
-  private async persistBillingChoice(): Promise<void> {
-    const id = this.consultationId();
-    if (!id) return;
-    try {
-      await this.api.setConsultationNotBillable(id, this.billingChoice() === 'free');
-    } catch {
-      this.saveError.set('Le choix de facturation n\'a pas pu être enregistré. Réessayez.');
+  // enregistrée, le choix va au brouillon, puis part avec la création.
+  // Un envoi à la fois : deux clics rapprochés ne peuvent pas arriver dans le désordre.
+  private persistBillingChoice(): Promise<void> {
+    this.cancelBillingChoiceTimer();
+    if (!this.consultationId()) {
+      this.scheduleSafetySave();
+      return Promise.resolve();
     }
+    this.billingChoiceState.set('saving');
+    this.billingChoiceQueue = this.billingChoiceQueue.then(async () => {
+      const id = this.consultationId();
+      if (!id) return;
+      try {
+        await this.api.setConsultationNotBillable(id, this.freeChoice());
+        this.billingChoiceState.set('saved');
+      } catch (error) {
+        this.billingChoiceState.set('error');
+        this.saveError.set(apiErrorMessage(error, 'Le choix de facturation n\'a pas pu être enregistré. Réessayez.'));
+      }
+    });
+    return this.billingChoiceQueue;
+  }
+
+  private cancelBillingChoiceTimer(): void {
+    if (this.billingChoiceTimer !== null) clearTimeout(this.billingChoiceTimer);
+    this.billingChoiceTimer = null;
+  }
+
+  /** Commentaire tapé il y a moins d'une seconde : envoyé sans attendre (champ quitté, écran fermé). */
+  flushBillingChoice(): void {
+    if (this.billingChoiceTimer !== null) void this.persistBillingChoice();
+  }
+
+  /** Un second clic sur le motif choisi le retire. */
+  toggleFreeReason(reason: FreeConsultationReason): void {
+    this.freeReason.update((current) => (current === reason ? '' : reason));
+    void this.persistBillingChoice();
+  }
+
+  updateFreeComment(comment: string): void {
+    this.freeComment.set(comment);
+    this.billingChoiceState.set('idle');
+    this.cancelBillingChoiceTimer();
+    this.billingChoiceTimer = setTimeout(() => void this.persistBillingChoice(), 1000);
   }
 
   selectBillingChoice(choice: 'bill' | 'free'): void {
@@ -1105,7 +1316,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
   addPaymentSplit(): void {
     this.paymentSplits.update(splits => [
       ...splits,
-      { id: this.createTempKey('split'), method: '', amount: '' }
+      { id: this.createTempKey('split'), method: '', amount: '', bankName: '', chequeNumber: '', comment: '' }
     ]);
   }
 
@@ -1129,6 +1340,10 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     this.paymentSplits.update(splits => splits.map(s => s.id === id ? { ...s, amount } : s));
   }
 
+  updatePaymentSplitCheque(id: string, field: 'bankName' | 'chequeNumber' | 'comment', value: string): void {
+    this.paymentSplits.update(splits => splits.map(s => s.id === id ? { ...s, [field]: value } : s));
+  }
+
   onBillingServiceChange(serviceLabel: string): void {
     this.billingForm.controls.serviceLabel.setValue(serviceLabel.trim());
     const selected = this.billingServiceOptions().find((item) => item.label === serviceLabel.trim());
@@ -1139,6 +1354,8 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
 
   async generateInvoice(): Promise<void> {
     if (!this.canInvoiceConsultation()) return;
+    // Lu avant d'enregistrer la consultation, qui recharge l'écran.
+    const waiveRetrocession = this.waiveRetrocession();
 
     const patientId = this.patientId();
     if (!patientId || this.isGeneratingInvoice()) return;
@@ -1150,13 +1367,23 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
       this.documentActionError.set(
         lastName.invalid ? 'Indiquez le nom du patient à écrire sur la facture.'
           : quantity.invalid ? 'Indiquez une quantité supérieure à 0.' : 'Les mentions supplémentaires sont trop longues.');
-      // Le message est en haut de l'onglet, le bouton en bas : le curseur va sur le champ à corriger.
+      // Le curseur va sur le champ à corriger, souvent plus haut que le bouton.
       document.getElementById(lastName.invalid ? 'cw-billing-last-name' : quantity.invalid ? 'cw-billing-quantity' : 'cw-billing-mentions')?.focus();
       return;
     }
 
     if (!String(this.editForm.controls.practitioner.value ?? '').trim() && this.practitioners().length > 0) {
       this.documentActionError.set('Choisissez le praticien de la consultation : la facture est établie à son nom.');
+      return;
+    }
+
+    // Le serveur refuse un chèque sans banque ni numéro : on les demande avant d'enregistrer quoi que ce soit.
+    const incomplete = this.paymentSplits().find((s) =>
+      this.isChequeMethod(s.method) && this.parsePaymentAmount(s.amount) > 0 && (!s.bankName.trim() || !s.chequeNumber.trim()));
+    if (incomplete) {
+      const missingBank = !incomplete.bankName.trim();
+      this.documentActionError.set(missingBank ? 'Indiquez la banque du chèque.' : 'Indiquez le numéro du chèque.');
+      document.getElementById(`cw-split-${missingBank ? 'bank' : 'cheque'}-${incomplete.id}`)?.focus();
       return;
     }
 
@@ -1195,7 +1422,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
       const quantity = Number(raw.quantity ?? 1);
       const amountHt = Number(raw.amountHt ?? 0);
       const tvaRate = Number(raw.tvaRate ?? 0);
-      const paymentComment = String(raw.internalComment ?? '').trim() || 'Paiement enregistré lors de la facturation';
+      const paymentComment = String(raw.internalComment ?? '').trim() || DEFAULT_PAYMENT_COMMENT;
       const payments: ConsultationPaymentEntry[] = this.paymentSplits()
         .filter(s => s.method && (parseFloat(String(s.amount).replace(',', '.')) || 0) > 0)
         .map(s => ({
@@ -1203,9 +1430,10 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
           amount: parseFloat(String(s.amount).replace(',', '.')) || 0,
           currency,
           method: s.method,
-          bankName: '',
-          chequeNumber: '',
-          comment: paymentComment,
+          bankName: this.isChequeMethod(s.method) ? s.bankName.trim() : '',
+          chequeNumber: this.isChequeMethod(s.method) ? s.chequeNumber.trim() : '',
+          // Chèque : son propre commentaire (qui l'a signé). Le commentaire interne reste sur la facture.
+          comment: this.isChequeMethod(s.method) ? s.comment.trim() : paymentComment,
           paidAt: nowIso
         }));
       const status = this.computePaymentStatus(totalAmount, payments);
@@ -1234,7 +1462,8 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
         payments: payments.map((p) => ({
           paidAt: p.paidAt, amountCents: Math.max(0, Math.round(p.amount * 100)), currency: p.currency,
           paymentMethod: p.method, bankName: p.bankName, chequeNumber: p.chequeNumber, notes: p.comment
-        }))
+        })),
+        waiveRetrocession
       });
 
       // La facture existe : l'écran la montre tout de suite. Si le PDF échoue, un nouveau clic ne refacture pas.
@@ -1326,13 +1555,22 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
   }
 
   async saveRetrocession(): Promise<void> {
+    const { percent, userId } = this.retrocessionForm.getRawValue();
+    await this.sendRetrocession({ percent: Number(percent), userId });
+  }
+
+  /** Retire la rétrocession de cette facture, ou la remet comme elle était. */
+  async setRetrocessionWaived(waived: boolean): Promise<void> {
+    await this.sendRetrocession({ waived });
+  }
+
+  private async sendRetrocession(change: Parameters<ApiService['setInvoiceRetrocession']>[1]): Promise<void> {
     const billing = this.billingState();
     if (!billing?.billingInvoiceId || this.isSavingRetrocession()) return;
-    const { percent, userId } = this.retrocessionForm.getRawValue();
     this.isSavingRetrocession.set(true);
     this.retrocessionError.set('');
     try {
-      const retrocession = await this.api.setInvoiceRetrocession(billing.billingInvoiceId, { percent: Number(percent), userId });
+      const retrocession = await this.api.setInvoiceRetrocession(billing.billingInvoiceId, change);
       this.billingState.set({ ...billing, retrocession });
       this.isEditingRetrocession.set(false);
     } catch (error) {
@@ -1451,7 +1689,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
       ]);
       const blob = this.pdfBuilder.buildStoredInvoicePdf(invoice, patient, offices, profile);
       if (target === 'email') {
-        await this.email.compose(patient, `votre facture ${invoice.invoiceNumber || ''}`.trim(), `facture-${invoice.invoiceNumber || invoiceId}.pdf`, blob);
+        await this.email.compose(patient, `votre facture ${invoice.invoiceNumber || ''}`.trim(), `facture-${invoice.invoiceNumber || invoiceId}.pdf`, blob, 'application/pdf', invoice);
         return;
       }
       const url = URL.createObjectURL(blob);
@@ -1471,6 +1709,12 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
 
   formatAmount(amount: number): string {
     return this.formatAmountFr(amount);
+  }
+
+  /** Banque, numéro et commentaire d'un chèque, sous son montant. */
+  chequeDetails(payment: ConsultationPaymentEntry): string {
+    const comment = payment.comment === DEFAULT_PAYMENT_COMMENT ? '' : payment.comment;
+    return [payment.bankName, payment.chequeNumber && `n°\u00a0${payment.chequeNumber}`, comment].filter(Boolean).join(' · ');
   }
 
   // ── Payment ───────────────────────────────────────────────────────────────
@@ -1631,6 +1875,9 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
       ]);
 
       this.patient.set(patient);
+      // « Courrier » de la fiche patient : le nouveau courrier est déjà ouvert, à l'adresse du patient.
+      if (this.activeTab() === 'courriers' && this.route.snapshot.queryParamMap.get('nouveau') === '1') this.openLetterCompose();
+      this.patientVisits.set(consultations.filter((item) => item.type === 'consultation'));
       this.populateBillingForm();
       this.patientDocuments.set(documents);
       this.preferences.set(preferences);
@@ -1735,12 +1982,18 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
 
   private async loadLetterTemplates(contextOfficeId: number | null): Promise<void> {
     try {
-      const offices = await this.api.getOffices();
+      const [offices, profile] = await Promise.all([this.api.getOffices(), this.api.getMyUserProfile().catch(() => null)]);
+      this.connectedProfile.set(profile);
       const office = offices.find((o) => o.id === contextOfficeId) ?? null;
       const patientTemplates = (office?.patientLetterTemplates ?? [])
         .filter((t) => Boolean(String(t?.title ?? '').trim()))
         .map((t): OfficePatientLetterTemplate => ({ kind: 'patient-template', title: String(t.title ?? '').trim(), content: String(t.content ?? '').trim() }));
-      this.letterTemplates.set(patientTemplates);
+      const reminder = office?.paymentReminderLetterTemplate;
+      this.letterTemplates.set([...patientTemplates, {
+        kind: 'payment-reminder',
+        title: String(reminder?.title ?? '').trim() || DEFAULT_PAYMENT_REMINDER_LETTER_TITLE,
+        content: String(reminder?.content ?? '').trim() || DEFAULT_PAYMENT_REMINDER_LETTER_CONTENT
+      }]);
     } catch { /* non-fatal */ }
   }
 
@@ -1818,6 +2071,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
         this.schemaHtml.set(payload.schemaHtml ?? '');
         this.treatmentsHtml.set(payload.treatmentsHtml ?? '');
         this.remarksHtml.set(payload.remarksHtml ?? '');
+        if (payload.notBillable) this.restoreFreeChoice(payload);
         this.pendingDocuments.set(
           (payload.consultationDocuments ?? []).map((doc) => ({
             tempKey: this.createTempKey('draft-doc'),
@@ -1866,8 +2120,14 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
       this.billingState.set(persisted);
       this.billingChoice.set('bill');
     } else if (consultation.notBillable) {
-      this.billingChoice.set('free');
+      this.restoreFreeChoice(consultation);
     }
+  }
+
+  private restoreFreeChoice(saved: { freeReason?: FreeConsultationReason | ''; freeComment?: string }): void {
+    this.billingChoice.set('free');
+    this.freeReason.set(saved.freeReason ?? '');
+    this.freeComment.set(saved.freeComment ?? '');
   }
 
   // ── Private: Create/Save consultation ─────────────────────────────────────
@@ -1884,6 +2144,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     this.saveError.set('');
     this.autosaveState.set('idle');
 
+    const sentChoice = JSON.stringify(this.freeChoice());
     try {
       const created = await this.api.createPatientConsultation(patientId, { ...this.buildCreatePayload(), creationKey: this.creationKey });
       this.consultation.set(created);
@@ -1902,7 +2163,8 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
       this.cancelSafetySave();
       this.restoredDraftAt.set(null);
       this.consultationId.set(created.id);
-      if (this.billingChoice() === 'free') await this.persistBillingChoice();
+      // Motif ou commentaire changé pendant l'enregistrement.
+      if (JSON.stringify(this.freeChoice()) !== sentChoice) await this.persistBillingChoice();
       this.markSaved();
       // L'onglet affiché (?onglet=…) reste dans l'adresse ; « premiere » n'a plus lieu d'être.
       this.location.replaceState(`/patients/${patientId}/consultations/${created.id}`, this.tabQuery());
@@ -1972,6 +2234,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
       treatmentsHtml: this.treatmentsHtml(),
       remarksHtml: this.remarksHtml(),
       officeId: this.officeId(),
+      ...(this.billingChoice() === 'free' ? this.freeChoice() : {}),
       consultationDocuments: this.pendingDocuments().map((doc) => ({
         documentRef: doc.documentRef,
         fileName: doc.fileName,
@@ -2016,6 +2279,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
       || Boolean(this.treatmentsHtml().trim())
       || Boolean(this.remarksHtml().trim())
       || this.pendingDocuments().length > 0
+      || this.billingChoice() !== null
       || this.selectedReasonItems().length > 0;
   }
 
@@ -2292,7 +2556,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     return Number.isFinite(parsed) && parsed > 0 ? Number(parsed.toFixed(2)) : 0;
   }
 
-  private isChequeMethod(method: string): boolean {
+  isChequeMethod(method: string): boolean {
     const normalized = String(method ?? '').trim().toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
     return normalized.includes('cheque') || normalized.includes('chq') || normalized.includes('check');
   }
@@ -2363,20 +2627,36 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     const content = this.normalizeText(String(raw.content ?? '').trim());
 
     let y = this.pdfBuilder.writeUnifiedHeader(pdf, { office, profile, officeFallbackName: this.officeName() });
-    y += 20;
     pdf.setFont('helvetica', 'normal');
     pdf.setFontSize(11);
+    // Destinataire à droite, sous l'en-tête, comme sur une lettre.
+    const recipient = this.normalizeText(String(raw.recipient ?? ''));
+    const recipientX = 110;
+    const recipientLines = recipient ? pdf.splitTextToSize(recipient, pageWidth - margin - recipientX) as string[] : [];
+    if (recipientLines.length > 0) pdf.text(recipientLines, recipientX, y + 4);
+    y += Math.max(20, 4 + recipientLines.length * 4.6 + 6);
     pdf.text(`Date : ${this.formatShortDate(dateIso)}`, margin + 2, y);
     y += 8;
     pdf.setFont('helvetica', 'bold');
-    pdf.text(subject, margin + 2, y);
-    y += 8;
+    const subjectLines = pdf.splitTextToSize(subject, contentWidth - 4) as string[];
+    pdf.text(subjectLines, margin + 2, y);
+    y += 8 + (subjectLines.length - 1) * 4.6;
     pdf.setFont('helvetica', 'normal');
     pdf.setFontSize(10.8);
-    const lines = pdf.splitTextToSize(content, contentWidth - 4) as string[];
-    pdf.text(lines, margin + 2, y);
+    // Ligne par ligne : les textes de la consultation peuvent dépasser une page.
+    for (const line of pdf.splitTextToSize(content, contentWidth - 4) as string[]) {
+      if (y > pageHeight - 20) {
+        pdf.addPage();
+        y = margin + 4;
+      }
+      pdf.text(line, margin + 2, y);
+      y += 4.4;
+    }
 
-    this.pdfBuilder.writeUnifiedFooter(pdf, { margin, pageWidth, pageHeight, profile, office });
+    for (let page = 1; page <= pdf.getNumberOfPages(); page += 1) {
+      pdf.setPage(page);
+      this.pdfBuilder.writeUnifiedFooter(pdf, { margin, pageWidth, pageHeight, profile, office });
+    }
     return pdf.output('blob');
   }
 

@@ -49,6 +49,7 @@ import {
   BillingOperationsPayload,
   ConsultationMetaSummary,
   CreatePatientConsultationPayload,
+  FreeConsultationReason,
   CreateAppointmentPayload,
   CreatePatientPayload,
   CreatePatientResult,
@@ -119,6 +120,10 @@ import {
   SeriesOccurrence,
   SeriesRulePayload,
   CancelAppointmentPayload,
+  AbsencePreview,
+  CreateAbsencePayload,
+  PersonalAbsence,
+  PersonalSlotScope,
   SystemUpdateInfo,
   SystemUpdateStatus,
   UpdateChannel,
@@ -640,7 +645,15 @@ export class ApiService {
     await firstValueFrom(this.http.put<void>(`${this.baseUrl}/billing/operations/${operationId}/pointage`, { pointed }));
   }
 
-  async setInvoiceRetrocession(invoiceId: number, retrocession: { percent: number; userId: number | null }): Promise<InvoiceRetrocession> {
+  /** Rétrocession habituelle d'un praticien, avant que la facture existe. */
+  async getUsualRetrocession(userId: number): Promise<InvoiceRetrocession> {
+    const response = await firstValueFrom(
+      this.http.get<{ retrocession: InvoiceRetrocession }>(`${this.baseUrl}/billing/usual-retrocession/${userId}`)
+    );
+    return response.retrocession;
+  }
+
+  async setInvoiceRetrocession(invoiceId: number, retrocession: { percent: number; userId: number | null } | { waived: boolean }): Promise<InvoiceRetrocession> {
     const response = await firstValueFrom(
       this.http.put<{ retrocession: InvoiceRetrocession }>(`${this.baseUrl}/billing/invoices/${invoiceId}/retrocession`, retrocession)
     );
@@ -919,8 +932,11 @@ export class ApiService {
     return response.consultations;
   }
 
-  async setConsultationNotBillable(id: number, notBillable: boolean): Promise<void> {
-    await firstValueFrom(this.http.put(`${this.baseUrl}/consultations/${id}/billable`, { notBillable }));
+  async setConsultationNotBillable(
+    id: number,
+    choice: { notBillable: boolean; freeReason?: FreeConsultationReason | ''; freeComment?: string }
+  ): Promise<void> {
+    await firstValueFrom(this.http.put(`${this.baseUrl}/consultations/${id}/billable`, choice));
   }
 
   async updateConsultation(id: number, payload: ConsultationUpdatePayload): Promise<ConsultationRecord> {
@@ -1466,6 +1482,29 @@ export class ApiService {
       this.http.patch<{ appointment: { status: string; attendanceDetail: AttendanceDetail | null } }>(`${this.baseUrl}/appointments/${id}/attendance`, { attendance })
     );
     return { status: appointment.status, attendanceDetail: appointment.attendanceDetail };
+  }
+
+  /** Crée tous les créneaux d'une absence, ou aucun. */
+  async createAbsence(payload: CreateAbsencePayload): Promise<void> {
+    await firstValueFrom(this.http.post<void>(`${this.baseUrl}/appointments/absence`, payload));
+  }
+
+  async getPersonalAbsence(id: number): Promise<PersonalAbsence> {
+    return firstValueFrom(this.http.get<PersonalAbsence>(`${this.baseUrl}/appointments/${id}/absence`));
+  }
+
+  async previewPersonalAbsence(id: number, range: { startsAt: string; endsAt: string | null }): Promise<AbsencePreview> {
+    return firstValueFrom(this.http.post<AbsencePreview>(`${this.baseUrl}/appointments/${id}/absence/preview`, range));
+  }
+
+  /** `ids` et `conflictIds` : ce que la personne a vu ; refus si l'agenda a changé depuis. */
+  async updatePersonalAbsence(id: number, change: { startsAt: string; endsAt: string | null; label: string; ids: number[]; conflictIds: number[] }): Promise<void> {
+    await firstValueFrom(this.http.put<void>(`${this.baseUrl}/appointments/${id}/absence`, change));
+  }
+
+  /** Suppression définitive de créneaux personnels ; le serveur refuse le rendez-vous d'un patient. */
+  async deletePersonalSlots(id: number, scope: PersonalSlotScope, ids: number[]): Promise<void> {
+    await firstValueFrom(this.http.delete<void>(`${this.baseUrl}/appointments/${id}/personal`, { body: { scope, ids } }));
   }
 
   async cancelAppointment(id: number, payload: CancelAppointmentPayload): Promise<void> {

@@ -28,6 +28,14 @@ export function fakeAppointment(id: string, start: string, lastName: string, fir
   };
 }
 
+/** Plage de l'agenda, comme GET /calendar_display/recurring_events (releve du 30/12/2026) : « blck » absence, « open » ouverture. */
+export function fakeEvent(id: number, start: string, end: string, more: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    id, agenda_id: 11, all_day: false, visit_motive_ids: [], all_visit_motives: true, on: [], recurring: false, until: start.slice(0, 10), color: '#cccccc', created_at: start,
+    use_advanced_configuration: false, start_date: start, end_date: end, exceptions: [], starts: start.slice(0, 10), week_frequency: 1, kind: 'blck', insurance_by_visit_motive_ids: {}, type: 'blck', ...more
+  };
+}
+
 const page = (monday: string): string => `<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>Faux Doctolib</title>
 <style>body { margin: 0; font: 15px sans-serif; } header { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px; } main { height: 60vh; padding: 8px; background: #eef; white-space: pre; }
 #help { position: fixed; right: 12px; bottom: 12px; width: 64px; height: 48px; }</style></head><body>
@@ -41,9 +49,11 @@ const page = (monday: string): string => `<!doctype html><html lang="fr"><head><
   async function load(useXhr) {
     const length = LENGTHS[state.view]; const from = state.shift * length;
     await Promise.all(state.ids.split(',').map(async (id) => {
-      const url = '/calendar_display/appointments?' + new URLSearchParams({ agenda_ids: id, start_date: day(from) + ' 00:00:00', end_date: day(from + length - 1) + ' 23:59:59', view: state.view });
+      const query = new URLSearchParams({ agenda_ids: id, start_date: day(from) + ' 00:00:00', end_date: day(from + length - 1) + ' 23:59:59', view: state.view });
+      const url = '/calendar_display/appointments?' + query;
       if (seen.has(url)) return;
       seen.add(url);
+      await fetch('/calendar_display/recurring_events?' + query).then((r) => r.text()).catch(() => {});
       if (useXhr) await new Promise((done) => { const x = new XMLHttpRequest(); x.open('GET', url); x.responseType = 'json'; x.onloadend = done; x.send(); });
       else await fetch(url).then((r) => r.text()).catch(() => {});
     }));
@@ -60,7 +70,7 @@ const page = (monday: string): string => `<!doctype html><html lang="fr"><head><
   other.onclick = () => { state.ids = '12'; load(false); };
   patients.onclick = () => go('/patients');
   if (location.pathname.startsWith('/calendar/')) { state.ids = new URLSearchParams(location.search).get('ids') || '11'; load(false); }
-  fetch('/calendar_display/stats'); fetch('/recurring_events');
+  fetch('/calendar_display/stats');
   if (location.pathname.startsWith('/pages/appointments/')) fetch('/api/appointments/' + location.pathname.split('/')[3]);
 </script></body></html>`;
 
@@ -70,13 +80,16 @@ export type FakeDoctolib = {
   calls: string[];
   /** Reponse de GET /calendar_display/appointments, filtree sur l'agenda demande. */
   respond: (body: unknown) => void;
+  /** Reponse de GET /calendar_display/recurring_events, filtree sur l'agenda demande. */
+  respondEvents: (body: unknown) => void;
   open: (path: string) => Promise<void>;
   storage: () => Promise<Record<string, unknown>>;
 };
 
-export async function openFakeDoctolib(context: BrowserContext, osteosoftUrl: string, token: string, options: { detail?: FakeAppointment; monday?: string } = {}): Promise<FakeDoctolib> {
+export async function openFakeDoctolib(context: BrowserContext, osteosoftUrl: string, token: string, options: { detail?: FakeAppointment; monday?: string; consent?: boolean } = {}): Promise<FakeDoctolib> {
   const calls: string[] = [];
   let body: unknown = { data: [], meta: {} };
+  let events: unknown = [];
   await context.route(`${DOCTOLIB}/**`, async (route) => {
     const url = new URL(route.request().url());
     if (url.pathname === '/__extension/injected.js') return route.fulfill({ contentType: 'text/javascript', body: source('injected.js') });
@@ -87,25 +100,29 @@ export async function openFakeDoctolib(context: BrowserContext, osteosoftUrl: st
       const asked = Number(url.searchParams.get('agenda_ids'));
       return route.fulfill({ json: (Array.isArray(data) ? { ...(body as object), data: data.filter((item) => !('agenda_id' in item) || item['agenda_id'] === asked) } : body) as object });
     }
+    if (url.pathname === '/calendar_display/recurring_events') {
+      const asked = Number(url.searchParams.get('agenda_ids'));
+      return route.fulfill({ json: (Array.isArray(events) ? events.filter((item) => item.agenda_id === asked) : events) as object });
+    }
     if (url.pathname.startsWith('/api/appointments/')) {
       const listed = ((body as { data?: FakeAppointment[] }).data ?? []).find((item) => url.pathname.endsWith(`/${item.id}`));
       return route.fulfill({ json: (options.detail ?? listed) as object });
     }
-    if (['/calendar_display/stats', '/recurring_events'].includes(url.pathname)) return route.fulfill({ json: { data: [{ id: 'x', type: 'autre' }] } });
+    if (url.pathname === '/calendar_display/stats') return route.fulfill({ json: { data: [{ id: 'x', type: 'autre' }] } });
     return route.fulfill({ contentType: 'text/html', body: page(options.monday ?? '2035-01-01') });
   });
 
   // Service worker : meme code, dans un onglet a l'adresse d'OsteoSoft.
   const worker = await context.newPage();
   await worker.addInitScript(`(() => {
-    const store = ${JSON.stringify({ baseUrl: osteosoftUrl, token })};
+    const store = ${JSON.stringify({ baseUrl: osteosoftUrl, token, ...(options.consent === false ? {} : { consent: { version: 1 } }) })};
     window.__store = store;
     window.chrome = {
       storage: { local: {
         get: async (keys) => Object.fromEntries(keys.filter((key) => key in store).map((key) => [key, JSON.parse(JSON.stringify(store[key]))])),
         set: async (values) => { Object.assign(store, JSON.parse(JSON.stringify(values))); }
       } },
-      runtime: { onMessage: { addListener: (listener) => { window.__send = (message) => new Promise((done) => listener(message, {}, done)); } } },
+      runtime: { getManifest: () => (${readFileSync(join(REPO_ROOT, 'extension', 'doctolib', 'manifest.json'), 'utf8')}), onInstalled: { addListener() {} }, openOptionsPage: async () => { window.__optionsOpened = true; }, onMessage: { addListener: (listener) => { window.__send = (message) => new Promise((done) => listener(message, {}, done)); } } },
       action: { onClicked: { addListener() {} } }
     };
     ${source('background.js')}
@@ -129,6 +146,7 @@ export async function openFakeDoctolib(context: BrowserContext, osteosoftUrl: st
     page: tab,
     calls,
     respond: (next) => { body = next; },
+    respondEvents: (next) => { events = next; },
     open: async (path) => { await tab.goto(`${DOCTOLIB}${path}`); },
     storage: () => worker.evaluate(() => (window as unknown as { __store: Record<string, unknown> }).__store)
   };

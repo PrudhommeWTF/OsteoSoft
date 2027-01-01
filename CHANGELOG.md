@@ -2,6 +2,106 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [1.1.0-rc.1](https://github.com/PrudhommeWTF/OsteoSoft/compare/v1.0.1...v1.1.0-rc.1) (2027-01-01)
+
+Version de test, à ne pas installer dans un cabinet en activité. Elle part de la 1.0.1 et réunit les demandes du 1er janvier.
+
+
+### Nouveautés
+
+* **Antécédents** : ils s'ajoutent en cochant des lignes rangées par groupe, plusieurs à la fois, avec ou sans date
+* **Fiche patient** : chaque information se modifie sur place, avec son crayon ; un bloc « Habitus » réunit le travail et le sport ; les antécédents importants passent avant le médecin traitant
+* **Consultation** : dessin à main levée et gomme sur le schéma corporel, et reprise du texte de la séance précédente, champ par champ
+* **Compte rendu PDF** : douleur avant et après la séance, travail, sport et dessin du schéma corporel
+* **Consultation gratuite** : motif en un clic et commentaire
+* **Chèques** : nom ou commentaire sur le règlement, retrouvé au moment de la remise en banque
+* **Rétrocession** : bouton « Pas de rétrocession » sur une consultation ; le bénéficiaire voit qu'elle a été retirée, par qui et quand
+* **Comptabilité** : heure de passage, moyen de paiement, séances gratuites ou pas encore facturées, et accès direct à la fiche et à la consultation
+* **Couleurs** : choix de couleurs prêtes et aperçu pour les factures et l'agenda. Un cabinet qui n'a rien choisi passe au bleu d'OsteoSoft
+* **E-mail de facture** : l'objet devient « Votre facture d'ostéopathie »
+
+
+### Corrections de bugs
+
+* « Patient décédé », coché sur une fiche existante, est enregistré
+
+### [1.0.1](https://github.com/PrudhommeWTF/OsteoSoft/compare/v1.0.0...v1.0.1) (2027-01-01)
+
+
+### Corrections de bugs
+
+* sur la fiche patient, la date de dernière visite n'inverse plus le jour et le mois. Seul l'affichage était faux, les données sont justes
+
+## [1.0.0](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.64...v1.0.0) (2027-01-01)
+
+Première version stable. Le logiciel est exactement celui de la 0.4.1-rc.64 : seuls le numéro de version et ces notes changent. Les nouveautés et corrections de chaque préversion sont détaillées dans le [CHANGELOG](https://github.com/PrudhommeWTF/OsteoSoft/blob/main/CHANGELOG.md).
+
+
+### Ce que contient la 1.0.0
+
+* **Agenda** : vues Jour, 3 jours, Semaine et Mois, créneaux personnels, présences et absences, reprise des rendez-vous et des absences de Doctolib par l'extension
+* **Fiche patient** : informations médicales, antécédents en frise, consultations, courriers à partir de lettres types
+* **Facturation et comptabilité** : factures PDF, règlements, livre des recettes, dépenses et remises en banque propres à chaque praticien, rétrocessions
+* **Reprise de WebOsteo** : patients, antécédents, consultations, rendez-vous, factures et lettres types
+* **Données** : sauvegarde chiffrée par une phrase de passe, rappel quand elle est trop ancienne, restauration, historique des actions
+
+
+### Avant d'installer ou de mettre à jour
+
+* sauvegarder d'abord, et garder `OSTEOSOFT_DATA_KEY` et la phrase de passe hors du serveur
+* ne pas revenir ensuite à une version antérieure à la 0.4.1-rc.60 : y enregistrer une consultation effacerait le schéma dysfonctionnel. Pour revenir en arrière, restaurer une sauvegarde
+* dans Safari, l'extension Doctolib n'est pas encore signée : elle est à réactiver à chaque ouverture de Safari
+
+### [0.4.1-rc.64](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.63...v0.4.1-rc.64) (2027-01-01)
+
+
+### Corrections de bugs
+
+* une facture annulée dans WebOsteo après avoir été réglée n'est plus comptée dans la comptabilité ni dans le livre des recettes. Pour corriger des factures déjà importées, relancez l'import WebOsteo, en remplacement ou avec « Compléter »
+
+### [0.4.1-rc.63](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.62...v0.4.1-rc.63) (2026-12-30)
+
+
+### Nouvelles fonctionnalités
+
+* « Mettre à jour OsteoSoft », dans Doctolib, reprend aussi les absences : elles deviennent des créneaux personnels, avec leur note comme titre, et suivent les changements faits dans Doctolib. Un rendez-vous pris pendant une absence est gardé et signalé. Un réglage du cabinet permet de masquer la note ([#55](https://github.com/PrudhommeWTF/OsteoSoft/issues/55)) ([7d0c5dd](https://github.com/PrudhommeWTF/OsteoSoft/commit/7d0c5ddc9e7c1fde09311f54e22667b693ccbbb8))
+* un créneau personnel se supprime pour de bon, sans motif, et une absence de plusieurs heures se modifie ou se supprime d'un bloc. Il faut le droit « Supprimer un rendez-vous » ([#52](https://github.com/PrudhommeWTF/OsteoSoft/issues/52)) ([548284d](https://github.com/PrudhommeWTF/OsteoSoft/commit/548284d5c39f4abd560d885e7f7ed1012ee979de))
+* l'extension Doctolib (0.3.0) n'envoie plus rien sans un accord, à donner une fois dans ses réglages après la mise à jour. Il faut réinstaller l'extension pour l'avoir ([#49](https://github.com/PrudhommeWTF/OsteoSoft/issues/49)) ([6358494](https://github.com/PrudhommeWTF/OsteoSoft/commit/635849401660eac12155369f90e675452605271a))
+
+### [0.4.1-rc.62](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.61...v0.4.1-rc.62) (2026-12-30)
+
+
+### Corrections de bugs
+
+* une facture réglée par chèque s'enregistre : la banque et le numéro sont demandés dès la facturation, et le message d'erreur s'affiche à côté du bouton ([#48](https://github.com/PrudhommeWTF/OsteoSoft/issues/48)) ([511daaf](https://github.com/PrudhommeWTF/OsteoSoft/commit/511daafd674f3c308609c3079119e75250112387))
+* sur l'accueil, « Paiements en attente » n'inverse plus le jour et le mois ([#48](https://github.com/PrudhommeWTF/OsteoSoft/issues/48)) ([511daaf](https://github.com/PrudhommeWTF/OsteoSoft/commit/511daafd674f3c308609c3079119e75250112387))
+* l'export Excel de l'agenda, de la liste des patients et du répertoire fonctionne de nouveau ([#48](https://github.com/PrudhommeWTF/OsteoSoft/issues/48)) ([511daaf](https://github.com/PrudhommeWTF/OsteoSoft/commit/511daafd674f3c308609c3079119e75250112387))
+
+### [0.4.1-rc.61](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.60...v0.4.1-rc.61) (2026-12-30)
+
+
+### Nouvelles fonctionnalités
+
+* la fiche patient a un onglet « Antécédents », en frise du plus récent au plus ancien ; « Informations médicales » ne rappelle plus que les antécédents marqués importants, et l'import WebOsteo reprend cette marque même si elle est écrite autrement que « 1 » ([#46](https://github.com/PrudhommeWTF/OsteoSoft/issues/46)) ([9d4acda](https://github.com/PrudhommeWTF/OsteoSoft/commit/9d4acda29fe12d859225db248dc764ec949db726))
+* le nom du médecin traitant s'ouvre d'un clic sur la fiche patient, avec ses coordonnées et un lien vers le répertoire ([#45](https://github.com/PrudhommeWTF/OsteoSoft/issues/45)) ([58efafe](https://github.com/PrudhommeWTF/OsteoSoft/commit/58efafe7e66433cc9d8285b4e9aad13f7ce78624))
+
+
+### Corrections de bugs
+
+* le destinataire d'un nouveau courrier est rempli avec le nom et l'adresse postale du patient ([#44](https://github.com/PrudhommeWTF/OsteoSoft/issues/44)) ([647b8ee](https://github.com/PrudhommeWTF/OsteoSoft/commit/647b8eedfcadba5114a10486987528facc8bcf2d))
+* un rendez-vous placé entre minuit et 1 h (2 h en été) s'affiche au bon jour dans l'agenda ([#47](https://github.com/PrudhommeWTF/OsteoSoft/issues/47))
+
+### [0.4.1-rc.60](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.59...v0.4.1-rc.60) (2026-12-29)
+
+
+### Corrections de bugs
+
+* le champ « Schéma dysfonctionnel » de WebOsteo est visible et modifiable dans la consultation, l'historique et le compte rendu PDF ; le texte déjà importé est remis à sa place sans refaire l'import. Revenir ensuite à une version plus ancienne et y enregistrer une consultation effacerait ce champ ([#38](https://github.com/PrudhommeWTF/OsteoSoft/issues/38)) ([40190ad](https://github.com/PrudhommeWTF/OsteoSoft/commit/40190ad44b5ec2e6a72e3454aecaa0528ce4899a))
+* l'écran de consultation n'a plus qu'un seul ascenseur, et la liste des motifs du profil est resserrée ([#37](https://github.com/PrudhommeWTF/OsteoSoft/issues/37)) ([a215a5c](https://github.com/PrudhommeWTF/OsteoSoft/commit/a215a5c796e675a3f8933ff145bd6963827abb81))
+* les codes des lettres types, comme {$NOM}, sont remplacés par les vraies valeurs dans les courriers ; un code inconnu est signalé avant l'enregistrement ([#39](https://github.com/PrudhommeWTF/OsteoSoft/issues/39)) ([468eae0](https://github.com/PrudhommeWTF/OsteoSoft/commit/468eae04a2e4d10a4c3d919ed71a8d051e55e9f4))
+* le bouton « Courrier » de la fiche patient ouvre un nouveau courrier, l'aperçu n'enregistre plus rien et le destinataire est imprimé ([#40](https://github.com/PrudhommeWTF/OsteoSoft/issues/40)) ([0e84f0b](https://github.com/PrudhommeWTF/OsteoSoft/commit/0e84f0b97237fc49ae290cf0559eb2997cb9159b))
+* l'import WebOsteo n'ajoute plus en double les médecins traitants déjà présents dans les contacts ; les doublons d'un import précédent ne sont pas supprimés ([#42](https://github.com/PrudhommeWTF/OsteoSoft/issues/42)) ([568053d](https://github.com/PrudhommeWTF/OsteoSoft/commit/568053dcdcbef58d9031f5a2aa48f7202febec1d))
+
 ### [0.4.1-rc.59](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.58...v0.4.1-rc.59) (2026-12-29)
 
 
