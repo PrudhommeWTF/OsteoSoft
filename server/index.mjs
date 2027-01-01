@@ -66,7 +66,7 @@ import {
 } from './lib/zip-limits.mjs';
 import { rekeyBackupData, isBackupFromAnotherKey } from './lib/backup-rekey.mjs';
 import { createWebOsteoImport } from './lib/webosteo-import.mjs';
-import { installDemoMarkerGuards, isDemoInstance, markDemoInstance, isDemoBackupData } from './lib/demo-instance.mjs';
+import { DEMO_ACCOUNTS, createDemoAccountList, installDemoMarkerGuards, isDemoInstance, markDemoInstance, isDemoBackupData } from './lib/demo-instance.mjs';
 import { createWebosteoReconciliation } from './lib/webosteo-reconciliation.mjs';
 import { createPrimaryDoctorDirectory } from './lib/primary-doctor-directory.mjs';
 import { createPatientSearch, fold, parsePatientSearchFilters } from './lib/patient-search.mjs';
@@ -3415,8 +3415,8 @@ async function installDemoInstanceData() {
   const demoUsers = [
     {
       reuseBootstrapAdmin: true,
-      username: 'admin',
-      password: 'admin',
+      username: DEMO_ACCOUNTS.admin.username,
+      password: DEMO_ACCOUNTS.admin.password,
       role: 'admin',
       profileId: SUPER_ADMIN_PROFILE_ID,
       firstName: '',
@@ -3428,8 +3428,8 @@ async function installDemoInstanceData() {
     {
       reuseBootstrapAdmin: false,
       assignedOfficeIndex: 0,
-      username: 'claire.martin',
-      password: 'demo-claire',
+      username: DEMO_ACCOUNTS.claire.username,
+      password: DEMO_ACCOUNTS.claire.password,
       role: 'practitioner',
       profileId: 'cabinet-member',
       firstName: 'Claire',
@@ -3441,8 +3441,8 @@ async function installDemoInstanceData() {
     {
       reuseBootstrapAdmin: false,
       assignedOfficeIndex: 1,
-      username: 'antoine.rousseau',
-      password: 'demo-antoine',
+      username: DEMO_ACCOUNTS.antoine.username,
+      password: DEMO_ACCOUNTS.antoine.password,
       role: 'practitioner',
       profileId: 'cabinet-member',
       firstName: 'Antoine',
@@ -7095,17 +7095,20 @@ app.get('/api/offices/:id/delegations/export', authMiddleware, requirePermission
   return res.status(200).send(`\uFEFF${lines.join('\n')}`);
 });
 
-app.get('/api/setup/status', (_req, res) => {
+const listDemoAccounts = createDemoAccountList(db, (hash, password) => argon2.verify(hash, password));
+
+app.get('/api/setup/status', async (_req, res) => {
   // Offre hébergée : le cabinet est créé par l'hébergeur (server/scripts/provision-office.mjs),
   // l'interface ne propose jamais l'assistant de premier démarrage ni la saisie de la clé.
   // demoInstance : l'interface affiche alors le bandeau permanent « Instance de démonstration ».
-  // Le champ n'apparaît que sur une démo : la réponse d'une instance réelle reste celle d'avant.
+  // demoAccounts : comptes d'exemple proposés sur la page de connexion (jamais dans l'offre hébergée).
+  // Ces champs n'apparaissent que sur une démo : la réponse d'une instance réelle reste celle d'avant.
   const demo = isDemoInstance(db) ? { demoInstance: true } : {};
   if (deployment === 'hosted') {
     return res.json({ requiresSetup: false, hasEncryptionKey: true, ...demo });
   }
   const { requiresSetup } = getSetupStatusSnapshot();
-  return res.json({ requiresSetup, hasEncryptionKey: !!rawDataKey, ...demo });
+  return res.json({ requiresSetup, hasEncryptionKey: !!rawDataKey, ...demo, ...(demo.demoInstance ? { demoAccounts: await listDemoAccounts() } : {}) });
 });
 
 const DATA_IMPORT_PATIENTS_SHEET = 'Patients';
