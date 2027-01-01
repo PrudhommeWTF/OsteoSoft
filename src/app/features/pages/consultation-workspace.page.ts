@@ -45,7 +45,7 @@ import { HtmlSanitizerService } from '../../core/html-sanitizer.service';
 import { TopbarService } from '../../core/topbar.service';
 import { BsTooltipDirective } from '../../core/bs-tooltip.directive';
 import { PdfBuilderService, PAYMENT_PENDING_LABEL } from '../../core/pdf-builder.service';
-import { bodyChartToText, parseBodyChart } from '../body-chart/body-chart';
+import { bodyChartReport, parseBodyChart } from '../body-chart/body-chart';
 import { BodyChartComponent } from '../body-chart/body-chart.component';
 import { DatePickerComponent } from '../../shared/date-picker/date-picker.component';
 import { PatientEmailService } from '../../core/patient-email.service';
@@ -208,8 +208,10 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
   readonly dysfunctionHtml = signal('');
   readonly schemaHtml = signal('');
   readonly schemaStatus = computed(() => {
-    const count = Object.keys(parseBodyChart(this.schemaHtml()).zones).length;
-    if (count) return ` · ${count} zone${count > 1 ? 's' : ''}`;
+    const { zones, strokes } = parseBodyChart(this.schemaHtml());
+    const count = Object.keys(zones).length;
+    const parts = [count && `${count} zone${count > 1 ? 's' : ''}`, strokes.length && 'tracé'].filter(Boolean);
+    if (parts.length) return ` · ${parts.join(' · ')}`;
     return this.schemaHtml().trim() ? ' · renseigné' : '';
   });
   readonly treatmentsHtml = signal('');
@@ -882,7 +884,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
         motifMain: this.htmlToPlain(this.motifMainHtml()),
         tests: this.htmlToPlain(this.testsHtml()),
         dysfunction: this.htmlToPlain(this.dysfunctionHtml()),
-        schema: bodyChartToText(this.schemaHtml(), (html) => this.htmlToPlain(html)),
+        ...bodyChartReport(this.schemaHtml(), (html) => this.htmlToPlain(html)),
         treatments: this.htmlToPlain(this.treatmentsHtml()),
         remarks: this.htmlToPlain(this.remarksHtml())
       }, office, profile, this.officeName());

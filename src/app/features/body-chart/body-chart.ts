@@ -1,5 +1,7 @@
 /** Schéma corporel : zones cliquables, format enregistré et texte du compte rendu. Toutes les silhouettes sont tracées ici. */
 
+import { Point, Stroke, packStrokes, unpackStrokes } from './strokes';
+
 export type BodyModel = 'adulte' | 'bb';
 export type PainLevel = 1 | 2 | 3;
 
@@ -12,6 +14,7 @@ export const PAIN_LEVELS: { value: PainLevel; label: string }[] = [
 export interface BodyChart {
   model: BodyModel;
   zones: Record<string, PainLevel>;
+  strokes: Stroke[];
   /** Contenu d'avant les zones (dessin à main levée ou texte repris de WebOsteo), gardé tel quel. */
   previous: string;
 }
@@ -28,7 +31,6 @@ export interface BodyFigure {
   ear?: string;
 }
 
-type Point = [number, number];
 type Side = 'd' | 'g';
 type Agreement = 'm' | 'f' | 'mp' | 'fp';
 /** Accord absent : zone centrale, sans côté. */
@@ -262,20 +264,21 @@ function parseJson(value: string): Record<string, unknown> | null {
 export function parseBodyChart(value: string): BodyChart {
   const parsed = parseJson(value);
   if (parsed?.['v'] !== 2) {
-    return { model: parseLegacyDrawing(value)?.model ?? 'adulte', zones: {}, previous: value.trim() ? value : '' };
+    return { model: parseLegacyDrawing(value)?.model ?? 'adulte', zones: {}, strokes: [], previous: value.trim() ? value : '' };
   }
   const zones = Object.entries(parsed['zones'] ?? {}).filter(([id, level]) => ZONE_NAMES.has(id) && [1, 2, 3].includes(level));
   return {
     model: parsed['model'] === 'bb' ? 'bb' : 'adulte',
     zones: Object.fromEntries(zones),
+    strokes: unpackStrokes(parsed['strokes'], (model, id) => BODY_FIGURES[model].some((figure) => figure.id === id)),
     previous: typeof parsed['previous'] === 'string' ? parsed['previous'] : ''
   };
 }
 
-/** Sans zone choisie, le contenu d'origine est rendu tel quel. */
-export function serializeBodyChart({ model, zones, previous }: BodyChart): string {
-  if (!Object.keys(zones).length) return previous;
-  return JSON.stringify({ v: 2, model, zones, ...(previous ? { previous } : {}) });
+/** Sans zone ni tracé, le contenu d'origine est rendu tel quel. */
+export function serializeBodyChart({ model, zones, strokes, previous }: BodyChart): string {
+  if (!Object.keys(zones).length && !strokes.length) return previous;
+  return JSON.stringify({ v: 2, model, zones, ...(strokes.length ? { strokes: packStrokes(strokes) } : {}), ...(previous ? { previous } : {}) });
 }
 
 /** « Zones douloureuses : lombaires (forte), fesse droite (moyenne). », de la plus forte à la plus légère. */
@@ -286,9 +289,28 @@ export function describeZones(zones: Record<string, PainLevel>): string {
   return parts.length ? `Zones douloureuses : ${parts.join(', ')}.` : '';
 }
 
-/** Texte du schéma pour le compte rendu PDF. */
-export function bodyChartToText(value: string, htmlToPlain: (html: string) => string): string {
-  const { zones, previous } = parseBodyChart(value ?? '');
-  const before = previous.startsWith('{') ? '[Schéma dessiné]' : previous && htmlToPlain(previous);
-  return [describeZones(zones), before].filter(Boolean).join('\n\n');
+export interface DrawnFigure { caption: string; figure: BodyFigure; zones: Record<string, PainLevel>; strokes: Stroke[] }
+
+/** Silhouettes qui portent un tracé, avec leurs zones : celles à montrer dans le compte rendu. */
+export function drawnFigures({ zones, strokes }: Pick<BodyChart, 'zones' | 'strokes'>): DrawnFigure[] {
+  return (['adulte', 'bb'] as const).flatMap((model) => BODY_FIGURES[model].flatMap((figure) => {
+    const own = strokes.filter((stroke) => stroke.model === model && stroke.figure === figure.id);
+    return own.length ? [{ caption: `${figure.caption}${model === 'bb' ? ' (nourrisson)' : ''}`, figure, zones, strokes: own }] : [];
+  }));
+}
+
+/** « Tracé à main levée : face, profil droit. » */
+export function describeStrokes(strokes: Stroke[]): string {
+  const captions = drawnFigures({ zones: {}, strokes }).map((drawn) => drawn.caption.toLowerCase());
+  return captions.length ? `Tracé à main levée : ${captions.join(', ')}.` : '';
+}
+
+/** Schéma pour le compte rendu PDF : le texte, et les silhouettes dessinées. */
+export function bodyChartReport(value: string, htmlToPlain: (html: string) => string): { schema: string; schemaFigures: DrawnFigure[] } {
+  const chart = parseBodyChart(value ?? '');
+  const before = chart.previous.startsWith('{') ? '[Schéma dessiné]' : chart.previous && htmlToPlain(chart.previous);
+  return {
+    schema: [describeZones(chart.zones), describeStrokes(chart.strokes), before].filter(Boolean).join('\n\n'),
+    schemaFigures: drawnFigures(chart)
+  };
 }

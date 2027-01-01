@@ -1,6 +1,8 @@
 import { Injectable } from '@angular/core';
 import { jsPDF } from 'jspdf';
 
+import type { DrawnFigure } from '../features/body-chart/body-chart';
+import { INKS, PEN_WIDTH, strokePath } from '../features/body-chart/strokes';
 import { BillingInvoiceDetail, InvoiceIssuer, MyUserProfile, Office, PatientDetail } from './api.types';
 
 export const PDF_MARGIN = 14;
@@ -87,6 +89,8 @@ export interface ConsultationReportData {
   tests: string;
   dysfunction: string;
   schema: string;
+  /** Silhouettes du schéma corporel qui portent un tracé à main levée. */
+  schemaFigures?: DrawnFigure[];
   treatments: string;
   remarks: string;
 }
@@ -310,7 +314,36 @@ export class PdfBuilderService {
       }
     };
 
-    const writeSection = (title: string, content: string): void => {
+    // Silhouettes côte à côte, à la ligne quand la largeur manque.
+    const writeFigures = (figures: DrawnFigure[]): void => {
+      const rows: { drawn: DrawnFigure; w: number; h: number }[][] = [];
+      let used = Infinity;
+      for (const drawn of figures) {
+        const [, , width, height] = drawn.figure.viewBox.split(' ').map(Number);
+        const h = drawn.figure.isBody ? 95 : 45;
+        const w = (h * width) / height;
+        if (used + w > contentWidth) {
+          rows.push([]);
+          used = 0;
+        }
+        rows[rows.length - 1].push({ drawn, w, h });
+        used += w + 5;
+      }
+      for (const row of rows) {
+        const height = Math.max(...row.map((cell) => cell.h));
+        ensureSpace(height + 8);
+        let x = margin;
+        for (const { drawn, w, h } of row) {
+          this.drawBodyFigure(pdf, drawn, x, y, h);
+          pdf.setFont('helvetica', 'normal').setFontSize(8).setTextColor(90, 90, 90);
+          pdf.text(drawn.caption, x + w / 2, y + h + 4, { align: 'center' });
+          x += w + 5;
+        }
+        y += height + 8;
+      }
+    };
+
+    const writeSection = (title: string, content: string, figures: DrawnFigure[] = []): void => {
       const text = this.normalizeMultilineText(content);
       if (!text) {
         return;
@@ -326,6 +359,7 @@ export class PdfBuilderService {
       pdf.line(margin, y, pageWidth - margin, y);
       y += 6.5;
       writeBody(text);
+      if (figures.length) writeFigures(figures);
       y += 5;
     };
 
@@ -389,7 +423,7 @@ export class PdfBuilderService {
     writeSection('Schéma dysfonctionnel', data.dysfunction);
     writeSection('Traitement effectué', data.treatments);
     writeSection('Remarques', data.remarks);
-    writeSection('Schéma corporel', data.schema);
+    writeSection('Schéma corporel', data.schema, data.schemaFigures);
 
     pdf.setTextColor(0, 0, 0);
     for (let page = 1; page <= pdf.getNumberOfPages(); page += 1) {
@@ -397,6 +431,56 @@ export class PdfBuilderService {
       this.writeUnifiedFooter(pdf, { margin, pageWidth, pageHeight, profile, office, centered: true });
     }
     return pdf;
+  }
+
+  /** Silhouette du schéma corporel : zones douloureuses colorées, puis tracé à main levée. */
+  private drawBodyFigure(pdf: jsPDF, { figure, zones, strokes }: DrawnFigure, left: number, top: number, height: number): void {
+    const [minX, minY, , viewHeight] = figure.viewBox.split(' ').map(Number);
+    const scale = height / viewHeight;
+    const place = (x: number, y: number): [number, number] => [left + (x - minX) * scale, top + (y - minY) * scale];
+    // Les tracés SVG de ce schéma n'emploient que M, L, C et Z, en coordonnées absolues.
+    const path = (d: string): void => {
+      pdf.path([...d.matchAll(/([MLCZ])([^MLCZ]*)/g)].map(([, op, values]) => {
+        const numbers = (values.match(/-?[\d.]+/g) ?? []).map(Number);
+        const c = numbers.flatMap((value, i) => i % 2 ? [] : place(value, numbers[i + 1]));
+        return { op: op === 'Z' ? 'h' : op.toLowerCase(), c };
+      }));
+    };
+    const fills: [number, number, number][] = [[203, 215, 229], [242, 179, 160], [219, 98, 89], [148, 25, 60]];
+
+    pdf.saveGraphicsState();
+    path(figure.outline);
+    pdf.clip().discardPath();
+    pdf.setDrawColor(255, 255, 255).setLineWidth(1.6 * scale);
+    for (const shape of figure.shapes) {
+      pdf.setFillColor(...fills[zones[shape.zone] ?? 0]);
+      path(shape.d);
+      pdf.fillStroke();
+    }
+    pdf.restoreGraphicsState();
+
+    if (figure.ear) {
+      pdf.setDrawColor(255, 255, 255).setLineWidth(1.6 * scale);
+      path(figure.ear);
+      pdf.stroke();
+    }
+    if (figure.sides) {
+      pdf.setFont('helvetica', 'bold').setFontSize(8).setTextColor(90, 90, 90);
+      pdf.text(figure.sides[0], ...place(22, 60), { align: 'center' });
+      pdf.text(figure.sides[1], ...place(178, 60), { align: 'center' });
+    }
+    pdf.setLineCap('round').setLineJoin('round');
+    // Liseré blanc dessous : le trait se lit aussi sur une zone de douleur forte.
+    for (const isHalo of [true, false]) {
+      pdf.setLineWidth((isHalo ? PEN_WIDTH + 1.6 : PEN_WIDTH) * scale);
+      for (const stroke of strokes) {
+        const [r, g, b] = isHalo ? [255, 255, 255] : INKS.find((ink) => ink.id === stroke.ink)!.print;
+        pdf.setDrawColor(r, g, b);
+        path(strokePath(stroke.points));
+        pdf.stroke();
+      }
+    }
+    pdf.setLineCap('butt').setLineJoin('miter');
   }
 
   /** Montant tel qu'imprimé sur la facture : « 60 EUR », « 55,50 EUR ». */
