@@ -812,7 +812,8 @@ export function createPatientRecords(db, {
       generalRemarks: 'Remarques generales',
       antecedentRemarks: 'Remarques sur les antecedents',
       relatedPeople: 'Liens de parente',
-      medicalHistory: 'Antecedents medicaux'
+      medicalHistory: 'Antecedents medicaux',
+      isDeceased: 'Patient decede'
     });
 
     const changes = [];

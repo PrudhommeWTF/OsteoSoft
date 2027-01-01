@@ -5131,7 +5131,8 @@ const updatePatientSchema = z.object({
   antecedentRemarks: z.string().max(5000).optional(),
   relatedPeople: z.string().max(1000).optional(),
   relatedPatients: z.array(z.object({ id: z.number().int().positive(), relation: z.string().max(200).optional().default('') })).max(200).optional(),
-  medicalHistory: z.string().max(MAX_MEDICAL_HISTORY).optional()
+  medicalHistory: z.string().max(MAX_MEDICAL_HISTORY).optional(),
+  isDeceased: z.boolean().optional()
 });
 
 const createAccessProfileSchema = z.object({
@@ -13623,7 +13624,8 @@ app.put('/api/patients/:id', authMiddleware, requirePermission('create-patient-r
     ...(data.generalRemarks !== undefined && { generalRemarks: data.generalRemarks.trim() }),
     ...(data.antecedentRemarks !== undefined && { antecedentRemarks: data.antecedentRemarks.trim() }),
     ...(data.relatedPeople !== undefined && { relatedPeople: formatRelatedPeople(parseRelatedPeople(data.relatedPeople)) }),
-    ...(data.medicalHistory !== undefined && { medicalHistory: data.medicalHistory.trim() })
+    ...(data.medicalHistory !== undefined && { medicalHistory: data.medicalHistory.trim() }),
+    ...(data.isDeceased !== undefined && { isDeceased: data.isDeceased })
   };
 
   // Même repli que l'affichage de la fiche : le numéro principal ne sert de portable que si la fiche n'en a pas la case.
@@ -13654,7 +13656,8 @@ app.put('/api/patients/:id', authMiddleware, requirePermission('create-patient-r
     generalRemarks: existingNotes.generalRemarks ?? '',
     antecedentRemarks: existingNotes.antecedentRemarks ?? '',
     relatedPeople: existingNotes.relatedPeople ?? '',
-    medicalHistory: existingNotes.medicalHistory ?? ''
+    medicalHistory: existingNotes.medicalHistory ?? '',
+    isDeceased: existingNotes.isDeceased ? 'Oui' : 'Non'
   };
 
   const newSex =
@@ -13700,7 +13703,8 @@ app.put('/api/patients/:id', authMiddleware, requirePermission('create-patient-r
     generalRemarks: updatedNotes.generalRemarks ?? '',
     antecedentRemarks: updatedNotes.antecedentRemarks ?? '',
     relatedPeople: updatedNotes.relatedPeople ?? '',
-    medicalHistory: updatedNotes.medicalHistory ?? ''
+    medicalHistory: updatedNotes.medicalHistory ?? '',
+    isDeceased: updatedNotes.isDeceased ? 'Oui' : 'Non'
   };
 
   let changes = [];
