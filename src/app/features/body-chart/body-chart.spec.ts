@@ -1,3 +1,4 @@
+import { ConsultationReportData, PdfBuilderService } from '../../core/pdf-builder.service';
 import { Stroke, erase, simplify } from './strokes';
 import { BODY_FIGURES, ZONE_NAMES, bodyChartReport, parseBodyChart, serializeBodyChart } from './body-chart';
 
@@ -71,5 +72,21 @@ describe('schéma corporel', () => {
     const points = Array.from({ length: 200 }, (_, i): [number, number] => [i / 2, i < 100 ? 0 : i - 100]);
     expect(simplify(points).length).toBeLessThan(6);
     expect(simplify(points).at(-1)).toEqual([99.5, 99]);
+  });
+
+  it('dessine les silhouettes tracées dans le compte rendu PDF', () => {
+    const build = (chart: string) => new PdfBuilderService().buildConsultationReportPdf({
+      patientName: 'Alix Roux', startedAt: '2026-01-15T10:00:00.000Z', practitioner: '', title: '', profile: '', heightCm: null, weightKg: null,
+      evaBefore: 0, evaAfter: 0, reasons: [], motifMain: '', tests: '', dysfunction: '', treatments: '', remarks: '',
+      ...bodyChartReport(chart, plain)
+    } as ConsultationReportData, null, null, 'Cabinet');
+    const text = (chart: string) => new TextDecoder('latin1').decode(build(chart).output('arraybuffer'));
+    const zones = { lombaires: 3 };
+    expect(text(JSON.stringify({ v: 2, zones }))).not.toContain('(Dos)');
+    const strokes = ['face', 'dos', 'profil-d', 'profil-g'].map((f) => ({ f, p: [20, 30, 80, 90] }));
+    expect(text(JSON.stringify({ v: 2, zones, strokes }))).toMatch(/\(Face\)[^]*\(Dos\)[^]*\(Profil droit\)[^]*\(Profil gauche\)/);
+    // Les deux modèles dessinés : la suite passe à la page suivante.
+    const both = [...strokes, ...strokes.map((stroke) => ({ ...stroke, m: 'bb' }))];
+    expect(build(JSON.stringify({ v: 2, zones, strokes: both })).getNumberOfPages()).toBe(2);
   });
 });
