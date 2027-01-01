@@ -1356,9 +1356,13 @@ export class PatientDetailPage implements OnInit, OnDestroy {
     const patient = this.patient();
     if (!patient) return;
     this.documentActionError.set('');
+    // Le type d'abord : faute de facture, la référence gardée peut désigner un autre PDF de la séance.
+    const invoice = patientDocument.documentType === 'invoice'
+      ? Object.values(this.consultationBillingStates()).find((billing) => billing.invoiceDocumentRef === patientDocument.documentRef) ?? {}
+      : undefined;
     try {
       const detail = await this.api.getPatientDocument(patientDocument.documentRef);
-      await this.email.compose(patient, `le document « ${patientDocument.title || patientDocument.fileName} »`, detail.fileName, detail.contentBase64, detail.mimeType);
+      await this.email.compose(patient, `le document « ${patientDocument.title || patientDocument.fileName} »`, detail.fileName, detail.contentBase64, detail.mimeType, invoice);
     } catch {
       this.documentActionError.set('Impossible de préparer ce document pour l’envoi.');
     }

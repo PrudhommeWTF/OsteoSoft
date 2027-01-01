@@ -1019,9 +1019,11 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     const patient = this.patient();
     if (!patient) return;
     this.documentActionError.set('');
+    const billing = this.billingState();
+    const invoice = billing?.invoiceDocumentRef === doc.documentRef ? billing : doc.documentType === 'invoice' ? {} : undefined;
     try {
       const detail = await this.api.getPatientDocument(doc.documentRef);
-      await this.email.compose(patient, label, detail.fileName, detail.contentBase64, detail.mimeType);
+      await this.email.compose(patient, label, detail.fileName, detail.contentBase64, detail.mimeType, invoice);
     } catch {
       this.documentActionError.set('Impossible de préparer ce document pour l’envoi.');
     }
@@ -1645,7 +1647,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
       ]);
       const blob = this.pdfBuilder.buildStoredInvoicePdf(invoice, patient, offices, profile);
       if (target === 'email') {
-        await this.email.compose(patient, `votre facture ${invoice.invoiceNumber || ''}`.trim(), `facture-${invoice.invoiceNumber || invoiceId}.pdf`, blob);
+        await this.email.compose(patient, `votre facture ${invoice.invoiceNumber || ''}`.trim(), `facture-${invoice.invoiceNumber || invoiceId}.pdf`, blob, 'application/pdf', invoice);
         return;
       }
       const url = URL.createObjectURL(blob);
