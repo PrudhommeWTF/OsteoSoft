@@ -86,9 +86,6 @@
             <span>{{ patient()!.city }}</span>
           }
         </p>
-        @if (patient()!.occupationOrSchool) {
-          <span class="pd-tag">{{ patient()!.occupationOrSchool }}</span>
-        }
       </div>
       <div class="pd-summary-actions">
         @if (canCreateConsultation()) {
@@ -559,6 +556,37 @@
                 <span class="pd-info-remark" data-testid="general-remarks">{{ patient()!.generalRemarks }}</span>
               </div>
             </div>
+          }
+        </div>
+      </div>
+
+      <!-- Habitus -->
+      <div class="pd-card" data-testid="habitus">
+        <h3 class="pd-card-header">
+          <i class="fa-solid fa-person-running" aria-hidden="true"></i>
+          Habitus
+        </h3>
+        <div class="pd-card-body">
+          @if (patient()!.occupationOrSchool) {
+            <div class="pd-info-row">
+              <i class="fa-solid fa-briefcase pd-info-icon" aria-hidden="true"></i>
+              <div class="pd-info-content">
+                <span>{{ patient()!.occupationOrSchool }}</span>
+                <span class="pd-info-label">Profession / Scolarité</span>
+              </div>
+            </div>
+          }
+          @if (patient()!.hobbies) {
+            <div class="pd-info-row">
+              <i class="fa-solid fa-dumbbell pd-info-icon" aria-hidden="true"></i>
+              <div class="pd-info-content">
+                <span>{{ patient()!.hobbies }}</span>
+                <span class="pd-info-label">Loisirs / Activité physique</span>
+              </div>
+            </div>
+          }
+          @if (!patient()!.occupationOrSchool && !patient()!.hobbies) {
+            <span class="pd-info-empty">Aucun habitus renseigné</span>
           }
         </div>
       </div>

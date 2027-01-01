@@ -110,16 +110,6 @@
 
 .pd-meta-sep { opacity: 0.4; }
 
-.pd-tag {
-  display: inline-block;
-  padding: 2px 8px;
-  border-radius: 99px;
-  background: var(--surface-2);
-  border: 1px solid var(--border);
-  font-size: 11.5px;
-  color: var(--text-soft);
-}
-
 .pd-summary-actions {
   display: flex;
   align-items: center;
@@ -1306,8 +1296,7 @@
 .pd-consult-section-content,
 .pd-antecedent-desc,
 .pd-info-remark,
-.pd-technique-pill,
-.pd-tag {
+.pd-technique-pill {
   overflow-wrap: anywhere;
 }
 
