@@ -466,8 +466,7 @@
                   </div>
 
                   <div class="col-12 col-md-6">
-                    <label class="form-label" for="office-agenda-color">Couleur dans l'agenda</label>
-                    <input id="office-agenda-color" type="color" class="form-control form-control-color" [formControl]="localCalendarForm.controls.colorHex" />
+                    <app-color-field label="Couleur dans l'agenda" inputId="office-agenda-color" [formControl]="localCalendarForm.controls.colorHex" />
                   </div>
 
                   <div class="col-12">
@@ -764,16 +763,7 @@
                   </div>
                 </div>
                 <div class="col-12">
-                  <label for="office-invoice-color" class="form-label">Couleur des factures</label>
-                  <div class="d-flex flex-wrap align-items-center gap-2">
-                    <input id="office-invoice-color" type="color" class="form-control form-control-color" aria-describedby="office-invoice-color-hint"
-                      [value]="officeForm.controls.invoiceColor.value || '#dcdcdc'"
-                      (input)="setInvoiceColor($any($event.target).value)" />
-                    @if (officeForm.controls.invoiceColor.value) {
-                      <button type="button" class="btn btn-sm btn-outline-secondary" (click)="setInvoiceColor('')">Revenir au noir et gris</button>
-                    }
-                  </div>
-                  <div id="office-invoice-color-hint" class="form-text">Pour le nom du cabinet, l'en-tête du tableau et les lignes de total. Une couleur très claire est foncée pour les textes, afin qu'ils restent lisibles. Les PDF déjà enregistrés ne changent pas.</div>
+                  <app-color-field label="Couleur des factures" inputId="office-invoice-color" palette="invoice" formControlName="invoiceColor" />
                 </div>
 
                 <div class="col-12">
@@ -2209,6 +2199,36 @@
                   </div>
                 </div>
 
+                <p class="d-flex flex-wrap align-items-center gap-2">
+                  <button type="button" class="btn btn-sm btn-outline-primary" [disabled]="isAuditIntegrityLoading()" (click)="checkAuditIntegrity()">
+                    <i class="fa-solid fa-shield-halved me-1" aria-hidden="true"></i>Contrôler le journal
+                  </button>
+                  <span class="small text-secondary">Vérifie qu'aucune ligne n'a été modifiée ou supprimée après coup.</span>
+                </p>
+                @if (auditIntegrity(); as check) {
+                  @if (check.intact) {
+                    <p class="alert alert-success py-2" role="status">
+                      <i class="fa-solid fa-circle-check me-1" aria-hidden="true"></i><strong>Journal intact.</strong>
+                      {{ check.checkedRows.toLocaleString('fr-FR') }} lignes contrôlées&nbsp;: aucune modification après coup n'a été trouvée.
+                    </p>
+                  } @else {
+                    <div class="alert alert-danger" role="alert">
+                      <p class="mb-1"><strong>Le journal ne correspond plus à son sceau.</strong>
+                        {{ check.brokenLinks.length.toLocaleString('fr-FR') }} anomalie(s) sur {{ check.checkedRows.toLocaleString('fr-FR') }} lignes contrôlées. Chaque ligne ci-dessous a été modifiée après coup, ou une ligne qui la précède a été supprimée.</p>
+                      <ul class="mb-1">
+                        @for (link of check.brokenLinks.slice(0, 10); track link.id) {
+                          <li class="tabular-nums">{{ formatAuditLogDateTime(link.createdAt) }}&nbsp;: {{ link.action }}, {{ link.entity }} (ligne {{ link.id }})</li>
+                        }
+                      </ul>
+                      <p class="mb-0">Gardez une sauvegarde de cet état et prévenez la personne qui gère votre serveur.</p>
+                    </div>
+                  }
+                } @else if (auditIntegrityError()) {
+                  <p class="alert alert-warning py-2" role="alert">Le contrôle du journal n'a pas pu être fait. Réessayez dans un instant.</p>
+                } @else if (isAuditIntegrityLoading()) {
+                  <p class="text-secondary" role="status">Contrôle du journal en cours…</p>
+                }
+
                 <article class="settings-security-panel mb-4" aria-label="Incidents de sécurité pendant l'installation">
                   <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
                     <div>
@@ -3124,16 +3144,7 @@
                                 </div>
                               </div>
                               <div class="col-12">
-                                <label for="office-invoice-color" class="form-label">Couleur des factures</label>
-                                <div class="d-flex flex-wrap align-items-center gap-2">
-                                  <input id="office-invoice-color" type="color" class="form-control form-control-color" aria-describedby="office-invoice-color-hint"
-                                    [value]="officeForm.controls.invoiceColor.value || '#dcdcdc'"
-                                    (input)="setInvoiceColor($any($event.target).value)" />
-                                  @if (officeForm.controls.invoiceColor.value) {
-                                    <button type="button" class="btn btn-sm btn-outline-secondary" (click)="setInvoiceColor('')">Revenir au noir et gris</button>
-                                  }
-                                </div>
-                                <div id="office-invoice-color-hint" class="form-text">Pour le nom du cabinet, l'en-tête du tableau et les lignes de total. Une couleur très claire est foncée pour les textes, afin qu'ils restent lisibles. Les PDF déjà enregistrés ne changent pas.</div>
+                                <app-color-field label="Couleur des factures" inputId="office-invoice-color" palette="invoice" formControlName="invoiceColor" />
                               </div>
                             </div>
                             <p class="small text-secondary mt-3 mb-0">Pour passer à l'étape suivante, chaque prestation et chaque moyen de paiement doit avoir un nom.</p>
@@ -3729,8 +3740,7 @@
                 </div>
 
                 <div class="col-12 col-md-6">
-                  <label class="form-label" for="user-color">Couleur</label>
-                  <input id="user-color" type="color" class="form-control form-control-color" formControlName="colorHex" />
+                  <app-color-field label="Couleur dans l'agenda" inputId="user-color" formControlName="colorHex" />
                 </div>
               </div>
             } @else if (userModalTab() === 'billing') {

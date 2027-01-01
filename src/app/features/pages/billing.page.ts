@@ -1,6 +1,7 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, OnDestroy, computed, effect, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
 import { ApiService } from '../../core/api.service';
 import {
@@ -11,6 +12,7 @@ import {
   BillingInsightsPayload,
   BillingOperation,
   BillingOperationsPayload,
+  WaivedRetrocession,
   BillingUserOption,
   MyUserProfile,
   OfficeOption
@@ -46,7 +48,7 @@ type DepositCandidateGroup = {
 
 @Component({
   selector: 'app-billing-page',
-  imports: [FormsModule, BsTooltipDirective, DateRangePickerComponent, DatePickerComponent],
+  imports: [FormsModule, RouterLink, BsTooltipDirective, DateRangePickerComponent, DatePickerComponent],
   templateUrl: './billing.page.html',
   styleUrl: './billing.page.scss',
   host: {
@@ -86,9 +88,12 @@ export class BillingPage implements OnDestroy {
   private readonly expenseSubmitAttempted = signal(false);
 
   readonly stats = signal<BillingOperationsPayload['stats'] | null>(null);
+  readonly waivedRetrocessions = signal<WaivedRetrocession[]>([]);
   /** Le responsable du cabinet (ou un compte qui ne consulte pas) peut regarder les autres praticiens. */
   readonly canViewPeers = signal(false);
   readonly operations = signal<BillingOperation[]>([]);
+  readonly unbilledConsultations = signal<BillingOperation[]>([]);
+  readonly showConsultationHour = signal(true);
   readonly offices = signal<OfficeOption[]>([]);
   readonly users = signal<BillingUserOption[]>([]);
   readonly billingInsights = signal<BillingInsightsPayload | null>(null);
@@ -108,6 +113,7 @@ export class BillingPage implements OnDestroy {
   /** null tant que le serveur n'a pas répondu : il choisit alors le praticien connecté. */
   readonly selectedUserId = signal<number | 'all' | null>(null);
   readonly pointageFilter = signal<'all' | 'todo' | 'done'>('all');
+  readonly operationsSortDirection = signal<'asc' | 'desc'>('desc');
   readonly isLoading = signal(false);
   readonly isSaving = signal(false);
   readonly isSnapshotExporting = signal(false);
@@ -163,6 +169,9 @@ export class BillingPage implements OnDestroy {
   readonly currentUserProfile = signal<MyUserProfile | null>(null);
 
   readonly canExportBilling = computed(() => this.authService.hasPermission('export-billing'));
+  readonly canOpenPatient = computed(() => this.authService.hasPermission('read-patient-record'));
+  // Même droit que la page de consultation.
+  readonly canOpenConsultation = computed(() => this.authService.hasPermission('create-consultation'));
   readonly canManageBilling = computed(() => this.authService.hasPermission('mark-payment'));
 
   private readonly activeOfficeSyncEffect = effect(() => {
@@ -253,7 +262,8 @@ export class BillingPage implements OnDestroy {
       const patient = String(item.patientName ?? '').toLowerCase();
       const invoice = String(item.invoiceNumber ?? '').toLowerCase();
       const method = String(item.paymentMethod ?? '').toLowerCase();
-      return patient.includes(query) || invoice.includes(query) || method.includes(query);
+      const comment = String(item.comment ?? '').toLowerCase();
+      return patient.includes(query) || invoice.includes(query) || method.includes(query) || comment.includes(query);
     });
   });
 
@@ -316,7 +326,13 @@ export class BillingPage implements OnDestroy {
 
   readonly visibleOperations = computed(() => {
     const filter = this.pointageFilter();
-    return filter === 'all' ? this.operations() : this.operations().filter((operation) => operation.isPointed === (filter === 'done'));
+    const direction = this.operationsSortDirection() === 'asc' ? 1 : -1;
+    // Une séance sans facture n'a rien à pointer : elle ne figure que dans « Toutes ».
+    const shown = filter === 'all'
+      ? [...this.operations(), ...this.unbilledConsultations()]
+      : this.operations().filter((operation) => operation.isPointed === (filter === 'done'));
+    return shown
+      .sort((a, b) => direction * (new Date(this.operationMoment(a)).getTime() - new Date(this.operationMoment(b)).getTime()));
   });
 
   /** « 30 % pour Sophie » si toutes les factures ont la même rétrocession, sinon seulement les noms. */
@@ -639,6 +655,11 @@ export class BillingPage implements OnDestroy {
     return `${BillingPage.SCREEN_RATE_FORMAT.format(operation.retrocessionPercent / 100)} pour ${operation.retrocessionShortName}`;
   }
 
+  /** « Retirée le 1 janv. 2027 par Camille Morel » */
+  waivedLabel({ at, by }: { at: string; by: string }): string {
+    return `Retirée le ${this.formatDay(at)}${by ? ` par ${by}` : ''}`;
+  }
+
   /** Coche affichée tout de suite, remise comme avant si le serveur refuse. */
   async togglePointed(operation: BillingOperation, pointed: boolean): Promise<void> {
     const mark = (value: boolean) => this.operations.update((items) =>
@@ -785,6 +806,33 @@ export class BillingPage implements OnDestroy {
       await this.load();
     } catch {
       this.errorMessage.set(`La dépense n'a pas pu être enregistrée. ${BillingPage.RETRY_HINT}`);
+    } finally {
+      this.isSaving.set(false);
+    }
+  }
+
+  async deleteExpense(expense: BillingOperation): Promise<void> {
+    if (!this.canManageBilling() || this.isSaving()) {
+      return;
+    }
+    if (!window.confirm(
+      `Supprimer la dépense «\u00a0${expense.title}\u00a0» de ${this.formatMoney(expense.debitCents, expense.currency)}, du ${this.formatDay(expense.occurredAt)}\u00a0?\n\n`
+      + 'Elle sera retirée de vos comptes et de vos statistiques. Cette action est définitive.'
+    )) {
+      return;
+    }
+
+    this.isSaving.set(true);
+    this.errorMessage.set('');
+    this.successMessage.set('');
+    try {
+      await this.api.deleteBillingExpense(expense.sourceId);
+      this.successMessage.set('Dépense supprimée.');
+      await this.load();
+    } catch (error) {
+      // Refus du serveur (dépense pointée, d'un autre praticien) : son message dit quoi faire.
+      const refusal = error instanceof HttpErrorResponse && [403, 409].includes(error.status) ? error.error?.message : null;
+      this.errorMessage.set(refusal || `La dépense n'a pas pu être supprimée. ${BillingPage.RETRY_HINT}`);
     } finally {
       this.isSaving.set(false);
     }
@@ -1346,6 +1394,29 @@ export class BillingPage implements OnDestroy {
       return 'fa-sort';
     }
     return this.debtorSortDirection() === 'asc' ? 'fa-sort-up' : 'fa-sort-down';
+  }
+
+  /** Une consultation compte à son heure de passage, même facturée plus tard. */
+  operationMoment(operation: BillingOperation): string {
+    return operation.consultationAt || operation.occurredAt;
+  }
+
+  /** Moyen de paiement, ou pourquoi il n'y en a pas. */
+  paymentLabel(operation: BillingOperation): string {
+    if (operation.sourceType === 'consultation') return operation.isFree ? 'Gratuite' : 'Pas encore facturée';
+    const methods = (operation.paymentMethods ?? []).join(' + ');
+    if (methods || operation.sourceType !== 'invoice') return methods;
+    if (operation.creditCents === 0) return 'Gratuite';
+    return operation.remainingAmountCents >= operation.creditCents ? 'Non payée' : 'Non précisé';
+  }
+
+  toggleOperationsSort(): void {
+    this.operationsSortDirection.update((direction) => direction === 'asc' ? 'desc' : 'asc');
+  }
+
+  formatTime(value: string): string {
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? '' : new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' }).format(date);
   }
 
   formatDay(value: string): string {
@@ -1958,8 +2029,11 @@ export class BillingPage implements OnDestroy {
   private applyPayload(payload: BillingOperationsPayload): void {
     this.closeActionMenus();
     this.stats.set(payload.stats ?? null);
+    this.waivedRetrocessions.set(payload.waivedRetrocessions ?? []);
     this.canViewPeers.set(payload.canViewPeers === true);
     this.operations.set(payload.operations ?? []);
+    this.unbilledConsultations.set(payload.unbilledConsultations ?? []);
+    this.showConsultationHour.set(payload.showConsultationHour ?? true);
     this.offices.set(payload.offices ?? []);
     this.users.set(payload.users ?? []);
 

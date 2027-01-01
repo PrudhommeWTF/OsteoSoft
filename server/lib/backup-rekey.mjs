@@ -34,7 +34,7 @@ export const BACKUP_CIPHER_FIELDS = {
   patientRelations: { strict: ['relation_cipher'] },
   users: { tolerant: ['bank_name_cipher', 'iban_cipher'] },
   patientAntecedents: { tolerant: ['date_display', 'category', 'description'] },
-  consultations: { tolerant: ['title'] },
+  consultations: { strict: ['free_note_cipher'], tolerant: ['title'] },
   consultationReasonItems: { tolerant: ['value'] },
   patientDrafts: { tolerant: ['draft_json'] },
   invoicePayments: { tolerant: ['bank_name_cipher'] },

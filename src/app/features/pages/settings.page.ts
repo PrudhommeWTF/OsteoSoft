@@ -17,6 +17,7 @@ import { PdfBuilderService } from '../../core/pdf-builder.service';
 import { BsTooltipDirective } from '../../core/bs-tooltip.directive';
 import { UpdatePanelComponent } from '../updates/update-panel.component';
 import { ProfilePage } from './profile.page';
+import { ColorFieldComponent, INVOICE_PRESETS } from './color-field.component';
 import { SettingRowComponent } from './setting-row.component';
 import { SignatureFieldComponent } from './signature-field.component';
 import {
@@ -48,6 +49,7 @@ import {
   Patient,
   PaymentMethodSetting,
   ServiceTypeSetting,
+  AuditLogIntegrity,
   SystemAuditLog,
   UserAccountPayload,
   MfaPolicy
@@ -151,7 +153,7 @@ type UserModalTabDefinition = {
 
 @Component({
   selector: 'app-settings-page',
-  imports: [ReactiveFormsModule, BsTooltipDirective, UpdatePanelComponent, ProfilePage, SettingRowComponent, SignatureFieldComponent, WebosteoReconciliationDialog, PatientDuplicatesPanel],
+  imports: [ReactiveFormsModule, BsTooltipDirective, UpdatePanelComponent, ProfilePage, SettingRowComponent, SignatureFieldComponent, ColorFieldComponent, WebosteoReconciliationDialog, PatientDuplicatesPanel],
   templateUrl: './settings.page.html',
   styleUrls: ['./settings.page.scss', './settings-blocks.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -488,6 +490,9 @@ export class SettingsPage implements OnDestroy {
   readonly dataManagementError = signal('');
   readonly dataManagementSuccess = signal('');
   readonly auditLogsError = signal('');
+  readonly auditIntegrity = signal<AuditLogIntegrity | null>(null);
+  readonly auditIntegrityError = signal(false);
+  readonly isAuditIntegrityLoading = signal(false);
   readonly setupSecurityLogsError = signal('');
   readonly backupReminderError = signal('');
   readonly backupReminderSuccess = signal('');
@@ -1160,7 +1165,7 @@ export class SettingsPage implements OnDestroy {
         numeros: { value: lines(this.invoiceNumberFormatOptions.find((option) => option.value === office.invoiceNumberFormat)?.label ?? office.invoiceNumberFormat, office.numberingConfiguration) },
         presentation: {
           value: lines(
-            office.invoiceColor ? `Couleur ${office.invoiceColor}` : 'Noir et gris',
+            `Couleur : ${INVOICE_PRESETS.find((preset) => preset.value === office.invoiceColor)?.label ?? office.invoiceColor}`,
             office.hideVatMention ? 'TVA non mentionnée' : 'TVA mentionnée',
             office.alwaysShowSocialSecurityAndMutuelle && 'Sécurité sociale et mutuelle toujours affichées',
             office.vatNumber && `N° de TVA ${office.vatNumber}`
@@ -4123,6 +4128,19 @@ export class SettingsPage implements OnDestroy {
     }
   }
 
+  async checkAuditIntegrity(): Promise<void> {
+    this.isAuditIntegrityLoading.set(true);
+    this.auditIntegrity.set(null);
+    this.auditIntegrityError.set(false);
+    try {
+      this.auditIntegrity.set(await this.api.getAuditLogIntegrity());
+    } catch {
+      this.auditIntegrityError.set(true);
+    } finally {
+      this.isAuditIntegrityLoading.set(false);
+    }
+  }
+
   private async loadAuditLogs(): Promise<void> {
     this.isAuditLogsLoading.set(true);
     this.auditLogsError.set('');
@@ -4590,7 +4608,7 @@ export class SettingsPage implements OnDestroy {
         numberingConfiguration: 'Numérotation globale au cabinet',
         alwaysShowSocialSecurityAndMutuelle: false,
         hideVatMention: false,
-        invoiceColor: '',
+        invoiceColor: INVOICE_PRESETS[0].value,
         usesDoctolib: false,
         hideDoctolibAbsenceNotes: false,
         addressLine1: '',
@@ -5236,12 +5254,6 @@ export class SettingsPage implements OnDestroy {
 
     this.consultationProfiles.set(this.toEditableConsultationProfiles(payload.consultationProfiles));
     this.officeUserDelegations.set(this.toEditableOfficeUserDelegations(payload.officeUserDelegations));
-  }
-
-  /** Chaîne vide : retour au noir et gris d'origine. */
-  setInvoiceColor(color: string): void {
-    this.officeForm.controls.invoiceColor.setValue(color);
-    this.officeForm.controls.invoiceColor.markAsDirty();
   }
 
   private buildOfficeDraftPayload(): CreateOfficePayload {

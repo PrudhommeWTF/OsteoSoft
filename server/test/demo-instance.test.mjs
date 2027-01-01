@@ -49,13 +49,42 @@ test('démo de l\'assistant : marqueur posé, ni modifiable ni retirable', async
   }
 });
 
+test('comptes d\'exemple : montrés sur une démo, sauf mot de passe changé ou compte désactivé', { skip: TEST_HOSTED }, async () => {
+  const { server } = await startSetupDemo();
+  try {
+    const visitor = createClient(server.baseUrl);
+    const shown = async () => (await visitor.get('/api/setup/status')).body.demoAccounts;
+    const accounts = await shown();
+    assert.deepEqual(accounts.map((account) => account.username), ['admin', 'claire.martin', 'antoine.rousseau']);
+    for (const { username, password } of accounts) {
+      assert.equal((await createClient(server.baseUrl).login(username, password)).status, 200);
+    }
+
+    const claire = createClient(server.baseUrl);
+    await claire.login('claire.martin', 'demo-claire');
+    const profile = (await claire.get('/api/profile/me')).body.profile;
+    const changed = await claire.put('/api/profile/me', { ...profile, password: 'Autre!Passw0rd-2026', currentPassword: 'demo-claire' });
+    assert.equal(changed.status, 204, JSON.stringify(changed.body));
+    assert.deepEqual((await shown()).map((account) => account.username), ['admin', 'antoine.rousseau']);
+
+    const db = openWritable(server);
+    db.prepare("UPDATE users SET is_active = 0 WHERE username = 'antoine.rousseau'").run();
+    db.close();
+    assert.deepEqual((await shown()).map((account) => account.username), ['admin']);
+  } finally {
+    await server.stop();
+  }
+});
+
 test('instance réelle : marqueur impossible à ajouter, réinitialisation de démo refusée', async () => {
   const server = await startTestServer();
   try {
     const { client } = await setupCleanInstance(server.baseUrl);
     const patient = await client.post('/api/patients', { sex: 'Femme', lastName: 'Réelle', firstName: 'Anne', consentSigned: true });
     assert.equal(patient.status, 201);
-    assert.equal((await client.get('/api/setup/status')).body.demoInstance, undefined);
+    const status = (await client.get('/api/setup/status')).body;
+    assert.equal(status.demoInstance, undefined);
+    assert.equal(status.demoAccounts, undefined);
 
     const db = openWritable(server);
     try {

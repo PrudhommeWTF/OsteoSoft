@@ -3,7 +3,7 @@
 ## Chiffrement des champs au repos
 
 Les donnees personnelles sensibles (nom complet, telephone, notes medicales,
-sections de consultation, IBAN, etc.) sont chiffrees en base avec AES-256-GCM.
+sections de consultation, motif d'une consultation gratuite, IBAN, etc.) sont chiffrees en base avec AES-256-GCM.
 
 - Module : `server/lib/crypto.mjs`, fabrique `createFieldCrypto(getKey)`.
 - Format d'un champ chiffre : `base64(iv[12] + authTag[16] + ciphertext)`.
@@ -29,6 +29,13 @@ rompus.
 
 Le titre d'une seance est une donnee de sante : il n'est jamais ecrit dans
 `metadata`. La migration 9 le retire des anciennes entrees, sans rompre la chaine.
+
+Le motif d'annulation et la note de deplacement d'un rendez-vous sont chiffres dans
+`metadata` (`reasonCipher`, `noteCipher`). Les entrees deja ecrites ne sont pas
+reprises : leur sceau `v3:` interdit de les modifier.
+
+L'administrateur lance `verifyAuditLogChain` depuis Parametres > Historique des actions
+(« Controler le journal »). La lecture se fait par lots, sans bloquer le cabinet.
 
 ### Auteur des actions (`actor_name`)
 

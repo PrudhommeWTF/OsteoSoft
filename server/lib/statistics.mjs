@@ -12,6 +12,7 @@
 // db est typé de façon lâche (any) : better-sqlite3 n'expose pas de types.
 
 import { attendanceDetailSql, statusSql } from './attendance.mjs';
+import { stripTags } from './patients.mjs';
 import { SUPER_ADMIN_PROFILE_ID, getAccessibleBillingOfficeIds, hasOfficePermission } from './access.mjs';
 
 /** @typedef {any} Db */
@@ -127,7 +128,7 @@ export function normalizeStatisticsText(/** @type {any} */ value) {
 }
 
 export function stripStatisticsHtml(/** @type {any} */ rawValue) {
-  return normalizeStatisticsText(String(rawValue ?? '').replace(/<[^>]*>/g, ' '));
+  return normalizeStatisticsText(stripTags(String(rawValue ?? ''), ' '));
 }
 
 export function parseStatisticsAntecedents(/** @type {any} */ medicalHistoryRaw) {

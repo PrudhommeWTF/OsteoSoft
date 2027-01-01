@@ -26,6 +26,7 @@ import {
 } from './lib/appointment-series.mjs';
 import { ABSENCE_MAX_SLOTS, absenceIdsByDay, createPersonalAbsences, linkEarlierAbsences } from './lib/personal-absences.mjs';
 import { createFreeSlots } from './lib/free-slots.mjs';
+import { freeNoteCipher, freeNoteFields, readFreeNote } from './lib/free-consultation.mjs';
 import { createDoctolibIntegration, officesUsingDoctolib } from './lib/doctolib-integration.mjs';
 import { ATTENDANCES, attendanceDetailSql, cancellationOrigins, planAttendance, statusSql, summarizeAttendance } from './lib/attendance.mjs';
 import { createDoctolibSync, SyncRefusal, DOCTOLIB_STATUSES, SYNC_MAX_APPOINTMENTS, SYNC_MAX_DAYS } from './lib/doctolib-sync.mjs';
@@ -65,7 +66,7 @@ import {
 } from './lib/zip-limits.mjs';
 import { rekeyBackupData, isBackupFromAnotherKey } from './lib/backup-rekey.mjs';
 import { createWebOsteoImport } from './lib/webosteo-import.mjs';
-import { installDemoMarkerGuards, isDemoInstance, markDemoInstance, isDemoBackupData } from './lib/demo-instance.mjs';
+import { DEMO_ACCOUNTS, createDemoAccountList, installDemoMarkerGuards, isDemoInstance, markDemoInstance, isDemoBackupData } from './lib/demo-instance.mjs';
 import { createWebosteoReconciliation } from './lib/webosteo-reconciliation.mjs';
 import { createPrimaryDoctorDirectory } from './lib/primary-doctor-directory.mjs';
 import { createPatientSearch, fold, parsePatientSearchFilters } from './lib/patient-search.mjs';
@@ -92,6 +93,7 @@ import {
   buildMonthToDateRanges,
   normalizeInvoiceLineItems,
   normalizeInvoicePayments,
+  visiblePaymentComment,
   isRealDate,
   INVALID_DATE_MESSAGE,
   computeInvoiceStatusFromPayments,
@@ -113,6 +115,7 @@ import {
 } from '@simplewebauthn/server';
 import { createStatisticsService, isValidChartDefinition } from './lib/statistics.mjs';
 import { createAccountingService } from './lib/accounting.mjs';
+import { setRetrocessionWaived, usualRetrocession } from './lib/retrocession.mjs';
 import {
   DEFAULT_GROUP_CONSULTATIONS_BY_YEAR_FROM,
   OFFICE_OPENING_DAY_KEYS,
@@ -708,6 +711,7 @@ db.exec(`
     patient_remarks_display TEXT NOT NULL DEFAULT 'hidden',
     appointment_color_mode TEXT NOT NULL DEFAULT 'calendar',
     home_layout_json TEXT,
+    consultation_block_order_json TEXT,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
   );
@@ -771,6 +775,7 @@ db.exec(`
     eva_after INTEGER NOT NULL DEFAULT 0,
     profile TEXT NOT NULL DEFAULT 'Adulte',
     not_billable INTEGER NOT NULL DEFAULT 0,
+    free_note_cipher TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY(patient_id) REFERENCES patients(id),
     FOREIGN KEY(office_id) REFERENCES offices(id) ON DELETE SET NULL,
@@ -1499,7 +1504,7 @@ function shouldAutoTraceRequest(req) {
   }
 
   // Avoid noisy self-referential traces when reading audit endpoints.
-  if (route === '/api/audit-logs' || route === '/api/audit-logs/security/setup') {
+  if (['/api/audit-logs', '/api/audit-logs/integrity', '/api/audit-logs/security/setup'].includes(route)) {
     return false;
   }
 
@@ -3412,8 +3417,8 @@ async function installDemoInstanceData() {
   const demoUsers = [
     {
       reuseBootstrapAdmin: true,
-      username: 'admin',
-      password: 'admin',
+      username: DEMO_ACCOUNTS.admin.username,
+      password: DEMO_ACCOUNTS.admin.password,
       role: 'admin',
       profileId: SUPER_ADMIN_PROFILE_ID,
       firstName: '',
@@ -3425,8 +3430,8 @@ async function installDemoInstanceData() {
     {
       reuseBootstrapAdmin: false,
       assignedOfficeIndex: 0,
-      username: 'claire.martin',
-      password: 'demo-claire',
+      username: DEMO_ACCOUNTS.claire.username,
+      password: DEMO_ACCOUNTS.claire.password,
       role: 'practitioner',
       profileId: 'cabinet-member',
       firstName: 'Claire',
@@ -3438,8 +3443,8 @@ async function installDemoInstanceData() {
     {
       reuseBootstrapAdmin: false,
       assignedOfficeIndex: 1,
-      username: 'antoine.rousseau',
-      password: 'demo-antoine',
+      username: DEMO_ACCOUNTS.antoine.username,
+      password: DEMO_ACCOUNTS.antoine.password,
       role: 'practitioner',
       profileId: 'cabinet-member',
       firstName: 'Antoine',
@@ -4045,6 +4050,9 @@ async function ensureSeedData() {
   // Bénéficiaire relié à son compte ; le nom seul reste pour les reprises WebOsteo et les confrères sans compte.
   ensureColumn('users', 'retrocession_user_id', 'retrocession_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL');
   ensureColumn('accounting_operation_meta', 'retrocession_user_id', 'retrocession_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL');
+  // Rétrocession retirée de cette facture (server/lib/retrocession.mjs) : quand, et par qui.
+  ensureColumn('accounting_operation_meta', 'retrocession_waived_at', 'retrocession_waived_at TEXT');
+  ensureColumn('accounting_operation_meta', 'retrocession_waived_by', 'retrocession_waived_by INTEGER REFERENCES users(id) ON DELETE SET NULL');
   // Opération retrouvée sur le relevé de compte par le praticien.
   ensureColumn('accounting_operation_meta', 'pointed_at', 'pointed_at TEXT');
   ensureColumn('users', 'default_agenda_view', "default_agenda_view TEXT NOT NULL DEFAULT 'Semaine'");
@@ -4086,6 +4094,8 @@ async function ensureSeedData() {
   ensureColumn('offices', 'consultation_profiles_json', "consultation_profiles_json TEXT NOT NULL DEFAULT '[]'");
   // Consultation gratuite ou non facturable : elle ne compte pas parmi les paiements en attente.
   ensureColumn('consultations', 'not_billable', 'not_billable INTEGER NOT NULL DEFAULT 0');
+  // Motif et commentaire d'une consultation gratuite (server/lib/free-consultation.mjs), chiffrés.
+  ensureColumn('consultations', 'free_note_cipher', "free_note_cipher TEXT NOT NULL DEFAULT ''");
   // Envoi d'où vient la séance (voir creationKey) : un second envoi la complète au lieu d'en créer une autre.
   ensureColumn('consultations', 'creation_key', 'creation_key TEXT');
   ensureColumn('offices', 'payment_reminder_letter_title', "payment_reminder_letter_title TEXT NOT NULL DEFAULT ''");
@@ -4111,6 +4121,7 @@ async function ensureSeedData() {
   ensureColumn('user_preference', 'slot_duration_minutes', 'slot_duration_minutes INTEGER NOT NULL DEFAULT 15');
   ensureColumn('user_preference', 'display_height', 'display_height INTEGER NOT NULL DEFAULT 14');
   ensureColumn('user_preference', 'home_layout_json', 'home_layout_json TEXT');
+  ensureColumn('user_preference', 'consultation_block_order_json', 'consultation_block_order_json TEXT');
   ensureColumn('user_preference', 'theme_mode', "theme_mode TEXT NOT NULL DEFAULT 'system'");
 
   // These indexes depend on columns (user_id, series_id) added by ensureColumn above, so they must run after migrations.
@@ -5070,6 +5081,9 @@ const updateConsultationSchema = z.object({
 });
 
 const createPatientConsultationSchema = updateConsultationSchema.extend({
+  // Consultation gratuite, choisie avant le premier enregistrement (ou gardée dans le brouillon).
+  notBillable: z.boolean().optional(),
+  ...freeNoteFields,
   // Choisie par l'écran et gardée quand il renvoie la même séance après une erreur.
   creationKey: z.string().min(8).max(80).optional(),
   officeId: z.number().int().positive().nullable().optional().default(null),
@@ -5133,7 +5147,8 @@ const updatePatientSchema = z.object({
   antecedentRemarks: z.string().max(5000).optional(),
   relatedPeople: z.string().max(1000).optional(),
   relatedPatients: z.array(z.object({ id: z.number().int().positive(), relation: z.string().max(200).optional().default('') })).max(200).optional(),
-  medicalHistory: z.string().max(MAX_MEDICAL_HISTORY).optional()
+  medicalHistory: z.string().max(MAX_MEDICAL_HISTORY).optional(),
+  isDeceased: z.boolean().optional()
 });
 
 const createAccessProfileSchema = z.object({
@@ -5338,7 +5353,9 @@ const userAgendaPreferencesSchema = z.object({
   showPatientLandlinePhone: z.boolean(),
   showAppointmentComment: z.boolean(),
   patientRemarksDisplay: z.enum(['hidden', 'edit', 'readonly']),
-  appointmentColorMode: z.enum(['calendar', 'user'])
+  appointmentColorMode: z.enum(['calendar', 'user']),
+  // Le navigateur ignore les éléments qu'il ne connaît pas et ajoute ceux qui manquent. Absent : ordre gardé.
+  consultationBlockOrder: z.array(z.string().regex(/^[A-Za-z]{1,40}$/)).max(40).optional()
 });
 
 const createAppointmentSchema = z.object({
@@ -7082,17 +7099,20 @@ app.get('/api/offices/:id/delegations/export', authMiddleware, requirePermission
   return res.status(200).send(`\uFEFF${lines.join('\n')}`);
 });
 
-app.get('/api/setup/status', (_req, res) => {
+const listDemoAccounts = createDemoAccountList(db, (hash, password) => argon2.verify(hash, password));
+
+app.get('/api/setup/status', async (_req, res) => {
   // Offre hébergée : le cabinet est créé par l'hébergeur (server/scripts/provision-office.mjs),
   // l'interface ne propose jamais l'assistant de premier démarrage ni la saisie de la clé.
   // demoInstance : l'interface affiche alors le bandeau permanent « Instance de démonstration ».
-  // Le champ n'apparaît que sur une démo : la réponse d'une instance réelle reste celle d'avant.
+  // demoAccounts : comptes d'exemple proposés sur la page de connexion (jamais dans l'offre hébergée).
+  // Ces champs n'apparaissent que sur une démo : la réponse d'une instance réelle reste celle d'avant.
   const demo = isDemoInstance(db) ? { demoInstance: true } : {};
   if (deployment === 'hosted') {
     return res.json({ requiresSetup: false, hasEncryptionKey: true, ...demo });
   }
   const { requiresSetup } = getSetupStatusSnapshot();
-  return res.json({ requiresSetup, hasEncryptionKey: !!rawDataKey, ...demo });
+  return res.json({ requiresSetup, hasEncryptionKey: !!rawDataKey, ...demo, ...(demo.demoInstance ? { demoAccounts: await listDemoAccounts() } : {}) });
 });
 
 const DATA_IMPORT_PATIENTS_SHEET = 'Patients';
@@ -9538,8 +9558,8 @@ app.get('/api/audit-logs', authMiddleware, adminOnlyMiddleware, (req, res) => {
 // its predecessor's stored hash; a mismatch means that row (or one before it) was
 // edited or deleted. The very first hashed row has no predecessor to check.
 
-app.get('/api/audit-logs/integrity', authMiddleware, adminOnlyMiddleware, (_req, res) => {
-  return res.json(verifyAuditLogChain());
+app.get('/api/audit-logs/integrity', authMiddleware, adminOnlyMiddleware, async (_req, res) => {
+  return res.json(await verifyAuditLogChain());
 });
 
 app.get('/api/audit-logs/security/setup', authMiddleware, adminOnlyMiddleware, (req, res) => {
@@ -9725,14 +9745,36 @@ app.get('/api/patients/:id/consultation-drafts/new-consultation', authMiddleware
     return res.json({ draft: null });
   }
 
+  // Séance déjà enregistrée depuis ce brouillon (réponse perdue) : l'écran le dit, et la complétera.
+  const saved = payload.creationKey
+    ? db.prepare('SELECT id FROM consultations WHERE patient_id = ? AND creation_key = ?').get(patientId, payload.creationKey)
+    : undefined;
+
   return res.json({
     draft: {
       step: row.step,
       payload,
-      updatedAt: row.updated_at
+      updatedAt: row.updated_at,
+      savedConsultationId: saved ? Number(saved.id) : null
     }
   });
 });
+
+/**
+ * Séance modifiée depuis sa fiche : un brouillon resté derrière elle (même creationKey) est plus ancien. Le
+ * reprendre remplacerait ces corrections : il est retiré, chez toute personne qui l'aurait.
+ * @param {number} consultationId
+ */
+function dropDraftsOfSavedConsultation(consultationId) {
+  const row = db.prepare('SELECT patient_id, creation_key FROM consultations WHERE id = ?').get(consultationId);
+  if (!row?.creation_key) return;
+  const flowKey = `new_consultation_patient_${row.patient_id}`;
+  for (const draft of db.prepare('SELECT user_id, draft_json FROM draft WHERE flow_key = ?').all(flowKey)) {
+    let key;
+    try { key = JSON.parse(safeDecryptField(draft.draft_json))?.creationKey; } catch { continue; }
+    if (key === row.creation_key) db.prepare('DELETE FROM draft WHERE user_id = ? AND flow_key = ?').run(draft.user_id, flowKey);
+  }
+}
 
 app.put('/api/patients/:id/consultation-drafts/new-consultation', authMiddleware, requirePermission('create-consultation'), parseLargeBody, (req, res) => {
   const patientId = Number(req.params.id);
@@ -13169,7 +13211,7 @@ app.get('/api/patients/:id/consultations', authMiddleware, requirePermission('re
     consultationRows = db
       .prepare(
         `SELECT c.id, c.started_at, c.practitioner, c.title, c.important, c.height_cm, c.weight_kg,
-                eva_before, eva_after, profile, c.not_billable,
+                eva_before, eva_after, profile, c.not_billable, c.free_note_cipher,
                 (
                   SELECT i.id
                   FROM invoices i
@@ -13214,7 +13256,8 @@ app.get('/api/patients/:id/consultations', authMiddleware, requirePermission('re
       remarksHtml: sections.remarksHtml,
       status: 'Termine',
       billingInvoiceId: row.billing_invoice_id != null ? Number(row.billing_invoice_id) : null,
-      notBillable: Boolean(row.not_billable)
+      notBillable: Boolean(row.not_billable),
+      ...readFreeNote(row.free_note_cipher, decryptSensitiveField)
     };
   });
 
@@ -13254,7 +13297,7 @@ app.get('/api/patients/:id/consultations', authMiddleware, requirePermission('re
 // Marque une consultation comme gratuite / non facturable (ou la remet à facturer).
 app.put('/api/consultations/:id/billable', authMiddleware, requirePermission('create-consultation'), (req, res) => {
   const consultationId = Number(req.params.id);
-  const parsed = z.object({ notBillable: z.boolean() }).safeParse(req.body);
+  const parsed = z.object({ notBillable: z.boolean(), ...freeNoteFields }).safeParse(req.body);
   if (!Number.isInteger(consultationId) || consultationId <= 0 || !parsed.success) {
     return res.status(400).json({ message: 'Payload invalide' });
   }
@@ -13265,7 +13308,13 @@ app.put('/api/consultations/:id/billable', authMiddleware, requirePermission('cr
   if (!canUserAccessPatient(Number(consultation.patient_id), req.userAccess)) {
     return res.status(403).json({ error: 'Access denied' });
   }
-  db.prepare('UPDATE consultations SET not_billable = ? WHERE id = ?').run(parsed.data.notBillable ? 1 : 0, consultationId);
+  const note = freeNoteCipher(parsed.data, encryptSensitiveField);
+  if (note && isPatientProcessingRestricted(Number(consultation.patient_id))) {
+    return res.status(409).json({ message: PROCESSING_RESTRICTED_MESSAGE, code: 'PROCESSING_RESTRICTED' });
+  }
+  db.prepare('UPDATE consultations SET not_billable = ?, free_note_cipher = COALESCE(?, free_note_cipher) WHERE id = ?')
+    .run(parsed.data.notBillable ? 1 : 0, note ?? null, consultationId);
+  // Le journal dit que la consultation est gratuite, jamais pourquoi (donnée de santé).
   writeAuditLog(req.user.sub, 'UPDATE_CONSULTATION_BILLABLE', 'consultation', consultationId, { notBillable: parsed.data.notBillable });
   return res.json({ notBillable: parsed.data.notBillable });
 });
@@ -13340,6 +13389,7 @@ app.patch('/api/consultations/:id', authMiddleware, requirePermission('create-co
     treatmentsHtml: payload.treatmentsHtml,
     remarksHtml: payload.remarksHtml
   });
+  dropDraftsOfSavedConsultation(consultationId);
 
   writeAuditLog(req.user.sub, 'UPDATE', 'consultations', String(consultationId), {
     patientId: Number(consultation.patient_id)
@@ -13450,6 +13500,11 @@ app.post('/api/patients/:id/consultations', authMiddleware, requirePermission('c
          height_cm, weight_kg, eva_before, eva_after, profile, patient_id, creation_key)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(...values, patientId, payload.creationKey ?? null).lastInsertRowid);
+
+    if (payload.notBillable !== undefined) {
+      db.prepare('UPDATE consultations SET not_billable = ?, free_note_cipher = COALESCE(?, free_note_cipher) WHERE id = ?')
+        .run(payload.notBillable ? 1 : 0, freeNoteCipher(payload, encryptSensitiveField) ?? null, consultationId);
+    }
 
     replaceConsultationReasonItems(consultationId, normalizedReasonItems);
     replaceConsultationSections(consultationId, {
@@ -13627,7 +13682,8 @@ app.put('/api/patients/:id', authMiddleware, requirePermission('create-patient-r
     ...(data.generalRemarks !== undefined && { generalRemarks: data.generalRemarks.trim() }),
     ...(data.antecedentRemarks !== undefined && { antecedentRemarks: data.antecedentRemarks.trim() }),
     ...(data.relatedPeople !== undefined && { relatedPeople: formatRelatedPeople(parseRelatedPeople(data.relatedPeople)) }),
-    ...(data.medicalHistory !== undefined && { medicalHistory: data.medicalHistory.trim() })
+    ...(data.medicalHistory !== undefined && { medicalHistory: data.medicalHistory.trim() }),
+    ...(data.isDeceased !== undefined && { isDeceased: data.isDeceased })
   };
 
   // Même repli que l'affichage de la fiche : le numéro principal ne sert de portable que si la fiche n'en a pas la case.
@@ -13658,7 +13714,8 @@ app.put('/api/patients/:id', authMiddleware, requirePermission('create-patient-r
     generalRemarks: existingNotes.generalRemarks ?? '',
     antecedentRemarks: existingNotes.antecedentRemarks ?? '',
     relatedPeople: existingNotes.relatedPeople ?? '',
-    medicalHistory: existingNotes.medicalHistory ?? ''
+    medicalHistory: existingNotes.medicalHistory ?? '',
+    isDeceased: existingNotes.isDeceased ? 'Oui' : 'Non'
   };
 
   const newSex =
@@ -13704,7 +13761,8 @@ app.put('/api/patients/:id', authMiddleware, requirePermission('create-patient-r
     generalRemarks: updatedNotes.generalRemarks ?? '',
     antecedentRemarks: updatedNotes.antecedentRemarks ?? '',
     relatedPeople: updatedNotes.relatedPeople ?? '',
-    medicalHistory: updatedNotes.medicalHistory ?? ''
+    medicalHistory: updatedNotes.medicalHistory ?? '',
+    isDeceased: updatedNotes.isDeceased ? 'Oui' : 'Non'
   };
 
   let changes = [];
@@ -13806,7 +13864,7 @@ app.get('/api/patients/:id/export', authMiddleware, requireAnyPermission(['expor
     consultationRows = db
       .prepare(
         `SELECT id, started_at, practitioner, title, important, height_cm, weight_kg,
-                eva_before, eva_after, profile
+                eva_before, eva_after, profile, not_billable, free_note_cipher
          FROM consultations WHERE patient_id = ? ORDER BY started_at DESC`
       )
       .all(id);
@@ -13857,6 +13915,8 @@ app.get('/api/patients/:id/export', authMiddleware, requireAnyPermission(['expor
       evaBefore: consultation.eva_before ?? 0,
       evaAfter: consultation.eva_after ?? 0,
       profile: consultation.profile ?? 'Adulte',
+      notBillable: Boolean(consultation.not_billable),
+      ...readFreeNote(consultation.free_note_cipher, decryptSensitiveField),
       reasonItems,
       motifMain: sections.motifMainHtml,
       tests: sections.testsHtml,
@@ -15848,6 +15908,15 @@ app.patch('/api/appointments/:id/consultation-meta', authMiddleware, requirePerm
   });
 });
 
+/**
+ * Texte qui peut parler de santé (note de déplacement, motif d'annulation) : chiffré dans le journal, comme
+ * l'avant et l'après d'une fiche. Le nom finit par « Cipher » : une sauvegarde le rechiffre (lib/backup-rekey.mjs).
+ * @param {string} name @param {string | undefined} text
+ */
+function auditSecret(name, text) {
+  return text ? { [`${name}Cipher`]: encryptSensitiveField(text) } : {};
+}
+
 app.patch('/api/appointments/:id/reschedule', authMiddleware, requirePermission('edit-appointment'), (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isInteger(id) || id <= 0) {
@@ -15888,7 +15957,7 @@ app.patch('/api/appointments/:id/reschedule', authMiddleware, requirePermission(
     source: 'agenda-reschedule',
     previousStartsAt: String(appointment.starts_at ?? ''),
     newStartsAt: startsAtIso,
-    note: String(parsed.data.note ?? '')
+    ...auditSecret('note', parsed.data.note)
   });
 
   return res.json({ appointment: { id, startsAt: startsAtIso } });
@@ -15981,7 +16050,7 @@ app.patch('/api/appointments/:id/cancel', authMiddleware, requirePermission('edi
     source: 'agenda-cancel',
     previousStatus: String(appointment.status ?? ''),
     newStatus,
-    reason: String(parsed.data.reason ?? ''),
+    ...auditSecret('reason', parsed.data.reason),
     notifyPatient: parsed.data.notify === true
   });
 
@@ -16088,7 +16157,7 @@ app.patch('/api/appointments/:id/series/cancel', authMiddleware, requirePermissi
       source: 'agenda-serie-annulation',
       ids,
       seriesId: anchor.series_id,
-      reason
+      ...auditSecret('reason', reason)
     });
     return { cancelled: ids.length, kept };
   }).immediate());
@@ -16204,7 +16273,7 @@ const {
 // Comptabilité (server/lib/accounting.mjs) : agrégation du registre des
 // opérations, réutilisée par les routes billing (relevé, aperçus, prévisions,
 // alertes, dépôts, export). Instanciée avant les statistiques, qui en dépendent.
-const { getBillingOperationsData, getRecettesJournal, resolveOwnerScope, practitionerFinder, invoiceOwnerFinder } = createAccountingService(db, {
+const { getBillingOperationsData, getConsultationDisplay, getRecettesJournal, resolveOwnerScope, practitionerFinder, invoiceOwnerFinder } = createAccountingService(db, {
   decryptSensitiveField,
   normalizePersonNameKey,
   getBillingOfficeOptions,
@@ -16364,6 +16433,13 @@ app.get('/api/billing/operations', authMiddleware, requirePermission('read-billi
 
   return res.json({
     ...payload,
+    ...getConsultationDisplay({
+      userId: req.user.sub,
+      fromIso: range.fromIso,
+      toIso: range.toIso,
+      filterOfficeIds,
+      ownerUserId: scope.ownerUserId
+    }),
     canViewPeers: scope.canViewPeers,
     from: range.fromIso,
     to: range.toIso
@@ -16848,28 +16924,44 @@ app.post('/api/billing/invoices', authMiddleware, requirePermission('invoice-con
       `INSERT INTO accounting_operation_meta (source_type, source_id, owner_user_id, retrocession_percent, retrocession_recipient, retrocession_user_id)
        SELECT 'invoice', ?, ?, retrocession_percent, retrocession_recipient, retrocession_user_id FROM users WHERE id = ?`
     ).run(invoiceId, consultationOwnerId === null ? ownerUserId : null, ownerUserId);
+    const retrocessionWaived = req.body?.waiveRetrocession === true
+      && setRetrocessionWaived(db, { invoiceId, userId: req.user.sub, waived: true });
 
-    return { invoiceId, invoiceNumber };
+    return { invoiceId, invoiceNumber, retrocessionWaived };
   });
 
-  const { invoiceId, invoiceNumber } = createInvoice();
+  const { invoiceId, invoiceNumber, retrocessionWaived } = createInvoice();
 
   writeAuditLog(req.user.sub, 'CREATE', 'invoices', String(invoiceId), {
     patientId,
     invoiceNumber,
     amountCents,
     lineItemCount: lineItems.length,
-    paymentCount: payments.length
+    paymentCount: payments.length,
+    ...(retrocessionWaived ? { retrocessionWaived } : {})
   });
 
   return res.status(201).json({ invoiceId, invoiceNumber, retrocession: invoiceRetrocession(invoiceId), issuer: invoiceIssuer(invoiceId) });
 });
 
+// Rétrocession habituelle du praticien de la consultation, montrée avant de facturer.
+app.get('/api/billing/usual-retrocession/:userId', authMiddleware, requirePermission('invoice-consultation'), (req, res) => {
+  const ownerUserId = Number(req.params.userId);
+  const officeIds = getAccessibleBillingOfficeIds(req.userAccess);
+  const shared = Number.isInteger(ownerUserId) && ownerUserId > 0
+    ? getUserOfficeIds(ownerUserId).filter((id) => officeIds.includes(id)) : [];
+  if (Number(req.user.sub) !== ownerUserId && !shared.some((officeId) => canActOnBillingOf(req, officeId, ownerUserId))) {
+    return res.status(403).json({ message: PEER_ACCOUNTING_MESSAGE });
+  }
+  return res.json({ retrocession: { ...usualRetrocession(db, ownerUserId, practitionerFinder()), waived: null } });
+});
+
 // Rétrocession d'une facture : l'exception au taux habituel, choisie depuis la consultation.
-const invoiceRetrocessionSchema = z.object({
+// « waived » la retire (ou la remet) sans toucher au taux ni au bénéficiaire.
+const invoiceRetrocessionSchema = z.union([z.object({ waived: z.boolean() }), z.object({
   percent: z.number().min(0).max(100),
   userId: z.number().int().positive().nullable()
-}).refine((value) => value.percent === 0 || value.userId !== null, 'Choisissez le praticien à qui reverser.');
+}).refine((value) => value.percent === 0 || value.userId !== null, 'Choisissez le praticien à qui reverser.')]);
 
 app.put('/api/billing/invoices/:id/retrocession', authMiddleware, requirePermission('invoice-consultation'), (req, res) => {
   const parsed = invoiceRetrocessionSchema.safeParse(req.body);
@@ -16892,6 +16984,15 @@ app.put('/api/billing/invoices/:id/retrocession', authMiddleware, requirePermiss
   if (scope.denied) {
     return res.status(403).json({ message: PEER_ACCOUNTING_MESSAGE });
   }
+  // Un taux mis à 0 retire aussi la rétrocession : le bénéficiaire doit le voir comme avec le bouton.
+  const waived = 'waived' in parsed.data ? parsed.data.waived : parsed.data.percent === 0;
+  if (('waived' in parsed.data || waived) && setRetrocessionWaived(db, { invoiceId: Number(invoice.id), userId: req.user.sub, waived })) {
+    writeAuditLog(req.user.sub, 'UPDATE', 'invoices', String(invoice.id), { retrocessionWaived: waived });
+    return res.json({ retrocession: invoiceRetrocession(invoice.id) });
+  }
+  if ('waived' in parsed.data) {
+    return res.status(409).json({ message: 'Cette facture n\'a pas de rétrocession.' });
+  }
   const { percent, userId } = parsed.data;
   const recipientUserId = percent === 0 ? null : userId;
   const retrocessionError = retrocessionRecipientError(ownerUserId, recipientUserId, officeIds);
@@ -16903,7 +17004,7 @@ app.put('/api/billing/invoices/:id/retrocession', authMiddleware, requirePermiss
      VALUES ('invoice', @id, @percent, @recipient, COALESCE((SELECT trim(first_name || ' ' || last_name) FROM users WHERE id = @recipient), ''))
      ON CONFLICT(source_type, source_id) DO UPDATE SET retrocession_percent = excluded.retrocession_percent,
        retrocession_user_id = excluded.retrocession_user_id, retrocession_recipient = excluded.retrocession_recipient,
-       updated_at = CURRENT_TIMESTAMP`
+       retrocession_waived_at = NULL, retrocession_waived_by = NULL, updated_at = CURRENT_TIMESTAMP`
   ).run({ id: invoice.id, percent, recipient: recipientUserId });
   writeAuditLog(req.user.sub, 'UPDATE', 'invoices', String(invoice.id), { retrocessionPercent: percent, retrocessionUserId: recipientUserId });
   return res.json({ retrocession: invoiceRetrocession(invoice.id) });
@@ -16911,14 +17012,16 @@ app.put('/api/billing/invoices/:id/retrocession', authMiddleware, requirePermiss
 
 function invoiceRetrocession(invoiceId) {
   const row = db.prepare(
-    `SELECT m.retrocession_percent, m.retrocession_recipient, m.retrocession_user_id, trim(u.first_name || ' ' || u.last_name) AS name, u.username
-     FROM accounting_operation_meta m LEFT JOIN users u ON u.id = m.retrocession_user_id
+    `SELECT m.retrocession_percent, m.retrocession_recipient, m.retrocession_user_id, trim(u.first_name || ' ' || u.last_name) AS name, u.username,
+            m.retrocession_waived_at, COALESCE(NULLIF(trim(w.first_name || ' ' || w.last_name), ''), w.username, '') AS waived_by
+     FROM accounting_operation_meta m LEFT JOIN users u ON u.id = m.retrocession_user_id LEFT JOIN users w ON w.id = m.retrocession_waived_by
      WHERE m.source_type = 'invoice' AND m.source_id = ?`
   ).get(invoiceId);
   return {
     percent: Number(row?.retrocession_percent ?? 0),
     userId: row?.retrocession_user_id ?? null,
-    recipient: row?.name || row?.username || row?.retrocession_recipient || ''
+    recipient: row?.name || row?.username || row?.retrocession_recipient || '',
+    waived: row?.retrocession_waived_at ? { at: row.retrocession_waived_at, by: row.waived_by } : null
   };
 }
 
@@ -17161,6 +17264,44 @@ app.post('/api/billing/expenses', authMiddleware, requirePermission('mark-paymen
   return res.status(201).json({
     expenseId: Number(inserted.lastInsertRowid)
   });
+});
+
+// Dépense saisie par erreur : retirée des comptes et des statistiques, gardée en base (is_deleted) et au journal.
+app.delete('/api/billing/expenses/:id', authMiddleware, requirePermission('mark-payment'), (req, res) => {
+  const expenseId = Number(req.params.id);
+  if (!Number.isInteger(expenseId) || expenseId <= 0) {
+    return res.status(400).json({ message: 'ID de dépense invalide' });
+  }
+
+  const existing = db.prepare(
+    `SELECT e.id, e.office_id, COALESCE(e.owner_user_id, e.created_by) AS owner_user_id, e.occurred_at, e.amount_cents, m.pointed_at
+     FROM accounting_expenses e
+     LEFT JOIN accounting_operation_meta m ON m.source_type = 'expense' AND m.source_id = e.id
+     WHERE e.id = ? AND e.is_deleted = 0`
+  ).get(expenseId);
+  if (!existing) {
+    return res.status(404).json({ message: 'Dépense introuvable' });
+  }
+  if (!getScopedBillingOfficeIds(req.userAccess, Number(existing.office_id)).length) {
+    return res.status(403).json({ message: 'Cabinet inaccessible' });
+  }
+  if (!canActOnBillingOf(req, existing.office_id, existing.owner_user_id)) {
+    return res.status(403).json({ message: PEER_ACCOUNTING_MESSAGE });
+  }
+  // Pointée, elle figure sur le relevé de compte : ce n'est sans doute pas une erreur.
+  if (existing.pointed_at) {
+    return res.status(409).json({ message: 'Cette dépense est pointée sur votre relevé de compte : décochez-la d\'abord.' });
+  }
+
+  db.transaction(() => {
+    db.prepare('UPDATE accounting_expenses SET is_deleted = 1 WHERE id = ?').run(expenseId);
+    writeAuditLog(req.user.sub, 'DELETE', 'billing-expense', String(expenseId), {
+      officeId: Number(existing.office_id),
+      amount: Number(existing.amount_cents) / 100,
+      occurredAt: String(existing.occurred_at)
+    });
+  })();
+  return res.status(204).send();
 });
 
 // Lignes d'une remise en banque (un règlement chacune ; une facture entière pour les remises
@@ -17543,6 +17684,7 @@ app.get('/api/billing/deposit-candidates', authMiddleware, requirePermission('re
       groupRef: extractGroupRef(row.payment_notes),
       bankName: safeDecryptField(String(row.bank_name_cipher ?? '')).trim(),
       chequeNumber: String(row.cheque_number ?? '').trim(),
+      comment: visiblePaymentComment(row.payment_notes),
       paidAt: row.paid_at != null ? String(row.paid_at) : null
     }));
 
@@ -17869,7 +18011,9 @@ app.get('/api/billing/export', authMiddleware, requirePermission('export-billing
     (row.debitCents / 100).toFixed(2),
     (row.creditCents / 100).toFixed(2),
     row.currency,
-    `${Number(row.retrocessionPercent ?? 0).toFixed(2)}% ${String(row.retrocessionRecipient ?? '').trim()}`.trim(),
+    row.retrocessionWaived
+      ? `Pas de retrocession (${row.retrocessionWaived.recipient})`
+      : `${Number(row.retrocessionPercent ?? 0).toFixed(2)}% ${String(row.retrocessionRecipient ?? '').trim()}`.trim(),
     (row.retrocessionCents / 100).toFixed(2),
     row.invoiceNumber,
     row.sourceType,
