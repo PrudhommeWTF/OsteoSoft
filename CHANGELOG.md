@@ -2,9 +2,9 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
-## [1.1.0-rc.1](https://github.com/PrudhommeWTF/OsteoSoft/compare/v1.0.0...v1.1.0-rc.1) (2027-01-01)
+## [1.1.0-rc.1](https://github.com/PrudhommeWTF/OsteoSoft/compare/v1.0.1...v1.1.0-rc.1) (2027-01-01)
 
-Version de test, à ne pas installer dans un cabinet en activité. Elle part de la 1.0.0 et réunit les demandes du 1er janvier.
+Version de test, à ne pas installer dans un cabinet en activité. Elle part de la 1.0.1 et réunit les demandes du 1er janvier.
 
 
 ### Nouveautés
@@ -24,7 +24,13 @@ Version de test, à ne pas installer dans un cabinet en activité. Elle part de 
 ### Corrections de bugs
 
 * « Patient décédé », coché sur une fiche existante, est enregistré
-* sur la fiche patient, la date de dernière visite n'inverse plus le jour et le mois
+
+### [1.0.1](https://github.com/PrudhommeWTF/OsteoSoft/compare/v1.0.0...v1.0.1) (2027-01-01)
+
+
+### Corrections de bugs
+
+* sur la fiche patient, la date de dernière visite n'inverse plus le jour et le mois. Seul l'affichage était faux, les données sont justes
 
 ## [1.0.0](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.64...v1.0.0) (2027-01-01)
 
