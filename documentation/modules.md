@@ -1,7 +1,30 @@
 # Modules `server/lib/`
 
 Chaque module a ete extrait de `server/index.mjs` sans changement de comportement,
-avec des tests. Les routes HTTP restent dans `index.mjs`.
+avec des tests. Les routes HTTP sont dans `index.mjs`, ou dans `server/lib/routes/`
+pour les domaines deja decoupes.
+
+## Routes par domaine (`server/lib/routes/`)
+
+| Fichier | Routes |
+| --- | --- |
+| `patients.mjs` | Fiches, documents, consultations d'un patient, export et droits RGPD. |
+| `appointments.mjs` | Rendez-vous, series, absences, presence, mise a jour depuis Doctolib. |
+| `billing.mjs` | Factures, reglements, depenses, remises en banque, pointage, exports. |
+| `dashboard.mjs` | Accueil. |
+| `directory.mjs` | Repertoire et recherche de personnes. |
+| `drafts.mjs` | Brouillons (fiche, cabinet, consultation). |
+| `integrations.mjs` | Microsoft 365, SMTP, agenda du telephone, jetons Doctolib. |
+| `statistics.mjs` | Statistiques. |
+
+Chaque fichier exporte une fonction `register…Routes(app, deps)`, appelee par `index.mjs`
+a l'endroit ou se trouvaient ses routes. Une aide utilisee par un seul domaine vit dans son
+fichier ; une aide partagee reste dans `index.mjs` et passe par `deps`. Une valeur de `deps`
+est lue une fois, a l'appel : ne pas y mettre une variable reaffectee ensuite (`dataKey`).
+Restent dans `index.mjs` : installation, comptes et connexion, cabinets et reglages,
+imports, sauvegardes, schema et migrations.
+
+## Modules metier
 
 | Module | Role | Forme |
 | --- | --- | --- |
