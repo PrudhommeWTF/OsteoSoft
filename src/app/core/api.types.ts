@@ -466,6 +466,8 @@ export type BillingOperation = {
   /** Prénom du bénéficiaire, pour l'écran. */
   retrocessionShortName: string;
   retrocessionCents: number;
+  /** Rétrocession retirée de cette facture ; null si elle s'applique ou si aucune n'était prévue. */
+  retrocessionWaived?: { recipient: string; at: string; by: string } | null;
   /** Retrouvée par le praticien sur son relevé de compte. */
   isPointed: boolean;
   invoiceNumber: string;
@@ -481,6 +483,17 @@ export type BillingOperation = {
 export type BillingUserOption = {
   id: number;
   displayName: string;
+};
+
+/** Consultation d'un confrère dont la rétrocession, qui revenait à la personne, a été retirée. Ni patient ni montant. */
+export type WaivedRetrocession = {
+  id: string;
+  occurredAt: string;
+  invoiceNumber: string;
+  practitionerName: string;
+  percent: number;
+  waivedAt: string;
+  waivedBy: string;
 };
 
 export type BillingOperationsPayload = {
@@ -502,6 +515,7 @@ export type BillingOperationsPayload = {
   selectedOfficeId: number | null;
   from: string;
   to: string;
+  waivedRetrocessions?: WaivedRetrocession[];
 };
 
 export type BillingInsightsPayload = {
@@ -611,6 +625,8 @@ export type BillingInvoiceCreatePayload = {
   notes: string;
   lineItems?: BillingInvoiceLineItemPayload[];
   payments?: BillingInvoicePaymentPayload[];
+  /** Pas de rétrocession sur cette consultation. */
+  waiveRetrocession?: boolean;
 };
 
 /** Part d'une facture reversée à un autre praticien ; userId est null pour un nom repris sans compte relié. */
@@ -618,6 +634,8 @@ export type InvoiceRetrocession = {
   percent: number;
   userId: number | null;
   recipient: string;
+  /** Retirée de cette facture : quand, et par qui. Le taux et le bénéficiaire restent ceux prévus. */
+  waived: { at: string; by: string } | null;
 };
 
 /** Praticien d'une facture : son identité, ses codes et sa signature y sont imprimés, quelle que soit la personne connectée. */

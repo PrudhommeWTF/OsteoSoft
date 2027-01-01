@@ -11,6 +11,7 @@ import {
   BillingInsightsPayload,
   BillingOperation,
   BillingOperationsPayload,
+  WaivedRetrocession,
   BillingUserOption,
   MyUserProfile,
   OfficeOption
@@ -86,6 +87,7 @@ export class BillingPage implements OnDestroy {
   private readonly expenseSubmitAttempted = signal(false);
 
   readonly stats = signal<BillingOperationsPayload['stats'] | null>(null);
+  readonly waivedRetrocessions = signal<WaivedRetrocession[]>([]);
   /** Le responsable du cabinet (ou un compte qui ne consulte pas) peut regarder les autres praticiens. */
   readonly canViewPeers = signal(false);
   readonly operations = signal<BillingOperation[]>([]);
@@ -637,6 +639,11 @@ export class BillingPage implements OnDestroy {
 
   retrocessionLabel(operation: BillingOperation): string {
     return `${BillingPage.SCREEN_RATE_FORMAT.format(operation.retrocessionPercent / 100)} pour ${operation.retrocessionShortName}`;
+  }
+
+  /** « Retirée le 1 janv. 2027 par Camille Morel » */
+  waivedLabel({ at, by }: { at: string; by: string }): string {
+    return `Retirée le ${this.formatDay(at)}${by ? ` par ${by}` : ''}`;
   }
 
   /** Coche affichée tout de suite, remise comme avant si le serveur refuse. */
@@ -1958,6 +1965,7 @@ export class BillingPage implements OnDestroy {
   private applyPayload(payload: BillingOperationsPayload): void {
     this.closeActionMenus();
     this.stats.set(payload.stats ?? null);
+    this.waivedRetrocessions.set(payload.waivedRetrocessions ?? []);
     this.canViewPeers.set(payload.canViewPeers === true);
     this.operations.set(payload.operations ?? []);
     this.offices.set(payload.offices ?? []);

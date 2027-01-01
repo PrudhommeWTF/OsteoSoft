@@ -644,7 +644,15 @@ export class ApiService {
     await firstValueFrom(this.http.put<void>(`${this.baseUrl}/billing/operations/${operationId}/pointage`, { pointed }));
   }
 
-  async setInvoiceRetrocession(invoiceId: number, retrocession: { percent: number; userId: number | null }): Promise<InvoiceRetrocession> {
+  /** Rétrocession habituelle d'un praticien, avant que la facture existe. */
+  async getUsualRetrocession(userId: number): Promise<InvoiceRetrocession> {
+    const response = await firstValueFrom(
+      this.http.get<{ retrocession: InvoiceRetrocession }>(`${this.baseUrl}/billing/usual-retrocession/${userId}`)
+    );
+    return response.retrocession;
+  }
+
+  async setInvoiceRetrocession(invoiceId: number, retrocession: { percent: number; userId: number | null } | { waived: boolean }): Promise<InvoiceRetrocession> {
     const response = await firstValueFrom(
       this.http.put<{ retrocession: InvoiceRetrocession }>(`${this.baseUrl}/billing/invoices/${invoiceId}/retrocession`, retrocession)
     );

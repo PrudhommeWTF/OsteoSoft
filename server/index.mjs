@@ -113,6 +113,7 @@ import {
 } from '@simplewebauthn/server';
 import { createStatisticsService, isValidChartDefinition } from './lib/statistics.mjs';
 import { createAccountingService } from './lib/accounting.mjs';
+import { setRetrocessionWaived, usualRetrocession } from './lib/retrocession.mjs';
 import {
   DEFAULT_GROUP_CONSULTATIONS_BY_YEAR_FROM,
   OFFICE_OPENING_DAY_KEYS,
@@ -4043,6 +4044,9 @@ async function ensureSeedData() {
   // Bénéficiaire relié à son compte ; le nom seul reste pour les reprises WebOsteo et les confrères sans compte.
   ensureColumn('users', 'retrocession_user_id', 'retrocession_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL');
   ensureColumn('accounting_operation_meta', 'retrocession_user_id', 'retrocession_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL');
+  // Rétrocession retirée de cette facture (server/lib/retrocession.mjs) : quand, et par qui.
+  ensureColumn('accounting_operation_meta', 'retrocession_waived_at', 'retrocession_waived_at TEXT');
+  ensureColumn('accounting_operation_meta', 'retrocession_waived_by', 'retrocession_waived_by INTEGER REFERENCES users(id) ON DELETE SET NULL');
   // Opération retrouvée sur le relevé de compte par le praticien.
   ensureColumn('accounting_operation_meta', 'pointed_at', 'pointed_at TEXT');
   ensureColumn('users', 'default_agenda_view', "default_agenda_view TEXT NOT NULL DEFAULT 'Semaine'");
@@ -16844,28 +16848,44 @@ app.post('/api/billing/invoices', authMiddleware, requirePermission('invoice-con
       `INSERT INTO accounting_operation_meta (source_type, source_id, owner_user_id, retrocession_percent, retrocession_recipient, retrocession_user_id)
        SELECT 'invoice', ?, ?, retrocession_percent, retrocession_recipient, retrocession_user_id FROM users WHERE id = ?`
     ).run(invoiceId, consultationOwnerId === null ? ownerUserId : null, ownerUserId);
+    const retrocessionWaived = req.body?.waiveRetrocession === true
+      && setRetrocessionWaived(db, { invoiceId, userId: req.user.sub, waived: true });
 
-    return { invoiceId, invoiceNumber };
+    return { invoiceId, invoiceNumber, retrocessionWaived };
   });
 
-  const { invoiceId, invoiceNumber } = createInvoice();
+  const { invoiceId, invoiceNumber, retrocessionWaived } = createInvoice();
 
   writeAuditLog(req.user.sub, 'CREATE', 'invoices', String(invoiceId), {
     patientId,
     invoiceNumber,
     amountCents,
     lineItemCount: lineItems.length,
-    paymentCount: payments.length
+    paymentCount: payments.length,
+    ...(retrocessionWaived ? { retrocessionWaived } : {})
   });
 
   return res.status(201).json({ invoiceId, invoiceNumber, retrocession: invoiceRetrocession(invoiceId), issuer: invoiceIssuer(invoiceId) });
 });
 
+// Rétrocession habituelle du praticien de la consultation, montrée avant de facturer.
+app.get('/api/billing/usual-retrocession/:userId', authMiddleware, requirePermission('invoice-consultation'), (req, res) => {
+  const ownerUserId = Number(req.params.userId);
+  const officeIds = getAccessibleBillingOfficeIds(req.userAccess);
+  const shared = Number.isInteger(ownerUserId) && ownerUserId > 0
+    ? getUserOfficeIds(ownerUserId).filter((id) => officeIds.includes(id)) : [];
+  if (Number(req.user.sub) !== ownerUserId && !shared.some((officeId) => canActOnBillingOf(req, officeId, ownerUserId))) {
+    return res.status(403).json({ message: PEER_ACCOUNTING_MESSAGE });
+  }
+  return res.json({ retrocession: { ...usualRetrocession(db, ownerUserId, practitionerFinder()), waived: null } });
+});
+
 // Rétrocession d'une facture : l'exception au taux habituel, choisie depuis la consultation.
-const invoiceRetrocessionSchema = z.object({
+// « waived » la retire (ou la remet) sans toucher au taux ni au bénéficiaire.
+const invoiceRetrocessionSchema = z.union([z.object({ waived: z.boolean() }), z.object({
   percent: z.number().min(0).max(100),
   userId: z.number().int().positive().nullable()
-}).refine((value) => value.percent === 0 || value.userId !== null, 'Choisissez le praticien à qui reverser.');
+}).refine((value) => value.percent === 0 || value.userId !== null, 'Choisissez le praticien à qui reverser.')]);
 
 app.put('/api/billing/invoices/:id/retrocession', authMiddleware, requirePermission('invoice-consultation'), (req, res) => {
   const parsed = invoiceRetrocessionSchema.safeParse(req.body);
@@ -16888,6 +16908,15 @@ app.put('/api/billing/invoices/:id/retrocession', authMiddleware, requirePermiss
   if (scope.denied) {
     return res.status(403).json({ message: PEER_ACCOUNTING_MESSAGE });
   }
+  // Un taux mis à 0 retire aussi la rétrocession : le bénéficiaire doit le voir comme avec le bouton.
+  const waived = 'waived' in parsed.data ? parsed.data.waived : parsed.data.percent === 0;
+  if (('waived' in parsed.data || waived) && setRetrocessionWaived(db, { invoiceId: Number(invoice.id), userId: req.user.sub, waived })) {
+    writeAuditLog(req.user.sub, 'UPDATE', 'invoices', String(invoice.id), { retrocessionWaived: waived });
+    return res.json({ retrocession: invoiceRetrocession(invoice.id) });
+  }
+  if ('waived' in parsed.data) {
+    return res.status(409).json({ message: 'Cette facture n\'a pas de rétrocession.' });
+  }
   const { percent, userId } = parsed.data;
   const recipientUserId = percent === 0 ? null : userId;
   const retrocessionError = retrocessionRecipientError(ownerUserId, recipientUserId, officeIds);
@@ -16899,7 +16928,7 @@ app.put('/api/billing/invoices/:id/retrocession', authMiddleware, requirePermiss
      VALUES ('invoice', @id, @percent, @recipient, COALESCE((SELECT trim(first_name || ' ' || last_name) FROM users WHERE id = @recipient), ''))
      ON CONFLICT(source_type, source_id) DO UPDATE SET retrocession_percent = excluded.retrocession_percent,
        retrocession_user_id = excluded.retrocession_user_id, retrocession_recipient = excluded.retrocession_recipient,
-       updated_at = CURRENT_TIMESTAMP`
+       retrocession_waived_at = NULL, retrocession_waived_by = NULL, updated_at = CURRENT_TIMESTAMP`
   ).run({ id: invoice.id, percent, recipient: recipientUserId });
   writeAuditLog(req.user.sub, 'UPDATE', 'invoices', String(invoice.id), { retrocessionPercent: percent, retrocessionUserId: recipientUserId });
   return res.json({ retrocession: invoiceRetrocession(invoice.id) });
@@ -16907,14 +16936,16 @@ app.put('/api/billing/invoices/:id/retrocession', authMiddleware, requirePermiss
 
 function invoiceRetrocession(invoiceId) {
   const row = db.prepare(
-    `SELECT m.retrocession_percent, m.retrocession_recipient, m.retrocession_user_id, trim(u.first_name || ' ' || u.last_name) AS name, u.username
-     FROM accounting_operation_meta m LEFT JOIN users u ON u.id = m.retrocession_user_id
+    `SELECT m.retrocession_percent, m.retrocession_recipient, m.retrocession_user_id, trim(u.first_name || ' ' || u.last_name) AS name, u.username,
+            m.retrocession_waived_at, COALESCE(NULLIF(trim(w.first_name || ' ' || w.last_name), ''), w.username, '') AS waived_by
+     FROM accounting_operation_meta m LEFT JOIN users u ON u.id = m.retrocession_user_id LEFT JOIN users w ON w.id = m.retrocession_waived_by
      WHERE m.source_type = 'invoice' AND m.source_id = ?`
   ).get(invoiceId);
   return {
     percent: Number(row?.retrocession_percent ?? 0),
     userId: row?.retrocession_user_id ?? null,
-    recipient: row?.name || row?.username || row?.retrocession_recipient || ''
+    recipient: row?.name || row?.username || row?.retrocession_recipient || '',
+    waived: row?.retrocession_waived_at ? { at: row.retrocession_waived_at, by: row.waived_by } : null
   };
 }
 
@@ -17865,7 +17896,9 @@ app.get('/api/billing/export', authMiddleware, requirePermission('export-billing
     (row.debitCents / 100).toFixed(2),
     (row.creditCents / 100).toFixed(2),
     row.currency,
-    `${Number(row.retrocessionPercent ?? 0).toFixed(2)}% ${String(row.retrocessionRecipient ?? '').trim()}`.trim(),
+    row.retrocessionWaived
+      ? `Pas de retrocession (${row.retrocessionWaived.recipient})`
+      : `${Number(row.retrocessionPercent ?? 0).toFixed(2)}% ${String(row.retrocessionRecipient ?? '').trim()}`.trim(),
     (row.retrocessionCents / 100).toFixed(2),
     row.invoiceNumber,
     row.sourceType,
