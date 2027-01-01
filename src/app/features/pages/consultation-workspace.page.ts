@@ -876,6 +876,8 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
         weightKg: raw.weightKg,
         evaBefore: Number(raw.evaBefore),
         evaAfter: Number(raw.evaAfter),
+        occupationOrSchool: patient.occupationOrSchool,
+        hobbies: patient.hobbies,
         reasons: this.selectedReasonItems(),
         motifMain: this.htmlToPlain(this.motifMainHtml()),
         tests: this.htmlToPlain(this.testsHtml()),

@@ -1,4 +1,4 @@
-import { PdfBuilderService, invoiceColors } from './pdf-builder.service';
+import { ConsultationReportData, PdfBuilderService, invoiceColors } from './pdf-builder.service';
 import { BillingInvoiceDetail, InvoiceIssuer, MyUserProfile, Office, PatientDetail } from './api.types';
 
 describe('PdfBuilderService', () => {
@@ -109,13 +109,35 @@ describe('PdfBuilderService', () => {
   it('prints « Schéma dysfonctionnel » and the clickable body chart as two sections of the report', async () => {
     const report = new PdfBuilderService().buildConsultationReportPdf({
       patientName: 'Alix Roux', startedAt: '2026-01-15T10:00:00.000Z', practitioner: '', title: '', profile: '', heightCm: null, weightKg: null,
-      evaBefore: 0, evaAfter: 0, reasons: [], motifMain: '', tests: '', treatments: '', remarks: '',
+      evaBefore: 0, evaAfter: 0, occupationOrSchool: '', hobbies: '', reasons: [], motifMain: '', tests: '', treatments: '', remarks: '',
       dysfunction: 'Sacrum en torsion', schema: 'Zones douloureuses : lombaires (forte).'
     }, office, { lastName: 'Exemple' } as MyUserProfile, 'Cabinet');
     const pdf = new TextDecoder('latin1').decode(report.output('arraybuffer'));
     for (const text of ['Sch.ma dysfonctionnel', 'Sacrum en torsion', 'Sch.ma corporel', 'Zones douloureuses']) {
       expect(pdf).toMatch(new RegExp(text, 'i'));
     }
+  });
+
+  it('prints EVA, work and sport in the report, and nothing when they are empty', () => {
+    const build = (changes: Partial<ConsultationReportData>) => new TextDecoder('latin1').decode(new PdfBuilderService().buildConsultationReportPdf({
+      patientName: 'Alix Roux', startedAt: new Date().toISOString(), practitioner: '', title: '', profile: '', heightCm: null, weightKg: null,
+      evaBefore: 0, evaAfter: 0, occupationOrSchool: '', hobbies: '', reasons: [], motifMain: '', tests: '', treatments: '', remarks: '',
+      dysfunction: '', schema: '', ...changes
+    }, office, { lastName: 'Exemple' } as MyUserProfile, 'Cabinet').output('arraybuffer'));
+
+    const full = build({ evaBefore: 7, evaAfter: 0, occupationOrSchool: 'Menuisier', hobbies: 'Course' });
+    for (const text of ['Habitus :', 'Menuisier', 'Course', 'Douleur \\(EVA\\)', '7/10', '0/10']) {
+      expect(full).toContain(text);
+    }
+    const workOnly = build({ occupationOrSchool: 'Menuisier', hobbies: '  ' });
+    expect(workOnly).toContain('Menuisier');
+    expect(workOnly).not.toContain('Loisirs');
+    const empty = build({});
+    for (const text of ['Habitus', 'Profession', 'Loisirs', 'EVA']) {
+      expect(empty).not.toContain(text);
+    }
+    // Séance passée : la fiche a pu changer depuis, le titre porte la date du jour.
+    expect(build({ startedAt: '2020-01-15T10:00:00.000Z', hobbies: 'Course' })).toMatch(/Habitus au \d{2}\/\d{2}\/\d{4} :/);
   });
 
   it('keeps every invoice text readable whatever the colour', () => {

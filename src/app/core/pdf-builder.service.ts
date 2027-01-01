@@ -79,6 +79,9 @@ export interface ConsultationReportData {
   weightKg: string | number | null;
   evaBefore: number | null;
   evaAfter: number | null;
+  /** Travail et sport : lus sur la fiche du patient, pas gardés avec la séance. */
+  occupationOrSchool: string | null;
+  hobbies: string | null;
   reasons: { label: string; value?: string | null; important?: boolean }[];
   motifMain: string;
   tests: string;
@@ -341,14 +344,11 @@ export class PdfBuilderService {
 
     // Repères de la consultation, seulement ceux qui sont renseignés.
     const filled = (value: unknown): string => this.normalizeMultilineText(String(value ?? ''));
-    const evaBefore = Number(data.evaBefore) || 0;
-    const evaAfter = Number(data.evaAfter) || 0;
     const facts = [
       filled(data.practitioner) && `Praticien : ${filled(data.practitioner)}`,
       filled(data.profile) && `Profil : ${filled(data.profile)}`,
       filled(data.heightCm) && `Taille : ${filled(data.heightCm)} cm`,
-      filled(data.weightKg) && `Poids : ${filled(data.weightKg)} kg`,
-      (evaBefore > 0 || evaAfter > 0) && `Douleur (EVA) : ${evaBefore}/10 avant, ${evaAfter}/10 après`
+      filled(data.weightKg) && `Poids : ${filled(data.weightKg)} kg`
     ].filter(Boolean).join('  -  ');
     if (facts) {
       pdf.setFont('helvetica', 'normal');
@@ -368,11 +368,23 @@ export class PdfBuilderService {
     }
     y += 4;
 
+    // Ancienne séance : travail et sport sont ceux de la fiche aujourd'hui, le titre le dit.
+    const today = this.formatShortDate(new Date().toISOString());
+    writeSection(this.formatShortDate(data.startedAt) === today ? 'Habitus' : `Habitus au ${today}`, [
+      filled(data.occupationOrSchool) && `Profession / Scolarité : ${filled(data.occupationOrSchool)}`,
+      filled(data.hobbies) && `Loisirs / Activité physique : ${filled(data.hobbies)}`
+    ].filter(Boolean).join('\n'));
     writeSection('Motifs', data.reasons.map((item) => {
       const value = filled(item.value);
       return `- ${filled(item.label)}${value ? ` : ${value}` : ''}${item.important ? ' (important)' : ''}`;
     }).join('\n'));
     writeSection('Remarques sur le motif de la consultation', data.motifMain);
+    // 0 avant et 0 après : curseurs jamais touchés, rien n'est imprimé.
+    const evaBefore = Number(data.evaBefore) || 0;
+    const evaAfter = Number(data.evaAfter) || 0;
+    writeSection('Douleur (EVA)', evaBefore > 0 || evaAfter > 0
+      ? `Avant la séance : ${evaBefore}/10\nAprès la séance : ${evaAfter}/10`
+      : '');
     writeSection('Tests', data.tests);
     writeSection('Schéma dysfonctionnel', data.dysfunction);
     writeSection('Traitement effectué', data.treatments);
