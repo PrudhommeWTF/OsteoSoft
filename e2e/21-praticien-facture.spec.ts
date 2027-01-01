@@ -37,6 +37,7 @@ test('facture au nom du praticien choisi, pas de la personne connectee', async (
     // Couleur des factures, choisie dans les reglages du cabinet.
     await page.goto(`${instance.baseUrl}/parametres`);
     await page.getByRole('button', { name: 'Modifier : Présentation des factures' }).click();
+    await expect(page.getByRole('radio', { name: 'Bleu OsteoSoft' }), 'couleur d\'un cabinet neuf').toBeChecked();
     await page.getByText('Bleu nuit', { exact: true }).click();
     await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
     await expect(page.getByText('Cabinet enregistré.')).toBeVisible();

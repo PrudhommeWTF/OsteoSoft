@@ -74,7 +74,7 @@ const OFFICE_ROWS: Array<[label: string, fields: Array<[string, string]>, keys: 
 ];
 
 const ACCOUNT_ROWS: Array<[label: string, fields: Array<[string, string]>, keys: string[]]> = [
-  ['Identité', [['#profile-first-name', 'Prénom modifié'], ['#profile-last-name', 'Essai'], ['#profile-mobile', '0611111111'], ['#profile-name-suffix', 'Ostéopathe D.O.'], ['#profile-color', '#336699']], ['colorHex', 'firstName', 'lastName', 'mobilePhone', 'nameSuffixText']],
+  ['Identité', [['#profile-first-name', 'Prénom modifié'], ['#profile-last-name', 'Essai'], ['#profile-mobile', '0611111111'], ['#profile-name-suffix', 'Ostéopathe D.O.'], ['#profile-color-other', ''], ['#profile-color', '#336699']], ['colorHex', 'firstName', 'lastName', 'mobilePhone', 'nameSuffixText']],
   ['Numéros professionnels', [['#profile-siret', '12345678901234'], ['#profile-adeli', '350000001'], ['#profile-rpps', '10000000001'], ['#profile-ape', '8690E']], ['adeliCode', 'apeNafCode', 'rppsCode', 'siret']],
   ['Vos courriers et factures', [['#profile-letter-header', 'En-tête'], ['#profile-letter-footer', 'Pied'], ['#profile-signature', 'Alix Démo'], ['#profile-invoice-mentions', 'Mention']], ['invoiceMentions', 'letterFooter', 'letterHeader', 'signatureText']],
   ['Banque et rétrocession', [['#profile-bank', 'Banque Essai'], ['#profile-iban', 'FR7630006000011234567890189'], ['#profile-retro-percent', '20']], ['bankName', 'iban', 'retrocessionPercent']],

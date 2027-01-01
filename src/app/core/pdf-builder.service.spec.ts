@@ -81,13 +81,13 @@ describe('PdfBuilderService', () => {
     expect(images(await build(6000, { issuer: { ...issuer, signatureText: 'data:image/png;base64,AAAA' } }))).toBe(0);
   });
 
-  it('colours the office name, the table header and the totals, and keeps black and grey by default', async () => {
+  it('colours the office name, the table header and the totals, and keeps black and grey when chosen', async () => {
     const GREY = '0.86 g';
     const BLUE = '0.12 0.31 0.47 rg';
     const HEADING = '0.122 0.306 0.475 rg';
     const PILL = '0.88 0.9 0.93 rg';
     const paid = { issuer, officeId: 7 };
-    const plain = await build(6000, paid, [office]);
+    const plain = await build(6000, paid, [{ ...office, invoiceColor: 'gris' }]);
     const blue = await build(6000, paid, [{ ...office, invoiceColor: '#1f4e79' }]);
     const count = (pdf: string, operator: string) => pdf.split('\n').filter((line) => line.trim() === operator).length;
     const greyCells = count(plain, GREY);
@@ -103,7 +103,7 @@ describe('PdfBuilderService', () => {
     // Nom du cabinet, libellé et montant du total ; le montant est dans une pastille claire.
     expect(count(blue, HEADING)).toBeGreaterThan(1);
     expect(count(blue, PILL)).toBeGreaterThan(0);
-    expect(await build(6000, paid, [{ ...office, invoiceColor: 'rouge' }])).toContain(GREY);
+    expect(await build(6000, paid, [{ ...office, invoiceColor: 'rouge' }])).toContain('0.23 0.41 0.66 rg');
   });
 
   it('prints « Schéma dysfonctionnel » and the clickable body chart as two sections of the report', async () => {
@@ -119,7 +119,8 @@ describe('PdfBuilderService', () => {
   });
 
   it('keeps every invoice text readable whatever the colour', () => {
-    expect(invoiceColors('')).toEqual({ fill: [220, 220, 220], onFill: [0, 0, 0], heading: [0, 0, 0], pill: [238, 238, 238] });
+    expect(invoiceColors('')).toEqual(invoiceColors('#3a68a8'));
+    expect(invoiceColors('gris')).toEqual({ fill: [220, 220, 220], onFill: [0, 0, 0], heading: [0, 0, 0], pill: [238, 238, 238] });
     expect(invoiceColors('#000000')).toEqual({ fill: [0, 0, 0], onFill: [255, 255, 255], heading: [0, 0, 0], pill: [219, 219, 219] });
     expect(invoiceColors('#1f4e79')).toEqual({ fill: [31, 78, 121], onFill: [255, 255, 255], heading: [31, 78, 121], pill: [224, 230, 236] });
     const pale = invoiceColors('#ffff99');

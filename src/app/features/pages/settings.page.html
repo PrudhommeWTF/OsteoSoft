@@ -466,8 +466,7 @@
                   </div>
 
                   <div class="col-12 col-md-6">
-                    <label class="form-label" for="office-agenda-color">Couleur dans l'agenda</label>
-                    <input id="office-agenda-color" type="color" class="form-control form-control-color" [formControl]="localCalendarForm.controls.colorHex" />
+                    <app-color-field label="Couleur dans l'agenda" inputId="office-agenda-color" [formControl]="localCalendarForm.controls.colorHex" />
                   </div>
 
                   <div class="col-12">
@@ -764,7 +763,7 @@
                   </div>
                 </div>
                 <div class="col-12">
-                  <app-invoice-color-field formControlName="invoiceColor" />
+                  <app-color-field label="Couleur des factures" inputId="office-invoice-color" palette="invoice" formControlName="invoiceColor" />
                 </div>
 
                 <div class="col-12">
@@ -3115,7 +3114,7 @@
                                 </div>
                               </div>
                               <div class="col-12">
-                                <app-invoice-color-field formControlName="invoiceColor" />
+                                <app-color-field label="Couleur des factures" inputId="office-invoice-color" palette="invoice" formControlName="invoiceColor" />
                               </div>
                             </div>
                             <p class="small text-secondary mt-3 mb-0">Pour passer à l'étape suivante, chaque prestation et chaque moyen de paiement doit avoir un nom.</p>
@@ -3711,8 +3710,7 @@
                 </div>
 
                 <div class="col-12 col-md-6">
-                  <label class="form-label" for="user-color">Couleur</label>
-                  <input id="user-color" type="color" class="form-control form-control-color" formControlName="colorHex" />
+                  <app-color-field label="Couleur dans l'agenda" inputId="user-color" formControlName="colorHex" />
                 </div>
               </div>
             } @else if (userModalTab() === 'billing') {
