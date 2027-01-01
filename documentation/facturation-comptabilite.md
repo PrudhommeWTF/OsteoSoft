@@ -100,3 +100,13 @@ recoivent un 403. Une facture sans praticien n'apparait que dans `userId=all`.
 `PUT /api/billing/operations/:id/pointage` (`pointed`) enregistre la date dans
 `accounting_operation_meta.pointed_at`. Simple repere du praticien : aucun montant n'en
 depend.
+
+A l'ecran, une consultation porte son heure de passage (`consultationAt`, lue dans
+`consultations.started_at`), pas l'heure de la facture, et le tri suit cette heure. La
+periode et l'export restent a la date de la facture : une seance facturee un autre jour
+affiche « facturee le ». Sans seance rattachee, seule la date de la facture s'affiche.
+
+Les seances sans facture (gratuites, ou pas encore facturees) arrivent a part, dans
+`unbilledConsultations`, a la date de la seance : visibles dans « Toutes », jamais
+comptees dans les totaux, le pointage ou les exports. Deux reglages du compte
+s'appliquent : `include_free_consultations` et `show_consultation_hour`.

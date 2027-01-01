@@ -450,9 +450,17 @@ export type CreatePatientResult = {
 
 export type BillingOperation = {
   id: string;
-  sourceType: 'invoice' | 'expense' | 'deposit';
+  /** « consultation » : séance sans facture, seulement dans unbilledConsultations. */
+  sourceType: 'invoice' | 'expense' | 'deposit' | 'consultation';
   sourceId: number;
   occurredAt: string;
+  /** Facture : patient et séance facturée (rien si la facture n'est rattachée à aucune séance). */
+  patientId?: number | null;
+  consultationId?: number | null;
+  consultationAt?: string | null;
+  /** Séance sans facture : marquée gratuite, sinon pas encore facturée. */
+  isFree?: boolean;
+  paymentMethods?: string[];
   title: string;
   debitCents: number;
   creditCents: number;
@@ -485,6 +493,9 @@ export type BillingUserOption = {
 
 export type BillingOperationsPayload = {
   operations: BillingOperation[];
+  /** Séances gratuites ou pas encore facturées : affichées, hors totaux, pointage et exports. */
+  unbilledConsultations?: BillingOperation[];
+  showConsultationHour?: boolean;
   stats: {
     debitCents: number;
     creditCents: number;

@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, OnDestroy, computed, effect, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 
 import { ApiService } from '../../core/api.service';
 import {
@@ -46,7 +46,7 @@ type DepositCandidateGroup = {
 
 @Component({
   selector: 'app-billing-page',
-  imports: [FormsModule, BsTooltipDirective, DateRangePickerComponent, DatePickerComponent],
+  imports: [FormsModule, RouterLink, BsTooltipDirective, DateRangePickerComponent, DatePickerComponent],
   templateUrl: './billing.page.html',
   styleUrl: './billing.page.scss',
   host: {
@@ -89,6 +89,8 @@ export class BillingPage implements OnDestroy {
   /** Le responsable du cabinet (ou un compte qui ne consulte pas) peut regarder les autres praticiens. */
   readonly canViewPeers = signal(false);
   readonly operations = signal<BillingOperation[]>([]);
+  readonly unbilledConsultations = signal<BillingOperation[]>([]);
+  readonly showConsultationHour = signal(true);
   readonly offices = signal<OfficeOption[]>([]);
   readonly users = signal<BillingUserOption[]>([]);
   readonly billingInsights = signal<BillingInsightsPayload | null>(null);
@@ -108,6 +110,7 @@ export class BillingPage implements OnDestroy {
   /** null tant que le serveur n'a pas répondu : il choisit alors le praticien connecté. */
   readonly selectedUserId = signal<number | 'all' | null>(null);
   readonly pointageFilter = signal<'all' | 'todo' | 'done'>('all');
+  readonly operationsSortDirection = signal<'asc' | 'desc'>('desc');
   readonly isLoading = signal(false);
   readonly isSaving = signal(false);
   readonly isSnapshotExporting = signal(false);
@@ -163,6 +166,9 @@ export class BillingPage implements OnDestroy {
   readonly currentUserProfile = signal<MyUserProfile | null>(null);
 
   readonly canExportBilling = computed(() => this.authService.hasPermission('export-billing'));
+  readonly canOpenPatient = computed(() => this.authService.hasPermission('read-patient-record'));
+  // Même droit que la page de consultation.
+  readonly canOpenConsultation = computed(() => this.authService.hasPermission('create-consultation'));
   readonly canManageBilling = computed(() => this.authService.hasPermission('mark-payment'));
 
   private readonly activeOfficeSyncEffect = effect(() => {
@@ -316,7 +322,13 @@ export class BillingPage implements OnDestroy {
 
   readonly visibleOperations = computed(() => {
     const filter = this.pointageFilter();
-    return filter === 'all' ? this.operations() : this.operations().filter((operation) => operation.isPointed === (filter === 'done'));
+    const direction = this.operationsSortDirection() === 'asc' ? 1 : -1;
+    // Une séance sans facture n'a rien à pointer : elle ne figure que dans « Toutes ».
+    const shown = filter === 'all'
+      ? [...this.operations(), ...this.unbilledConsultations()]
+      : this.operations().filter((operation) => operation.isPointed === (filter === 'done'));
+    return shown
+      .sort((a, b) => direction * (new Date(this.operationMoment(a)).getTime() - new Date(this.operationMoment(b)).getTime()));
   });
 
   /** « 30 % pour Sophie » si toutes les factures ont la même rétrocession, sinon seulement les noms. */
@@ -1348,6 +1360,29 @@ export class BillingPage implements OnDestroy {
     return this.debtorSortDirection() === 'asc' ? 'fa-sort-up' : 'fa-sort-down';
   }
 
+  /** Une consultation compte à son heure de passage, même facturée plus tard. */
+  operationMoment(operation: BillingOperation): string {
+    return operation.consultationAt || operation.occurredAt;
+  }
+
+  /** Moyen de paiement, ou pourquoi il n'y en a pas. */
+  paymentLabel(operation: BillingOperation): string {
+    if (operation.sourceType === 'consultation') return operation.isFree ? 'Gratuite' : 'Pas encore facturée';
+    const methods = (operation.paymentMethods ?? []).join(' + ');
+    if (methods || operation.sourceType !== 'invoice') return methods;
+    if (operation.creditCents === 0) return 'Gratuite';
+    return operation.remainingAmountCents >= operation.creditCents ? 'Non payée' : 'Non précisé';
+  }
+
+  toggleOperationsSort(): void {
+    this.operationsSortDirection.update((direction) => direction === 'asc' ? 'desc' : 'asc');
+  }
+
+  formatTime(value: string): string {
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? '' : new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' }).format(date);
+  }
+
   formatDay(value: string): string {
     const date = new Date(value);
     return Number.isNaN(date.getTime()) ? value : new Intl.DateTimeFormat('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(date);
@@ -1960,6 +1995,8 @@ export class BillingPage implements OnDestroy {
     this.stats.set(payload.stats ?? null);
     this.canViewPeers.set(payload.canViewPeers === true);
     this.operations.set(payload.operations ?? []);
+    this.unbilledConsultations.set(payload.unbilledConsultations ?? []);
+    this.showConsultationHour.set(payload.showConsultationHour ?? true);
     this.offices.set(payload.offices ?? []);
     this.users.set(payload.users ?? []);
 

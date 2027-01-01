@@ -444,16 +444,22 @@
         <thead>
           <tr>
             <th scope="col" class="fac-col-pointed">Pointée</th>
-            <th scope="col">Date</th>
+            <th scope="col" [attr.aria-sort]="operationsSortDirection() === 'asc' ? 'ascending' : 'descending'">
+              <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none text-nowrap" (click)="toggleOperationsSort()" title="Changer le sens du tri" bsTooltip>
+                Date et heure <i [class]="'fa-solid ms-1 ' + (operationsSortDirection() === 'asc' ? 'fa-sort-up' : 'fa-sort-down')" aria-hidden="true"></i>
+              </button>
+            </th>
             <th scope="col">Opération</th>
             <th scope="col">N° de facture</th>
+            <th scope="col">Paiement</th>
             <th scope="col" class="text-end">Montant</th>
+            <th scope="col" class="text-end">Voir</th>
           </tr>
         </thead>
         <tbody>
           @if (isLoading()) {
             <tr>
-              <td colspan="5" class="py-4 text-center text-secondary" role="status">
+              <td colspan="7" class="py-4 text-center text-secondary" role="status">
                 <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>Chargement des opérations…
               </td>
             </tr>
@@ -461,13 +467,33 @@
             @for (operation of visibleOperations(); track operation.id) {
               <tr>
                 <td>
-                  <input type="checkbox" class="form-check-input fac-check" name="operation-pointed" [attr.aria-label]="'Pointer\u00a0: ' + operation.title" [checked]="operation.isPointed" (change)="togglePointed(operation, !!$any($event.target).checked)" />
+                  @if (operation.sourceType !== 'consultation') {
+                    <input type="checkbox" class="form-check-input fac-check" name="operation-pointed" [attr.aria-label]="'Pointer\u00a0: ' + operation.title" [checked]="operation.isPointed" (change)="togglePointed(operation, !!$any($event.target).checked)" />
+                  }
                 </td>
-                <td class="tabular-nums text-nowrap" [title]="formatDateTime(operation.occurredAt)">{{ formatDay(operation.occurredAt) }}</td>
+                <td class="tabular-nums text-nowrap">
+                  {{ formatDay(operationMoment(operation)) }}
+                  @if (operation.consultationAt) {
+                    @if (showConsultationHour()) {
+                      <strong class="ms-1">{{ formatTime(operation.consultationAt) }}</strong>
+                    }
+                    @if (formatDay(operation.consultationAt) !== formatDay(operation.occurredAt)) {
+                      <br /><span class="small text-secondary">facturée le {{ formatDay(operation.occurredAt) }}</span>
+                    }
+                  }
+                </td>
                 <td class="text-break">{{ operation.sourceType === 'expense' ? 'Dépense\u00a0: ' : '' }}{{ operation.title }}</td>
                 <td class="tabular-nums">{{ operation.invoiceNumber }}</td>
+                <td>
+                  <span [class.text-secondary]="operation.sourceType === 'consultation'" [class.fw-semibold]="paymentLabel(operation) === 'Non payée'">{{ paymentLabel(operation) }}</span>
+                  @if (operation.remainingAmountCents > 0 && operation.remainingAmountCents < operation.creditCents) {
+                    <br /><span class="small text-secondary text-nowrap">reste {{ formatMoney(operation.remainingAmountCents, operation.currency) }}</span>
+                  }
+                </td>
                 <td class="text-end tabular-nums text-nowrap">
-                  @if (operation.bankDepositCents) {
+                  @if (operation.sourceType === 'consultation') {
+                    <span class="text-secondary">-</span>
+                  } @else if (operation.bankDepositCents) {
                     <span class="text-secondary" title="Mouvement de banque : cet argent est déjà compté dans les recettes, avec ses factures">({{ formatMoney(operation.bankDepositCents, operation.currency) }} déposés)</span>
                   } @else {
                     <strong>{{ operation.debitCents > 0 ? '−\u00a0' : '' }}{{ formatMoney(operation.debitCents || operation.creditCents, operation.currency) }}</strong>
@@ -476,10 +502,22 @@
                     <br /><span class="fac-retro-tag">{{ retrocessionLabel(operation) }}</span>
                   }
                 </td>
+                <td class="text-end text-nowrap">
+                  @if (operation.patientId && canOpenPatient()) {
+                    <a class="btn btn-outline-secondary btn-sm" [routerLink]="['/patients', operation.patientId]" title="Voir la fiche patient" [attr.aria-label]="'Voir la fiche patient\u00a0: ' + operation.title" bsTooltip>
+                      <i class="fa-solid fa-user" aria-hidden="true"></i>
+                    </a>
+                  }
+                  @if (operation.patientId && operation.consultationId && canOpenConsultation()) {
+                    <a class="btn btn-outline-secondary btn-sm ms-1" [routerLink]="['/patients', operation.patientId, 'consultations', operation.consultationId]" title="Voir la consultation" [attr.aria-label]="'Voir la consultation\u00a0: ' + operation.title" bsTooltip>
+                      <i class="fa-solid fa-notes-medical" aria-hidden="true"></i>
+                    </a>
+                  }
+                </td>
               </tr>
             } @empty {
               <tr>
-                <td colspan="5" class="text-center py-4 text-secondary">
+                <td colspan="7" class="text-center py-4 text-secondary">
                   @if (operations().length > 0) {
                     {{ pointageFilter() === 'todo' ? 'Tout est pointé sur cette période.' : 'Aucune opération pointée sur cette période.' }}
                   } @else {

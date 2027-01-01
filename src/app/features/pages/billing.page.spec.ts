@@ -154,6 +154,20 @@ describe('BillingPage export history alignments', () => {
     expect(component.errorMessage()).toContain('pointage');
   });
 
+  it('sorts by consultation time, even when invoiced in another order', () => {
+    const operation = (id: string, occurredAt: string, consultationAt: string | null) => ({ id, occurredAt, consultationAt, isPointed: false }) as BillingOperation;
+    component.operations.set([
+      operation('matin', '2027-01-02T17:30:00.000Z', '2027-01-02T08:00:00.000Z'),
+      operation('soir', '2027-01-02T17:10:00.000Z', '2027-01-02T17:00:00.000Z'),
+      operation('depense', '2027-01-02T12:00:00.000Z', null)
+    ]);
+    const shown = () => component.visibleOperations().map((item) => item.id);
+
+    expect(shown()).toEqual(['soir', 'depense', 'matin']);
+    component.toggleOperationsSort();
+    expect(shown()).toEqual(['matin', 'depense', 'soir']);
+  });
+
   it('names the rate only when every retrocession is the same', () => {
     const operation = (retrocessionPercent: number, retrocessionShortName: string) =>
       ({ retrocessionCents: 100, retrocessionPercent, retrocessionShortName }) as BillingOperation;
