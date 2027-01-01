@@ -119,6 +119,16 @@ describe('PdfBuilderService', () => {
     }
   });
 
+  it('keeps every invoice text readable whatever the colour', () => {
+    expect(invoiceColors('')).toEqual({ fill: [220, 220, 220], onFill: [0, 0, 0], heading: [0, 0, 0], pill: [238, 238, 238] });
+    expect(invoiceColors('#000000')).toEqual({ fill: [0, 0, 0], onFill: [255, 255, 255], heading: [0, 0, 0], pill: [219, 219, 219] });
+    expect(invoiceColors('#1f4e79')).toEqual({ fill: [31, 78, 121], onFill: [255, 255, 255], heading: [31, 78, 121], pill: [224, 230, 236] });
+    const pale = invoiceColors('#ffff99');
+    expect(pale.fill).toEqual([255, 255, 153]);
+    expect(pale.onFill).toEqual([0, 0, 0]);
+    expect(Math.max(...pale.heading)).toBeLessThan(130);
+  });
+
   it('draws the hand-drawn body chart in the consultation report', () => {
     const build = (chart: string) => new PdfBuilderService().buildConsultationReportPdf({
       patientName: 'Alix Roux', startedAt: '2026-01-15T10:00:00.000Z', practitioner: '', title: '', profile: '', heightCm: null, weightKg: null,
@@ -133,15 +143,5 @@ describe('PdfBuilderService', () => {
     // Les deux modèles dessinés : la suite passe à la page suivante.
     const both = [...strokes, ...strokes.map((stroke) => ({ ...stroke, m: 'bb' }))];
     expect(build(JSON.stringify({ v: 2, zones, strokes: both })).getNumberOfPages()).toBe(2);
-  });
-
-  it('keeps every invoice text readable whatever the colour', () => {
-    expect(invoiceColors('')).toEqual({ fill: [220, 220, 220], onFill: [0, 0, 0], heading: [0, 0, 0], pill: [238, 238, 238] });
-    expect(invoiceColors('#000000')).toEqual({ fill: [0, 0, 0], onFill: [255, 255, 255], heading: [0, 0, 0], pill: [219, 219, 219] });
-    expect(invoiceColors('#1f4e79')).toEqual({ fill: [31, 78, 121], onFill: [255, 255, 255], heading: [31, 78, 121], pill: [224, 230, 236] });
-    const pale = invoiceColors('#ffff99');
-    expect(pale.fill).toEqual([255, 255, 153]);
-    expect(pale.onFill).toEqual([0, 0, 0]);
-    expect(Math.max(...pale.heading)).toBeLessThan(130);
   });
 });
