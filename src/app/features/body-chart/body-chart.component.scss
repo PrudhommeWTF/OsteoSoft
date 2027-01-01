@@ -17,7 +17,7 @@
   --level-3: #ffb9a6;
 }
 
-p, figure, h3 { margin: 0; }
+p, figure { margin: 0; }
 
 .chart-bar {
   display: flex;
@@ -28,11 +28,9 @@ p, figure, h3 { margin: 0; }
   padding: 8px 16px;
   background: var(--surface-2);
   border-bottom: 1px solid var(--border);
-
-  h3 { font-size: 14px; font-weight: 700; }
 }
 
-.model {
+.switch {
   display: flex;
   padding: 2px;
   background: var(--surface);
@@ -94,9 +92,50 @@ svg {
   &.hovered[class*='level-'] { filter: brightness(1.1); }
 }
 
+// Crayon et gomme : le doigt dessine au lieu de faire défiler, et les zones ne réagissent plus.
+.drawing {
+  touch-action: none;
+  cursor: crosshair;
+
+  .zone { pointer-events: none; }
+}
+
+.sheet { fill: transparent; stroke: var(--border); stroke-dasharray: 4 3; }
+
+.ink {
+  fill: none;
+  stroke: var(--text);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+
+  &.halo { stroke: var(--surface); }
+}
+
+.eraser { fill: var(--surface); fill-opacity: 0.6; stroke: var(--text); pointer-events: none; }
+
+.draw-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+
+  &.idle { visibility: hidden; }
+
+  [aria-disabled='true'] { opacity: 0.5; cursor: default; }
+}
+
 .ear { fill: none; stroke: var(--surface); stroke-width: 1.6; pointer-events: none; }
 .side { fill: var(--text-soft); font-size: 11px; font-weight: 600; text-anchor: middle; }
-.hint { grid-column: 1 / -1; padding-top: 8px; text-align: center; font-size: 14px; font-weight: 600; }
+.hint-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 16px;
+  padding: 4px 16px 0;
+}
+
+.hint { font-size: 14px; font-weight: 600; }
 
 .choices {
   display: flex;

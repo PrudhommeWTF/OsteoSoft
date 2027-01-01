@@ -1,3 +1,4 @@
+import { bodyChartReport } from '../features/body-chart/body-chart';
 import { PdfBuilderService, invoiceColors } from './pdf-builder.service';
 import { BillingInvoiceDetail, InvoiceIssuer, MyUserProfile, Office, PatientDetail } from './api.types';
 
@@ -116,6 +117,22 @@ describe('PdfBuilderService', () => {
     for (const text of ['Sch.ma dysfonctionnel', 'Sacrum en torsion', 'Sch.ma corporel', 'Zones douloureuses']) {
       expect(pdf).toMatch(new RegExp(text, 'i'));
     }
+  });
+
+  it('draws the hand-drawn body chart in the consultation report', () => {
+    const build = (chart: string) => new PdfBuilderService().buildConsultationReportPdf({
+      patientName: 'Alix Roux', startedAt: '2026-01-15T10:00:00.000Z', practitioner: '', title: '', profile: '', heightCm: null, weightKg: null,
+      evaBefore: 0, evaAfter: 0, reasons: [], motifMain: '', tests: '', dysfunction: '', treatments: '', remarks: '',
+      ...bodyChartReport(chart, (html) => html)
+    }, null, null, 'Cabinet');
+    const text = (chart: string) => new TextDecoder('latin1').decode(build(chart).output('arraybuffer'));
+    const zones = { lombaires: 3 };
+    expect(text(JSON.stringify({ v: 2, zones }))).not.toContain('(Dos)');
+    const strokes = ['face', 'dos', 'profil-d', 'profil-g'].map((f) => ({ f, p: [20, 30, 80, 90] }));
+    expect(text(JSON.stringify({ v: 2, zones, strokes }))).toMatch(/\(Face\)[^]*\(Dos\)[^]*\(Profil droit\)[^]*\(Profil gauche\)/);
+    // Les deux modèles dessinés : la suite passe à la page suivante.
+    const both = [...strokes, ...strokes.map((stroke) => ({ ...stroke, m: 'bb' }))];
+    expect(build(JSON.stringify({ v: 2, zones, strokes: both })).getNumberOfPages()).toBe(2);
   });
 
   it('keeps every invoice text readable whatever the colour', () => {

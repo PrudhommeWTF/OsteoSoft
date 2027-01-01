@@ -1,4 +1,5 @@
-import { BODY_FIGURES, ZONE_NAMES, bodyChartToText, parseBodyChart, serializeBodyChart } from './body-chart';
+import { Stroke, erase, simplify } from './strokes';
+import { BODY_FIGURES, ZONE_NAMES, bodyChartReport, parseBodyChart, serializeBodyChart } from './body-chart';
 
 const plain = (html: string) => html.replace(/<[^>]+>/g, '');
 
@@ -12,9 +13,9 @@ describe('schéma corporel', () => {
   });
 
   it('écrit les zones dans le compte rendu, la plus forte en premier', () => {
-    const value = serializeBodyChart({ model: 'bb', zones: { 'fesse-d': 2, lombaires: 3 }, previous: '' });
-    expect(parseBodyChart(value)).toEqual({ model: 'bb', zones: { 'fesse-d': 2, lombaires: 3 }, previous: '' });
-    expect(bodyChartToText(value, plain)).toBe('Zones douloureuses : lombaires (forte), fesse droite (moyenne).');
+    const value = serializeBodyChart({ model: 'bb', zones: { 'fesse-d': 2, lombaires: 3 }, strokes: [], previous: '' });
+    expect(parseBodyChart(value)).toEqual({ model: 'bb', zones: { 'fesse-d': 2, lombaires: 3 }, strokes: [], previous: '' });
+    expect(bodyChartReport(value, plain).schema).toBe('Zones douloureuses : lombaires (forte), fesse droite (moyenne).');
   });
 
   it('ne perd jamais un ancien dessin ni un texte repris', () => {
@@ -24,7 +25,7 @@ describe('schéma corporel', () => {
     ]) {
       const chart = parseBodyChart(previous);
       expect(serializeBodyChart(chart)).toBe(previous);
-      expect(bodyChartToText(previous, plain)).toBe(text);
+      expect(bodyChartReport(previous, plain).schema).toBe(text);
       const withZone = parseBodyChart(serializeBodyChart({ ...chart, zones: { sacrum: 1 } }));
       expect(withZone.previous).toBe(previous);
       expect(serializeBodyChart({ ...withZone, zones: {} })).toBe(previous);
@@ -33,6 +34,42 @@ describe('schéma corporel', () => {
 
   it('écarte les zones et intensités inconnues', () => {
     expect(parseBodyChart('{"v":2,"zones":{"inconnue":2,"sacrum":9,"front":1}}').zones).toEqual({ front: 1 });
-    expect(bodyChartToText('', plain)).toBe('');
+    expect(bodyChartReport('', plain).schema).toBe('');
+  });
+
+  const line: Stroke = { model: 'adulte', figure: 'dos', points: [[50, 100], [150, 100]] };
+
+  it('garde le tracé, avec ou sans zone, et le montre dans le compte rendu', () => {
+    const previous = '<p>Bassin en torsion</p>';
+    const value = serializeBodyChart({ model: 'bb', zones: {}, strokes: [line, { ...line, model: 'bb', figure: 'dessus' }], previous });
+    expect(parseBodyChart(value).strokes).toEqual([line, { ...line, model: 'bb', figure: 'dessus' }]);
+    const report = bodyChartReport(value, plain);
+    expect(report.schema).toBe('Tracé à main levée : dos, vue du dessus (nourrisson).\n\nBassin en torsion');
+    expect(report.schemaFigures.map((drawn) => drawn.figure.id)).toEqual(['dos', 'dessus']);
+    expect(serializeBodyChart({ ...parseBodyChart(value), strokes: [] })).toBe(previous);
+  });
+
+  it('écarte un tracé illisible', () => {
+    const strokes = [{ f: 'dos', p: [1, 2, 3] }, { f: 'inconnue', p: [1, 2] }, { f: 'dos', p: ['1"', 2] }, { f: 'dos' }, null, { m: 'adulte', f: 'dessus', p: [1, 2] }];
+    expect(parseBodyChart(JSON.stringify({ v: 2, zones: {}, strokes })).strokes).toEqual([]);
+  });
+
+  it('gomme seulement la partie touchée, sur la bonne silhouette', () => {
+    // Un seul passage rapide en travers du trait : aucun point relevé ne tombe dessus.
+    const cut = erase([line], 'adulte', 'dos', [100, 60], [100, 140]);
+    expect(cut.length).toBe(2);
+    expect(cut[0].points[0]).toEqual([50, 100]);
+    expect(cut[0].points.at(-1)![0]).toBeCloseTo(92, 0);
+    expect(cut[1].points[0][0]).toBeCloseTo(108, 0);
+    for (const [model, figure] of [['adulte', 'face'], ['bb', 'dos']] as const) {
+      expect(erase([line], model, figure, [100, 60], [100, 140])).toEqual([line]);
+    }
+    expect(erase([{ ...line, points: [[10, 10]] }], 'adulte', 'dos', [12, 10], [12, 10])).toEqual([]);
+  });
+
+  it('allège un trait sans le déformer', () => {
+    const points = Array.from({ length: 200 }, (_, i): [number, number] => [i / 2, i < 100 ? 0 : i - 100]);
+    expect(simplify(points).length).toBeLessThan(6);
+    expect(simplify(points).at(-1)).toEqual([99.5, 99]);
   });
 });

@@ -40,7 +40,7 @@ Chacun peut voir ses rendez-vous dans l'agenda de son téléphone, par un lien p
 
 ### Dossier patient et consultations
 
-Coordonnées, antécédents, documents joints, liens de parenté, historique complet. La consultation se rédige par sections, avec un schéma corporel où cliquer les zones douloureuses et des modèles de courrier. Chaque consultation s'exporte en compte rendu PDF, depuis la consultation ou directement depuis l'historique du patient.
+Coordonnées, antécédents, documents joints, liens de parenté, historique complet. La consultation se rédige par sections, avec un schéma corporel où cliquer les zones douloureuses, dessiner à main levée et gommer, et des modèles de courrier. Chaque consultation s'exporte en compte rendu PDF, depuis la consultation ou directement depuis l'historique du patient.
 
 ![Fiche patient : coordonnées, informations médicales, documents et historique des consultations](public/help/fiche-patient.png)
 

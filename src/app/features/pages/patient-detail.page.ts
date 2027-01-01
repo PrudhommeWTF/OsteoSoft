@@ -37,7 +37,7 @@ import { apiErrorMessage } from '../../core/system-update.service';
 import { TopbarService } from '../../core/topbar.service';
 import { BsTooltipDirective } from '../../core/bs-tooltip.directive';
 import { PdfBuilderService, PAYMENT_PENDING_LABEL } from '../../core/pdf-builder.service';
-import { bodyChartToText } from '../body-chart/body-chart';
+import { bodyChartReport } from '../body-chart/body-chart';
 import { DatePickerComponent } from '../../shared/date-picker/date-picker.component';
 import { PatientEmailService } from '../../core/patient-email.service';
 import { patientInitials } from '../../core/patient-name';
@@ -1320,7 +1320,7 @@ export class PatientDetailPage implements OnInit, OnDestroy {
         motifMain: this.htmlToPlainText(consultation.motifMainHtml),
         tests: this.htmlToPlainText(consultation.testsHtml),
         dysfunction: this.htmlToPlainText(consultation.dysfunctionHtml),
-        schema: bodyChartToText(consultation.schemaHtml, (html) => this.htmlToPlainText(html)),
+        ...bodyChartReport(consultation.schemaHtml, (html) => this.htmlToPlainText(html)),
         treatments: this.htmlToPlainText(consultation.treatmentsHtml),
         remarks: this.htmlToPlainText(consultation.remarksHtml)
       }, office, profile, this.consultationOfficeName());
