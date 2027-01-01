@@ -61,6 +61,7 @@ dernier template `debian-<release>-standard` disponible (par défaut
 sinon dans le catalogue `pveam`. On évite ainsi l'échec quand une révision figée
 (ex. `12.7-1`) disparaît du catalogue au profit de la suivante.
 
+- Debian 12 au minimum : le moteur de base de données embarqué (`better-sqlite3` 13) ne démarre pas sur Debian 11.
 - `DEBIAN_RELEASE=12` : rester sur Debian 12 « bookworm » (oldstable). Node est
   installé via NodeSource, qui gère le nom de code Debian dans les deux cas.
 - `TEMPLATE_NAME=debian-13-standard_13.1-1_amd64.tar.zst` : forcer un template
