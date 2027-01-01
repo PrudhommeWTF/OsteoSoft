@@ -1,5 +1,5 @@
 import { ConsultationReportData, PdfBuilderService } from '../../core/pdf-builder.service';
-import { Stroke, erase, simplify } from './strokes';
+import { Stroke, erase, simplify, steady } from './strokes';
 import { BODY_FIGURES, ZONE_NAMES, bodyChartReport, parseBodyChart, serializeBodyChart } from './body-chart';
 
 const plain = (html: string) => html.replace(/<[^>]+>/g, '');
@@ -38,7 +38,7 @@ describe('schéma corporel', () => {
     expect(bodyChartReport('', plain).schema).toBe('');
   });
 
-  const line: Stroke = { model: 'adulte', figure: 'dos', points: [[50, 100], [150, 100]] };
+  const line: Stroke = { model: 'adulte', figure: 'dos', ink: 'rouge', points: [[50, 100], [150, 100]] };
 
   it('garde le tracé, avec ou sans zone, et le montre dans le compte rendu', () => {
     const previous = '<p>Bassin en torsion</p>';
@@ -68,6 +68,22 @@ describe('schéma corporel', () => {
     expect(erase([{ ...line, points: [[10, 10]] }], 'adulte', 'dos', [12, 10], [12, 10])).toEqual([]);
   });
 
+  it('garde la couleur, et lit en noir un tracé sans couleur connue', () => {
+    expect(erase([line], 'adulte', 'dos', [100, 60], [100, 140]).map((piece) => piece.ink)).toEqual(['rouge', 'rouge']);
+    const strokes = [{ f: 'dos', p: [1, 2] }, { f: 'dos', c: 'fluo', p: [1, 2] }, { f: 'dos', c: 'bleu', p: [1, 2] }];
+    expect(parseBodyChart(JSON.stringify({ v: 2, zones: {}, strokes })).strokes.map((stroke) => stroke.ink)).toEqual(['noir', 'noir', 'bleu']);
+  });
+
+  it('atténue les tremblements de la souris sans déplacer les extrémités', () => {
+    const shaky = Array.from({ length: 101 }, (_, i): [number, number] => [i, i % 10 < 5 ? 0 : 1]);
+    const calm = steady(shaky);
+    const turns = (points: [number, number][]) => points.slice(1).reduce((sum, [, y], i) => sum + Math.abs(y - points[i][1]), 0);
+    expect(calm[0]).toEqual(shaky[0]);
+    expect(calm.at(-1)).toEqual(shaky[100]);
+    expect(turns(calm)).toBeLessThan(turns(shaky) * 0.85);
+    expect(steady([[5, 5]])).toEqual([[5, 5]]);
+  });
+
   it('allège un trait sans le déformer', () => {
     const points = Array.from({ length: 200 }, (_, i): [number, number] => [i / 2, i < 100 ? 0 : i - 100]);
     expect(simplify(points).length).toBeLessThan(6);
@@ -83,8 +99,9 @@ describe('schéma corporel', () => {
     const text = (chart: string) => new TextDecoder('latin1').decode(build(chart).output('arraybuffer'));
     const zones = { lombaires: 3 };
     expect(text(JSON.stringify({ v: 2, zones }))).not.toContain('(Dos)');
-    const strokes = ['face', 'dos', 'profil-d', 'profil-g'].map((f) => ({ f, p: [20, 30, 80, 90] }));
+    const strokes = ['face', 'dos', 'profil-d', 'profil-g'].map((f) => ({ f, c: 'bleu', p: [20, 30, 80, 90] }));
     expect(text(JSON.stringify({ v: 2, zones, strokes }))).toMatch(/\(Face\)[^]*\(Dos\)[^]*\(Profil droit\)[^]*\(Profil gauche\)/);
+    expect(text(JSON.stringify({ v: 2, zones, strokes }))).toMatch(/0?\.08\d* 0?\.3[45]\d* 0?\.8[34]\d* RG/);
     // Les deux modèles dessinés : la suite passe à la page suivante.
     const both = [...strokes, ...strokes.map((stroke) => ({ ...stroke, m: 'bb' }))];
     expect(build(JSON.stringify({ v: 2, zones, strokes: both })).getNumberOfPages()).toBe(2);

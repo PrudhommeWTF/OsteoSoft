@@ -5,7 +5,7 @@ import {
   BODY_FIGURES, BodyModel, LEGACY_BACKGROUNDS, PAIN_LEVELS, PainLevel, ZONE_NAMES,
   describeStrokes, describeZones, parseBodyChart, parseLegacyDrawing, serializeBodyChart
 } from './body-chart';
-import { ERASER_RADIUS, PEN_WIDTH, Point, Stroke, erase, simplify, strokePath } from './strokes';
+import { ERASER_RADIUS, INKS, Ink, PEN_WIDTH, Point, Stroke, erase, simplify, steady, strokePath } from './strokes';
 
 type Tool = 'zones' | 'crayon' | 'gomme';
 
@@ -36,6 +36,8 @@ export class BodyChartComponent {
     { id: 'crayon', label: 'Crayon', icon: 'fa-pen' },
     { id: 'gomme', label: 'Gomme', icon: 'fa-eraser' }
   ];
+  readonly inks = INKS;
+  readonly ink = signal<Ink>('noir');
   readonly penWidth = PEN_WIDTH;
   readonly eraserRadius = ERASER_RADIUS;
   /** Trait en cours, pas encore enregistré. */
@@ -61,18 +63,17 @@ export class BodyChartComponent {
   readonly summary = computed(() => [describeZones(this.zones()), describeStrokes(this.strokes())].filter(Boolean).join(' ') || 'Rien d\'indiqué.');
   readonly hint = computed(() => {
     if (this.isFull()) return 'Le schéma est plein : gommez une partie du tracé pour continuer.';
-    if (this.tool() === 'crayon') return 'Dessinez sur une silhouette';
     if (this.tool() === 'gomme') return 'Passez la gomme sur le tracé';
     return ZONE_NAMES.get(this.hovered()) ?? 'Cliquez une zone pour l\'ajouter ou la retirer';
   });
   /** Tracés à afficher, par silhouette du modèle choisi. */
   readonly paths = computed(() => {
-    const paths: Record<string, string[]> = {};
-    for (const { model, figure, points } of this.strokes()) {
-      if (model === this.model()) (paths[figure] ??= []).push(strokePath(points));
+    const paths: Record<string, { d: string; ink: Ink }[]> = {};
+    for (const { model, figure, ink, points } of this.strokes()) {
+      if (model === this.model()) (paths[figure] ??= []).push({ d: strokePath(points), ink });
     }
     const draft = this.draft();
-    if (draft?.points.length) (paths[draft.figure] ??= []).push(strokePath(draft.points));
+    if (draft?.points.length) (paths[draft.figure] ??= []).push({ d: strokePath(steady(draft.points)), ink: this.ink() });
     return paths;
   });
   readonly hasDrawing = computed(() => this.strokes().some((stroke) => stroke.model === this.model()));
@@ -252,7 +253,7 @@ export class BodyChartComponent {
   private finishLine(): void {
     const draft = this.draft();
     if (!draft?.points.length) return;
-    this.strokes.update((strokes) => [...strokes, { model: this.model(), figure: draft.figure, points: simplify(draft.points) }]);
+    this.strokes.update((strokes) => [...strokes, { model: this.model(), figure: draft.figure, ink: this.ink(), points: simplify(steady(draft.points)) }]);
   }
 
   private cancelStroke(): void {

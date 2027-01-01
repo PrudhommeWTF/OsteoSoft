@@ -4,6 +4,10 @@
   --level-1: #f2b3a0;
   --level-2: #db6259;
   --level-3: #94193c;
+  --ink-noir: #141414;
+  --ink-rouge: #d11a2a;
+  --ink-bleu: #1558d6;
+  --ink-vert: #0b7a3e;
   display: block;
   container-type: inline-size;
 }
@@ -15,6 +19,11 @@
   --level-1: #84434f;
   --level-2: #cf5c60;
   --level-3: #ffb9a6;
+  // Le « noir » s'éclaircit comme le texte : il resterait invisible.
+  --ink-noir: var(--text);
+  --ink-rouge: #ff6b6b;
+  --ink-bleu: #7db4ff;
+  --ink-vert: #5fd08a;
 }
 
 p, figure { margin: 0; }
@@ -104,12 +113,34 @@ svg {
 
 .ink {
   fill: none;
-  stroke: var(--text);
+  stroke: var(--ink);
   stroke-linecap: round;
   stroke-linejoin: round;
   pointer-events: none;
 
   &.halo { stroke: var(--surface); }
+}
+
+@each $color in noir, rouge, bleu, vert {
+  .ink-#{$color} { --ink: var(--ink-#{$color}); }
+}
+
+.palette {
+  display: flex;
+  gap: 4px;
+
+  button {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    border: 2px solid transparent;
+    border-radius: 50%;
+    background: none;
+
+    &::before { content: ''; width: 22px; height: 22px; border-radius: 50%; background: var(--ink); }
+    &[aria-pressed='true'] { border-color: var(--text); }
+  }
 }
 
 .eraser { fill: var(--surface); fill-opacity: 0.6; stroke: var(--text); pointer-events: none; }
@@ -126,10 +157,12 @@ svg {
 
 .ear { fill: none; stroke: var(--surface); stroke-width: 1.6; pointer-events: none; }
 .side { fill: var(--text-soft); font-size: 11px; font-weight: 600; text-anchor: middle; }
+/* Hauteur réservée : la palette remplace la consigne sans décaler la silhouette. */
 .hint-bar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  min-height: 44px;
   justify-content: space-between;
   gap: 0 16px;
   padding: 4px 16px 0;

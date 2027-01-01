@@ -2,7 +2,7 @@ import { Injectable } from '@angular/core';
 import { jsPDF } from 'jspdf';
 
 import type { DrawnFigure } from '../features/body-chart/body-chart';
-import { PEN_WIDTH, strokePath } from '../features/body-chart/strokes';
+import { INKS, PEN_WIDTH, strokePath } from '../features/body-chart/strokes';
 import { BillingInvoiceDetail, InvoiceIssuer, MyUserProfile, Office, PatientDetail } from './api.types';
 
 export const PDF_MARGIN = 14;
@@ -459,9 +459,11 @@ export class PdfBuilderService {
     }
     pdf.setLineCap('round').setLineJoin('round');
     // Liseré blanc dessous : le trait se lit aussi sur une zone de douleur forte.
-    for (const [color, width] of [[255, PEN_WIDTH + 1.6], [20, PEN_WIDTH]]) {
-      pdf.setDrawColor(color).setLineWidth(width * scale);
+    for (const isHalo of [true, false]) {
+      pdf.setLineWidth((isHalo ? PEN_WIDTH + 1.6 : PEN_WIDTH) * scale);
       for (const stroke of strokes) {
+        const [r, g, b] = isHalo ? [255, 255, 255] : INKS.find((ink) => ink.id === stroke.ink)!.print;
+        pdf.setDrawColor(r, g, b);
         path(strokePath(stroke.points));
         pdf.stroke();
       }

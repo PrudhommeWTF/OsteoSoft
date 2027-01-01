@@ -36,8 +36,8 @@
     }
     @if (paths()[figure.id]; as lines) {
       <!-- Liseré sous le trait : il se lit aussi sur une zone de douleur forte. -->
-      @for (d of lines; track $index) { <path class="ink halo" [attr.d]="d" [attr.stroke-width]="penWidth + 1.6" /> }
-      @for (d of lines; track $index) { <path class="ink" [attr.d]="d" [attr.stroke-width]="penWidth" /> }
+      @for (line of lines; track $index) { <path class="ink halo" [attr.d]="line.d" [attr.stroke-width]="penWidth + 1.6" /> }
+      @for (line of lines; track $index) { <path class="ink" [class]="'ink-' + line.ink" [attr.d]="line.d" [attr.stroke-width]="penWidth" /> }
     }
     @if (eraser(); as rubber) {
       @if (rubber.figure === figure.id) { <circle class="eraser" [attr.cx]="rubber.at[0]" [attr.cy]="rubber.at[1]" [attr.r]="eraserRadius" /> }
@@ -60,7 +60,15 @@
   </div>
 
   <div class="hint-bar">
-    <p class="hint">{{ hint() }}</p>
+    @if (tool() === 'crayon' && !isFull()) {
+      <div class="palette" role="group" aria-label="Couleur du crayon">
+        @for (color of inks; track color.id) {
+          <button type="button" [class]="'ink-' + color.id" [attr.aria-pressed]="ink() === color.id" [attr.aria-label]="color.label" [title]="color.label" (click)="ink.set(color.id)"></button>
+        }
+      </div>
+    } @else {
+      <p class="hint">{{ hint() }}</p>
+    }
     <!-- Toujours en place, même masqués : changer d'outil ne décale pas la silhouette. -->
     <div class="draw-actions" [class.idle]="tool() === 'zones'">
       <button type="button" class="link" [attr.aria-disabled]="!undoSteps().length" (click)="undo()">Annuler le dernier geste</button>

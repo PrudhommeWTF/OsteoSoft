@@ -56,6 +56,7 @@ test('schéma corporel : crayon, gomme, annulation, stylet et doigt, tracé enre
     // Crayon : un trait par geste, et la zone traversée n'est pas cochée.
     await page.getByRole('button', { name: 'Crayon' }).click();
     await drag(page, 'dos', [[70, 110], [100, 170], [130, 200]]);
+    await page.getByRole('button', { name: 'Rouge' }).click();
     await drag(page, 'dos', [[60, 300], [140, 300]]);
     await expect(lines).toHaveCount(2);
     await expect(report).toHaveText('Zones douloureuses : lombaires (forte). Tracé à main levée : dos.');
@@ -106,6 +107,8 @@ test('schéma corporel : crayon, gomme, annulation, stylet et doigt, tracé enre
     await page.reload();
     await expect(lines).toHaveCount(2);
     await expect(front).toHaveCount(2);
+    await expect(back.locator('.ink-rouge')).toHaveCount(1);
+    await expect(back.locator('.ink-noir')).toHaveCount(1);
     await expect(page.locator('.cw-schema-toggle-sub')).toContainText('1 zone · tracé');
 
     // Les zones restent cliquables, y compris sous un trait.
@@ -120,10 +123,14 @@ test('schéma corporel : crayon, gomme, annulation, stylet et doigt, tracé enre
     await page.mouse.click(spot.x, spot.y);
     await expect(report).toContainText('creux du genou gauche (moyenne)');
     if (process.env['CAPTURE']) {
-      await page.getByRole('button', { name: 'Gomme' }).click();
+      // Gestes de souris un peu tremblés, comme à la main.
+      const loop = (x: number, y: number, r: number) => Array.from({ length: 40 }, (_, i): Spot => [x + r * Math.cos(i / 6.2) + (i % 3) * 0.7, y + r * Math.sin(i / 6.2) + (i % 2) * 0.9]);
+      await page.getByRole('button', { name: 'Crayon' }).click();
+      await page.getByRole('button', { name: 'Bleu' }).click();
       await back.scrollIntoViewIfNeeded();
-      const over = await onScreen(page, 'dos', [100, 300]);
-      await page.mouse.move(over.x, over.y);
+      await drag(page, 'dos', loop(70, 110, 16));
+      await page.getByRole('button', { name: 'Vert' }).click();
+      await drag(page, 'face', loop(118, 310, 16));
       await page.screenshot({ path: process.env['CAPTURE'] });
       await page.setViewportSize({ width: 390, height: 844 });
       await page.locator('app-body-chart').evaluate((node) => node.scrollIntoView());
