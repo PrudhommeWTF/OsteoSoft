@@ -1,20 +1,19 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, OnDestroy, OnInit, computed, effect, inject, signal } from '@angular/core';
-import { FormBuilder, FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
+import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { HttpErrorResponse } from '@angular/common/http';
 import { ActivatedRoute, Router } from '@angular/router';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
-import { DateBound } from '../../shared/date-picker/date-picker.component';
 
+import { AntecedentPrecision, NewAntecedent, antecedentGroupOf } from '../../core/antecedents';
 import { ApiService } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
 import { CreatePatientPayload, LocationPair, Office, Patient, PatientDetail, PeoplePickerContact } from '../../core/api.types';
 import { BsTooltipDirective } from '../../core/bs-tooltip.directive';
 import { PdfBuilderService } from '../../core/pdf-builder.service';
-import { DatePickerComponent } from '../../shared/date-picker/date-picker.component';
+import { AntecedentChecklistComponent } from '../../shared/antecedent-checklist/antecedent-checklist.component';
+import { DateBound, DatePickerComponent } from '../../shared/date-picker/date-picker.component';
 import { DialogFocusDirective } from '../../core/dialog-focus.directive';
 import { RelatedPatient, unlinkedRelatedText } from '../../core/related-people';
-
-type AntecedentPrecision = 'date' | 'month' | 'year';
 
 type WizardStep = 1 | 2 | 3 | 4;
 
@@ -61,7 +60,7 @@ const parentContactFields: ParentContactField[] = [
 
 @Component({
   selector: 'app-patient-create-page',
-  imports: [ReactiveFormsModule, BsTooltipDirective, DatePickerComponent, DialogFocusDirective],
+  imports: [ReactiveFormsModule, BsTooltipDirective, DatePickerComponent, DialogFocusDirective, AntecedentChecklistComponent],
   templateUrl: './patient-create.page.html',
   styleUrl: './patient-create.page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -116,19 +115,12 @@ export class PatientCreatePage implements OnInit, OnDestroy {
   readonly showPostalCodeSuggestions = signal(false);
   readonly showCitySuggestions = signal(false);
   readonly antecedentItems = signal<AntecedentItem[]>([]);
-  readonly isAntecedentModalOpen = signal(false);
-  readonly antecedentError = signal('');
-  readonly antecedentDatePrecision = signal<AntecedentPrecision>('date');
-  readonly antecedentDateDisplay = signal('');
-  readonly antecedentDateCtrl = new FormControl<string | null>(null);
-  private antecedentModalBaseline: string | null = null;
+  readonly isAntecedentChecklistOpen = signal(false);
+  readonly antecedentGroupOf = antecedentGroupOf;
   readonly todayNgbDate: DateBound = (() => {
     const d = new Date();
     return { year: d.getFullYear(), month: d.getMonth() + 1, day: d.getDate() };
   })();
-  readonly antecedentCategory = signal('');
-  readonly antecedentDescription = signal('');
-  readonly antecedentImportant = signal(false);
   readonly draftSaveState = signal<DraftSaveState>('idle');
   readonly lastDraftSavedAt = signal<number | null>(null);
   readonly draftStatusNowTick = signal(Date.now());
@@ -599,92 +591,18 @@ export class PatientCreatePage implements OnInit, OnDestroy {
     this.referredBySuggestions.set([]);
   }
 
-  openAntecedentModal(): void {
-    this.isAntecedentModalOpen.set(true);
-    this.antecedentError.set('');
-    this.antecedentDatePrecision.set('date');
-    this.antecedentDateDisplay.set('');
-    this.antecedentDateCtrl.setValue(null, { emitEvent: false });
-    this.antecedentCategory.set('');
-    this.antecedentDescription.set('');
-    this.antecedentImportant.set(false);
-    this.antecedentModalBaseline = this.buildAntecedentModalSnapshot();
-  }
-
-  /** Contenu de la fenêtre « antécédent », pour savoir si quelque chose a été saisi depuis son ouverture. */
-  private buildAntecedentModalSnapshot(): string {
-    return JSON.stringify([
-      this.antecedentDatePrecision(),
-      this.antecedentDateDisplay().trim(),
-      this.antecedentCategory().trim(),
-      this.antecedentDescription().trim(),
-      this.antecedentImportant()
-    ]);
-  }
-
-  closeAntecedentModal(forceClose = false): void {
-    if (!forceClose && this.antecedentModalBaseline !== null
-      && this.antecedentModalBaseline !== this.buildAntecedentModalSnapshot()
-      && !window.confirm('Fermer sans enregistrer ?\n\nCe que vous avez saisi sera perdu.')) {
-      return;
-    }
-
-    this.antecedentModalBaseline = null;
-    this.isAntecedentModalOpen.set(false);
-    this.antecedentError.set('');
-  }
-
-  setAntecedentCategory(value: string): void {
-    this.antecedentCategory.set(value);
-  }
-
-  setAntecedentDescription(value: string): void {
-    this.antecedentDescription.set(value);
-  }
-
-  setAntecedentImportant(value: boolean): void {
-    this.antecedentImportant.set(value);
-  }
-
-  addAntecedent(): void {
-    const dateDisplay = this.antecedentDateDisplay().trim();
-    const category = this.antecedentCategory().trim();
-    const description = this.antecedentDescription().trim();
-
-    if (!dateDisplay || !category) {
-      this.antecedentError.set('La date et le type d\'antécédent sont obligatoires.');
-      this.focusField(dateDisplay ? 'antecedentCategory' : 'antecedentDateInput');
-      return;
-    }
-
-    const precision = this.antecedentDatePrecision();
-    const sortKey = this.buildAntecedentSortKey(precision, dateDisplay);
-    if (sortKey === null) {
-      this.antecedentError.set('Le format de date est invalide pour la précision choisie.');
-      this.focusField('antecedentDateInput');
-      return;
-    }
-
-    const item: AntecedentItem = {
-      id: this.antecedentIdSequence++,
-      precision,
-      dateDisplay,
-      sortKey,
-      category,
-      description,
-      important: this.antecedentImportant()
-    };
-
-    this.antecedentItems.update((items) => [...items, item].sort((a, b) => b.sortKey - a.sortKey));
-    this.ensureAntecedentOption(category);
+  addAntecedents(added: NewAntecedent[]): void {
+    const items = added.map((item): AntecedentItem => ({ ...item, id: this.antecedentIdSequence++ }));
+    this.antecedentItems.update((current) => [...current, ...items].sort((a, b) => b.sortKey - a.sortKey));
+    items.forEach((item) => this.ensureAntecedentOption(item.category));
     this.syncMedicalHistoryFromAntecedents();
-    this.closeAntecedentModal(true);
+    this.isAntecedentChecklistOpen.set(false);
   }
 
   removeAntecedent(id: number): void {
     const target = this.antecedentItems().find((item) => item.id === id);
     if (target && !window.confirm(
-      `Supprimer l'antécédent « ${target.category} » (${this.getAntecedentDateLabel(target)}) ?\n\n`
+      `Supprimer l'antécédent « ${target.category} »${target.dateDisplay ? ` (${this.getAntecedentDateLabel(target)})` : ''} ?\n\n`
       + 'Ce que vous avez saisi pour cet antécédent sera effacé. Cette action est définitive.'
     )) return;
     this.antecedentItems.update((items) => items.filter((item) => item.id !== id));
@@ -743,8 +661,7 @@ export class PatientCreatePage implements OnInit, OnDestroy {
    * Jamais d'enregistrement définitif par accident : celui-ci passe par un clic sur son bouton.
    */
   async onFormSubmit(): Promise<void> {
-    if (this.isAntecedentModalOpen()) {
-      this.addAntecedent();
+    if (this.isAntecedentChecklistOpen()) {
       return;
     }
     if (this.isParentPrefillModalOpen()) {
@@ -812,31 +729,6 @@ export class PatientCreatePage implements OnInit, OnDestroy {
         this.safetySaveTimer = null;
         if (!this.draftClosed) void this.persistDraft({ isAutoSave: true });
       }, 3000);
-    });
-
-    this.antecedentDateCtrl.valueChanges.pipe(
-      takeUntilDestroyed(this.destroyRef)
-    ).subscribe((val) => {
-      if (!val) {
-        this.antecedentDateDisplay.set('');
-        return;
-      }
-      // Derive precision from value format
-      const parts = val.split('-');
-      if (parts.length === 1 && parts[0].length === 4) {
-        // val = 'YYYY' → year precision
-        this.antecedentDatePrecision.set('year');
-        this.antecedentDateDisplay.set(val);
-      } else if (parts.length === 2) {
-        // val = 'YYYY-MM' → month precision
-        this.antecedentDatePrecision.set('month');
-        const [y, m] = parts;
-        this.antecedentDateDisplay.set(y && m ? `${m.padStart(2, '0')}/${y}` : val);
-      } else if (parts.length === 3) {
-        // val = 'YYYY-MM-DD' → date precision
-        this.antecedentDatePrecision.set('date');
-        this.antecedentDateDisplay.set(`${parts[2]}/${parts[1]}/${parts[0]}`);
-      }
     });
   }
 
@@ -1260,11 +1152,12 @@ export class PatientCreatePage implements OnInit, OnDestroy {
         const description = typeof entry?.description === 'string' ? entry.description.trim() : '';
         const important = Boolean(entry?.important);
 
-        if (!dateDisplay || !category) {
+        if (!category) {
           continue;
         }
 
-        const sortKey = this.buildAntecedentSortKey(precision, dateDisplay);
+        // Un antécédent coché sans date reste dans le brouillon, en fin de liste.
+        const sortKey = dateDisplay ? this.buildAntecedentSortKey(precision, dateDisplay) : 0;
         if (sortKey === null) {
           continue;
         }
