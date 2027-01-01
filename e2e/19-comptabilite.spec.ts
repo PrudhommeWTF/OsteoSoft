@@ -9,7 +9,7 @@ import { createOffice, startInstance } from './helpers/instance';
 
 const PASSWORD = 'Praticienne-2026!x';
 const RIGHTS = ['read-dashboard', 'read-patient-list', 'read-patient-record', 'create-patient-record', 'create-consultation', 'read-consultation-detail',
-  'read-billing-kpis', 'invoice-consultation', 'mark-payment', 'export-billing'];
+  'read-billing-kpis', 'invoice-consultation', 'mark-payment', 'export-billing', 'read-office-settings'];
 
 async function openSession(browser: Browser, baseUrl: string, username: string, password: string) {
   const page: Page = await (await browser.newContext({ baseURL: baseUrl, locale: 'fr-FR', viewport: { width: 1360, height: 900 } })).newPage();
@@ -100,7 +100,31 @@ test('comptabilite : retrocession, pointage et exception par consultation', asyn
     await card.getByRole('button', { name: 'Modifier' }).click();
     await card.getByLabel('Taux (%)').fill('0');
     await card.getByRole('button', { name: 'Enregistrer' }).click();
-    await expect(card).toContainText('Aucune pour cette consultation.');
+    await expect(card).toContainText('Pas de rétrocession sur cette consultation.');
+    await card.getByRole('button', { name: 'Remettre la rétrocession' }).click();
+    await expect(card).toContainText(/30\s%\spour Sophie Lambert/);
+    await card.getByRole('button', { name: 'Pas de rétrocession' }).click();
+    await expect(card).toContainText('par Camille Morel');
+
+    // Au moment du paiement : bouton avant la facture, sur une consultation pas encore facturee.
+    const { patient: blanc } = await send('POST', '/api/patients', { sex: 'Femme', lastName: 'Blanc', firstName: 'Alix', consentSigned: true, officeId });
+    const { consultation: unbilled } = await send('POST', `/api/patients/${blanc.id}/consultations`, {
+      startedAt: issuedAt, practitioner: 'camille', title: 'Séance', reasonItems: [], officeId
+    });
+    await camille.goto(`/patients/${blanc.id}/consultations/${unbilled.id}?onglet=paiement`);
+    await camille.getByRole('button', { name: 'Facturer la consultation' }).click();
+    const before = camille.getByRole('group', { name: 'Rétrocession' });
+    await expect(before).toContainText(/30\s%\spour Sophie Lambert/);
+    await before.getByRole('button', { name: 'Pas de rétrocession' }).click();
+    await expect(before).toContainText('Sophie Lambert le verra');
+    await before.scrollIntoViewIfNeeded();
+    await testInfo.attach('avant-facture', { body: await camille.screenshot(), contentType: 'image/png' });
+    await camille.getByLabel('Montant HT (€)').fill('55');
+    await camille.getByRole('button', { name: 'Générer la facture acquittée' }).click();
+    await expect(card).toContainText(/Retirée le .* par Camille Morel/);
+    await testInfo.attach('apres-facture', { body: await camille.screenshot(), contentType: 'image/png' });
+    await camille.goto('/facturation');
+    await expect(camille.getByRole('row', { name: /Blanc/ })).toContainText('Pas de rétrocession pour Sophie Lambert');
 
     // Sophie ne voit que le total recu : 30 % de 60 €.
     const { page: sophie } = await openSession(browser, instance.baseUrl, 'sophie', PASSWORD);
@@ -108,7 +132,10 @@ test('comptabilite : retrocession, pointage et exception par consultation', asyn
     await expect(tile(sophie, 'Rétrocessions reçues')).toContainText('18,00');
     await expect(tile(sophie, 'Rétrocession à reverser')).toHaveCount(0);
     await expect(tile(sophie, 'Résultat')).toContainText('18,00');
-    await expect(sophie.getByText('Roux')).toHaveCount(0);
+    await expect(sophie.getByText(/Roux|Moreau|Blanc/)).toHaveCount(0);
+    const waived = sophie.getByRole('region', { name: 'Consultations sans rétrocession' });
+    await expect(waived.getByRole('row', { name: /Camille Morel/ })).toHaveCount(2);
+    await expect(waived).toContainText(/Retirée le .* par Camille Morel, au lieu de 30\s%/);
     await testInfo.attach('sophie', { body: await sophie.screenshot({ fullPage: true }), contentType: 'image/png' });
   } finally {
     instance.stop();

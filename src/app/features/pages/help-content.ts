@@ -386,7 +386,8 @@ export const HELP_GUIDES: readonly HelpScreenGuide[] = [
         manipulations: [
           'Dans Mon profil, ligne «\u00a0Banque et rétrocession\u00a0», indiquez le taux et le praticien à qui vous reversez.',
           'Le taux s’applique à vos prochaines factures\u00a0; celles déjà faites ne changent pas.',
-          'Pour une seule consultation, ouvrez son onglet «\u00a0Paiement\u00a0» puis cliquez sur «\u00a0Modifier\u00a0» dans le cadre Rétrocession.',
+          'Pour ne rien reverser sur une consultation, cliquez sur «\u00a0Pas de rétrocession\u00a0» dans son onglet «\u00a0Paiement\u00a0», avant ou après la facture. Le bénéficiaire le voit dans sa comptabilité, sans le nom du patient.',
+          'Pour changer le taux d’une seule consultation, cliquez sur «\u00a0Modifier\u00a0» dans le cadre Rétrocession, une fois la facture faite.',
           'Dans Comptabilité, la case violette montre le montant à reverser, ou le total que vous recevez.'
         ],
         useCases: [

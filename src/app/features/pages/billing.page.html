@@ -472,6 +472,9 @@
                   } @else {
                     <strong>{{ operation.debitCents > 0 ? '−\u00a0' : '' }}{{ formatMoney(operation.debitCents || operation.creditCents, operation.currency) }}</strong>
                   }
+                  @if (operation.retrocessionWaived; as waived) {
+                    <br /><span class="fac-retro-tag" [title]="waivedLabel(waived)">Pas de rétrocession pour {{ waived.recipient }}</span>
+                  }
                   @if (operation.retrocessionCents > 0) {
                     <br /><span class="fac-retro-tag">{{ retrocessionLabel(operation) }}</span>
                   }
@@ -495,6 +498,40 @@
     </div>
   </div>
 </section>
+
+@if (waivedRetrocessions().length > 0) {
+  <section class="card mb-3" aria-labelledby="billing-waived-title">
+    <div class="card-body">
+      <h2 class="h5 mb-1" id="billing-waived-title">Consultations sans rétrocession</h2>
+      <p class="small text-secondary mb-2">Vos confrères vous reversent d'habitude une part de ces consultations. Elle a été retirée&nbsp;: rien n'est compté dans vos rétrocessions reçues.</p>
+      <div class="table-responsive">
+        <table class="table align-middle mb-0">
+          <thead>
+            <tr>
+              <th scope="col">Consultation du</th>
+              <th scope="col">Praticien</th>
+              <th scope="col">N° de facture</th>
+              <th scope="col">Rétrocession</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (item of waivedRetrocessions(); track item.id) {
+              <tr>
+                <td class="tabular-nums text-nowrap">{{ formatDay(item.occurredAt) }}</td>
+                <td>{{ item.practitionerName }}</td>
+                <td class="tabular-nums">{{ item.invoiceNumber }}</td>
+                <td>
+                  <span class="fac-retro-tag mt-0">Pas de rétrocession</span>
+                  <span class="d-block small text-secondary">{{ waivedLabel({ at: item.waivedAt, by: item.waivedBy }) }}, au lieu de {{ item.percent }}&nbsp;%</span>
+                </td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+}
 
 @if (billingInsights(); as insights) {
   <section class="row g-3 mt-1" aria-label="Évolution et factures à encaisser">

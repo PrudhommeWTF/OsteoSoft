@@ -147,6 +147,7 @@ export function createAccountingService(db, { decryptSensitiveField, normalizePe
     if (!Array.isArray(availableOfficeIds) || availableOfficeIds.length === 0) {
       return {
         operations: [],
+        waivedRetrocessions: [],
         stats: {
           debitCents: 0,
           creditCents: 0,
@@ -166,7 +167,8 @@ export function createAccountingService(db, { decryptSensitiveField, normalizePe
 
     const metaRows = db
       .prepare(
-        `SELECT source_type, source_id, retrocession_percent, retrocession_recipient, retrocession_user_id, pointed_at
+        `SELECT source_type, source_id, retrocession_percent, retrocession_recipient, retrocession_user_id, pointed_at,
+                retrocession_waived_at, retrocession_waived_by
          FROM accounting_operation_meta`
       )
       .all();
@@ -177,6 +179,8 @@ export function createAccountingService(db, { decryptSensitiveField, normalizePe
         retrocessionPercent: Number(meta.retrocession_percent ?? 0),
         retrocessionRecipient: String(meta.retrocession_recipient ?? '').trim(),
         retrocessionUserId: meta.retrocession_user_id != null ? Number(meta.retrocession_user_id) : null,
+        waivedAt: meta.retrocession_waived_at ?? null,
+        waivedBy: meta.retrocession_waived_by != null ? Number(meta.retrocession_waived_by) : null,
         isPointed: Boolean(meta.pointed_at)
       });
     }
@@ -262,6 +266,10 @@ export function createAccountingService(db, { decryptSensitiveField, normalizePe
     let retrocessionReceivedCents = 0;
     let unassignedCount = 0;
     const operations = [];
+    // Consultations de confrères dont la rétrocession, qui revenait à la personne regardée, a été retirée.
+    const waivedRetrocessions = [];
+    const consultationDate = db.prepare('SELECT c.started_at FROM invoices i INNER JOIN consultations c ON c.id = i.consultation_id WHERE i.id = ?').pluck();
+    const fullName = (/** @type {number | null} */ id) => usersById.get(id)?.name || usersById.get(id)?.username || '';
 
     for (const row of invoices) {
       const operationId = `invoice:${Number(row.id)}`;
@@ -277,11 +285,25 @@ export function createAccountingService(db, { decryptSensitiveField, normalizePe
       const effectiveOwner = ownerOfInvoice(row.id);
       const recipientUserId = meta?.retrocessionUserId ?? findByName(meta?.retrocessionRecipient);
       // Sans bénéficiaire, ou pour soi-même : rien n'est reversé.
-      const hasRetrocession = Boolean(meta) && meta.retrocessionPercent > 0
+      const isShareDue = Boolean(meta) && meta.retrocessionPercent > 0
         && (recipientUserId != null ? recipientUserId !== effectiveOwner : meta.retrocessionRecipient !== '');
+      const isWaived = isShareDue && meta.waivedAt != null;
+      const hasRetrocession = isShareDue && !isWaived;
       const retrocessionCents = hasRetrocession ? Math.round(Number(row.amount_cents ?? 0) * meta.retrocessionPercent / 100) : 0;
       if (recipientUserId != null && (ownerUserId == null || recipientUserId === ownerUserId)) {
         retrocessionReceivedCents += retrocessionCents;
+      }
+      // Ni patient ni montant : le bénéficiaire n'a pas accès à la consultation de son confrère.
+      if (isWaived && ownerUserId != null && recipientUserId === ownerUserId) {
+        waivedRetrocessions.push({
+          id: operationId,
+          occurredAt: String(consultationDate.get(Number(row.id)) ?? row.issued_at),
+          invoiceNumber: String(row.invoice_number ?? '').trim(),
+          practitionerName: fullName(effectiveOwner),
+          percent: meta.retrocessionPercent,
+          waivedAt: meta.waivedAt,
+          waivedBy: fullName(meta.waivedBy)
+        });
       }
       if (effectiveOwner == null) unassignedCount += 1;
       // La consultation d'un confrère ne figure pas dans la liste : seul le total reçu est montré.
@@ -308,6 +330,7 @@ export function createAccountingService(db, { decryptSensitiveField, normalizePe
         retrocessionRecipient: hasRetrocession ? recipientName : '',
         retrocessionShortName: hasRetrocession ? recipient?.first_name || recipientName : '',
         retrocessionCents,
+        retrocessionWaived: isWaived ? { recipient: recipientName, at: meta.waivedAt, by: fullName(meta.waivedBy) } : null,
         isPointed: meta?.isPointed ?? false,
         invoiceNumber: String(row.invoice_number ?? '').trim(),
         remainingAmountCents: Math.max(0, Number(row.amount_cents ?? 0) - Number(row.paid_cents ?? 0)),
@@ -393,6 +416,7 @@ export function createAccountingService(db, { decryptSensitiveField, normalizePe
       });
     }
 
+    waivedRetrocessions.sort((a, b) => new Date(b.occurredAt).getTime() - new Date(a.occurredAt).getTime());
     operations.sort((a, b) => new Date(b.occurredAt).getTime() - new Date(a.occurredAt).getTime());
 
     const debitCents = operations.reduce((sum, row) => sum + row.debitCents, 0);
@@ -405,6 +429,7 @@ export function createAccountingService(db, { decryptSensitiveField, normalizePe
 
     return {
       operations,
+      waivedRetrocessions,
       stats: {
         debitCents,
         creditCents,

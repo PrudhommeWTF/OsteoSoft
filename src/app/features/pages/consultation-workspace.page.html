@@ -602,7 +602,16 @@
               <div class="cw-card-title-row">
                 <h2 class="cw-card-title">Rétrocession</h2>
                 @if (canInvoiceConsultation() && !isEditingRetrocession()) {
-                  <button type="button" class="cw-btn-outline cw-btn-sm" (click)="editRetrocession()">Modifier</button>
+                  <div class="d-flex flex-wrap gap-2">
+                    @if (retrocession.waived) {
+                      <button type="button" class="cw-btn-outline cw-btn-sm" (click)="setRetrocessionWaived(false)" [disabled]="isSavingRetrocession()">Remettre la rétrocession</button>
+                    } @else {
+                      @if (retrocession.percent > 0 && retrocession.recipient) {
+                        <button type="button" class="cw-btn-outline cw-btn-sm" (click)="setRetrocessionWaived(true)" [disabled]="isSavingRetrocession()">Pas de rétrocession</button>
+                      }
+                      <button type="button" class="cw-btn-outline cw-btn-sm" (click)="editRetrocession()">Modifier</button>
+                    }
+                  </div>
                 }
               </div>
               @if (isEditingRetrocession()) {
@@ -631,13 +640,19 @@
                   </div>
                 </form>
               } @else {
-                <p class="cw-kpi-hint mb-0">
-                  @if (retrocession.percent > 0 && retrocession.recipient) {
+                <p class="cw-kpi-hint mb-0" role="status">
+                  @if (retrocession.waived; as waived) {
+                    <strong>Pas de rétrocession sur cette consultation.</strong>
+                    Retirée le {{ formatPaymentDate(waived.at) }}{{ waived.by ? ' par ' + waived.by : '' }}. {{ retrocession.recipient }} le voit dans sa comptabilité.
+                  } @else if (retrocession.percent > 0 && retrocession.recipient) {
                     <span class="tabular-nums">{{ retrocession.percent }}&nbsp;%</span> pour {{ retrocession.recipient }}
                   } @else {
                     Aucune pour cette consultation.
                   }
                 </p>
+                @if (retrocessionError()) {
+                  <div class="cw-error-inline mt-2" role="alert">{{ retrocessionError() }}</div>
+                }
               }
             </div>
           }
@@ -881,6 +896,27 @@
                   </div>
                 }
               </div>
+
+              <!-- Rétrocession habituelle du praticien : elle peut être retirée pour cette seule consultation -->
+              @if (usualRetrocession(); as usual) {
+                @if (usual.percent > 0) {
+                  <div class="cw-billing-splits-section" role="group" aria-labelledby="cw-usual-retro-title">
+                    <div class="cw-billing-splits-header">
+                      <h3 class="cw-billing-section-label" id="cw-usual-retro-title">Rétrocession</h3>
+                      <button type="button" class="cw-btn-outline cw-btn-sm" (click)="waiveRetrocession.set(!waiveRetrocession())">
+                        {{ waiveRetrocession() ? 'Remettre la rétrocession' : 'Pas de rétrocession' }}
+                      </button>
+                    </div>
+                    <p class="cw-kpi-hint mt-0 mb-0" role="status">
+                      @if (waiveRetrocession()) {
+                        <strong>Pas de rétrocession sur cette consultation.</strong> {{ usual.recipient }} le verra dans sa comptabilité, sans le nom du patient.
+                      } @else {
+                        <span class="tabular-nums">{{ usual.percent }}&nbsp;%</span> pour {{ usual.recipient }}
+                      }
+                    </p>
+                  </div>
+                }
+              }
 
               <!-- Commentaire + total + action -->
               <p class="cw-kpi-hint">Une facture enregistrée entre en comptabilité&nbsp;: elle ne peut plus être modifiée ni effacée, seulement annulée.</p>

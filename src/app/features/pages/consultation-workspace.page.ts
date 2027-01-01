@@ -472,6 +472,34 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
 
   private readonly draftPractitioner = signal('');
 
+  // ── Rétrocession habituelle, montrée avant de facturer ─────────────────────
+
+  private readonly practitionerName = toSignal(this.editForm.controls.practitioner.valueChanges);
+  readonly usualRetrocession = signal<InvoiceRetrocession | null>(null);
+  /** « Pas de rétrocession » choisi avant que la facture existe : envoyé avec elle. */
+  readonly waiveRetrocession = signal(false);
+
+  private readonly billedPractitionerId = computed(() => {
+    this.practitionerName();
+    this.practitioners();
+    return this.canInvoiceConsultation() && this.billingChoice() === 'bill' && !this.billingState()
+      ? this.selectedPractitioner()?.id ?? null : null;
+  });
+  private readonly usualRetrocessionEffect = effect((onCleanup) => {
+    const practitionerId = this.billedPractitionerId();
+    let isStale = false;
+    onCleanup(() => { isStale = true; });
+    // Autre praticien, autre accord : le choix fait pour le précédent ne le suit pas.
+    this.waiveRetrocession.set(false);
+    this.usualRetrocession.set(null);
+    if (practitionerId === null) return;
+    this.api.getUsualRetrocession(practitionerId).then(
+      (retrocession) => { if (!isStale) this.usualRetrocession.set(retrocession); },
+      // Sans réponse, la facture garde la rétrocession habituelle : elle se retire ensuite dans le même onglet.
+      () => undefined
+    );
+  });
+
   /** Praticiens du cabinet, plus le nom déjà enregistré s'il n'y est plus (praticien parti, reprise de WebOsteo). */
   readonly practitionerOptions = computed(() => {
     const names = this.practitioners().map((p) => this.practitionerLabel(p));
@@ -1324,6 +1352,8 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
 
   async generateInvoice(): Promise<void> {
     if (!this.canInvoiceConsultation()) return;
+    // Lu avant d'enregistrer la consultation, qui recharge l'écran.
+    const waiveRetrocession = this.waiveRetrocession();
 
     const patientId = this.patientId();
     if (!patientId || this.isGeneratingInvoice()) return;
@@ -1430,7 +1460,8 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
         payments: payments.map((p) => ({
           paidAt: p.paidAt, amountCents: Math.max(0, Math.round(p.amount * 100)), currency: p.currency,
           paymentMethod: p.method, bankName: p.bankName, chequeNumber: p.chequeNumber, notes: p.comment
-        }))
+        })),
+        waiveRetrocession
       });
 
       // La facture existe : l'écran la montre tout de suite. Si le PDF échoue, un nouveau clic ne refacture pas.
@@ -1522,13 +1553,22 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
   }
 
   async saveRetrocession(): Promise<void> {
+    const { percent, userId } = this.retrocessionForm.getRawValue();
+    await this.sendRetrocession({ percent: Number(percent), userId });
+  }
+
+  /** Retire la rétrocession de cette facture, ou la remet comme elle était. */
+  async setRetrocessionWaived(waived: boolean): Promise<void> {
+    await this.sendRetrocession({ waived });
+  }
+
+  private async sendRetrocession(change: Parameters<ApiService['setInvoiceRetrocession']>[1]): Promise<void> {
     const billing = this.billingState();
     if (!billing?.billingInvoiceId || this.isSavingRetrocession()) return;
-    const { percent, userId } = this.retrocessionForm.getRawValue();
     this.isSavingRetrocession.set(true);
     this.retrocessionError.set('');
     try {
-      const retrocession = await this.api.setInvoiceRetrocession(billing.billingInvoiceId, { percent: Number(percent), userId });
+      const retrocession = await this.api.setInvoiceRetrocession(billing.billingInvoiceId, change);
       this.billingState.set({ ...billing, retrocession });
       this.isEditingRetrocession.set(false);
     } catch (error) {

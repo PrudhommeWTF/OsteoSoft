@@ -684,7 +684,8 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex,
       ).all(),
       accountingOperationMeta: db.prepare(
         `SELECT id, source_type, source_id, owner_user_id, retrocession_percent,
-                retrocession_recipient, retrocession_user_id, pointed_at, is_deleted, updated_at
+                retrocession_recipient, retrocession_user_id, retrocession_waived_at, retrocession_waived_by,
+                pointed_at, is_deleted, updated_at
          FROM accounting_operation_meta
          ORDER BY source_type ASC, source_id ASC, id ASC`
       ).all(),
@@ -961,8 +962,9 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex,
        const insertAccountingOperationMeta = db.prepare(
         `INSERT INTO accounting_operation_meta (
           id, source_type, source_id, owner_user_id, retrocession_percent,
-          retrocession_recipient, retrocession_user_id, pointed_at, is_deleted, updated_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          retrocession_recipient, retrocession_user_id, retrocession_waived_at, retrocession_waived_by,
+          pointed_at, is_deleted, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
        );
       const insertConsultation = db.prepare(
         `INSERT INTO consultations (
@@ -1363,6 +1365,8 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex,
           Number(row.retrocession_percent) || 0,
           String(row.retrocession_recipient ?? ''),
           row.retrocession_user_id != null ? Number(row.retrocession_user_id) : null,
+          row.retrocession_waived_at ?? null,
+          row.retrocession_waived_by != null ? Number(row.retrocession_waived_by) : null,
           row.pointed_at ?? null,
           Number(row.is_deleted) ? 1 : 0,
           row.updated_at ?? new Date().toISOString()
