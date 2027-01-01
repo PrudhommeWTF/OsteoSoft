@@ -31,12 +31,8 @@ delete manifest.devDependencies;
 fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2));
 npm('install', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund', '--prefer-offline');
 
-// better-sqlite3 12 n'a pas de binaire pour cet Electron ; la 13 passe par Node-API, valable pour toutes les versions.
-const sqlite = path.join(stage, 'node_modules/better-sqlite3');
-fs.rmSync(sqlite, { recursive: true, force: true });
-for (const name of ['lib', 'prebuilds', 'package.json', 'LICENSE']) {
-  fs.cpSync(path.join(desktop, 'node_modules/better-sqlite3', name), path.join(sqlite, name), { recursive: true });
-}
+// Sources C de SQLite, inutiles ici : les binaires de chaque système sont livrés dans prebuilds/.
+for (const name of ['deps', 'src', 'binding.gyp']) fs.rmSync(path.join(stage, 'node_modules/better-sqlite3', name), { recursive: true });
 
 // argon2 (mots de passe) n'est pas livré pour Windows ARM : compilé ici, avec les outils C++ de Visual Studio.
 if (process.argv.includes('--windows-arm')) {

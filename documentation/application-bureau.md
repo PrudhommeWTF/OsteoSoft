@@ -80,8 +80,8 @@ tant que la premiere tourne (port 4199 pris) ; seule, elle y partirait d'une bas
     npm run test:app          # essai complet avec des donnees inventees
     npm run dist              # installateur du systeme courant
 
-`better-sqlite3` est en version 13 dans l'application (12 ailleurs) : la 12 n'a pas de binaire pour les
-Electron recents. Electron est a mettre a jour souvent, il embarque Chromium.
+`better-sqlite3` est le meme que sur les serveurs (version 13, avec un binaire valable pour tous les
+Electron recents). Electron est a mettre a jour souvent, il embarque Chromium.
 
 ## Limites connues
 
