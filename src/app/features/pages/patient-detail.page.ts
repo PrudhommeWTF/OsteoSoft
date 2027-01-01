@@ -1316,6 +1316,8 @@ export class PatientDetailPage implements OnInit, OnDestroy {
         weightKg: consultation.weightKg,
         evaBefore: consultation.evaBefore,
         evaAfter: consultation.evaAfter,
+        occupationOrSchool: patient.occupationOrSchool,
+        hobbies: patient.hobbies,
         reasons: consultation.reasonItems,
         motifMain: this.htmlToPlainText(consultation.motifMainHtml),
         tests: this.htmlToPlainText(consultation.testsHtml),
