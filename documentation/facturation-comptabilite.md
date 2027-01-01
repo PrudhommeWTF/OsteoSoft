@@ -37,6 +37,7 @@ mentions repris des factures WebOsteo, style propre a OsteoSoft (bandeau arrondi
   dans la consultation est imprime ; la personne connectee ne sert que si ce nom manque aussi.
 - Couleur du cabinet (`offices.invoice_color`, vide = noir et gris) : nom du cabinet, en-tete du
   tableau et lignes de total. Contraste garde par `invoiceColors`.
+  Couleurs pretes et couleur libre : `InvoiceColorFieldComponent`.
 - Lignes securite sociale et mutuelle vides : selon le reglage du cabinet.
 - Detail HT et TVA : seulement si un taux de TVA est applique.
 - Un PDF deja enregistre dans le dossier du patient n'est jamais refait.

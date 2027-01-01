@@ -17,6 +17,7 @@ import { PdfBuilderService } from '../../core/pdf-builder.service';
 import { BsTooltipDirective } from '../../core/bs-tooltip.directive';
 import { UpdatePanelComponent } from '../updates/update-panel.component';
 import { ProfilePage } from './profile.page';
+import { InvoiceColorFieldComponent } from './invoice-color-field.component';
 import { SettingRowComponent } from './setting-row.component';
 import { SignatureFieldComponent } from './signature-field.component';
 import {
@@ -151,7 +152,7 @@ type UserModalTabDefinition = {
 
 @Component({
   selector: 'app-settings-page',
-  imports: [ReactiveFormsModule, BsTooltipDirective, UpdatePanelComponent, ProfilePage, SettingRowComponent, SignatureFieldComponent, WebosteoReconciliationDialog, PatientDuplicatesPanel],
+  imports: [ReactiveFormsModule, BsTooltipDirective, UpdatePanelComponent, ProfilePage, SettingRowComponent, SignatureFieldComponent, InvoiceColorFieldComponent, WebosteoReconciliationDialog, PatientDuplicatesPanel],
   templateUrl: './settings.page.html',
   styleUrls: ['./settings.page.scss', './settings-blocks.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -5236,12 +5237,6 @@ export class SettingsPage implements OnDestroy {
 
     this.consultationProfiles.set(this.toEditableConsultationProfiles(payload.consultationProfiles));
     this.officeUserDelegations.set(this.toEditableOfficeUserDelegations(payload.officeUserDelegations));
-  }
-
-  /** Chaîne vide : retour au noir et gris d'origine. */
-  setInvoiceColor(color: string): void {
-    this.officeForm.controls.invoiceColor.setValue(color);
-    this.officeForm.controls.invoiceColor.markAsDirty();
   }
 
   private buildOfficeDraftPayload(): CreateOfficePayload {
