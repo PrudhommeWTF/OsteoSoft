@@ -909,6 +909,25 @@
               <i class="fa-solid fa-circle-check" aria-hidden="true"></i>
               Cette consultation est marquée comme gratuite — aucune facture ne sera générée.
             </div>
+
+            <div class="cw-free-note">
+              <div class="cw-form-row" role="group" aria-labelledby="cw-free-reason-label">
+                <span class="cw-label" id="cw-free-reason-label">Pourquoi est-elle gratuite&nbsp;? <span class="cw-label-optional">(facultatif)</span></span>
+                <div class="cw-free-reasons">
+                  @for (option of freeReasonOptions; track option.value) {
+                    <button type="button" class="cw-billing-choice cw-free-reason" [class.cw-billing-choice--selected]="freeReason() === option.value" [attr.aria-pressed]="freeReason() === option.value" (click)="toggleFreeReason(option.value)">{{ option.label }}</button>
+                  }
+                </div>
+              </div>
+              <div class="cw-form-row">
+                <label class="cw-label" for="cw-free-comment">Commentaire <span class="cw-label-optional">(facultatif)</span></label>
+                <textarea id="cw-free-comment" name="free-comment" class="cw-textarea" rows="3" maxlength="1000" autocomplete="off" aria-describedby="cw-free-help" [value]="freeComment()" (input)="updateFreeComment($any($event.target).value)" (blur)="flushBillingChoice()"></textarea>
+                <p class="cw-free-help" id="cw-free-help">
+                  Reste dans le dossier du patient&nbsp;: n'apparaît ni en comptabilité, ni sur une facture.
+                  <span role="status">{{ billingChoiceState() === 'saving' ? 'Enregistrement…' : billingChoiceState() === 'saved' ? 'Enregistré.' : billingChoiceState() === 'error' ? 'Non enregistré.' : '' }}</span>
+                </p>
+              </div>
+            </div>
           }
         </div>
       }

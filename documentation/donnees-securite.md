@@ -3,7 +3,7 @@
 ## Chiffrement des champs au repos
 
 Les donnees personnelles sensibles (nom complet, telephone, notes medicales,
-sections de consultation, IBAN, etc.) sont chiffrees en base avec AES-256-GCM.
+sections de consultation, motif d'une consultation gratuite, IBAN, etc.) sont chiffrees en base avec AES-256-GCM.
 
 - Module : `server/lib/crypto.mjs`, fabrique `createFieldCrypto(getKey)`.
 - Format d'un champ chiffre : `base64(iv[12] + authTag[16] + ciphertext)`.

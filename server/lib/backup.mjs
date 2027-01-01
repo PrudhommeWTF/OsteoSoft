@@ -690,7 +690,7 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex,
       ).all(),
       consultations: db.prepare(
         `SELECT id, patient_id, started_at, office_id, practitioner, user_id, title, important,
-                height_cm, weight_kg, eva_before, eva_after, profile, not_billable, created_at
+                height_cm, weight_kg, eva_before, eva_after, profile, not_billable, free_note_cipher, created_at
          FROM consultations
          ORDER BY id ASC`
       ).all(),
@@ -967,8 +967,8 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex,
       const insertConsultation = db.prepare(
         `INSERT INTO consultations (
            id, patient_id, started_at, office_id, practitioner, user_id, title, important,
-           height_cm, weight_kg, eva_before, eva_after, profile, created_at, not_billable
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+           height_cm, weight_kg, eva_before, eva_after, profile, created_at, not_billable, free_note_cipher
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       );
        const insertConsultationReasonItem = db.prepare(
         `INSERT INTO consultation_reason_items (id, consultation_id, label, value, important, display_order, created_at)
@@ -1385,7 +1385,8 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex,
           Number(row.eva_after) || 0,
           row.profile ?? 'Adulte',
           row.created_at ?? new Date().toISOString(),
-          Number(row.not_billable) ? 1 : 0
+          Number(row.not_billable) ? 1 : 0,
+          String(row.free_note_cipher ?? '')
         );
       }
 

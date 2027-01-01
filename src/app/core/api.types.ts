@@ -1144,6 +1144,9 @@ export type PatientDetail = {
   };
 };
 
+/** Pourquoi une consultation est gratuite. Donnée de santé : jamais en comptabilité ni dans le journal. */
+export type FreeConsultationReason = 'sav' | 'medecin' | 'urgences' | 'autre';
+
 export type ConsultationRecord = {
   id: number;
   type: 'consultation' | 'appointment';
@@ -1168,6 +1171,8 @@ export type ConsultationRecord = {
   billingInvoiceId?: number | null;
   // Consultation gratuite ou non facturable : exclue des paiements en attente.
   notBillable?: boolean;
+  freeReason?: FreeConsultationReason | '';
+  freeComment?: string;
 };
 
 export type ConsultationUpdatePayload = {
@@ -1191,6 +1196,9 @@ export type ConsultationUpdatePayload = {
 };
 
 export type CreatePatientConsultationPayload = ConsultationUpdatePayload & {
+  notBillable?: boolean;
+  freeReason?: FreeConsultationReason | '';
+  freeComment?: string;
   /** Identique à chaque nouvel essai d'une même séance : évite un doublon. */
   creationKey?: string;
   officeId?: number | null;
