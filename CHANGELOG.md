@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [0.4.1-rc.64](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.63...v0.4.1-rc.64) (2027-01-01)
+
+
+### Corrections de bugs
+
+* une facture annulée dans WebOsteo après avoir été réglée n'est plus comptée dans la comptabilité ni dans le livre des recettes. Pour corriger des factures déjà importées, relancez l'import WebOsteo, en remplacement ou avec « Compléter »
+
 ### [0.4.1-rc.63](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.62...v0.4.1-rc.63) (2026-12-30)
 
 
