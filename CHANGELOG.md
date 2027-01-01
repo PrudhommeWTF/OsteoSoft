@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+### [1.0.1](https://github.com/PrudhommeWTF/OsteoSoft/compare/v1.0.0...v1.0.1) (2027-01-01)
+
+
+### Corrections de bugs
+
+* sur la fiche patient, la date de dernière visite n'inverse plus le jour et le mois. Seul l'affichage était faux, les données sont justes
+
 ## [1.0.0](https://github.com/PrudhommeWTF/OsteoSoft/compare/v0.4.1-rc.64...v1.0.0) (2027-01-01)
 
 Première version stable. Le logiciel est exactement celui de la 0.4.1-rc.64 : seuls le numéro de version et ces notes changent. Les nouveautés et corrections de chaque préversion sont détaillées dans le [CHANGELOG](https://github.com/PrudhommeWTF/OsteoSoft/blob/main/CHANGELOG.md).

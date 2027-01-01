@@ -133,7 +133,7 @@
         <span class="pd-stat-label">Consultation{{ totalConsultationCount() !== 1 ? 's' : '' }}</span>
       </div>
       <div class="pd-stat">
-        <span class="pd-stat-value tabular-nums">{{ patient()!.lastVisit ? formatShortDate(patient()!.lastVisit) : '—' }}</span>
+        <span class="pd-stat-value tabular-nums">{{ patient()!.lastVisit || '—' }}</span>
         <span class="pd-stat-label">Dernière visite</span>
       </div>
       <div class="pd-stat">

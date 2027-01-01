@@ -56,6 +56,16 @@ test('fiche patient : consultations recentes en premier, annee visible', async (
     await page.setViewportSize({ width: 390, height: 844 });
     expect(await blocks.first().evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
     if (process.env['CAPTURE']) await page.locator('.pd-consult-list').screenshot({ path: process.env['CAPTURE'].replace('.png', '-tel.png') });
+
+    // Dernière visite un 4 mars : jour et mois dans le bon ordre, pas le 3 avril.
+    const { patient: other } = await (await page.request.post(`${instance.baseUrl}/api/patients`, {
+      headers, data: { sex: 'Femme', lastName: 'Exemple', firstName: 'Sacha', consentSigned: true }
+    })).json();
+    await page.request.post(`${instance.baseUrl}/api/patients/${other.id}/consultations`, {
+      headers, data: { startedAt: `${year - 1}-03-04T09:00:00.000Z`, title: 'Mars', practitioner: 'Praticien', reasonItems: [] }
+    });
+    await page.goto(`${instance.baseUrl}/patients/${other.id}`);
+    await expect(page.locator('.pd-stat', { hasText: 'Dernière visite' })).toContainText(`04/03/${year - 1}`);
   } finally {
     instance.stop();
   }
