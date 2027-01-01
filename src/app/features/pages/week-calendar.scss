@@ -1516,6 +1516,24 @@
   }
 }
 
+.wc-form-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+
+.wc-slot-warning {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 8px 0 0;
+  padding: 10px 14px;
+  font-size: 13px;
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
 .wc-modal-alert {
   padding: 10px 14px;
   border-radius: var(--radius-sm);

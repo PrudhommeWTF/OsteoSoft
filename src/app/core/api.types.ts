@@ -49,11 +49,15 @@ export type OfficeOption = {
   usesDoctolib?: boolean;
 };
 
+export type DemoAccount = { username: string; password: string; label: string };
+
 export type SetupStatus = {
   requiresSetup: boolean;
   hasEncryptionKey: boolean;
   /** Instance de démonstration : bandeau permanent (absent des serveurs plus anciens). */
   demoInstance?: boolean;
+  /** Comptes d'exemple de la démo, sans ceux dont le mot de passe a changé. */
+  demoAccounts?: DemoAccount[];
 };
 
 export type AccessManagedUser = {
@@ -450,9 +454,17 @@ export type CreatePatientResult = {
 
 export type BillingOperation = {
   id: string;
-  sourceType: 'invoice' | 'expense' | 'deposit';
+  /** « consultation » : séance sans facture, seulement dans unbilledConsultations. */
+  sourceType: 'invoice' | 'expense' | 'deposit' | 'consultation';
   sourceId: number;
   occurredAt: string;
+  /** Facture : patient et séance facturée (rien si la facture n'est rattachée à aucune séance). */
+  patientId?: number | null;
+  consultationId?: number | null;
+  consultationAt?: string | null;
+  /** Séance sans facture : marquée gratuite, sinon pas encore facturée. */
+  isFree?: boolean;
+  paymentMethods?: string[];
   title: string;
   debitCents: number;
   creditCents: number;
@@ -466,6 +478,8 @@ export type BillingOperation = {
   /** Prénom du bénéficiaire, pour l'écran. */
   retrocessionShortName: string;
   retrocessionCents: number;
+  /** Rétrocession retirée de cette facture ; null si elle s'applique ou si aucune n'était prévue. */
+  retrocessionWaived?: { recipient: string; at: string; by: string } | null;
   /** Retrouvée par le praticien sur son relevé de compte. */
   isPointed: boolean;
   invoiceNumber: string;
@@ -483,8 +497,22 @@ export type BillingUserOption = {
   displayName: string;
 };
 
+/** Consultation d'un confrère dont la rétrocession, qui revenait à la personne, a été retirée. Ni patient ni montant. */
+export type WaivedRetrocession = {
+  id: string;
+  occurredAt: string;
+  invoiceNumber: string;
+  practitionerName: string;
+  percent: number;
+  waivedAt: string;
+  waivedBy: string;
+};
+
 export type BillingOperationsPayload = {
   operations: BillingOperation[];
+  /** Séances gratuites ou pas encore facturées : affichées, hors totaux, pointage et exports. */
+  unbilledConsultations?: BillingOperation[];
+  showConsultationHour?: boolean;
   stats: {
     debitCents: number;
     creditCents: number;
@@ -502,6 +530,7 @@ export type BillingOperationsPayload = {
   selectedOfficeId: number | null;
   from: string;
   to: string;
+  waivedRetrocessions?: WaivedRetrocession[];
 };
 
 export type BillingInsightsPayload = {
@@ -611,6 +640,8 @@ export type BillingInvoiceCreatePayload = {
   notes: string;
   lineItems?: BillingInvoiceLineItemPayload[];
   payments?: BillingInvoicePaymentPayload[];
+  /** Pas de rétrocession sur cette consultation. */
+  waiveRetrocession?: boolean;
 };
 
 /** Part d'une facture reversée à un autre praticien ; userId est null pour un nom repris sans compte relié. */
@@ -618,6 +649,8 @@ export type InvoiceRetrocession = {
   percent: number;
   userId: number | null;
   recipient: string;
+  /** Retirée de cette facture : quand, et par qui. Le taux et le bénéficiaire restent ceux prévus. */
+  waived: { at: string; by: string } | null;
 };
 
 /** Praticien d'une facture : son identité, ses codes et sa signature y sont imprimés, quelle que soit la personne connectée. */
@@ -714,6 +747,8 @@ export type BillingDepositCandidate = {
   groupRef: string | null;
   bankName: string;
   chequeNumber: string;
+  /** Commentaire du règlement, par exemple le nom de la personne qui a signé le chèque. */
+  comment: string;
   paidAt: string | null;
 };
 
@@ -774,6 +809,24 @@ export type DashboardEvent = {
   consultationTitle: string;
   consultationPractitioner: string;
 };
+
+/** Absence de plusieurs créneaux personnels, créés ensemble. */
+export type CreateAbsencePayload = {
+  privateReason: string;
+  practitioner: string;
+  reason: string;
+  localCalendarId: number | null;
+  officeId: number | null;
+  starts: string[];
+};
+
+/** Un créneau personnel et ceux saisis avec lui ; `endsAt` est la fin, exclue. */
+export type PersonalAbsence = { ids: number[]; startsAt: string; endsAt: string; label: string };
+
+/** Ce que donnerait une nouvelle plage ; `conflicts` : ce qui l'occupe déjà, et qui est gardé. */
+export type AbsencePreview = { ids: number[]; count: number; conflicts: Array<{ id: number; startsAt: string }> };
+
+export type PersonalSlotScope = 'one' | 'absence' | SeriesGroupScope;
 
 export type UpdateAppointmentConsultationMetaPayload = {
   title: string;
@@ -847,6 +900,8 @@ export type UserAgendaPreferences = {
   showAppointmentComment: boolean;
   patientRemarksDisplay: 'hidden' | 'edit' | 'readonly';
   appointmentColorMode: 'calendar' | 'user';
+  /** Éléments de la consultation dans l'ordre choisi ; vide : ordre d'origine. */
+  consultationBlockOrder: string[];
 };
 
 export type MonthlyConsultationPoint = {
@@ -1051,6 +1106,8 @@ export type NewConsultationDraft = {
   step: number;
   payload: CreatePatientConsultationPayload;
   updatedAt: string;
+  /** Séance déjà enregistrée depuis ce brouillon, sinon null. */
+  savedConsultationId: number | null;
 };
 
 export type NewConsultationDraftPayload = {
@@ -1124,6 +1181,9 @@ export type PatientDetail = {
   };
 };
 
+/** Pourquoi une consultation est gratuite. Donnée de santé : jamais en comptabilité ni dans le journal. */
+export type FreeConsultationReason = 'sav' | 'medecin' | 'urgences' | 'autre';
+
 export type ConsultationRecord = {
   id: number;
   type: 'consultation' | 'appointment';
@@ -1148,6 +1208,8 @@ export type ConsultationRecord = {
   billingInvoiceId?: number | null;
   // Consultation gratuite ou non facturable : exclue des paiements en attente.
   notBillable?: boolean;
+  freeReason?: FreeConsultationReason | '';
+  freeComment?: string;
 };
 
 export type ConsultationUpdatePayload = {
@@ -1171,6 +1233,9 @@ export type ConsultationUpdatePayload = {
 };
 
 export type CreatePatientConsultationPayload = ConsultationUpdatePayload & {
+  notBillable?: boolean;
+  freeReason?: FreeConsultationReason | '';
+  freeComment?: string;
   /** Identique à chaque nouvel essai d'une même séance : évite un doublon. */
   creationKey?: string;
   officeId?: number | null;
@@ -1235,6 +1300,13 @@ export type SystemAuditLog = {
   entity: string;
   entityId: string | null;
   metadata: Record<string, unknown> | null;
+};
+
+/** Contrôle du sceau du journal : lignes modifiées après coup, ou qui suivent une ligne supprimée. */
+export type AuditLogIntegrity = {
+  checkedRows: number;
+  intact: boolean;
+  brokenLinks: { id: number; createdAt: string; action: string; entity: string }[];
 };
 
 export type ServiceTypeSetting = {
@@ -1464,6 +1536,7 @@ export type UpdatePatientPayload = {
   relatedPeople?: string;
   relatedPatients?: Array<{ id: number; relation: string }>;
   medicalHistory?: string;
+  isDeceased?: boolean;
 };
 
 export type AccessRightsByDomain = Record<string, Record<string, boolean>>;
@@ -1542,9 +1615,11 @@ export type Office = {
   numberingConfiguration: InvoiceNumberingConfiguration;
   alwaysShowSocialSecurityAndMutuelle: boolean;
   hideVatMention: boolean;
-  /** Couleur des factures (« #rrggbb ») ; vide : noir et gris d'origine. */
+  /** Couleur des factures (« #rrggbb ») ; « gris » : noir et gris. */
   invoiceColor?: string;
   usesDoctolib?: boolean;
+  /** Les absences reprises de Doctolib s'appellent « Absence Doctolib » : leur note n'est pas reprise. */
+  hideDoctolibAbsenceNotes?: boolean;
   addressLine1?: string;
   addressLine2?: string;
   postalCode?: string;
@@ -1578,9 +1653,11 @@ export type CreateOfficePayload = {
   numberingConfiguration: InvoiceNumberingConfiguration;
   alwaysShowSocialSecurityAndMutuelle: boolean;
   hideVatMention: boolean;
-  /** Couleur des factures (« #rrggbb ») ; vide : noir et gris d'origine. */
+  /** Couleur des factures (« #rrggbb ») ; « gris » : noir et gris. */
   invoiceColor?: string;
   usesDoctolib?: boolean;
+  /** Les absences reprises de Doctolib s'appellent « Absence Doctolib » : leur note n'est pas reprise. */
+  hideDoctolibAbsenceNotes?: boolean;
   addressLine1?: string;
   addressLine2?: string;
   postalCode?: string;

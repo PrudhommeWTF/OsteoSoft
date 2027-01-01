@@ -37,13 +37,13 @@ test('facture au nom du praticien choisi, pas de la personne connectee', async (
     // Couleur des factures, choisie dans les reglages du cabinet.
     await page.goto(`${instance.baseUrl}/parametres`);
     await page.getByRole('button', { name: 'Modifier : Présentation des factures' }).click();
-    await page.getByLabel('Couleur des factures').fill('#1f4e79');
-    await expect(page.getByRole('button', { name: 'Revenir au noir et gris' })).toBeVisible();
+    await expect(page.getByRole('radio', { name: 'Bleu OsteoSoft' }), 'couleur d\'un cabinet neuf').toBeChecked();
+    await page.getByText('Bleu nuit', { exact: true }).click();
     await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
     await expect(page.getByText('Cabinet enregistré.')).toBeVisible();
     await page.reload();
     await page.getByRole('button', { name: 'Modifier : Présentation des factures' }).click();
-    await expect(page.getByLabel('Couleur des factures')).toHaveValue('#1f4e79');
+    await expect(page.getByRole('radio', { name: 'Bleu nuit' })).toBeChecked();
 
     // Nouvelle consultation : la personne connectee est proposee, pas la premiere de la liste.
     await page.goto(`${instance.baseUrl}/patients/${patient.id}/consultations/nouvelle`);

@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 
 import { ADMIN_PASSWORD, ADMIN_USERNAME } from './helpers/app';
-import { fakeAppointment, openFakeDoctolib } from './helpers/fake-doctolib';
+import { fakeAppointment, fakeEvent, openFakeDoctolib } from './helpers/fake-doctolib';
 import { createOffice, startInstance } from './helpers/instance';
 
 // Essai a la main : une instance OsteoSoft jetable et une fausse page Doctolib, cote a cote dans Chrome.
@@ -48,7 +48,9 @@ test('demonstration', async ({ context, page }) => {
     ] });
     const doctolib = await openFakeDoctolib(context, instance.baseUrl, token, { monday });
     doctolib.respond(week(false));
-    await doctolib.page.exposeFunction('changeWeek', () => doctolib.respond(week(true)));
+    const absences = (changed: boolean) => [fakeEvent(1, at(changed ? 4 : 3, 9).toISOString(), at(changed ? 4 : 3, 12).toISOString(), { title: 'Formation' })];
+    doctolib.respondEvents(absences(false));
+    await doctolib.page.exposeFunction('changeWeek', () => { doctolib.respond(week(true)); doctolib.respondEvents(absences(true)); });
     await doctolib.page.addInitScript(() => document.addEventListener('DOMContentLoaded', () => {
       const change = document.createElement('button');
       change.textContent = 'Démo : déplacer un rendez-vous, en annuler un, en ajouter un';

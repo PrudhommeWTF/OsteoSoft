@@ -86,6 +86,38 @@ test.describe.serial('Agenda et rendez-vous', () => {
     await expect(page.locator('#create-slot-end-hint')).toContainText(/\d+ créneaux de .+ seront bloqués, de 14:00 à 18:00/);
     await page.getByRole('button', { name: 'Créer le rendez-vous' }).click();
     await expect(page.getByText(/^\s*\d+ créneaux personnels créés\.\s*$/)).toBeVisible();
+    await expect(page.locator('#create-appointment-modal-title')).toBeHidden();
+
+    // L'absence se modifie d'un bloc : fin avancee et titre change.
+    const slotsOf = (reason: string) => page.locator('button').filter({ hasText: reason });
+    await page.getByRole('button', { name: 'Jour', exact: true }).click();
+    const absence = slotsOf(`Absence ${SUFFIX}`);
+    const daysTo16 = 16 - new Date().getDate();
+    for (let i = 0; i < Math.abs(daysTo16); i += 1) {
+      await page.getByRole('button', { name: daysTo16 > 0 ? 'Période suivante' : 'Période précédente' }).click();
+    }
+    await expect(absence.first()).toBeVisible();
+    const before = await absence.count();
+    await absence.first().click();
+    await expect(page.getByRole('button', { name: 'Annuler le rendez-vous' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Modifier', exact: true }).click();
+    await expect(page.locator('#personal-slot-start')).toHaveValue('14:00');
+    await page.locator('#personal-slot-end').fill('16:00');
+    await page.locator('#personal-slot-label').fill(`Conge ${SUFFIX}`);
+    await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+    const edited = slotsOf(`Conge ${SUFFIX}`);
+    await expect(edited).not.toHaveCount(0);
+    await expect(absence).toHaveCount(0);
+    const after = await edited.count();
+    expect(after).toBeLessThan(before);
+
+    // Un creneau, puis toute l'absence : supprimes pour de bon, sans motif.
+    await edited.first().click();
+    await page.getByRole('button', { name: 'Supprimer', exact: true }).click();
+    await expect(page.getByRole('radio', { name: /Ce créneau/ })).toBeChecked();
+    await page.getByRole('radio', { name: /Toute l'absence/ }).check();
+    await page.getByRole('button', { name: `Supprimer ${after} créneaux` }).click();
+    await expect(edited).toHaveCount(0);
 
     // Serie : apercu avec conflit, puis deplacement et annulation groupes. Dans le meme test : une
     // connexion de plus depasserait la limite de l'instance partagee (15 en 10 minutes).
@@ -150,15 +182,13 @@ test.describe.serial('Agenda et rendez-vous', () => {
     await expect(page.getByRole('button', { name: /15:00.*rendez-vous récurrent/ })).toHaveCount(2);
     await expect(page.getByRole('button', { name: /11:00.*rendez-vous récurrent/ })).toHaveCount(1);
 
-    // Annuler « tous ceux a venir » : la fenetre annonce le nombre, le rendez-vous simple reste.
+    // Supprimer toute la repetition : le bouton annonce le nombre, le creneau simple reste.
     await series.first().click();
-    await page.getByRole('button', { name: 'Annuler le rendez-vous' }).click();
-    await page.getByLabel('Tous ceux à venir').check();
-    await expect(page.locator('#rdv-cancel-desc')).toContainText('Rendez-vous annulés : 3');
-    await page.getByRole('button', { name: 'Confirmer l\'annulation' }).click();
-    await expect(page.locator('#rdv-cancel-title')).toBeHidden();
-    await series.first().click();
-    await expect(page.locator('.wc-status-badge')).toContainText('Annulé');
+    await page.getByRole('button', { name: 'Supprimer', exact: true }).click();
+    await page.getByRole('radio', { name: 'Toute la répétition à venir' }).check();
+    await page.getByRole('button', { name: 'Supprimer 3 créneaux' }).click();
+    await expect(series).toHaveCount(0);
+    await expect(page.locator('.wc-month-event')).toHaveCount(1);
   });
 
   test('balayer des creneaux en vue semaine ouvre un creneau personnel sur la plage', async ({ page }) => {

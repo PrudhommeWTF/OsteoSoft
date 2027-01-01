@@ -110,6 +110,7 @@ export const BACKUP_WHOLE_TABLES = [
   { key: 'doctolibIntegrationTokens', table: 'doctolib_integration_tokens' },
   { key: 'patientRelations', table: 'patient_relations' },
   { key: 'doctolibAppointmentLinks', table: 'doctolib_appointment_links' },
+  { key: 'doctolibAbsenceSlots', table: 'doctolib_absence_slots' },
   { key: 'statisticsCharts', table: 'statistics_charts' }
 ];
 
@@ -179,7 +180,8 @@ export const BACKUP_COLLECTION_LIMITS = {
   microsoft365Accounts: envLimit('MAX_BACKUP_USERS', 500),
   doctolibIntegrationTokens: envLimit('MAX_BACKUP_DOCTOLIB_TOKENS', 20000),
   patientRelations: envLimit('MAX_BACKUP_PATIENT_RELATIONS', 300000),
-  doctolibAppointmentLinks: envLimit('MAX_BACKUP_DOCTOLIB_LINKS', 300000)
+  doctolibAppointmentLinks: envLimit('MAX_BACKUP_DOCTOLIB_LINKS', 300000),
+  doctolibAbsenceSlots: envLimit('MAX_BACKUP_DOCTOLIB_LINKS', 300000)
 };
 
 /**
@@ -447,7 +449,8 @@ function filterWholeTablesByOffices(data, officeIds, userIds, patientIds) {
     ...pick('microsoft365Accounts', never),
     ...pick('doctolibIntegrationTokens', (row) => inOffice(row) || ofUser(row)),
     ...pick('patientRelations', (row) => patientIds.has(Number(row.patient_id)) && patientIds.has(Number(row.related_patient_id))),
-    ...pick('doctolibAppointmentLinks', inOffice)
+    ...pick('doctolibAppointmentLinks', inOffice),
+    ...pick('doctolibAbsenceSlots', inOffice)
   };
 }
 
@@ -638,7 +641,7 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex,
       ).all(),
       appointments: db.prepare(
         `SELECT id, patient_id, starts_at, reason_cipher, status, local_calendar_id, consultation_id, office_id,
-                practitioner, user_id, is_private, private_label_cipher, series_id, attendance_detail, created_at
+                practitioner, user_id, is_private, private_label_cipher, series_id, absence_id, attendance_detail, created_at
          FROM appointments
          ORDER BY id ASC`
       ).all(),
@@ -681,13 +684,14 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex,
       ).all(),
       accountingOperationMeta: db.prepare(
         `SELECT id, source_type, source_id, owner_user_id, retrocession_percent,
-                retrocession_recipient, retrocession_user_id, pointed_at, is_deleted, updated_at
+                retrocession_recipient, retrocession_user_id, retrocession_waived_at, retrocession_waived_by,
+                pointed_at, is_deleted, updated_at
          FROM accounting_operation_meta
          ORDER BY source_type ASC, source_id ASC, id ASC`
       ).all(),
       consultations: db.prepare(
         `SELECT id, patient_id, started_at, office_id, practitioner, user_id, title, important,
-                height_cm, weight_kg, eva_before, eva_after, profile, not_billable, created_at
+                height_cm, weight_kg, eva_before, eva_after, profile, not_billable, free_note_cipher, created_at
          FROM consultations
          ORDER BY id ASC`
       ).all(),
@@ -917,9 +921,9 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex,
       const insertAppointment = db.prepare(
         `INSERT INTO appointments (
           id, patient_id, starts_at, reason_cipher, status, local_calendar_id, consultation_id, office_id,
-          practitioner, user_id, is_private, private_label_cipher, series_id, attendance_detail, created_at
+          practitioner, user_id, is_private, private_label_cipher, series_id, absence_id, attendance_detail, created_at
          )
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       );
       const insertInvoice = db.prepare(
         `INSERT INTO invoices (
@@ -958,14 +962,15 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex,
        const insertAccountingOperationMeta = db.prepare(
         `INSERT INTO accounting_operation_meta (
           id, source_type, source_id, owner_user_id, retrocession_percent,
-          retrocession_recipient, retrocession_user_id, pointed_at, is_deleted, updated_at
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+          retrocession_recipient, retrocession_user_id, retrocession_waived_at, retrocession_waived_by,
+          pointed_at, is_deleted, updated_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
        );
       const insertConsultation = db.prepare(
         `INSERT INTO consultations (
            id, patient_id, started_at, office_id, practitioner, user_id, title, important,
-           height_cm, weight_kg, eva_before, eva_after, profile, created_at, not_billable
-         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+           height_cm, weight_kg, eva_before, eva_after, profile, created_at, not_billable, free_note_cipher
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       );
        const insertConsultationReasonItem = db.prepare(
         `INSERT INTO consultation_reason_items (id, consultation_id, label, value, important, display_order, created_at)
@@ -1246,6 +1251,7 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex,
           Number(row.is_private) ? 1 : 0,
           String(row.private_label_cipher ?? ''),
           row.series_id ? String(row.series_id) : null, // absent des sauvegardes d'avant les séries
+          row.absence_id ? String(row.absence_id) : null, // absent des sauvegardes d'avant : relié ensuite (migration 11)
           row.attendance_detail ? String(row.attendance_detail) : null, // absent des sauvegardes d'avant le suivi de présence
           row.created_at ?? new Date().toISOString()
         );
@@ -1359,6 +1365,8 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex,
           Number(row.retrocession_percent) || 0,
           String(row.retrocession_recipient ?? ''),
           row.retrocession_user_id != null ? Number(row.retrocession_user_id) : null,
+          row.retrocession_waived_at ?? null,
+          row.retrocession_waived_by != null ? Number(row.retrocession_waived_by) : null,
           row.pointed_at ?? null,
           Number(row.is_deleted) ? 1 : 0,
           row.updated_at ?? new Date().toISOString()
@@ -1381,7 +1389,8 @@ export function createBackupService(db, { restoreCipherField, normalizeColorHex,
           Number(row.eva_after) || 0,
           row.profile ?? 'Adulte',
           row.created_at ?? new Date().toISOString(),
-          Number(row.not_billable) ? 1 : 0
+          Number(row.not_billable) ? 1 : 0,
+          String(row.free_note_cipher ?? '')
         );
       }
 

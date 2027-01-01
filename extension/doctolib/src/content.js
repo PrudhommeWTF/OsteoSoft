@@ -164,7 +164,9 @@ async function run(type, payload, onOk, failure) {
 
 function menuItems() {
   if (state.loading) return [el('div', 'osd-note', 'Vérification dans OsteoSoft…')];
-  if (state.error) return [el('div', 'osd-note', state.error)];
+  if (state.error) {
+    return [el('div', 'osd-note', state.error), ...(state.needsConsent ? [actionItem('Ouvrir les réglages de l\'extension', () => void send('openOptions'))] : [])];
+  }
   // Doute sur la personne : ni choix au hasard, ni fiche en double.
   if (state.check) {
     return [el('div', 'osd-note', `À vérifier dans OsteoSoft. ${state.check}`), linkItem('Chercher ce patient dans OsteoSoft', state.searchUrl)];
@@ -267,6 +269,7 @@ async function load(appt) {
   current.loading = false;
   if (!match || match.error) {
     current.error = match?.error || 'OsteoSoft injoignable. Vérifiez les réglages de l\'extension.';
+    current.needsConsent = Boolean(match?.needsConsent);
     notify(current.error, false);
   } else {
     Object.assign(current, match);

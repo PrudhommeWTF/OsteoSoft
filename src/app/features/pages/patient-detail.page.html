@@ -24,6 +24,255 @@
     </div>
   }
 
+  <!-- ── Champs communs au panneau « Modifier la fiche » et à la modification sur place ── -->
+  <ng-template #identityFields>
+    <div class="col-12">
+      <span id="edit-sex-label" class="form-label fw-semibold d-block">Sexe</span>
+      <div class="sex-cards" role="group" aria-labelledby="edit-sex-label">
+        <button type="button" class="sex-card" [class.active]="editSexValue() === 'Non renseigne'" [attr.aria-pressed]="editSexValue() === 'Non renseigne'" (click)="setEditSex('Non renseigne')">
+          <i class="fa-solid fa-circle-question" aria-hidden="true"></i><span>Indéterminé</span>
+        </button>
+        <button type="button" class="sex-card" [class.active]="editSexValue() === 'Femme'" [attr.aria-pressed]="editSexValue() === 'Femme'" (click)="setEditSex('Femme')">
+          <i class="fa-solid fa-venus" aria-hidden="true"></i><span>Femme</span>
+        </button>
+        <button type="button" class="sex-card" [class.active]="editSexValue() === 'Homme'" [attr.aria-pressed]="editSexValue() === 'Homme'" (click)="setEditSex('Homme')">
+          <i class="fa-solid fa-mars" aria-hidden="true"></i><span>Homme</span>
+        </button>
+      </div>
+    </div>
+    <div class="col-12 col-md-6">
+      <label class="form-label" for="edit-lastname">Nom</label>
+      <input id="edit-lastname" type="text" name="patient-last-name" class="form-control" autocomplete="off" spellcheck="false" [formControl]="editForm.controls.lastName" />
+    </div>
+    <div class="col-12 col-md-6">
+      <label class="form-label" for="edit-firstname">Prénom</label>
+      <input id="edit-firstname" type="text" name="patient-first-name" class="form-control" autocomplete="off" spellcheck="false" [formControl]="editForm.controls.firstName" />
+    </div>
+    <div class="col-12 col-md-6">
+      <label class="form-label" for="edit-birthdate">Date de naissance</label>
+      <app-date-picker id="edit-birthdate" mode="flexible" [formControl]="editForm.controls.birthDate" [maxDate]="todayNgbDate" />
+    </div>
+  </ng-template>
+  <ng-template #mobilePhoneField>
+    <div class="col-12 col-md-6">
+      <label class="form-label" for="edit-mobile-phone">Téléphone portable</label>
+      <input id="edit-mobile-phone" type="tel" inputmode="tel" name="patient-mobile-phone" class="form-control tabular-nums" autocomplete="off" spellcheck="false" placeholder="Ex.&nbsp;: 06 12 34 56 78…" [formControl]="editForm.controls.mobilePhone" />
+    </div>
+  </ng-template>
+  <ng-template #landlinePhoneField>
+    <div class="col-12 col-md-6">
+      <label class="form-label" for="edit-landline-phone">Téléphone fixe</label>
+      <input id="edit-landline-phone" type="tel" inputmode="tel" name="patient-landline-phone" class="form-control tabular-nums" autocomplete="off" spellcheck="false" placeholder="Ex.&nbsp;: 01 23 45 67 89…" [formControl]="editForm.controls.landlinePhone" />
+    </div>
+  </ng-template>
+  <ng-template #emailField>
+    <div class="col-12">
+      <label class="form-label" for="edit-email">Adresse e-mail</label>
+      <input id="edit-email" type="email" inputmode="email" name="patient-email" class="form-control" autocomplete="off" spellcheck="false" autocapitalize="none" placeholder="Ex.&nbsp;: camille.lefevre@exemple.fr…" [formControl]="editForm.controls.email"
+        [class.is-invalid]="editForm.controls.email.touched && editForm.controls.email.invalid"
+        [attr.aria-invalid]="editForm.controls.email.touched && editForm.controls.email.invalid ? 'true' : null"
+        [attr.aria-describedby]="editForm.controls.email.touched && editForm.controls.email.invalid ? 'edit-email-error' : null" />
+      @if (editForm.controls.email.touched && editForm.controls.email.invalid) {
+        <div id="edit-email-error" class="invalid-feedback d-block" role="alert">Adresse e-mail invalide. Exemple&nbsp;: prenom.nom&#64;exemple.fr</div>
+      }
+    </div>
+  </ng-template>
+  <ng-template #addressFields>
+    <div class="col-12">
+      <label class="form-label" for="edit-address1">Adresse</label>
+      <input id="edit-address1" type="text" name="patient-address-1" class="form-control mb-2" autocomplete="off" [formControl]="editForm.controls.address1" placeholder="Ex.&nbsp;: 12 rue des Lilas…" />
+      <label class="visually-hidden" for="edit-address2">Complément d'adresse</label>
+      <input id="edit-address2" type="text" name="patient-address-2" class="form-control" autocomplete="off" [formControl]="editForm.controls.address2" placeholder="Ex.&nbsp;: bâtiment B, 2ᵉ étage…" />
+    </div>
+    <div class="col-12 col-md-3 position-relative">
+      <label class="form-label" for="edit-postalcode">Code postal</label>
+      <input id="edit-postalcode" type="text" inputmode="numeric" name="patient-postal-code" class="form-control tabular-nums" autocomplete="off" spellcheck="false" [formControl]="editForm.controls.postalCode" (input)="onPostalCodeInput($any($event.target).value)" (focus)="onPostalCodeFocus()" (blur)="onPostalCodeBlur($event)" />
+      @if (showPostalCodeSuggestions()) {
+        <div class="autocomplete-list list-group shadow-sm tabular-nums" role="group" aria-label="Codes postaux proposés" (focusout)="onSuggestionsFocusOut($event, 'postalCode')">
+          @for (postalCode of postalCodeSuggestions(); track postalCode) {
+            <button type="button" class="list-group-item list-group-item-action" (mousedown)="$event.preventDefault()" (click)="applyPostalCodeSuggestion(postalCode)">{{ postalCode }}</button>
+          }
+        </div>
+      }
+    </div>
+    <div class="col-12 col-md-5 position-relative">
+      <label class="form-label" for="edit-city">Ville</label>
+      <input id="edit-city" type="text" name="patient-city" class="form-control" autocomplete="off" spellcheck="false" [formControl]="editForm.controls.city" (input)="onCityInput($any($event.target).value)" (focus)="onCityFocus()" (blur)="onCityBlur($event)" />
+      @if (showCitySuggestions()) {
+        <div class="autocomplete-list list-group shadow-sm" role="group" aria-label="Villes proposées" (focusout)="onSuggestionsFocusOut($event, 'city')">
+          @for (city of citySuggestions(); track city) {
+            <button type="button" class="list-group-item list-group-item-action" (mousedown)="$event.preventDefault()" (click)="applyCitySuggestion(city)">{{ city }}</button>
+          }
+        </div>
+      }
+    </div>
+    <div class="col-12 col-md-4">
+      <label class="form-label" for="edit-country">Pays</label>
+      <input id="edit-country" type="text" name="patient-country" class="form-control" autocomplete="off" [formControl]="editForm.controls.country" />
+    </div>
+  </ng-template>
+  <ng-template #generalRemarksField>
+    <div class="col-12">
+      <label class="form-label" for="edit-remarks">Remarques générales</label>
+      <textarea id="edit-remarks" rows="4" name="patient-general-remarks" class="form-control" autocomplete="off" [formControl]="editForm.controls.generalRemarks"></textarea>
+    </div>
+  </ng-template>
+  <ng-template #antecedentRemarksField>
+    <div class="col-12">
+      <label class="form-label" for="edit-antecedent-remarks">Remarques sur les antécédents</label>
+      <textarea id="edit-antecedent-remarks" rows="4" name="patient-antecedent-remarks" class="form-control" autocomplete="off" [formControl]="editForm.controls.antecedentRemarks"></textarea>
+    </div>
+  </ng-template>
+  <ng-template #occupationField>
+    <div class="col-12 col-md-6">
+      <label class="form-label" for="edit-occupation">Profession / Scolarité</label>
+      <input id="edit-occupation" type="text" name="patient-occupation" class="form-control" autocomplete="off" [formControl]="editForm.controls.occupationOrSchool" />
+    </div>
+  </ng-template>
+  <ng-template #hobbiesField>
+    <div class="col-12 col-md-6">
+      <label class="form-label" for="edit-hobbies">Loisirs / Activité physique</label>
+      <input id="edit-hobbies" type="text" name="patient-hobbies" class="form-control" autocomplete="off" [formControl]="editForm.controls.hobbies" />
+    </div>
+  </ng-template>
+  <ng-template #primaryDoctorField>
+    <div class="col-12 col-md-6 position-relative">
+      <label class="form-label" for="edit-primary-doctor">Médecin traitant</label>
+      <input
+        id="edit-primary-doctor"
+        type="search"
+        name="patient-primary-doctor-search"
+        class="form-control"
+        autocomplete="off"
+        spellcheck="false"
+        placeholder="Ex.&nbsp;: Dr Martin…"
+        [value]="primaryDoctorSearch()"
+        (keydown.enter)="$event.preventDefault()"
+        (input)="onPrimaryDoctorSearchChange($any($event.target).value)"
+        (blur)="onPrimaryDoctorBlur($event)" />
+      @if (isSearchingPrimaryDoctor()) {
+        <div class="form-text" role="status" aria-live="polite">
+          <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+          Recherche en cours…
+        </div>
+      }
+      @if (primaryDoctorSuggestions().length > 0) {
+        <div class="autocomplete-list list-group shadow-sm" role="group" aria-label="Médecins proposés" (focusout)="onSuggestionsFocusOut($event, 'primaryDoctor')">
+          @for (contact of primaryDoctorSuggestions(); track contact.id) {
+            <button
+              type="button"
+              class="list-group-item list-group-item-action text-start"
+              (mousedown)="$event.preventDefault()"
+              (click)="applyPrimaryDoctorSuggestion(contact)">
+              <strong>{{ contact.fullName }}</strong>
+              <span class="small text-muted ms-2">{{ contact.role }}</span>
+              @if ((contact.city ?? '').trim()) {
+                <span class="small text-muted ms-2">{{ contact.city }}</span>
+              }
+            </button>
+          }
+        </div>
+      }
+      @if (primaryDoctorIsNew() && !isSearchingPrimaryDoctor()) {
+        <div class="form-text">Aucun médecin du carnet d'adresses ne correspond&nbsp;: «&nbsp;{{ primaryDoctorSearch().trim() }}&nbsp;» y sera ajouté à l'enregistrement.</div>
+      }
+      <input type="hidden" [formControl]="editForm.controls.primaryDoctor" />
+    </div>
+  </ng-template>
+  <ng-template #relatedField>
+    <div class="col-12">
+      <div class="d-flex justify-content-between align-items-center mb-2">
+        <span class="form-label fw-semibold mb-0">Liens de parenté avec d'autres patients</span>
+        <button type="button" class="btn btn-outline-primary btn-sm" [attr.aria-expanded]="showRelatedPicker()" (click)="toggleRelatedPicker()">
+          <i class="fa-solid fa-user-plus me-1" aria-hidden="true"></i>{{ showRelatedPicker() ? 'Fermer' : 'Ajouter' }}
+        </button>
+      </div>
+      @if (selectedRelatedPatients().length > 0) {
+        <div class="d-flex flex-wrap gap-2 mb-2">
+          @for (person of selectedRelatedPatients(); track person.id) {
+            <span class="badge bg-body-tertiary text-body border d-flex align-items-center gap-1 related-pill p-2">
+              <i [class]="getRelatedPatientIcon(person.sex) + ' me-1'" aria-hidden="true"></i>
+              @if (person.id > 0) {
+                <a class="btn btn-link btn-sm p-0 text-decoration-none related-pill-link" [routerLink]="['/patients', person.id]">
+                  {{ formatRelatedPatientLabel(person) }}
+                </a>
+              } @else {
+                <span title="Pas relié à une fiche : retirez-le puis ajoutez la bonne fiche avec la recherche">{{ person.fullName }} <span class="text-muted">(pas de fiche liée)</span></span>
+              }
+              <input type="text" class="form-control form-control-sm related-relation-input" maxlength="60" placeholder="Lien (ex.&nbsp;: mère)" autocomplete="off" [value]="person.relation ?? ''" [attr.aria-label]="'Lien de parenté avec ' + person.fullName" (input)="setRelatedRelation(person.id, $any($event.target).value)" />
+              <button type="button" class="btn-close btn-close-xs ms-1" [attr.aria-label]="'Retirer ' + person.fullName" (click)="removeRelatedPatient(person.id)"></button>
+            </span>
+          }
+        </div>
+      }
+      @if (showRelatedPicker()) {
+        <div class="border rounded p-2 bg-light-subtle">
+          <label class="form-label small mb-1" for="relatedPatientSearch">Rechercher un patient existant</label>
+          <input id="relatedPatientSearch" type="search" name="related-patient-search" class="form-control form-control-sm" autocomplete="off" spellcheck="false" placeholder="Ex.&nbsp;: Lefèvre (2 lettres au moins)…" [value]="relatedSearch()" (keydown.enter)="$event.preventDefault()" (input)="onRelatedSearchChange($any($event.target).value)" />
+          <div role="status" aria-live="polite">
+            @if (isSearchingRelated()) {
+              <div class="small text-muted mt-2">Recherche en cours…</div>
+            } @else if (relatedSearch().trim().length >= 2 && relatedSearchResults().length === 0) {
+              <div class="small text-muted mt-2">Aucun patient trouvé.</div>
+            }
+          </div>
+          @if (relatedSearchResults().length > 0) {
+            <div class="list-group list-group-flush mt-2">
+              @for (result of relatedSearchResults(); track result.id) {
+                <button type="button" class="list-group-item list-group-item-action py-2 px-2" (click)="addRelatedPatient(result)">
+                  <span class="d-flex align-items-center gap-2">
+                    <i [class]="getRelatedPatientIcon(result.sex) + ' text-secondary'" aria-hidden="true"></i>
+                    <span class="fw-semibold text-break">{{ result.fullName }}</span>
+                    <span class="text-muted small ms-auto tabular-nums">{{ getRelatedPatientMeta(result) }}</span>
+                  </span>
+                </button>
+              }
+            </div>
+          }
+        </div>
+      }
+    </div>
+  </ng-template>
+
+  <!-- ── Modification sur place : formulaire, crayon et boutons d'ajout ── -->
+  <ng-template #inlineForm let-fields>
+    <form id="pd-inline-form" class="pd-inline-form" [formGroup]="editForm" (ngSubmit)="saveInlineEdit()" [attr.aria-label]="inlineLabel()" novalidate>
+      <div class="row g-2"><ng-container [ngTemplateOutlet]="fields" /></div>
+      @if (inlineError()) {
+        <div class="pd-edit-error mt-2" role="alert">{{ inlineError() }}</div>
+      }
+      <div class="pd-inline-actions">
+        <button type="submit" class="pd-btn-primary" [disabled]="isSavingInline()" [attr.aria-busy]="isSavingInline()">
+          @if (isSavingInline()) {
+            <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
+          } @else {
+            <i class="fa-solid fa-check" aria-hidden="true"></i>
+          }
+          Enregistrer
+        </button>
+        <button type="button" class="pd-btn-outline" [disabled]="isSavingInline()" (click)="closeInlineEdit()">Annuler</button>
+      </div>
+    </form>
+  </ng-template>
+  <ng-template #pen let-group>
+    @if (canEditInline()) {
+      <button type="button" class="pd-pen" [id]="'pd-pen-' + group" [attr.aria-label]="inlineText(group).edit" [attr.title]="inlineText(group).edit" (click)="openInlineEdit(group)">
+        <i class="fa-solid fa-pen" aria-hidden="true"></i>
+      </button>
+    }
+  </ng-template>
+  <ng-template #addButtons let-groups>
+    @if (canEditInline() && groups.length > 0) {
+      <div class="pd-inline-add">
+        @for (group of groups; track group) {
+          <button type="button" class="pd-btn-xs" [id]="'pd-pen-' + group" [attr.aria-label]="'Ajouter : ' + inlineText(group).add" (click)="openInlineEdit(group)">
+            <i class="fa-solid fa-plus" aria-hidden="true"></i>{{ inlineText(group).add }}
+          </button>
+        }
+      </div>
+    }
+  </ng-template>
+
   <!-- ── Back button ── -->
   <div class="pd-topbar">
     <a routerLink="/patients" class="pd-back-btn">
@@ -66,28 +315,30 @@
       <div class="pd-avatar-lg" aria-hidden="true">{{ patientInitials() }}</div>
       <div class="pd-summary-info">
         <!-- Le <h1> de la page est rendu par le bandeau de l'application. -->
-        <h2 class="pd-patient-name">
-          <i [class]="sexIcon() + ' pd-sex-icon ' + sexColorClass()" aria-hidden="true"></i>
-          {{ patient()!.fullName }}
-          @if (patient()!.isDeceased) {
-            <span class="pd-deceased-badge">Décédé(e)</span>
-          }
-        </h2>
-        <p class="pd-summary-meta tabular-nums">
-          @if (patient()!.age !== null) {
-            <span>{{ patient()!.age }}&nbsp;ans</span>
-          }
-          @if (birthDateLabel()) {
-            <span class="pd-meta-sep" aria-hidden="true">·</span>
-            <span>{{ birthDateLabel() }}</span>
-          }
-          @if (patient()!.city) {
-            <span class="pd-meta-sep" aria-hidden="true">·</span>
-            <span>{{ patient()!.city }}</span>
-          }
-        </p>
-        @if (patient()!.occupationOrSchool) {
-          <span class="pd-tag">{{ patient()!.occupationOrSchool }}</span>
+        @if (inlineEdit() === 'identity') {
+          <ng-container [ngTemplateOutlet]="inlineForm" [ngTemplateOutletContext]="{ $implicit: identityFields }" />
+        } @else {
+          <h2 class="pd-patient-name">
+            <i [class]="sexIcon() + ' pd-sex-icon ' + sexColorClass()" aria-hidden="true"></i>
+            {{ patient()!.fullName }}
+            @if (patient()!.isDeceased) {
+              <span class="pd-deceased-badge">Décédé(e)</span>
+            }
+            <ng-container [ngTemplateOutlet]="pen" [ngTemplateOutletContext]="{ $implicit: 'identity' }" />
+          </h2>
+          <p class="pd-summary-meta tabular-nums">
+            @if (patient()!.age !== null) {
+              <span>{{ patient()!.age }}&nbsp;ans</span>
+            }
+            @if (birthDateLabel()) {
+              <span class="pd-meta-sep" aria-hidden="true">·</span>
+              <span>{{ birthDateLabel() }}</span>
+            }
+            @if (patient()!.city) {
+              <span class="pd-meta-sep" aria-hidden="true">·</span>
+              <span>{{ patient()!.city }}</span>
+            }
+          </p>
         }
       </div>
       <div class="pd-summary-actions">
@@ -120,7 +371,7 @@
             [class.active]="isEditPanelOpen()"
             [attr.aria-expanded]="isEditPanelOpen()"
             aria-controls="pd-edit-panel"
-            (click)="isEditPanelOpen.set(!isEditPanelOpen())">
+            (click)="toggleEditPanel()">
             <i class="fa-solid fa-pen" aria-hidden="true"></i>
             Modifier la fiche
           </button>
@@ -133,7 +384,7 @@
         <span class="pd-stat-label">Consultation{{ totalConsultationCount() !== 1 ? 's' : '' }}</span>
       </div>
       <div class="pd-stat">
-        <span class="pd-stat-value tabular-nums">{{ patient()!.lastVisit ? formatShortDate(patient()!.lastVisit) : '—' }}</span>
+        <span class="pd-stat-value tabular-nums">{{ patient()!.lastVisit || '—' }}</span>
         <span class="pd-stat-label">Dernière visite</span>
       </div>
       <div class="pd-stat">
@@ -159,7 +410,7 @@
           @if (saveError()) {
             <span class="pd-edit-error" role="alert">{{ saveError() }}</span>
           }
-          <button type="button" class="pd-btn-outline" (click)="isEditPanelOpen.set(false)">Annuler</button>
+          <button type="button" class="pd-btn-outline" (click)="closeEditPanel()">Annuler</button>
           @if (canEditPatient()) {
             <button type="submit" form="patient-edit-form" class="pd-btn-primary" [disabled]="isSaving()" [attr.aria-busy]="isSaving()">
               @if (isSaving()) {
@@ -180,32 +431,7 @@
             <div class="col-12">
               <p class="pd-edit-section-title"><i class="fa-solid fa-id-card me-2" aria-hidden="true"></i>État civil</p>
             </div>
-            <div class="col-12">
-              <span id="edit-sex-label" class="form-label fw-semibold d-block">Sexe</span>
-              <div class="sex-cards" role="group" aria-labelledby="edit-sex-label">
-                <button type="button" class="sex-card" [class.active]="editSexValue() === 'Non renseigne'" [attr.aria-pressed]="editSexValue() === 'Non renseigne'" (click)="setEditSex('Non renseigne')">
-                  <i class="fa-solid fa-circle-question" aria-hidden="true"></i><span>Indéterminé</span>
-                </button>
-                <button type="button" class="sex-card" [class.active]="editSexValue() === 'Femme'" [attr.aria-pressed]="editSexValue() === 'Femme'" (click)="setEditSex('Femme')">
-                  <i class="fa-solid fa-venus" aria-hidden="true"></i><span>Femme</span>
-                </button>
-                <button type="button" class="sex-card" [class.active]="editSexValue() === 'Homme'" [attr.aria-pressed]="editSexValue() === 'Homme'" (click)="setEditSex('Homme')">
-                  <i class="fa-solid fa-mars" aria-hidden="true"></i><span>Homme</span>
-                </button>
-              </div>
-            </div>
-            <div class="col-12 col-md-6">
-              <label class="form-label" for="edit-lastname">Nom</label>
-              <input id="edit-lastname" type="text" name="patient-last-name" class="form-control" autocomplete="off" spellcheck="false" formControlName="lastName" />
-            </div>
-            <div class="col-12 col-md-6">
-              <label class="form-label" for="edit-firstname">Prénom</label>
-              <input id="edit-firstname" type="text" name="patient-first-name" class="form-control" autocomplete="off" spellcheck="false" formControlName="firstName" />
-            </div>
-            <div class="col-12 col-md-6">
-              <label class="form-label" for="edit-birthdate">Date de naissance</label>
-              <app-date-picker id="edit-birthdate" mode="flexible" formControlName="birthDate" [maxDate]="todayNgbDate" />
-            </div>
+            <ng-container [ngTemplateOutlet]="identityFields" />
             <div class="col-12 col-md-6 d-flex align-items-end">
               <div class="d-flex flex-wrap align-items-center gap-3">
                 @if (editAgeText()) {
@@ -217,64 +443,12 @@
                 </div>
               </div>
             </div>
-            <div class="col-12 col-md-6">
-              <label class="form-label" for="edit-mobile-phone">Téléphone portable</label>
-              <input id="edit-mobile-phone" type="tel" inputmode="tel" name="patient-mobile-phone" class="form-control tabular-nums" autocomplete="off" spellcheck="false" placeholder="Ex.&nbsp;: 06 12 34 56 78…" formControlName="mobilePhone" />
-            </div>
-            <div class="col-12 col-md-6">
-              <label class="form-label" for="edit-landline-phone">Téléphone fixe</label>
-              <input id="edit-landline-phone" type="tel" inputmode="tel" name="patient-landline-phone" class="form-control tabular-nums" autocomplete="off" spellcheck="false" placeholder="Ex.&nbsp;: 01 23 45 67 89…" formControlName="landlinePhone" />
-            </div>
-            <div class="col-12">
-              <label class="form-label" for="edit-email">Adresse e-mail</label>
-              <input id="edit-email" type="email" inputmode="email" name="patient-email" class="form-control" autocomplete="off" spellcheck="false" autocapitalize="none" placeholder="Ex.&nbsp;: camille.lefevre@exemple.fr…" formControlName="email"
-                [class.is-invalid]="editForm.controls.email.touched && editForm.controls.email.invalid"
-                [attr.aria-invalid]="editForm.controls.email.touched && editForm.controls.email.invalid ? 'true' : null"
-                [attr.aria-describedby]="editForm.controls.email.touched && editForm.controls.email.invalid ? 'edit-email-error' : null" />
-              @if (editForm.controls.email.touched && editForm.controls.email.invalid) {
-                <div id="edit-email-error" class="invalid-feedback d-block" role="alert">Adresse e-mail invalide. Exemple&nbsp;: prenom.nom&#64;exemple.fr</div>
-              }
-            </div>
-            <div class="col-12">
-              <label class="form-label" for="edit-address1">Adresse</label>
-              <input id="edit-address1" type="text" name="patient-address-1" class="form-control mb-2" autocomplete="off" formControlName="address1" placeholder="Ex.&nbsp;: 12 rue des Lilas…" />
-              <label class="visually-hidden" for="edit-address2">Complément d'adresse</label>
-              <input id="edit-address2" type="text" name="patient-address-2" class="form-control" autocomplete="off" formControlName="address2" placeholder="Ex.&nbsp;: bâtiment B, 2ᵉ étage…" />
-            </div>
-            <div class="col-12 col-md-3 position-relative">
-              <label class="form-label" for="edit-postalcode">Code postal</label>
-              <input id="edit-postalcode" type="text" inputmode="numeric" name="patient-postal-code" class="form-control tabular-nums" autocomplete="off" spellcheck="false" formControlName="postalCode" (input)="onPostalCodeInput($any($event.target).value)" (focus)="onPostalCodeFocus()" (blur)="onPostalCodeBlur($event)" />
-              @if (showPostalCodeSuggestions()) {
-                <div class="autocomplete-list list-group shadow-sm tabular-nums" role="group" aria-label="Codes postaux proposés" (focusout)="onSuggestionsFocusOut($event, 'postalCode')">
-                  @for (postalCode of postalCodeSuggestions(); track postalCode) {
-                    <button type="button" class="list-group-item list-group-item-action" (mousedown)="$event.preventDefault()" (click)="applyPostalCodeSuggestion(postalCode)">{{ postalCode }}</button>
-                  }
-                </div>
-              }
-            </div>
-            <div class="col-12 col-md-5 position-relative">
-              <label class="form-label" for="edit-city">Ville</label>
-              <input id="edit-city" type="text" name="patient-city" class="form-control" autocomplete="off" spellcheck="false" formControlName="city" (input)="onCityInput($any($event.target).value)" (focus)="onCityFocus()" (blur)="onCityBlur($event)" />
-              @if (showCitySuggestions()) {
-                <div class="autocomplete-list list-group shadow-sm" role="group" aria-label="Villes proposées" (focusout)="onSuggestionsFocusOut($event, 'city')">
-                  @for (city of citySuggestions(); track city) {
-                    <button type="button" class="list-group-item list-group-item-action" (mousedown)="$event.preventDefault()" (click)="applyCitySuggestion(city)">{{ city }}</button>
-                  }
-                </div>
-              }
-            </div>
-            <div class="col-12 col-md-4">
-              <label class="form-label" for="edit-country">Pays</label>
-              <input id="edit-country" type="text" name="patient-country" class="form-control" autocomplete="off" formControlName="country" />
-            </div>
-            <div class="col-12">
-              <label class="form-label" for="edit-remarks">Remarques générales</label>
-              <textarea id="edit-remarks" rows="4" name="patient-general-remarks" class="form-control" autocomplete="off" formControlName="generalRemarks"></textarea>
-            </div>
-            <div class="col-12">
-              <label class="form-label" for="edit-antecedent-remarks">Remarques sur les antécédents</label>
-              <textarea id="edit-antecedent-remarks" rows="4" name="patient-antecedent-remarks" class="form-control" autocomplete="off" formControlName="antecedentRemarks"></textarea>
-            </div>
+            <ng-container [ngTemplateOutlet]="mobilePhoneField" />
+            <ng-container [ngTemplateOutlet]="landlinePhoneField" />
+            <ng-container [ngTemplateOutlet]="emailField" />
+            <ng-container [ngTemplateOutlet]="addressFields" />
+            <ng-container [ngTemplateOutlet]="generalRemarksField" />
+            <ng-container [ngTemplateOutlet]="antecedentRemarksField" />
           </div>
 
           <div class="row g-3 mb-4">
@@ -297,56 +471,9 @@
               <label class="form-label" for="edit-children-count">Nombre d'enfant(s)</label>
               <input id="edit-children-count" type="number" inputmode="numeric" min="0" max="50" name="patient-children-count" class="form-control tabular-nums" autocomplete="off" formControlName="childrenCount" />
             </div>
-            <div class="col-12 col-md-6">
-              <label class="form-label" for="edit-occupation">Profession / Scolarité</label>
-              <input id="edit-occupation" type="text" name="patient-occupation" class="form-control" autocomplete="off" formControlName="occupationOrSchool" />
-            </div>
-            <div class="col-12 col-md-6">
-              <label class="form-label" for="edit-hobbies">Loisirs / Activité physique</label>
-              <input id="edit-hobbies" type="text" name="patient-hobbies" class="form-control" autocomplete="off" formControlName="hobbies" />
-            </div>
-            <div class="col-12 col-md-6 position-relative">
-              <label class="form-label" for="edit-primary-doctor">Médecin traitant</label>
-              <input
-                id="edit-primary-doctor"
-                type="search"
-                name="patient-primary-doctor-search"
-                class="form-control"
-                autocomplete="off"
-                spellcheck="false"
-                placeholder="Ex.&nbsp;: Dr Martin…"
-                [value]="primaryDoctorSearch()"
-                (keydown.enter)="$event.preventDefault()"
-                (input)="onPrimaryDoctorSearchChange($any($event.target).value)"
-                (blur)="onPrimaryDoctorBlur($event)" />
-              @if (isSearchingPrimaryDoctor()) {
-                <div class="form-text" role="status" aria-live="polite">
-                  <span class="spinner-border spinner-border-sm" aria-hidden="true"></span>
-                  Recherche en cours…
-                </div>
-              }
-              @if (primaryDoctorSuggestions().length > 0) {
-                <div class="autocomplete-list list-group shadow-sm" role="group" aria-label="Médecins proposés" (focusout)="onSuggestionsFocusOut($event, 'primaryDoctor')">
-                  @for (contact of primaryDoctorSuggestions(); track contact.id) {
-                    <button
-                      type="button"
-                      class="list-group-item list-group-item-action text-start"
-                      (mousedown)="$event.preventDefault()"
-                      (click)="applyPrimaryDoctorSuggestion(contact)">
-                      <strong>{{ contact.fullName }}</strong>
-                      <span class="small text-muted ms-2">{{ contact.role }}</span>
-                      @if ((contact.city ?? '').trim()) {
-                        <span class="small text-muted ms-2">{{ contact.city }}</span>
-                      }
-                    </button>
-                  }
-                </div>
-              }
-              @if (primaryDoctorIsNew() && !isSearchingPrimaryDoctor()) {
-                <div class="form-text">Aucun médecin du carnet d'adresses ne correspond&nbsp;: «&nbsp;{{ primaryDoctorSearch().trim() }}&nbsp;» y sera ajouté à l'enregistrement.</div>
-              }
-              <input type="hidden" formControlName="primaryDoctor" />
-            </div>
+            <ng-container [ngTemplateOutlet]="occupationField" />
+            <ng-container [ngTemplateOutlet]="hobbiesField" />
+            <ng-container [ngTemplateOutlet]="primaryDoctorField" />
             <div class="col-12 col-md-6">
               <label class="form-label" for="edit-social-security">Numéro de sécurité sociale</label>
               <input id="edit-social-security" type="text" inputmode="numeric" name="patient-social-security-number" class="form-control tabular-nums" autocomplete="off" spellcheck="false" placeholder="Ex.&nbsp;: 1 85 01 99 999 999 99…" formControlName="socialSecurityNumber" />
@@ -367,59 +494,7 @@
                 <option value="Gaucher">Gaucher</option>
               </select>
             </div>
-            <!-- Related people -->
-            <div class="col-12">
-              <div class="d-flex justify-content-between align-items-center mb-2">
-                <span class="form-label fw-semibold mb-0">Liens de parenté avec d'autres patients</span>
-                <button type="button" class="btn btn-outline-primary btn-sm" [attr.aria-expanded]="showRelatedPicker()" (click)="toggleRelatedPicker()">
-                  <i class="fa-solid fa-user-plus me-1" aria-hidden="true"></i>{{ showRelatedPicker() ? 'Fermer' : 'Ajouter' }}
-                </button>
-              </div>
-              @if (selectedRelatedPatients().length > 0) {
-                <div class="d-flex flex-wrap gap-2 mb-2">
-                  @for (person of selectedRelatedPatients(); track person.id) {
-                    <span class="badge bg-body-tertiary text-body border d-flex align-items-center gap-1 related-pill p-2">
-                      <i [class]="getRelatedPatientIcon(person.sex) + ' me-1'" aria-hidden="true"></i>
-                      @if (person.id > 0) {
-                        <a class="btn btn-link btn-sm p-0 text-decoration-none related-pill-link" [routerLink]="['/patients', person.id]">
-                          {{ formatRelatedPatientLabel(person) }}
-                        </a>
-                      } @else {
-                        <span title="Pas relié à une fiche : retirez-le puis ajoutez la bonne fiche avec la recherche">{{ person.fullName }} <span class="text-muted">(pas de fiche liée)</span></span>
-                      }
-                      <input type="text" class="form-control form-control-sm related-relation-input" maxlength="60" placeholder="Lien (ex.&nbsp;: mère)" autocomplete="off" [value]="person.relation ?? ''" [attr.aria-label]="'Lien de parenté avec ' + person.fullName" (input)="setRelatedRelation(person.id, $any($event.target).value)" />
-                      <button type="button" class="btn-close btn-close-xs ms-1" [attr.aria-label]="'Retirer ' + person.fullName" (click)="removeRelatedPatient(person.id)"></button>
-                    </span>
-                  }
-                </div>
-              }
-              @if (showRelatedPicker()) {
-                <div class="border rounded p-2 bg-light-subtle">
-                  <label class="form-label small mb-1" for="relatedPatientSearch">Rechercher un patient existant</label>
-                  <input id="relatedPatientSearch" type="search" name="related-patient-search" class="form-control form-control-sm" autocomplete="off" spellcheck="false" placeholder="Ex.&nbsp;: Lefèvre (2 lettres au moins)…" [value]="relatedSearch()" (keydown.enter)="$event.preventDefault()" (input)="onRelatedSearchChange($any($event.target).value)" />
-                  <div role="status" aria-live="polite">
-                    @if (isSearchingRelated()) {
-                      <div class="small text-muted mt-2">Recherche en cours…</div>
-                    } @else if (relatedSearch().trim().length >= 2 && relatedSearchResults().length === 0) {
-                      <div class="small text-muted mt-2">Aucun patient trouvé.</div>
-                    }
-                  </div>
-                  @if (relatedSearchResults().length > 0) {
-                    <div class="list-group list-group-flush mt-2">
-                      @for (result of relatedSearchResults(); track result.id) {
-                        <button type="button" class="list-group-item list-group-item-action py-2 px-2" (click)="addRelatedPatient(result)">
-                          <span class="d-flex align-items-center gap-2">
-                            <i [class]="getRelatedPatientIcon(result.sex) + ' text-secondary'" aria-hidden="true"></i>
-                            <span class="fw-semibold text-break">{{ result.fullName }}</span>
-                            <span class="text-muted small ms-auto tabular-nums">{{ getRelatedPatientMeta(result) }}</span>
-                          </span>
-                        </button>
-                      }
-                    </div>
-                  }
-                </div>
-              }
-            </div>
+            <ng-container [ngTemplateOutlet]="relatedField" />
           </div>
 
           <!-- RGPD -->
@@ -484,52 +559,66 @@
           Coordonnées
         </h3>
         <div class="pd-card-body">
-          @if (patient()!.mobilePhone) {
+          @if (inlineEdit() === 'mobilePhone') {
+            <ng-container [ngTemplateOutlet]="inlineForm" [ngTemplateOutletContext]="{ $implicit: mobilePhoneField }" />
+          } @else if (patient()!.mobilePhone) {
             <div class="pd-info-row">
               <i class="fa-solid fa-mobile-screen pd-info-icon" aria-hidden="true"></i>
               <div class="pd-info-content">
                 <a [href]="'tel:' + patient()!.mobilePhone" class="pd-info-link tabular-nums">{{ patient()!.mobilePhone }}</a>
                 <span class="pd-info-label">Mobile</span>
               </div>
+              <ng-container [ngTemplateOutlet]="pen" [ngTemplateOutletContext]="{ $implicit: 'mobilePhone' }" />
             </div>
           }
-          @if (patient()!.landlinePhone) {
+          @if (inlineEdit() === 'landlinePhone') {
+            <ng-container [ngTemplateOutlet]="inlineForm" [ngTemplateOutletContext]="{ $implicit: landlinePhoneField }" />
+          } @else if (patient()!.landlinePhone) {
             <div class="pd-info-row">
               <i class="fa-solid fa-phone pd-info-icon" aria-hidden="true"></i>
               <div class="pd-info-content">
                 <a [href]="'tel:' + patient()!.landlinePhone" class="pd-info-link tabular-nums">{{ patient()!.landlinePhone }}</a>
                 <span class="pd-info-label">Fixe</span>
               </div>
+              <ng-container [ngTemplateOutlet]="pen" [ngTemplateOutletContext]="{ $implicit: 'landlinePhone' }" />
             </div>
           }
-          @if (!patient()!.mobilePhone && !patient()!.landlinePhone && patient()!.phone) {
+          @if (!patient()!.mobilePhone && !patient()!.landlinePhone && mainPhone()) {
             <div class="pd-info-row">
               <i class="fa-solid fa-phone pd-info-icon" aria-hidden="true"></i>
               <div class="pd-info-content">
-                <a [href]="'tel:' + patient()!.phone" class="pd-info-link tabular-nums">{{ patient()!.phone }}</a>
+                <a [href]="'tel:' + mainPhone()" class="pd-info-link tabular-nums">{{ mainPhone() }}</a>
               </div>
             </div>
           }
-          @if (patient()!.email) {
+          @if (inlineEdit() === 'email') {
+            <ng-container [ngTemplateOutlet]="inlineForm" [ngTemplateOutletContext]="{ $implicit: emailField }" />
+          } @else if (patient()!.email) {
             <div class="pd-info-row">
               <i class="fa-solid fa-envelope pd-info-icon" aria-hidden="true"></i>
               <div class="pd-info-content">
                 <a [href]="'mailto:' + patient()!.email" class="pd-info-link">{{ patient()!.email }}</a>
               </div>
+              <ng-container [ngTemplateOutlet]="pen" [ngTemplateOutletContext]="{ $implicit: 'email' }" />
             </div>
           }
-          @if (fullAddress()) {
+          @if (inlineEdit() === 'address') {
+            <ng-container [ngTemplateOutlet]="inlineForm" [ngTemplateOutletContext]="{ $implicit: addressFields }" />
+          } @else if (fullAddress()) {
             <div class="pd-info-row">
               <i class="fa-solid fa-location-dot pd-info-icon" aria-hidden="true"></i>
               <div class="pd-info-content">
                 <span>{{ fullAddress() }}</span>
               </div>
+              <ng-container [ngTemplateOutlet]="pen" [ngTemplateOutletContext]="{ $implicit: 'address' }" />
             </div>
           }
-          @if (!patient()!.mobilePhone && !patient()!.landlinePhone && !patient()!.phone && !patient()!.email && !fullAddress()) {
+          @if (!patient()!.mobilePhone && !patient()!.landlinePhone && !mainPhone() && !patient()!.email && !fullAddress()) {
             <span class="pd-info-empty">Aucune coordonnée renseignée</span>
           }
-          @if (viewRelatedPatients().length > 0) {
+          @if (inlineEdit() === 'related') {
+            <ng-container [ngTemplateOutlet]="inlineForm" [ngTemplateOutletContext]="{ $implicit: relatedField }" />
+          } @else if (viewRelatedPatients().length > 0) {
             <div class="pd-info-row">
               <i class="fa-solid fa-people-roof pd-info-icon" aria-hidden="true"></i>
               <div class="pd-info-content">
@@ -549,17 +638,60 @@
                   }
                 </ul>
               </div>
+              <ng-container [ngTemplateOutlet]="pen" [ngTemplateOutletContext]="{ $implicit: 'related' }" />
             </div>
           }
-          @if (patient()!.generalRemarks) {
+          @if (inlineEdit() === 'generalRemarks') {
+            <ng-container [ngTemplateOutlet]="inlineForm" [ngTemplateOutletContext]="{ $implicit: generalRemarksField }" />
+          } @else if (patient()!.generalRemarks) {
             <div class="pd-info-row">
               <i class="fa-solid fa-notes-medical pd-info-icon" aria-hidden="true"></i>
               <div class="pd-info-content">
                 <span class="pd-info-label">Remarques générales</span>
                 <span class="pd-info-remark" data-testid="general-remarks">{{ patient()!.generalRemarks }}</span>
               </div>
+              <ng-container [ngTemplateOutlet]="pen" [ngTemplateOutletContext]="{ $implicit: 'generalRemarks' }" />
             </div>
           }
+          <ng-container [ngTemplateOutlet]="addButtons" [ngTemplateOutletContext]="{ $implicit: missingContactGroups() }" />
+        </div>
+      </div>
+
+      <!-- Habitus -->
+      <div class="pd-card" data-testid="habitus">
+        <h3 class="pd-card-header">
+          <i class="fa-solid fa-person-running" aria-hidden="true"></i>
+          Habitus
+        </h3>
+        <div class="pd-card-body">
+          @if (inlineEdit() === 'occupationOrSchool') {
+            <ng-container [ngTemplateOutlet]="inlineForm" [ngTemplateOutletContext]="{ $implicit: occupationField }" />
+          } @else if (patient()!.occupationOrSchool) {
+            <div class="pd-info-row">
+              <i class="fa-solid fa-briefcase pd-info-icon" aria-hidden="true"></i>
+              <div class="pd-info-content">
+                <span>{{ patient()!.occupationOrSchool }}</span>
+                <span class="pd-info-label">Profession / Scolarité</span>
+              </div>
+              <ng-container [ngTemplateOutlet]="pen" [ngTemplateOutletContext]="{ $implicit: 'occupationOrSchool' }" />
+            </div>
+          }
+          @if (inlineEdit() === 'hobbies') {
+            <ng-container [ngTemplateOutlet]="inlineForm" [ngTemplateOutletContext]="{ $implicit: hobbiesField }" />
+          } @else if (patient()!.hobbies) {
+            <div class="pd-info-row">
+              <i class="fa-solid fa-dumbbell pd-info-icon" aria-hidden="true"></i>
+              <div class="pd-info-content">
+                <span>{{ patient()!.hobbies }}</span>
+                <span class="pd-info-label">Loisirs / Activité physique</span>
+              </div>
+              <ng-container [ngTemplateOutlet]="pen" [ngTemplateOutletContext]="{ $implicit: 'hobbies' }" />
+            </div>
+          }
+          @if (!patient()!.occupationOrSchool && !patient()!.hobbies) {
+            <span class="pd-info-empty">Aucun habitus renseigné</span>
+          }
+          <ng-container [ngTemplateOutlet]="addButtons" [ngTemplateOutletContext]="{ $implicit: missingHabitusGroups() }" />
         </div>
       </div>
 
@@ -603,51 +735,6 @@
           Informations médicales
         </h3>
         <div class="pd-card-body">
-          @if (patient()!.primaryDoctor) {
-            <div class="pd-info-row">
-              <i class="fa-solid fa-user-doctor pd-info-icon" aria-hidden="true"></i>
-              <div class="pd-info-content">
-                @if (patient()!.primaryDoctorContact) {
-                  <button type="button" class="pd-doctor-name" aria-haspopup="dialog" (click)="showDoctorModal.set(true)">
-                    {{ patient()!.primaryDoctor }}<span class="visually-hidden">, voir ses informations</span>
-                  </button>
-                } @else {
-                  <span>{{ patient()!.primaryDoctor }}</span>
-                }
-                <span class="pd-info-label">Médecin traitant</span>
-                @if (patient()!.primaryDoctorContact; as doctor) {
-                  <div class="pd-doctor-contact">
-                    @if (doctor.mobilePhone) {
-                      <a [href]="'tel:' + doctor.mobilePhone" class="pd-info-link tabular-nums" [attr.aria-label]="'Appeler le portable du médecin traitant : ' + doctor.mobilePhone">
-                        <i class="fa-solid fa-mobile-screen me-1" aria-hidden="true"></i>{{ doctor.mobilePhone }}
-                      </a>
-                    }
-                    @if (doctor.landlinePhone) {
-                      <a [href]="'tel:' + doctor.landlinePhone" class="pd-info-link tabular-nums" [attr.aria-label]="'Appeler le fixe du médecin traitant : ' + doctor.landlinePhone">
-                        <i class="fa-solid fa-phone me-1" aria-hidden="true"></i>{{ doctor.landlinePhone }}
-                      </a>
-                    }
-                    @if (doctor.email) {
-                      <a [href]="'mailto:' + doctor.email" class="pd-info-link" [attr.aria-label]="'Écrire au médecin traitant : ' + doctor.email">
-                        <i class="fa-solid fa-envelope me-1" aria-hidden="true"></i>{{ doctor.email }}
-                      </a>
-                    }
-                    @if (!doctor.mobilePhone && !doctor.landlinePhone && !doctor.email) {
-                      <span class="pd-info-empty">Aucune coordonnée dans le répertoire</span>
-                    }
-                    <a routerLink="/repertoire" [queryParams]="{ q: doctor.fullName }" class="pd-info-link small">
-                      {{ doctor.mobilePhone || doctor.landlinePhone || doctor.email ? 'Voir dans le répertoire' : 'Compléter dans le répertoire' }}
-                    </a>
-                  </div>
-                } @else if (canReadDirectory()) {
-                  <div class="pd-doctor-contact">
-                    <span class="pd-info-empty">Aucun contact à ce nom dans le répertoire</span>
-                    <a routerLink="/repertoire" class="pd-info-link small">Ouvrir le répertoire</a>
-                  </div>
-                }
-              </div>
-            </div>
-          }
           <!-- Rappel : la liste complète est dans l'onglet Antécédents. -->
           <div class="pd-info-row" data-testid="important-antecedents">
             <i class="fa-solid fa-triangle-exclamation pd-info-icon" [class.text-danger]="importantAntecedents().length > 0" aria-hidden="true"></i>
@@ -670,6 +757,25 @@
               }
             </div>
           </div>
+          @if (inlineEdit() === 'primaryDoctor') {
+            <ng-container [ngTemplateOutlet]="inlineForm" [ngTemplateOutletContext]="{ $implicit: primaryDoctorField }" />
+          } @else if (patient()!.primaryDoctor) {
+            <div class="pd-info-row">
+              <i class="fa-solid fa-user-doctor pd-info-icon" aria-hidden="true"></i>
+              <div class="pd-info-content">
+                @if (canReadDirectory()) {
+                  <button type="button" class="pd-doctor-name" aria-haspopup="dialog" (click)="showDoctorModal.set(true)">
+                    {{ patient()!.primaryDoctor }}<span class="visually-hidden">, voir ses informations</span>
+                  </button>
+                } @else {
+                  <span>{{ patient()!.primaryDoctor }}</span>
+                }
+                <span class="pd-info-label">Médecin traitant</span>
+              </div>
+              <ng-container [ngTemplateOutlet]="pen" [ngTemplateOutletContext]="{ $implicit: 'primaryDoctor' }" />
+            </div>
+          }
+          <ng-container [ngTemplateOutlet]="addButtons" [ngTemplateOutletContext]="{ $implicit: patient()!.primaryDoctor || inlineEdit() === 'primaryDoctor' ? [] : ['primaryDoctor'] }" />
         </div>
       </div>
 
@@ -926,7 +1032,8 @@
         <div class="pd-tab-content" role="tabpanel" id="pd-panel-antecedents" aria-labelledby="pd-tab-antecedents">
           @if (canEditPatient()) {
             <div class="pd-tab-actions">
-              <button type="button" class="pd-btn-xs" (click)="openAntecedentModal()" aria-label="Ajouter un antécédent">
+              <ng-container [ngTemplateOutlet]="addButtons" [ngTemplateOutletContext]="{ $implicit: patient()!.antecedentRemarks || inlineEdit() === 'antecedentRemarks' ? [] : ['antecedentRemarks'] }" />
+              <button type="button" class="pd-btn-xs" (click)="openAntecedentChecklist()" aria-label="Ajouter des antécédents">
                 <i class="fa-solid fa-plus" aria-hidden="true"></i>
                 Ajouter
               </button>
@@ -935,9 +1042,11 @@
           @if (antecedentListError()) {
             <div class="alert alert-danger py-2" role="alert">{{ antecedentListError() }}</div>
           }
-          @if (patient()!.antecedentRemarks) {
+          @if (inlineEdit() === 'antecedentRemarks') {
+            <ng-container [ngTemplateOutlet]="inlineForm" [ngTemplateOutletContext]="{ $implicit: antecedentRemarksField }" />
+          } @else if (patient()!.antecedentRemarks) {
             <div class="pd-antecedent-remarks">
-              <span class="pd-info-label">Remarques sur les antécédents</span>
+              <span class="pd-info-label">Remarques sur les antécédents <ng-container [ngTemplateOutlet]="pen" [ngTemplateOutletContext]="{ $implicit: 'antecedentRemarks' }" /></span>
               <span class="pd-info-remark" data-testid="antecedent-remarks">{{ patient()!.antecedentRemarks }}</span>
             </div>
           }
@@ -956,6 +1065,9 @@
                       <li class="pd-antecedent-item" [class.important]="item.important">
                         <div class="pd-antecedent-top">
                           <span class="pd-antecedent-cat">{{ item.category }}</span>
+                          @if (antecedentGroupOf(item.category); as family) {
+                            <span class="pd-antecedent-family">{{ family }}</span>
+                          }
                           @if (item.important) {
                             <span class="pd-antecedent-important-badge" role="img" aria-label="Important">!</span>
                           }
@@ -1032,6 +1144,16 @@
   </div>
 
 
+  @if (isAntecedentChecklistOpen()) {
+    <app-antecedent-checklist
+      [existing]="antecedents()"
+      [typeOptions]="antecedentCategoryOptions()"
+      [saving]="isSavingAntecedents()"
+      [error]="antecedentError()"
+      (add)="addAntecedents($event)"
+      (closed)="isAntecedentChecklistOpen.set(false)" />
+  }
+
   @if (isAntecedentModalOpen()) {
     <div class="antecedent-modal-backdrop" aria-hidden="true" (click)="closeAntecedentModal()"></div>
     <!-- Vrai formulaire : Entrée dans un champ = bouton principal. -->
@@ -1043,15 +1165,9 @@
       novalidate
       appDialogFocus
       (dialogEscape)="closeAntecedentModal()"
-      (submit)="$event.preventDefault(); addAntecedent()">
+      (submit)="$event.preventDefault(); saveEditedAntecedent()">
       <div class="antecedent-modal-header">
-        <h3 id="antecedentModalTitle" class="mb-0">
-          @if (editingAntecedentId()) {
-            Modifier un antécédent
-          } @else {
-            Ajouter un antécédent
-          }
-        </h3>
+        <h3 id="antecedentModalTitle" class="mb-0">Modifier un antécédent</h3>
         <button type="button" class="btn-close" aria-label="Fermer" (click)="closeAntecedentModal()" title="Fermer" bsTooltip></button>
       </div>
       <div class="antecedent-modal-body">
@@ -1121,64 +1237,69 @@
         <button type="button" class="btn btn-outline-secondary" (click)="closeAntecedentModal()" title="Fermer" bsTooltip>Annuler</button>
         @if (canEditPatient()) {
           <button type="submit" class="btn btn-primary" [disabled]="isSavingAntecedents()" [attr.aria-busy]="isSavingAntecedents()">
-            @if (editingAntecedentId()) {
-              Enregistrer les modifications
-            } @else {
-              Ajouter l'antécédent
-            }
+            Enregistrer les modifications
           </button>
         }
       </div>
     </form>
   }
 
-  @if (showDoctorModal() && patient()!.primaryDoctorContact; as doctor) {
+  @if (showDoctorModal()) {
+    @let doctor = patient()!.primaryDoctorContact;
     <div class="modal fade show d-block" role="dialog" aria-modal="true" aria-labelledby="pd-doctor-modal-title" appDialogFocus (dialogEscape)="showDoctorModal.set(false)">
       <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
         <div class="modal-content">
           <div class="modal-header">
-            <h3 id="pd-doctor-modal-title" class="modal-title h5">{{ doctor.fullName }}</h3>
+            <h3 id="pd-doctor-modal-title" class="modal-title h5">{{ doctor?.fullName || patient()!.primaryDoctor }}</h3>
             <button type="button" class="btn-close" aria-label="Fermer" (click)="showDoctorModal.set(false)"></button>
           </div>
           <div class="modal-body">
-            <dl class="pd-doctor-details">
-              @if (doctor.role) {
-                <dt>Fonction</dt>
-                <dd>{{ doctor.role }}</dd>
-              }
-              @if (doctor.organization) {
-                <dt>Organisation</dt>
-                <dd>{{ doctor.organization }}</dd>
-              }
-              <dt>Portable</dt>
-              <dd class="tabular-nums">
-                @if (doctor.mobilePhone) { <a class="pd-info-link" [href]="'tel:' + doctor.mobilePhone">{{ doctor.mobilePhone }}</a> } @else { <span class="pd-info-empty">Non renseigné</span> }
-              </dd>
-              <dt>Fixe</dt>
-              <dd class="tabular-nums">
-                @if (doctor.landlinePhone) { <a class="pd-info-link" [href]="'tel:' + doctor.landlinePhone">{{ doctor.landlinePhone }}</a> } @else { <span class="pd-info-empty">Non renseigné</span> }
-              </dd>
-              <dt>E-mail</dt>
-              <dd>
-                @if (doctor.email) { <a class="pd-info-link" [href]="'mailto:' + doctor.email">{{ doctor.email }}</a> } @else { <span class="pd-info-empty">Non renseigné</span> }
-              </dd>
-              <dt>Adresse</dt>
-              <dd>
-                @if (doctor.address1 || doctor.address2 || doctor.postalCode || doctor.city) {
-                  @if (doctor.address1) { <div>{{ doctor.address1 }}</div> }
-                  @if (doctor.address2) { <div>{{ doctor.address2 }}</div> }
-                  <div>{{ doctor.postalCode }} {{ doctor.city }}</div>
-                } @else { <span class="pd-info-empty">Non renseignée</span> }
-              </dd>
-              @if (doctor.notes && doctor.notes !== doctor.role) {
-                <dt>Notes</dt>
-                <dd class="pd-info-remark">{{ doctor.notes }}</dd>
-              }
-            </dl>
+            @if (doctor) {
+              <dl class="pd-doctor-details">
+                @if (doctor.role) {
+                  <dt>Fonction</dt>
+                  <dd>{{ doctor.role }}</dd>
+                }
+                @if (doctor.organization) {
+                  <dt>Organisation</dt>
+                  <dd>{{ doctor.organization }}</dd>
+                }
+                <dt>Portable</dt>
+                <dd class="tabular-nums">
+                  @if (doctor.mobilePhone) { <a class="pd-info-link" [href]="'tel:' + doctor.mobilePhone">{{ doctor.mobilePhone }}</a> } @else { <span class="pd-info-empty">Non renseigné</span> }
+                </dd>
+                <dt>Fixe</dt>
+                <dd class="tabular-nums">
+                  @if (doctor.landlinePhone) { <a class="pd-info-link" [href]="'tel:' + doctor.landlinePhone">{{ doctor.landlinePhone }}</a> } @else { <span class="pd-info-empty">Non renseigné</span> }
+                </dd>
+                <dt>E-mail</dt>
+                <dd>
+                  @if (doctor.email) { <a class="pd-info-link" [href]="'mailto:' + doctor.email">{{ doctor.email }}</a> } @else { <span class="pd-info-empty">Non renseigné</span> }
+                </dd>
+                <dt>Adresse</dt>
+                <dd>
+                  @if (doctor.address1 || doctor.address2 || doctor.postalCode || doctor.city) {
+                    @if (doctor.address1) { <div>{{ doctor.address1 }}</div> }
+                    @if (doctor.address2) { <div>{{ doctor.address2 }}</div> }
+                    <div>{{ doctor.postalCode }} {{ doctor.city }}</div>
+                  } @else { <span class="pd-info-empty">Non renseignée</span> }
+                </dd>
+                @if (doctor.notes && doctor.notes !== doctor.role) {
+                  <dt>Notes</dt>
+                  <dd class="pd-info-remark">{{ doctor.notes }}</dd>
+                }
+              </dl>
+            } @else {
+              <p class="mb-0">Aucun contact à ce nom dans le répertoire</p>
+            }
           </div>
           <div class="modal-footer">
             <button type="button" class="btn btn-secondary" (click)="showDoctorModal.set(false)">Fermer</button>
-            <a routerLink="/repertoire" [queryParams]="{ q: doctor.fullName }" class="btn btn-primary">Voir dans le répertoire</a>
+            @if (doctor) {
+              <a routerLink="/repertoire" [queryParams]="{ q: doctor.fullName }" class="btn btn-primary">Voir dans le répertoire</a>
+            } @else {
+              <a routerLink="/repertoire" class="btn btn-primary">Ouvrir le répertoire</a>
+            }
           </div>
         </div>
       </div>

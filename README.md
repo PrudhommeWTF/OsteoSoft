@@ -40,7 +40,7 @@ Chacun peut voir ses rendez-vous dans l'agenda de son téléphone, par un lien p
 
 ### Dossier patient et consultations
 
-Coordonnées, antécédents, documents joints, liens de parenté, historique complet. La consultation se rédige par sections, avec un schéma corporel où cliquer les zones douloureuses et des modèles de courrier. Chaque consultation s'exporte en compte rendu PDF, depuis la consultation ou directement depuis l'historique du patient.
+Coordonnées, antécédents, documents joints, liens de parenté, historique complet. La consultation se rédige par sections, avec un schéma corporel où cliquer les zones douloureuses, dessiner à main levée et gommer, et des modèles de courrier. Chaque consultation s'exporte en compte rendu PDF, depuis la consultation ou directement depuis l'historique du patient.
 
 ![Fiche patient : coordonnées, informations médicales, documents et historique des consultations](public/help/fiche-patient.png)
 
@@ -48,7 +48,7 @@ Coordonnées, antécédents, documents joints, liens de parenté, historique com
 
 - Factures numérotées, PDF personnalisable, annulations tracées.
 - Une facture reprise de WebOsteo, sans PDF d'origine, est reconstruite à la demande à partir de ses données.
-- Rétrocession entre praticiens : un taux par praticien, modifiable pour une consultation. Chacun voit ses propres chiffres, avec le montant à reverser ou reçu.
+- Rétrocession entre praticiens : un taux par praticien, modifiable ou retiré d'un clic pour une consultation. Le bénéficiaire voit les consultations où elle a été retirée, sans le nom du patient. Chacun voit ses propres chiffres, avec le montant à reverser ou reçu.
 - Pointage des opérations avec le relevé de compte.
 - Règlements par moyen de paiement, remises de chèques et d'espèces, dépenses.
 - Livre de recettes, relances d'impayés, exports à ouvrir dans Excel.
