@@ -131,6 +131,9 @@ test('schéma corporel : crayon, gomme, annulation, stylet et doigt, tracé enre
       await drag(page, 'dos', loop(70, 110, 16));
       await page.getByRole('button', { name: 'Vert' }).click();
       await drag(page, 'face', loop(118, 310, 16));
+      await page.getByRole('button', { name: 'Rose' }).click();
+      await drag(page, 'dos', loop(100, 170, 18));
+      await drag(page, 'face', loop(82, 310, 16));
       await page.screenshot({ path: process.env['CAPTURE'] });
       await page.setViewportSize({ width: 390, height: 844 });
       await page.locator('app-body-chart').evaluate((node) => node.scrollIntoView());

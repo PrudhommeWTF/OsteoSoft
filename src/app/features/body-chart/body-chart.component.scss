@@ -5,9 +5,10 @@
   --level-2: #db6259;
   --level-3: #94193c;
   --ink-noir: #141414;
-  --ink-rouge: #d11a2a;
-  --ink-bleu: #1558d6;
-  --ink-vert: #0b7a3e;
+  --ink-rouge: #b3141f;
+  --ink-bleu: #0b5fff;
+  --ink-vert: #22b455;
+  --ink-rose: #d63fb5;
   display: block;
   container-type: inline-size;
 }
@@ -21,9 +22,10 @@
   --level-3: #ffb9a6;
   // Le « noir » s'éclaircit comme le texte : il resterait invisible.
   --ink-noir: var(--text);
-  --ink-rouge: #ff6b6b;
-  --ink-bleu: #7db4ff;
-  --ink-vert: #5fd08a;
+  --ink-rouge: #ff3b47;
+  --ink-bleu: #4a8cff;
+  --ink-vert: #43d68a;
+  --ink-rose: #ff8ae2;
 }
 
 p, figure { margin: 0; }
@@ -121,7 +123,7 @@ svg {
   &.halo { stroke: var(--surface); }
 }
 
-@each $color in noir, rouge, bleu, vert {
+@each $color in noir, rouge, bleu, vert, rose {
   .ink-#{$color} { --ink: var(--ink-#{$color}); }
 }
 

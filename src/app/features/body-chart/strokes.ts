@@ -3,12 +3,13 @@ import type { BodyModel } from './body-chart';
 /** Tracé à main levée sur une silhouette, dans les unités de son dessin : indépendant de la taille de l'écran. */
 
 export type Point = [number, number];
-/** Identifiants enregistrés : ne pas les renommer. Couleurs à l'écran dans la feuille de style, `print` dans le PDF. */
+/** Choisies pour se distinguer entre elles, y compris pour un œil daltonien. Identifiants enregistrés : ne pas les renommer. Couleurs à l'écran dans la feuille de style, `print` dans le PDF. */
 export const INKS = [
   { id: 'noir', label: 'Noir', print: [20, 20, 20] },
-  { id: 'rouge', label: 'Rouge', print: [209, 26, 42] },
-  { id: 'bleu', label: 'Bleu', print: [21, 88, 214] },
-  { id: 'vert', label: 'Vert', print: [11, 122, 62] }
+  { id: 'rouge', label: 'Rouge', print: [179, 20, 31] },
+  { id: 'bleu', label: 'Bleu', print: [11, 95, 255] },
+  { id: 'vert', label: 'Vert', print: [34, 180, 85] },
+  { id: 'rose', label: 'Rose', print: [214, 63, 181] }
 ] as const;
 export type Ink = (typeof INKS)[number]['id'];
 export interface Stroke { model: BodyModel; figure: string; ink: Ink; points: Point[] }

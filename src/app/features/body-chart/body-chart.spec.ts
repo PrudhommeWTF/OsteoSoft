@@ -101,7 +101,7 @@ describe('schéma corporel', () => {
     expect(text(JSON.stringify({ v: 2, zones }))).not.toContain('(Dos)');
     const strokes = ['face', 'dos', 'profil-d', 'profil-g'].map((f) => ({ f, c: 'bleu', p: [20, 30, 80, 90] }));
     expect(text(JSON.stringify({ v: 2, zones, strokes }))).toMatch(/\(Face\)[^]*\(Dos\)[^]*\(Profil droit\)[^]*\(Profil gauche\)/);
-    expect(text(JSON.stringify({ v: 2, zones, strokes }))).toMatch(/0?\.08\d* 0?\.3[45]\d* 0?\.8[34]\d* RG/);
+    expect(text(JSON.stringify({ v: 2, zones, strokes }))).toMatch(/0?\.04\d* 0?\.37\d* 1\.? RG/);
     // Les deux modèles dessinés : la suite passe à la page suivante.
     const both = [...strokes, ...strokes.map((stroke) => ({ ...stroke, m: 'bb' }))];
     expect(build(JSON.stringify({ v: 2, zones, strokes: both })).getNumberOfPages()).toBe(2);
