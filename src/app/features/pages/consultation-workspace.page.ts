@@ -27,6 +27,7 @@ import { DialogFocusDirective } from '../../core/dialog-focus.directive';
 import {
   ConsultationContextPayload,
   CreatePatientConsultationPayload,
+  FreeConsultationReason,
   ConsultationDocumentUploadPayload,
   ConsultationRecord,
   ConsultationReasonItem,
@@ -225,6 +226,15 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
   readonly billingState = signal<ConsultationBillingState | null>(null);
   readonly isInvoiceMenuOpen = signal(false);
   readonly billingChoice = signal<'bill' | 'free' | null>(null);
+  readonly freeReasonOptions: ReadonlyArray<{ value: FreeConsultationReason; label: string }> = [
+    { value: 'sav', label: 'SAV' },
+    { value: 'medecin', label: 'Envoyé chez le médecin' },
+    { value: 'urgences', label: 'Envoyé aux urgences' },
+    { value: 'autre', label: 'Autre' }
+  ];
+  readonly freeReason = signal<FreeConsultationReason | ''>('');
+  readonly freeComment = signal('');
+  readonly billingChoiceState = signal<'idle' | 'saving' | 'saved' | 'error'>('idle');
   readonly paymentSplits = signal<Array<{ id: string; method: string; amount: string; bankName: string; chequeNumber: string }>>([]);
   readonly isGeneratingInvoice = signal(false);
   readonly isSavingPayment = signal(false);
@@ -527,6 +537,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
   ngOnDestroy(): void {
     this.stopAutosave();
     this.clearToastTimer();
+    this.flushBillingChoice();
     // On quitte l'écran avec une saisie pas encore mise au brouillon : on l'enregistre avant de partir.
     this.flushSafetySave();
   }
@@ -534,9 +545,11 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
   /** Fermeture de l'onglet ou rechargement : on enregistre le brouillon et le navigateur demande confirmation. */
   @HostListener('window:beforeunload', ['$event'])
   onBeforeUnload(event: BeforeUnloadEvent): void {
-    const pendingDraft = this.safetySaveTimer !== null;
+    const pendingComment = this.billingChoiceTimer !== null;
+    this.flushBillingChoice();
+    const pendingDraft = this.safetySaveTimer !== null || pendingComment;
     this.flushSafetySave();
-    if (pendingDraft || this.hasUnsavedEdits()) {
+    if (pendingDraft || this.hasUnsavedEdits() || this.billingChoiceState() === 'error') {
       event.preventDefault();
     }
   }
@@ -561,7 +574,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
    * Consultation existante modifiée : on demande avant de perdre les changements.
    */
   confirmLeave(): boolean {
-    if (!this.hasUnsavedEdits()) return true;
+    if (!this.hasUnsavedEdits() && this.billingChoiceState() !== 'error') return true;
     return window.confirm('Vos dernières modifications ne sont pas enregistrées.\n\nQuitter quand même cet écran ?');
   }
 
@@ -587,6 +600,10 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
       this.schemaHtml.set('');
       this.treatmentsHtml.set('');
       this.remarksHtml.set('');
+      this.cancelBillingChoiceTimer();
+      this.billingChoice.set(null);
+      this.freeReason.set('');
+      this.freeComment.set('');
       await this.hydrateCreateMode();
       this.hydrateEditors();
     } catch {
@@ -1149,16 +1166,61 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     }
   }
 
+  private billingChoiceTimer: ReturnType<typeof setTimeout> | null = null;
+  private billingChoiceQueue: Promise<void> = Promise.resolve();
+
+  /** « Gratuite », motif et commentaire, tels qu'ils sont à l'écran. */
+  private freeChoice(): { notBillable: boolean; freeReason?: FreeConsultationReason | ''; freeComment?: string } {
+    return this.billingChoice() === 'free'
+      ? { notBillable: true, freeReason: this.freeReason(), freeComment: this.freeComment().trim() }
+      : { notBillable: false };
+  }
+
   // Enregistre « gratuite » / « à facturer » sur la consultation. Sans consultation
-  // enregistrée, le choix est envoyé juste après sa création (voir createConsultation).
-  private async persistBillingChoice(): Promise<void> {
-    const id = this.consultationId();
-    if (!id) return;
-    try {
-      await this.api.setConsultationNotBillable(id, this.billingChoice() === 'free');
-    } catch {
-      this.saveError.set('Le choix de facturation n\'a pas pu être enregistré. Réessayez.');
+  // enregistrée, le choix va au brouillon, puis part avec la création.
+  // Un envoi à la fois : deux clics rapprochés ne peuvent pas arriver dans le désordre.
+  private persistBillingChoice(): Promise<void> {
+    this.cancelBillingChoiceTimer();
+    if (!this.consultationId()) {
+      this.scheduleSafetySave();
+      return Promise.resolve();
     }
+    this.billingChoiceState.set('saving');
+    this.billingChoiceQueue = this.billingChoiceQueue.then(async () => {
+      const id = this.consultationId();
+      if (!id) return;
+      try {
+        await this.api.setConsultationNotBillable(id, this.freeChoice());
+        this.billingChoiceState.set('saved');
+      } catch (error) {
+        this.billingChoiceState.set('error');
+        this.saveError.set(apiErrorMessage(error, 'Le choix de facturation n\'a pas pu être enregistré. Réessayez.'));
+      }
+    });
+    return this.billingChoiceQueue;
+  }
+
+  private cancelBillingChoiceTimer(): void {
+    if (this.billingChoiceTimer !== null) clearTimeout(this.billingChoiceTimer);
+    this.billingChoiceTimer = null;
+  }
+
+  /** Commentaire tapé il y a moins d'une seconde : envoyé sans attendre (champ quitté, écran fermé). */
+  flushBillingChoice(): void {
+    if (this.billingChoiceTimer !== null) void this.persistBillingChoice();
+  }
+
+  /** Un second clic sur le motif choisi le retire. */
+  toggleFreeReason(reason: FreeConsultationReason): void {
+    this.freeReason.update((current) => (current === reason ? '' : reason));
+    void this.persistBillingChoice();
+  }
+
+  updateFreeComment(comment: string): void {
+    this.freeComment.set(comment);
+    this.billingChoiceState.set('idle');
+    this.cancelBillingChoiceTimer();
+    this.billingChoiceTimer = setTimeout(() => void this.persistBillingChoice(), 1000);
   }
 
   selectBillingChoice(choice: 'bill' | 'free'): void {
@@ -1910,6 +1972,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
         this.schemaHtml.set(payload.schemaHtml ?? '');
         this.treatmentsHtml.set(payload.treatmentsHtml ?? '');
         this.remarksHtml.set(payload.remarksHtml ?? '');
+        if (payload.notBillable) this.restoreFreeChoice(payload);
         this.pendingDocuments.set(
           (payload.consultationDocuments ?? []).map((doc) => ({
             tempKey: this.createTempKey('draft-doc'),
@@ -1958,8 +2021,14 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
       this.billingState.set(persisted);
       this.billingChoice.set('bill');
     } else if (consultation.notBillable) {
-      this.billingChoice.set('free');
+      this.restoreFreeChoice(consultation);
     }
+  }
+
+  private restoreFreeChoice(saved: { freeReason?: FreeConsultationReason | ''; freeComment?: string }): void {
+    this.billingChoice.set('free');
+    this.freeReason.set(saved.freeReason ?? '');
+    this.freeComment.set(saved.freeComment ?? '');
   }
 
   // ── Private: Create/Save consultation ─────────────────────────────────────
@@ -1976,6 +2045,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     this.saveError.set('');
     this.autosaveState.set('idle');
 
+    const sentChoice = JSON.stringify(this.freeChoice());
     try {
       const created = await this.api.createPatientConsultation(patientId, { ...this.buildCreatePayload(), creationKey: this.creationKey });
       this.consultation.set(created);
@@ -1994,7 +2064,8 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
       this.cancelSafetySave();
       this.restoredDraftAt.set(null);
       this.consultationId.set(created.id);
-      if (this.billingChoice() === 'free') await this.persistBillingChoice();
+      // Motif ou commentaire changé pendant l'enregistrement.
+      if (JSON.stringify(this.freeChoice()) !== sentChoice) await this.persistBillingChoice();
       this.markSaved();
       // L'onglet affiché (?onglet=…) reste dans l'adresse ; « premiere » n'a plus lieu d'être.
       this.location.replaceState(`/patients/${patientId}/consultations/${created.id}`, this.tabQuery());
@@ -2064,6 +2135,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
       treatmentsHtml: this.treatmentsHtml(),
       remarksHtml: this.remarksHtml(),
       officeId: this.officeId(),
+      ...(this.billingChoice() === 'free' ? this.freeChoice() : {}),
       consultationDocuments: this.pendingDocuments().map((doc) => ({
         documentRef: doc.documentRef,
         fileName: doc.fileName,
@@ -2108,6 +2180,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
       || Boolean(this.treatmentsHtml().trim())
       || Boolean(this.remarksHtml().trim())
       || this.pendingDocuments().length > 0
+      || this.billingChoice() !== null
       || this.selectedReasonItems().length > 0;
   }
 

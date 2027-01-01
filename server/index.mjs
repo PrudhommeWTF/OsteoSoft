@@ -26,6 +26,7 @@ import {
 } from './lib/appointment-series.mjs';
 import { ABSENCE_MAX_SLOTS, absenceIdsByDay, createPersonalAbsences, linkEarlierAbsences } from './lib/personal-absences.mjs';
 import { createFreeSlots } from './lib/free-slots.mjs';
+import { freeNoteCipher, freeNoteFields, readFreeNote } from './lib/free-consultation.mjs';
 import { createDoctolibIntegration, officesUsingDoctolib } from './lib/doctolib-integration.mjs';
 import { ATTENDANCES, attendanceDetailSql, cancellationOrigins, planAttendance, statusSql, summarizeAttendance } from './lib/attendance.mjs';
 import { createDoctolibSync, SyncRefusal, DOCTOLIB_STATUSES, SYNC_MAX_APPOINTMENTS, SYNC_MAX_DAYS } from './lib/doctolib-sync.mjs';
@@ -769,6 +770,7 @@ db.exec(`
     eva_after INTEGER NOT NULL DEFAULT 0,
     profile TEXT NOT NULL DEFAULT 'Adulte',
     not_billable INTEGER NOT NULL DEFAULT 0,
+    free_note_cipher TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY(patient_id) REFERENCES patients(id),
     FOREIGN KEY(office_id) REFERENCES offices(id) ON DELETE SET NULL,
@@ -4084,6 +4086,8 @@ async function ensureSeedData() {
   ensureColumn('offices', 'consultation_profiles_json', "consultation_profiles_json TEXT NOT NULL DEFAULT '[]'");
   // Consultation gratuite ou non facturable : elle ne compte pas parmi les paiements en attente.
   ensureColumn('consultations', 'not_billable', 'not_billable INTEGER NOT NULL DEFAULT 0');
+  // Motif et commentaire d'une consultation gratuite (server/lib/free-consultation.mjs), chiffrés.
+  ensureColumn('consultations', 'free_note_cipher', "free_note_cipher TEXT NOT NULL DEFAULT ''");
   // Envoi d'où vient la séance (voir creationKey) : un second envoi la complète au lieu d'en créer une autre.
   ensureColumn('consultations', 'creation_key', 'creation_key TEXT');
   ensureColumn('offices', 'payment_reminder_letter_title', "payment_reminder_letter_title TEXT NOT NULL DEFAULT ''");
@@ -5068,6 +5072,9 @@ const updateConsultationSchema = z.object({
 });
 
 const createPatientConsultationSchema = updateConsultationSchema.extend({
+  // Consultation gratuite, choisie avant le premier enregistrement (ou gardée dans le brouillon).
+  notBillable: z.boolean().optional(),
+  ...freeNoteFields,
   // Choisie par l'écran et gardée quand il renvoie la même séance après une erreur.
   creationKey: z.string().min(8).max(80).optional(),
   officeId: z.number().int().positive().nullable().optional().default(null),
@@ -13165,7 +13172,7 @@ app.get('/api/patients/:id/consultations', authMiddleware, requirePermission('re
     consultationRows = db
       .prepare(
         `SELECT c.id, c.started_at, c.practitioner, c.title, c.important, c.height_cm, c.weight_kg,
-                eva_before, eva_after, profile, c.not_billable,
+                eva_before, eva_after, profile, c.not_billable, c.free_note_cipher,
                 (
                   SELECT i.id
                   FROM invoices i
@@ -13210,7 +13217,8 @@ app.get('/api/patients/:id/consultations', authMiddleware, requirePermission('re
       remarksHtml: sections.remarksHtml,
       status: 'Termine',
       billingInvoiceId: row.billing_invoice_id != null ? Number(row.billing_invoice_id) : null,
-      notBillable: Boolean(row.not_billable)
+      notBillable: Boolean(row.not_billable),
+      ...readFreeNote(row.free_note_cipher, decryptSensitiveField)
     };
   });
 
@@ -13250,7 +13258,7 @@ app.get('/api/patients/:id/consultations', authMiddleware, requirePermission('re
 // Marque une consultation comme gratuite / non facturable (ou la remet à facturer).
 app.put('/api/consultations/:id/billable', authMiddleware, requirePermission('create-consultation'), (req, res) => {
   const consultationId = Number(req.params.id);
-  const parsed = z.object({ notBillable: z.boolean() }).safeParse(req.body);
+  const parsed = z.object({ notBillable: z.boolean(), ...freeNoteFields }).safeParse(req.body);
   if (!Number.isInteger(consultationId) || consultationId <= 0 || !parsed.success) {
     return res.status(400).json({ message: 'Payload invalide' });
   }
@@ -13261,7 +13269,13 @@ app.put('/api/consultations/:id/billable', authMiddleware, requirePermission('cr
   if (!canUserAccessPatient(Number(consultation.patient_id), req.userAccess)) {
     return res.status(403).json({ error: 'Access denied' });
   }
-  db.prepare('UPDATE consultations SET not_billable = ? WHERE id = ?').run(parsed.data.notBillable ? 1 : 0, consultationId);
+  const note = freeNoteCipher(parsed.data, encryptSensitiveField);
+  if (note && isPatientProcessingRestricted(Number(consultation.patient_id))) {
+    return res.status(409).json({ message: PROCESSING_RESTRICTED_MESSAGE, code: 'PROCESSING_RESTRICTED' });
+  }
+  db.prepare('UPDATE consultations SET not_billable = ?, free_note_cipher = COALESCE(?, free_note_cipher) WHERE id = ?')
+    .run(parsed.data.notBillable ? 1 : 0, note ?? null, consultationId);
+  // Le journal dit que la consultation est gratuite, jamais pourquoi (donnée de santé).
   writeAuditLog(req.user.sub, 'UPDATE_CONSULTATION_BILLABLE', 'consultation', consultationId, { notBillable: parsed.data.notBillable });
   return res.json({ notBillable: parsed.data.notBillable });
 });
@@ -13446,6 +13460,11 @@ app.post('/api/patients/:id/consultations', authMiddleware, requirePermission('c
          height_cm, weight_kg, eva_before, eva_after, profile, patient_id, creation_key)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     ).run(...values, patientId, payload.creationKey ?? null).lastInsertRowid);
+
+    if (payload.notBillable !== undefined) {
+      db.prepare('UPDATE consultations SET not_billable = ?, free_note_cipher = COALESCE(?, free_note_cipher) WHERE id = ?')
+        .run(payload.notBillable ? 1 : 0, freeNoteCipher(payload, encryptSensitiveField) ?? null, consultationId);
+    }
 
     replaceConsultationReasonItems(consultationId, normalizedReasonItems);
     replaceConsultationSections(consultationId, {
@@ -13802,7 +13821,7 @@ app.get('/api/patients/:id/export', authMiddleware, requireAnyPermission(['expor
     consultationRows = db
       .prepare(
         `SELECT id, started_at, practitioner, title, important, height_cm, weight_kg,
-                eva_before, eva_after, profile
+                eva_before, eva_after, profile, not_billable, free_note_cipher
          FROM consultations WHERE patient_id = ? ORDER BY started_at DESC`
       )
       .all(id);
@@ -13853,6 +13872,8 @@ app.get('/api/patients/:id/export', authMiddleware, requireAnyPermission(['expor
       evaBefore: consultation.eva_before ?? 0,
       evaAfter: consultation.eva_after ?? 0,
       profile: consultation.profile ?? 'Adulte',
+      notBillable: Boolean(consultation.not_billable),
+      ...readFreeNote(consultation.free_note_cipher, decryptSensitiveField),
       reasonItems,
       motifMain: sections.motifMainHtml,
       tests: sections.testsHtml,

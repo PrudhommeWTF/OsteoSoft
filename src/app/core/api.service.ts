@@ -49,6 +49,7 @@ import {
   BillingOperationsPayload,
   ConsultationMetaSummary,
   CreatePatientConsultationPayload,
+  FreeConsultationReason,
   CreateAppointmentPayload,
   CreatePatientPayload,
   CreatePatientResult,
@@ -923,8 +924,11 @@ export class ApiService {
     return response.consultations;
   }
 
-  async setConsultationNotBillable(id: number, notBillable: boolean): Promise<void> {
-    await firstValueFrom(this.http.put(`${this.baseUrl}/consultations/${id}/billable`, { notBillable }));
+  async setConsultationNotBillable(
+    id: number,
+    choice: { notBillable: boolean; freeReason?: FreeConsultationReason | ''; freeComment?: string }
+  ): Promise<void> {
+    await firstValueFrom(this.http.put(`${this.baseUrl}/consultations/${id}/billable`, choice));
   }
 
   async updateConsultation(id: number, payload: ConsultationUpdatePayload): Promise<ConsultationRecord> {
