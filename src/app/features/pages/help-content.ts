@@ -299,6 +299,7 @@ export const HELP_GUIDES: readonly HelpScreenGuide[] = [
         manipulations: [
           'Dans la fiche, ouvrez l’onglet «\u00a0Consultations\u00a0».',
           'Cliquez sur une consultation pour la relire ou la compléter.',
+          'Pour ajouter des antécédents, cochez-les par groupe dans la même fenêtre, puis complétez au besoin la ligne (précisions, date, important). La date est facultative.',
           'L’onglet «\u00a0Antécédents\u00a0» les montre année par année, du plus récent au plus ancien. Ceux marqués importants sont aussi rappelés dans «\u00a0Informations médicales\u00a0».',
           'Les onglets «\u00a0Suivi corporel\u00a0» et «\u00a0Facturation\u00a0» montrent le reste du dossier.'
         ],

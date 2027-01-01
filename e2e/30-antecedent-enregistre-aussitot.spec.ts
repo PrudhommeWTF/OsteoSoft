@@ -34,23 +34,24 @@ test('un antécédent ajouté, modifié ou supprimé reste ainsi quand on quitte
   await createPatient(page, { lastName: `Aussitot${Date.now().toString().slice(-6)}`, firstName: 'Nour' });
   const url = page.url().replace(/\?.*$/, '?onglet=antecedents');
   await page.goto(url);
-  const modal = page.locator('.antecedent-modal');
+  const modal = page.getByRole('dialog');
 
-  await page.getByRole('button', { name: 'Ajouter un antécédent' }).click();
-  await page.locator('#antecedentDateInput .os-dp-field').click();
+  await page.getByRole('button', { name: 'Ajouter des antécédents' }).click();
+  const type = page.getByRole('combobox', { name: "Type d'antécédent" });
+  await type.fill('Chirurgie');
+  await page.locator('#antecedent-date-libre-0 .os-dp-field').click();
   await page.locator('.os-dp-typed-input').fill('14/02/2017');
   await page.locator('.os-dp-typed-input').press('Enter');
-  await page.locator('#antecedentCategory').fill('Chirurgie');
 
   // Serveur injoignable : le message le dit, la fenêtre et la saisie restent.
   await page.route('**/api/patients/*', (route) => route.request().method() === 'PUT' ? route.abort() : route.continue());
-  await page.getByRole('button', { name: "Ajouter l'antécédent" }).click();
+  await page.getByRole('button', { name: 'Ajouter 1 antécédent' }).click();
   await expect(modal.getByRole('alert')).toContainText('n’ont pas été enregistrés');
-  await expect(page.locator('#antecedentCategory')).toHaveValue('Chirurgie');
+  await expect(type).toHaveValue('Chirurgie');
   await expect(items(page)).toHaveCount(0);
   await page.unroute('**/api/patients/*');
 
-  await page.getByRole('button', { name: "Ajouter l'antécédent" }).click();
+  await page.getByRole('button', { name: 'Ajouter 1 antécédent' }).click();
   await expect(modal).toBeHidden();
   await leaveAndReturn(page, url);
   await expect(items(page)).toHaveCount(1);

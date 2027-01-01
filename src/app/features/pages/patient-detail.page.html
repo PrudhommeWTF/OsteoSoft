@@ -926,7 +926,7 @@
         <div class="pd-tab-content" role="tabpanel" id="pd-panel-antecedents" aria-labelledby="pd-tab-antecedents">
           @if (canEditPatient()) {
             <div class="pd-tab-actions">
-              <button type="button" class="pd-btn-xs" (click)="openAntecedentModal()" aria-label="Ajouter un antécédent">
+              <button type="button" class="pd-btn-xs" (click)="openAntecedentChecklist()" aria-label="Ajouter des antécédents">
                 <i class="fa-solid fa-plus" aria-hidden="true"></i>
                 Ajouter
               </button>
@@ -956,6 +956,9 @@
                       <li class="pd-antecedent-item" [class.important]="item.important">
                         <div class="pd-antecedent-top">
                           <span class="pd-antecedent-cat">{{ item.category }}</span>
+                          @if (antecedentGroupOf(item.category); as family) {
+                            <span class="pd-antecedent-family">{{ family }}</span>
+                          }
                           @if (item.important) {
                             <span class="pd-antecedent-important-badge" role="img" aria-label="Important">!</span>
                           }
@@ -1032,6 +1035,16 @@
   </div>
 
 
+  @if (isAntecedentChecklistOpen()) {
+    <app-antecedent-checklist
+      [existing]="antecedents()"
+      [typeOptions]="antecedentCategoryOptions()"
+      [saving]="isSavingAntecedents()"
+      [error]="antecedentError()"
+      (add)="addAntecedents($event)"
+      (closed)="isAntecedentChecklistOpen.set(false)" />
+  }
+
   @if (isAntecedentModalOpen()) {
     <div class="antecedent-modal-backdrop" aria-hidden="true" (click)="closeAntecedentModal()"></div>
     <!-- Vrai formulaire : Entrée dans un champ = bouton principal. -->
@@ -1043,15 +1056,9 @@
       novalidate
       appDialogFocus
       (dialogEscape)="closeAntecedentModal()"
-      (submit)="$event.preventDefault(); addAntecedent()">
+      (submit)="$event.preventDefault(); saveEditedAntecedent()">
       <div class="antecedent-modal-header">
-        <h3 id="antecedentModalTitle" class="mb-0">
-          @if (editingAntecedentId()) {
-            Modifier un antécédent
-          } @else {
-            Ajouter un antécédent
-          }
-        </h3>
+        <h3 id="antecedentModalTitle" class="mb-0">Modifier un antécédent</h3>
         <button type="button" class="btn-close" aria-label="Fermer" (click)="closeAntecedentModal()" title="Fermer" bsTooltip></button>
       </div>
       <div class="antecedent-modal-body">
@@ -1121,11 +1128,7 @@
         <button type="button" class="btn btn-outline-secondary" (click)="closeAntecedentModal()" title="Fermer" bsTooltip>Annuler</button>
         @if (canEditPatient()) {
           <button type="submit" class="btn btn-primary" [disabled]="isSavingAntecedents()" [attr.aria-busy]="isSavingAntecedents()">
-            @if (editingAntecedentId()) {
-              Enregistrer les modifications
-            } @else {
-              Ajouter l'antécédent
-            }
+            Enregistrer les modifications
           </button>
         }
       </div>

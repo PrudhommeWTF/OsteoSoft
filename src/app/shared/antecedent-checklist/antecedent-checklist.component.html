@@ -1,0 +1,105 @@
+<div class="ac-backdrop" aria-hidden="true" (click)="close()"></div>
+<div class="ac-dialog" role="dialog" aria-modal="true" aria-labelledby="antecedent-checklist-title"
+  appDialogFocus (dialogEscape)="close()" (keydown.enter)="onEnter($event)">
+  <div class="ac-header">
+    <div>
+      <h3 id="antecedent-checklist-title" class="h5 mb-0">Ajouter des antécédents</h3>
+      <p class="ac-hint">Cochez ce qui concerne le patient, ou écrivez directement sur la ligne. La date est facultative.</p>
+    </div>
+    <button type="button" class="btn-close" aria-label="Fermer" (click)="close()"></button>
+  </div>
+
+  <div class="ac-body">
+    <div class="ac-groups">
+      @for (group of groups; track group.title; let g = $index) {
+        <section class="ac-group" role="group" [attr.aria-labelledby]="'antecedent-group-' + g">
+          <h4 class="ac-group-title" [id]="'antecedent-group-' + g">{{ group.title }}</h4>
+          @for (id of group.ids; track id) {
+            @let row = rows()[id];
+            <div class="ac-row" [class.ac-row--checked]="row.checked">
+              <div class="ac-line">
+                <label class="ac-label">
+                  <input type="checkbox" class="form-check-input" [checked]="row.checked"
+                    (change)="update(id, { checked: $any($event.target).checked })" />
+                  <span>{{ row.label }}</span>
+                </label>
+                <input type="text" class="form-control form-control-sm" autocomplete="off" [attr.aria-label]="'Précisions : ' + row.label"
+                  [value]="row.text" (input)="type(id, { text: $any($event.target).value })" />
+              </div>
+              @if (alreadyNoted(row); as noted) {
+                <p class="ac-noted">Déjà noté : {{ noted }}</p>
+              }
+              @if (row.checked) {
+                <ng-container [ngTemplateOutlet]="details" [ngTemplateOutletContext]="{ $implicit: row }" />
+              }
+            </div>
+          }
+        </section>
+      }
+
+      <section class="ac-group" role="group" aria-labelledby="antecedent-group-libre">
+        <h4 class="ac-group-title" id="antecedent-group-libre">Autre type</h4>
+        @for (id of freeIds(); track id) {
+          @let row = rows()[id];
+          <div class="ac-row" [class.ac-row--checked]="row.checked">
+            <div class="ac-line">
+              <input type="text" class="form-control form-control-sm" autocomplete="off" list="antecedent-type-options"
+                [id]="'antecedent-type-' + id" aria-label="Type d'antécédent" placeholder="Type d'antécédent"
+                [attr.aria-invalid]="untypedRow() && row.checked && !row.label.trim() ? 'true' : null"
+                [value]="row.label" (input)="type(id, { label: $any($event.target).value })" />
+              <input type="text" class="form-control form-control-sm" autocomplete="off" aria-label="Précisions de l'autre type"
+                [value]="row.text" (input)="type(id, { text: $any($event.target).value })" />
+            </div>
+            @if (row.checked) {
+              <ng-container [ngTemplateOutlet]="details" [ngTemplateOutletContext]="{ $implicit: row }" />
+            }
+          </div>
+        }
+        <datalist id="antecedent-type-options">
+          @for (option of typeOptions(); track option) {
+            <option [value]="option"></option>
+          }
+        </datalist>
+        <button type="button" class="btn btn-link btn-sm px-0" (click)="addFreeRow()">
+          <i class="fa-solid fa-plus me-1" aria-hidden="true"></i>Ajouter une ligne
+        </button>
+      </section>
+    </div>
+  </div>
+
+  @if (untypedRow() || error()) {
+    <div class="alert alert-danger ac-error" role="alert">{{ untypedRow() ? 'Indiquez le type de l’antécédent ajouté dans « Autre type ».' : error() }}</div>
+  }
+  <div class="ac-footer">
+    <button type="button" class="btn btn-outline-secondary" (click)="close()">Annuler</button>
+    <button type="button" class="btn btn-primary" [disabled]="saving() || checkedRows().length === 0" [attr.aria-busy]="saving()" (click)="submit()">
+      @switch (checkedRows().length) {
+        @case (0) { Ajouter }
+        @case (1) { Ajouter 1 antécédent }
+        @default { Ajouter {{ checkedRows().length }} antécédents }
+      }
+    </button>
+  </div>
+</div>
+
+<ng-template #details let-row>
+  <div class="ac-details">
+    <app-date-picker class="ac-date" mode="flexible" [acceptPartial]="true" [maxDate]="maxDate" placeholder="Date"
+      [id]="'antecedent-date-' + row.id" [attr.id]="'antecedent-date-' + row.id" [ariaLabel]="'Date : ' + (row.label || 'autre type')"
+      [ngModel]="row.date" [ngModelOptions]="{ standalone: true }" (ngModelChange)="update(row.id, { date: $event })" />
+    @if (row.date) {
+      <button type="button" class="btn btn-link btn-sm px-1" [attr.aria-label]="'Effacer la date : ' + (row.label || 'autre type')" (click)="update(row.id, { date: null })">
+        <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+      </button>
+    }
+    <label class="ac-important">
+      <input type="checkbox" class="form-check-input" [checked]="row.important"
+        [attr.aria-label]="'Important : ' + (row.label || 'autre type')"
+        (change)="update(row.id, { important: $any($event.target).checked })" />
+      <span>Important</span>
+    </label>
+    @if (row.free) {
+      <button type="button" class="btn btn-link btn-sm px-1 ms-auto" (click)="update(row.id, { checked: false, label: '', text: '', date: null, important: false })">Vider</button>
+    }
+  </div>
+</ng-template>

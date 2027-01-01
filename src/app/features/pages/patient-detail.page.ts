@@ -13,6 +13,7 @@ import { FormBuilder, FormControl, ReactiveFormsModule, Validators } from '@angu
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { DateBound } from '../../shared/date-picker/date-picker.component';
 
+import { AntecedentPrecision, NewAntecedent, antecedentGroupOf } from '../../core/antecedents';
 import { ApiService } from '../../core/api.service';
 import {
   ConsultationContextPayload,
@@ -38,6 +39,7 @@ import { TopbarService } from '../../core/topbar.service';
 import { BsTooltipDirective } from '../../core/bs-tooltip.directive';
 import { PdfBuilderService, PAYMENT_PENDING_LABEL } from '../../core/pdf-builder.service';
 import { bodyChartToText } from '../body-chart/body-chart';
+import { AntecedentChecklistComponent } from '../../shared/antecedent-checklist/antecedent-checklist.component';
 import { DatePickerComponent } from '../../shared/date-picker/date-picker.component';
 import { PatientEmailService } from '../../core/patient-email.service';
 import { patientInitials } from '../../core/patient-name';
@@ -46,7 +48,6 @@ import { RelatedPatient, RelatedPatientLink, relatedPatientLinks, relatedPatient
 
 declare const bootstrap: any;
 
-type AntecedentPrecision = 'date' | 'month' | 'year';
 type ConsultationModalMode = 'edit' | 'create';
 
 type ConsultationTimelineGroup = {
@@ -115,7 +116,7 @@ const PATIENT_TAB_FROM_PARAM: Record<string, PatientTab | undefined> = {
 
 @Component({
   selector: 'app-patient-detail-page',
-  imports: [RouterLink, ReactiveFormsModule, BsTooltipDirective, DatePickerComponent, DialogFocusDirective],
+  imports: [RouterLink, ReactiveFormsModule, BsTooltipDirective, DatePickerComponent, DialogFocusDirective, AntecedentChecklistComponent],
   templateUrl: './patient-detail.page.html',
   styleUrl: './patient-detail.page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -204,6 +205,10 @@ export class PatientDetailPage implements OnInit, OnDestroy {
   readonly citySuggestions = signal<string[]>([]);
   readonly showPostalCodeSuggestions = signal(false);
   readonly showCitySuggestions = signal(false);
+  /** Fenêtre d'ajout : antécédents à cocher par groupe. */
+  readonly isAntecedentChecklistOpen = signal(false);
+  readonly antecedentGroupOf = antecedentGroupOf;
+  /** Fenêtre de modification d'un antécédent. */
   readonly isAntecedentModalOpen = signal(false);
   readonly antecedentError = signal('');
   readonly isSavingAntecedents = signal(false);
@@ -785,17 +790,27 @@ export class PatientDetailPage implements OnInit, OnDestroy {
     return key in groups ? groups[key] : initiallyOpen;
   }
 
-  openAntecedentModal(): void {
-    this.isAntecedentModalOpen.set(true);
+  openAntecedentChecklist(): void {
     this.antecedentError.set('');
-    this.editingAntecedentId.set(null);
-    this.antecedentDatePrecision.set('date');
-    this.antecedentDateDisplay.set('');
-    this.antecedentDateCtrl.setValue(null, { emitEvent: false });
-    this.antecedentCategory.set('');
-    this.antecedentDescription.set('');
-    this.antecedentImportant.set(false);
-    this.antecedentModalBaseline = this.buildAntecedentModalSnapshot();
+    this.isAntecedentChecklistOpen.set(true);
+  }
+
+  async addAntecedents(added: NewAntecedent[]): Promise<void> {
+    if (!this.canEditPatient() || this.isSavingAntecedents()) {
+      return;
+    }
+    const items = added.map((item): AntecedentTimelineItem => ({
+      ...item,
+      id: this.createTempKey('antecedent'),
+      description: item.description || 'Détail non renseigné'
+    }));
+    // Enregistré tout de suite ; en cas d'échec, la fenêtre reste ouverte avec la saisie.
+    const error = await this.saveAntecedents([...this.antecedents(), ...items]);
+    this.antecedentError.set(error);
+    if (!error) {
+      items.forEach((item) => this.ensureAntecedentOption(item.category));
+      this.isAntecedentChecklistOpen.set(false);
+    }
   }
 
   openAntecedentEditModal(id: string): void {
@@ -863,7 +878,7 @@ export class PatientDetailPage implements OnInit, OnDestroy {
     this.antecedentImportant.set(value);
   }
 
-  async addAntecedent(): Promise<void> {
+  async saveEditedAntecedent(): Promise<void> {
     if (!this.canEditPatient() || this.isSavingAntecedents()) {
       return;
     }
@@ -872,8 +887,11 @@ export class PatientDetailPage implements OnInit, OnDestroy {
     const description = this.antecedentDescription().trim();
 
     const editingId = this.editingAntecedentId();
+    if (!editingId) {
+      return;
+    }
     // Un antécédent repris sans date peut être corrigé sans en inventer une.
-    const keepsNoDate = !dateDisplay && Boolean(editingId) && this.antecedents().find((item) => item.id === editingId)?.dateDisplay === '';
+    const keepsNoDate = !dateDisplay && this.antecedents().find((item) => item.id === editingId)?.dateDisplay === '';
     if ((!dateDisplay && !keepsNoDate) || !category) {
       this.antecedentError.set('La date et le type d\'antécédent sont obligatoires.');
       const fieldId = dateDisplay ? 'antecedentCategory' : 'antecedentDateInput';
@@ -895,7 +913,7 @@ export class PatientDetailPage implements OnInit, OnDestroy {
 
     const normalizedDescription = description || 'Détail non renseigné';
     const nextItem: AntecedentTimelineItem = {
-      id: editingId ?? this.createTempKey('antecedent'),
+      id: editingId,
       category,
       description: normalizedDescription,
       dateDisplay,
@@ -904,11 +922,9 @@ export class PatientDetailPage implements OnInit, OnDestroy {
       important: this.antecedentImportant()
     };
 
-    const baseItems = this.antecedents();
-    const items = (editingId
-      ? baseItems.map((item) => (item.id === editingId ? nextItem : item))
-      : [...baseItems, nextItem]
-    ).sort((left, right) => right.sortKey - left.sortKey);
+    const items = this.antecedents()
+      .map((item) => (item.id === editingId ? nextItem : item))
+      .sort((left, right) => right.sortKey - left.sortKey);
 
     // Enregistré tout de suite ; en cas d'échec, la fenêtre reste ouverte avec la saisie.
     const error = await this.saveAntecedents(items);

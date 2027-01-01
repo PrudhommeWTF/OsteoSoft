@@ -539,7 +539,7 @@
 
         <div class="d-flex justify-content-between align-items-center mb-3">
           <span class="form-label fw-semibold mb-0">Antécédents du patient</span>
-          <button type="button" class="btn btn-primary btn-sm" (click)="openAntecedentModal()" title="Ajouter un antécédent médical" bsTooltip>
+          <button type="button" class="btn btn-primary btn-sm" (click)="isAntecedentChecklistOpen.set(true)" title="Ajouter des antécédents" bsTooltip>
             <i class="fa-solid fa-plus me-1" aria-hidden="true"></i> Ajouter
           </button>
         </div>
@@ -560,7 +560,7 @@
                           <span class="badge text-bg-danger">Important</span>
                         }
                       </div>
-                      <div class="small text-muted fst-italic tabular-nums">{{ getAntecedentDateLabel(item) }}</div>
+                      <div class="small text-muted tabular-nums">{{ antecedentGroupOf(item.category) }}@if (antecedentGroupOf(item.category) && item.dateDisplay) { · }{{ item.dateDisplay ? getAntecedentDateLabel(item) : '' }}</div>
                     </div>
                     <button type="button" class="btn btn-link text-danger p-0" (click)="removeAntecedent(item.id)" [attr.aria-label]="'Supprimer l\'antécédent ' + item.category" title="Supprimer cet antécédent" bsTooltip>
                       <i class="fa-solid fa-trash" aria-hidden="true"></i>
@@ -579,90 +579,12 @@
       </div>
     </div>
 
-    @if (isAntecedentModalOpen()) {
-      <div
-        class="antecedent-modal-backdrop"
-        aria-hidden="true"
-        (click)="closeAntecedentModal()"></div>
-      <div
-        class="antecedent-modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="antecedentModalTitle"
-        appDialogFocus
-        (dialogEscape)="closeAntecedentModal()">
-        <div class="antecedent-modal-header">
-          <h3 id="antecedentModalTitle" class="mb-0">Ajouter un antécédent</h3>
-          <button type="button" class="btn-close" aria-label="Fermer" (click)="closeAntecedentModal()" title="Fermer" bsTooltip></button>
-        </div>
-        <div class="antecedent-modal-body">
-          <div class="mb-3">
-            <label class="form-label" for="antecedentDateInput">Date</label>
-            <div class="form-text text-secondary mb-1" style="font-size:0.78rem">
-              Sélectionnez une année, un mois ou une date précise selon votre niveau de connaissance.
-            </div>
-            <app-date-picker
-              id="antecedentDateInput"
-              [formControl]="antecedentDateCtrl"
-              mode="flexible"
-              [acceptPartial]="true"
-              [maxDate]="todayNgbDate"
-            />
-          </div>
-
-          <div class="mb-3">
-            <label class="form-label" for="antecedentCategory">Type d'antécédent</label>
-            <input
-              id="antecedentCategory"
-              type="text"
-              name="antecedent-category"
-              class="form-control"
-              autocomplete="off"
-              list="antecedentCategoryOptions"
-              placeholder="Ex.&nbsp;: chirurgie, traumatisme…"
-              [attr.aria-invalid]="antecedentError() && !antecedentCategory().trim() ? 'true' : null"
-              [attr.aria-describedby]="antecedentError() ? 'antecedentError' : null"
-              [value]="antecedentCategory()"
-              (input)="setAntecedentCategory($any($event.target).value)" />
-            <datalist id="antecedentCategoryOptions">
-              @for (option of antecedentCategoryOptions(); track option) {
-                <option [value]="option"></option>
-              }
-            </datalist>
-          </div>
-
-          <div class="mb-3">
-            <label class="form-label" for="antecedentDescription">Description</label>
-            <textarea
-              id="antecedentDescription"
-              class="form-control"
-              rows="4"
-              name="antecedent-description"
-              autocomplete="off"
-              placeholder="Ex.&nbsp;: entorse de la cheville droite, rééducation 3 mois…"
-              [value]="antecedentDescription()"
-              (input)="setAntecedentDescription($any($event.target).value)"></textarea>
-          </div>
-
-          <div class="form-check">
-            <input
-              id="antecedentImportant"
-              class="form-check-input"
-              type="checkbox"
-              [checked]="antecedentImportant()"
-              (change)="setAntecedentImportant($any($event.target).checked)" />
-            <label class="form-check-label" for="antecedentImportant">Marquer comme important</label>
-          </div>
-
-          @if (antecedentError()) {
-            <div id="antecedentError" class="alert alert-danger mt-3 mb-0" role="alert">{{ antecedentError() }}</div>
-          }
-        </div>
-        <div class="antecedent-modal-footer">
-          <button type="button" class="btn btn-outline-secondary" (click)="closeAntecedentModal()" title="Fermer" bsTooltip>Annuler</button>
-          <button type="button" class="btn btn-primary" (click)="addAntecedent()">Ajouter l'antécédent</button>
-        </div>
-      </div>
+    @if (isAntecedentChecklistOpen()) {
+      <app-antecedent-checklist
+        [existing]="antecedentItems()"
+        [typeOptions]="antecedentCategoryOptions()"
+        (add)="addAntecedents($event)"
+        (closed)="isAntecedentChecklistOpen.set(false)" />
     }
 
     @if (isParentPrefillModalOpen()) {
