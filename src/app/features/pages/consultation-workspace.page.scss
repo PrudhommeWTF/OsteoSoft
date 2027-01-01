@@ -327,6 +327,8 @@
   background: var(--surface-2);
   border-bottom: 1px solid var(--border);
   padding: 8px 14px;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .cw-editor-label {
@@ -356,7 +358,10 @@
   justify-content: center;
   transition: background 0.1s, color 0.1s;
 
-  &:hover { background: var(--accent-soft); color: var(--accent); }
+  &:hover:not(:disabled) { background: var(--accent-soft); color: var(--accent); }
+  &:disabled { opacity: 0.5; cursor: default; }
+
+  &--previous { width: auto; padding: 0 8px; gap: 6px; white-space: nowrap; }
 }
 
 .cw-editor {
