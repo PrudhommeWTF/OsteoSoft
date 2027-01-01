@@ -2,6 +2,29 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [1.1.0-rc.1](https://github.com/PrudhommeWTF/OsteoSoft/compare/v1.0.1...v1.1.0-rc.1) (2027-01-01)
+
+Version de test, à ne pas installer dans un cabinet en activité. Elle part de la 1.0.1 et réunit les demandes du 1er janvier.
+
+
+### Nouveautés
+
+* **Antécédents** : ils s'ajoutent en cochant des lignes rangées par groupe, plusieurs à la fois, avec ou sans date
+* **Fiche patient** : chaque information se modifie sur place, avec son crayon ; un bloc « Habitus » réunit le travail et le sport ; les antécédents importants passent avant le médecin traitant
+* **Consultation** : dessin à main levée et gomme sur le schéma corporel, et reprise du texte de la séance précédente, champ par champ
+* **Compte rendu PDF** : douleur avant et après la séance, travail, sport et dessin du schéma corporel
+* **Consultation gratuite** : motif en un clic et commentaire
+* **Chèques** : nom ou commentaire sur le règlement, retrouvé au moment de la remise en banque
+* **Rétrocession** : bouton « Pas de rétrocession » sur une consultation ; le bénéficiaire voit qu'elle a été retirée, par qui et quand
+* **Comptabilité** : heure de passage, moyen de paiement, séances gratuites ou pas encore facturées, et accès direct à la fiche et à la consultation
+* **Couleurs** : choix de couleurs prêtes et aperçu pour les factures et l'agenda. Un cabinet qui n'a rien choisi passe au bleu d'OsteoSoft
+* **E-mail de facture** : l'objet devient « Votre facture d'ostéopathie »
+
+
+### Corrections de bugs
+
+* « Patient décédé », coché sur une fiche existante, est enregistré
+
 ### [1.0.1](https://github.com/PrudhommeWTF/OsteoSoft/compare/v1.0.0...v1.0.1) (2027-01-01)
 
 

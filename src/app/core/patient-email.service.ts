@@ -10,6 +10,15 @@ export interface PatientEmailDraft {
   attachments: PatientEmailAttachment[];
 }
 
+/** Facture jointe : son numéro et sa date sont écrits dans le message, l'objet étant le même pour toutes. */
+export interface PatientEmailInvoice {
+  invoiceNumber?: string;
+  issuedAt?: string;
+}
+
+/** Objet des factures envoyées, quelle que soit la boîte d'envoi. */
+export const INVOICE_EMAIL_SUBJECT = 'Votre facture d\'ostéopathie';
+
 /**
  * Envoi d'un document au patient depuis la boîte du praticien (Microsoft 365, sinon SMTP). Les pages appellent
  * compose() ; la fenêtre d'envoi (SendEmailDialogComponent, dans la coquille) affiche le brouillon.
@@ -37,16 +46,27 @@ export class PatientEmailService {
     this.smtpAccount.set(smtp.status === 'fulfilled' ? smtp.value.account : null);
   }
 
-  /** @param label ce que le patient reçoit, tel qu'il se lit dans une phrase : « votre facture F-012 ». */
-  async compose(patient: { id: number; email?: string | null }, label: string, fileName: string, content: Blob | string, mimeType = 'application/pdf'): Promise<void> {
+  /**
+   * @param label ce que le patient reçoit, tel qu'il se lit dans une phrase : « votre facture F-012 ».
+   * @param invoice à donner quand le document est une facture : remplace alors `label`.
+   */
+  async compose(patient: { id: number; email?: string | null }, label: string, fileName: string, content: Blob | string, mimeType = 'application/pdf', invoice?: PatientEmailInvoice): Promise<void> {
     const contentBase64 = typeof content === 'string' ? content : await this.blobToBase64(content);
+    const described = invoice ? this.describeInvoice(invoice) : label;
     this.draft.set({
       patientId: patient.id,
       to: patient.email ?? '',
-      subject: label.charAt(0).toUpperCase() + label.slice(1),
-      body: `Bonjour,\n\nVeuillez trouver ci-joint ${label}.`,
+      subject: invoice ? INVOICE_EMAIL_SUBJECT : label.charAt(0).toUpperCase() + label.slice(1),
+      body: `Bonjour,\n\nVeuillez trouver ci-joint ${described}.`,
       attachments: [{ fileName, mimeType: mimeType || 'application/octet-stream', contentBase64 }]
     });
+  }
+
+  private describeInvoice({ invoiceNumber, issuedAt }: PatientEmailInvoice): string {
+    const date = new Date(issuedAt ?? '');
+    return 'votre facture'
+      + (invoiceNumber ? ` n° ${invoiceNumber}` : '')
+      + (Number.isNaN(date.getTime()) ? '' : ` du ${new Intl.DateTimeFormat('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' }).format(date)}`);
   }
 
   private blobToBase64(blob: Blob): Promise<string> {

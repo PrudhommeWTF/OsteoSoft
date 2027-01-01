@@ -6,11 +6,13 @@ import { createOffice, startInstance } from './helpers/instance';
 // garde ce qui a été choisi au lieu de laisser la date vide. Patient fictif.
 
 const LAST_NAME = `Partielle${Date.now().toString().slice(-6)}`;
-const field = (page: Page) => page.locator('#antecedentDateInput .os-dp-field-value');
+// Fenêtre d'ajout (ligne libre), ou fenêtre de modification.
+const DATE = '#antecedent-date-libre-0, #antecedentDateInput';
+const field = (page: Page) => page.locator(DATE).locator('.os-dp-field-value');
 
 /** Ouvre le calendrier, choisit l'année, puis le mois s'il est donné, et valide sans aller plus loin. */
 async function pickPartial(page: Page, year: number, month?: string): Promise<void> {
-  await page.locator('#antecedentDateInput .os-dp-field').click();
+  await page.locator(DATE).locator('.os-dp-field').click();
   const popup = page.locator('.os-dp-popup');
   await popup.getByRole('tab', { name: 'Année' }).click();
   const cell = popup.getByRole('button', { name: String(year), exact: true });
@@ -49,19 +51,20 @@ test('année seule, ou mois et année : la date partielle est gardée et enregis
   await page.getByRole('tab', { name: 'Antécédents' }).click();
 
   const add = async (category: string, year: number, month: string | undefined, shown: string) => {
-    await page.getByRole('button', { name: 'Ajouter un antécédent' }).click();
+    await page.getByRole('button', { name: 'Ajouter des antécédents' }).click();
+    await page.getByRole('combobox', { name: "Type d'antécédent" }).fill(category);
     await pickPartial(page, year, month);
     await expect(field(page)).toHaveText(shown);
-    await page.locator('#antecedentCategory').fill(category);
-    await page.getByRole('button', { name: "Ajouter l'antécédent" }).click();
-    await expect(page.locator('.antecedent-modal')).toBeHidden();
+    await page.getByRole('button', { name: 'Ajouter 1 antécédent' }).click();
+    await expect(page.getByRole('dialog')).toBeHidden();
   };
   await add('Chirurgie', 2017, undefined, '2017');
   await add('Traumatologie', 2017, 'Février', '02/2017');
 
   // Corriger une date complète en année seule n'en garde ni le mois ni le jour.
-  await page.getByRole('button', { name: 'Ajouter un antécédent' }).click();
-  await page.locator('#antecedentDateInput .os-dp-field').click();
+  await page.getByRole('button', { name: 'Ajouter des antécédents' }).click();
+  await page.getByRole('combobox', { name: "Type d'antécédent" }).fill('Allergie');
+  await page.locator(DATE).locator('.os-dp-field').click();
   await page.locator('.os-dp-typed-input').fill('31/01/2015');
   await page.locator('.os-dp-typed-input').press('Enter');
   await expect(field(page)).toHaveText('31/01/2015');
@@ -69,8 +72,7 @@ test('année seule, ou mois et année : la date partielle est gardée et enregis
   await expect(field(page)).toHaveText('02/2016');
   await pickPartial(page, 2014);
   await expect(field(page)).toHaveText('2014');
-  await page.locator('#antecedentCategory').fill('Allergie');
-  await page.getByRole('button', { name: "Ajouter l'antécédent" }).click();
+  await page.getByRole('button', { name: 'Ajouter 1 antécédent' }).click();
 
   const dates = page.locator('.pd-antecedent-date');
   const expected = ['Année 2017', 'Mois 02/2017', 'Année 2014'];
@@ -111,10 +113,10 @@ test('à la création de la fiche aussi', ({ browser }) => onOwnInstance(browser
     await expect(page.getByRole('heading', { name: heading })).toBeVisible();
   }
   await page.getByRole('button', { name: 'Ajouter', exact: true }).click();
+  await page.getByRole('combobox', { name: "Type d'antécédent" }).fill('Chirurgie');
   await pickPartial(page, 2017, 'Février');
   await expect(field(page)).toHaveText('02/2017');
-  await page.locator('#antecedentCategory').fill('Chirurgie');
-  await page.getByRole('button', { name: "Ajouter l'antécédent" }).click();
+  await page.getByRole('button', { name: 'Ajouter 1 antécédent' }).click();
   await page.getByRole('button', { name: 'Enregistrer la fiche', exact: true }).click();
   await page.waitForURL(/\/patients\/\d+\?nouveau=1$/);
   await page.getByRole('tab', { name: 'Antécédents' }).click();

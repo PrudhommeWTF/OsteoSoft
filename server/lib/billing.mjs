@@ -247,6 +247,12 @@ export function normalizeInvoiceLineItems(/** @type {any} */ rawItems, /** @type
   }];
 }
 
+/** Commentaire saisi sur un règlement, sans le repère d'encaissement groupé ni le texte écrit par défaut. */
+export function visiblePaymentComment(/** @type {unknown} */ notes) {
+  const comment = String(notes ?? '').replace(/\[encaissement groupe\s+[^\]]+\]/g, '').trim();
+  return comment === 'Paiement enregistré lors de la facturation' ? '' : comment;
+}
+
 export function normalizeInvoicePayments(/** @type {any} */ rawPayments, /** @type {any} */ fallbackPaymentMethod, /** @type {any} */ fallbackCurrency, /** @type {any} */ amountCents, /** @type {any} */ issuedAt) {
   const payments = Array.isArray(rawPayments) ? rawPayments : [];
   const normalized = payments

@@ -85,10 +85,13 @@ export function normalizeOfficeDevise(/** @type {any} */ rawValue) {
   return ['EUR', 'USD', 'CHF', 'GBP', 'CAD'].includes(value) ? value : 'EUR';
 }
 
-/** Couleur des factures du cabinet (« #rrggbb ») ; vide : présentation d'origine, en noir et gris. */
+/** Couleur primaire d'OsteoSoft (`$primary` de src/styles.scss) : celle d'un cabinet qui n'a rien choisi. */
+export const DEFAULT_INVOICE_COLOR = '#3a68a8';
+
+/** Couleur des factures du cabinet : « #rrggbb », ou « gris » (noir et gris, choisi). Le reste, vide compris : par défaut. */
 export function normalizeOfficeInvoiceColor(/** @type {any} */ rawValue) {
   const value = String(rawValue ?? '').trim().toLowerCase();
-  return /^#[0-9a-f]{6}$/.test(value) ? value : '';
+  return value === 'gris' || /^#[0-9a-f]{6}$/.test(value) ? value : DEFAULT_INVOICE_COLOR;
 }
 
 export function normalizeOfficeInvoiceNumberFormat(/** @type {any} */ rawValue) {
