@@ -603,6 +603,28 @@
           Informations médicales
         </h3>
         <div class="pd-card-body">
+          <!-- Rappel : la liste complète est dans l'onglet Antécédents. -->
+          <div class="pd-info-row" data-testid="important-antecedents">
+            <i class="fa-solid fa-triangle-exclamation pd-info-icon" [class.text-danger]="importantAntecedents().length > 0" aria-hidden="true"></i>
+            <div class="pd-info-content">
+              <span class="pd-info-label">Antécédents importants</span>
+              @if (importantAntecedents().length) {
+                <ul class="pd-important-list">
+                  @for (item of importantAntecedents(); track item.id) {
+                    <li>
+                      <strong>{{ item.category }}</strong>
+                      @if (item.dateDisplay) {
+                        <span class="pd-info-label tabular-nums"> · {{ getAntecedentDateLabel(item) }}</span>
+                      }
+                      <span class="pd-info-remark">{{ item.description }}</span>
+                    </li>
+                  }
+                </ul>
+              } @else {
+                <span class="pd-info-empty">Aucun antécédent marqué important</span>
+              }
+            </div>
+          </div>
           @if (patient()!.primaryDoctor) {
             <div class="pd-info-row">
               <i class="fa-solid fa-user-doctor pd-info-icon" aria-hidden="true"></i>
@@ -648,28 +670,6 @@
               </div>
             </div>
           }
-          <!-- Rappel : la liste complète est dans l'onglet Antécédents. -->
-          <div class="pd-info-row" data-testid="important-antecedents">
-            <i class="fa-solid fa-triangle-exclamation pd-info-icon" [class.text-danger]="importantAntecedents().length > 0" aria-hidden="true"></i>
-            <div class="pd-info-content">
-              <span class="pd-info-label">Antécédents importants</span>
-              @if (importantAntecedents().length) {
-                <ul class="pd-important-list">
-                  @for (item of importantAntecedents(); track item.id) {
-                    <li>
-                      <strong>{{ item.category }}</strong>
-                      @if (item.dateDisplay) {
-                        <span class="pd-info-label tabular-nums"> · {{ getAntecedentDateLabel(item) }}</span>
-                      }
-                      <span class="pd-info-remark">{{ item.description }}</span>
-                    </li>
-                  }
-                </ul>
-              } @else {
-                <span class="pd-info-empty">Aucun antécédent marqué important</span>
-              }
-            </div>
-          </div>
         </div>
       </div>
 
