@@ -16,7 +16,7 @@ export interface PatientEmailInvoice {
   issuedAt?: string;
 }
 
-/** Objet des factures envoyées avec Microsoft 365. */
+/** Objet des factures envoyées, quelle que soit la boîte d'envoi. */
 export const INVOICE_EMAIL_SUBJECT = 'Votre facture d\'ostéopathie';
 
 /**
@@ -48,16 +48,15 @@ export class PatientEmailService {
 
   /**
    * @param label ce que le patient reçoit, tel qu'il se lit dans une phrase : « votre facture F-012 ».
-   * @param invoice à donner quand le document est une facture ; sans effet sur un envoi par SMTP.
+   * @param invoice à donner quand le document est une facture : remplace alors `label`.
    */
   async compose(patient: { id: number; email?: string | null }, label: string, fileName: string, content: Blob | string, mimeType = 'application/pdf', invoice?: PatientEmailInvoice): Promise<void> {
     const contentBase64 = typeof content === 'string' ? content : await this.blobToBase64(content);
-    const microsoftInvoice = invoice && this.sender()?.via === 'microsoft365' ? invoice : null;
-    const described = microsoftInvoice ? this.describeInvoice(microsoftInvoice) : label;
+    const described = invoice ? this.describeInvoice(invoice) : label;
     this.draft.set({
       patientId: patient.id,
       to: patient.email ?? '',
-      subject: microsoftInvoice ? INVOICE_EMAIL_SUBJECT : label.charAt(0).toUpperCase() + label.slice(1),
+      subject: invoice ? INVOICE_EMAIL_SUBJECT : label.charAt(0).toUpperCase() + label.slice(1),
       body: `Bonjour,\n\nVeuillez trouver ci-joint ${described}.`,
       attachments: [{ fileName, mimeType: mimeType || 'application/octet-stream', contentBase64 }]
     });

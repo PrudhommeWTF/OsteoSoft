@@ -14,7 +14,7 @@ describe('PatientEmailService', () => {
     service.smtpAccount.set({ email: 'smtp@cabinet.example' } as SmtpAccount);
   });
 
-  it('donne aux factures un objet fixe avec Microsoft 365, le numéro et la date dans le message', async () => {
+  it('donne aux factures un objet fixe, le numéro et la date dans le message', async () => {
     service.account.set({ email: 'praticien@cabinet.example' } as Microsoft365Account);
     await service.compose(patient, 'votre facture', 'f.pdf', 'AAAA', 'application/pdf', invoice);
     expect(service.draft()?.subject).toBe('Votre facture d\'ostéopathie');
@@ -28,10 +28,14 @@ describe('PatientEmailService', () => {
     expect(service.draft()?.body).toContain('ci-joint votre facture.');
   });
 
-  it('ne change ni les autres documents, ni les factures envoyées par SMTP', async () => {
+  it('donne le même objet et le même message par SMTP', async () => {
+    expect(service.sender()?.via).toBe('smtp');
     await service.compose(patient, 'votre facture', 'f.pdf', 'AAAA', 'application/pdf', invoice);
-    expect(service.draft()?.subject).toBe('Votre facture');
-    service.account.set({ email: 'praticien@cabinet.example' } as Microsoft365Account);
+    expect(service.draft()?.subject).toBe('Votre facture d\'ostéopathie');
+    expect(service.draft()?.body).toContain('ci-joint votre facture n° 2027-000012 du 15/01/2027.');
+  });
+
+  it('ne change pas les autres documents', async () => {
     await service.compose(patient, 'le document « Radio »', 'r.pdf', 'AAAA');
     expect(service.draft()?.subject).toBe('Le document « Radio »');
   });
