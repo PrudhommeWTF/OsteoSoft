@@ -75,6 +75,18 @@
   </button>
 </div>
 
+<!-- Bouton « texte de la séance précédente », à côté de la mise en forme de chaque champ. -->
+<ng-template #previousText let-section="section" let-name="name">
+  @if (previousVisit()) {
+    <button type="button" class="cw-toolbar-btn cw-toolbar-btn--previous tabular-nums" (click)="insertPreviousText(section)" [disabled]="!hasPreviousText(section)"
+      [attr.aria-label]="name + ' : reprendre le texte de la séance du ' + previousVisitDate()"
+      [attr.title]="hasPreviousText(section) ? 'Ajouter le texte de la séance précédente (' + previousVisitDate() + ') à la suite de votre saisie' : 'Ce champ est vide dans la séance précédente (' + previousVisitDate() + ')'">
+      <i class="fa-solid fa-clock-rotate-left" aria-hidden="true"></i>
+      {{ previousVisitDate() }}
+    </button>
+  }
+</ng-template>
+
 <!-- ══ Body ════════════════════════════════════════════════════════════════ -->
 <div class="cw-body">
 
@@ -127,6 +139,7 @@
               <button type="button" class="cw-toolbar-btn" (click)="applyEditorCommand('motifMainHtml', 'italic')" aria-label="Italique" title="Italique"><i class="fa-solid fa-italic" aria-hidden="true"></i></button>
               <button type="button" class="cw-toolbar-btn" (click)="applyEditorCommand('motifMainHtml', 'underline')" aria-label="Souligné" title="Souligné"><i class="fa-solid fa-underline" aria-hidden="true"></i></button>
               <button type="button" class="cw-toolbar-btn" (click)="applyEditorCommand('motifMainHtml', 'insertUnorderedList')" aria-label="Liste à puces" title="Liste à puces"><i class="fa-solid fa-list-ul" aria-hidden="true"></i></button>
+              <ng-container [ngTemplateOutlet]="previousText" [ngTemplateOutletContext]="{ section: 'motifMainHtml', name: 'Motif principal' }" />
             </div>
           </div>
           <div #motifMainEditor class="cw-editor" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Motif principal" placeholder="Ex.&nbsp;: douleur lombaire depuis trois semaines…" spellcheck="true" (input)="onRichTextInput('motifMainHtml', $event)"></div>
@@ -140,6 +153,7 @@
               <button type="button" class="cw-toolbar-btn" (click)="applyEditorCommand('testsHtml', 'bold')" aria-label="Gras" title="Gras"><i class="fa-solid fa-bold" aria-hidden="true"></i></button>
               <button type="button" class="cw-toolbar-btn" (click)="applyEditorCommand('testsHtml', 'italic')" aria-label="Italique" title="Italique"><i class="fa-solid fa-italic" aria-hidden="true"></i></button>
               <button type="button" class="cw-toolbar-btn" (click)="applyEditorCommand('testsHtml', 'insertUnorderedList')" aria-label="Liste à puces" title="Liste à puces"><i class="fa-solid fa-list-ul" aria-hidden="true"></i></button>
+              <ng-container [ngTemplateOutlet]="previousText" [ngTemplateOutletContext]="{ section: 'testsHtml', name: 'Examen clinique et tests' }" />
             </div>
           </div>
           <div #testsEditor class="cw-editor" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Examen clinique et tests" placeholder="Ex.&nbsp;: ce que vous avez observé et testé…" spellcheck="true" (input)="onRichTextInput('testsHtml', $event)"></div>
@@ -153,6 +167,7 @@
               <button type="button" class="cw-toolbar-btn" (click)="applyEditorCommand('dysfunctionHtml', 'bold')" aria-label="Gras" title="Gras"><i class="fa-solid fa-bold" aria-hidden="true"></i></button>
               <button type="button" class="cw-toolbar-btn" (click)="applyEditorCommand('dysfunctionHtml', 'italic')" aria-label="Italique" title="Italique"><i class="fa-solid fa-italic" aria-hidden="true"></i></button>
               <button type="button" class="cw-toolbar-btn" (click)="applyEditorCommand('dysfunctionHtml', 'insertUnorderedList')" aria-label="Liste à puces" title="Liste à puces"><i class="fa-solid fa-list-ul" aria-hidden="true"></i></button>
+              <ng-container [ngTemplateOutlet]="previousText" [ngTemplateOutletContext]="{ section: 'dysfunctionHtml', name: 'Schéma dysfonctionnel' }" />
             </div>
           </div>
           <div #dysfunctionEditor class="cw-editor" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Schéma dysfonctionnel" placeholder="Ex.&nbsp;: dysfonctions trouvées et liens entre elles…" spellcheck="true" (input)="onRichTextInput('dysfunctionHtml', $event)"></div>
@@ -166,6 +181,7 @@
               <button type="button" class="cw-toolbar-btn" (click)="applyEditorCommand('treatmentsHtml', 'bold')" aria-label="Gras" title="Gras"><i class="fa-solid fa-bold" aria-hidden="true"></i></button>
               <button type="button" class="cw-toolbar-btn" (click)="applyEditorCommand('treatmentsHtml', 'italic')" aria-label="Italique" title="Italique"><i class="fa-solid fa-italic" aria-hidden="true"></i></button>
               <button type="button" class="cw-toolbar-btn" (click)="applyEditorCommand('treatmentsHtml', 'insertUnorderedList')" aria-label="Liste à puces" title="Liste à puces"><i class="fa-solid fa-list-ul" aria-hidden="true"></i></button>
+              <ng-container [ngTemplateOutlet]="previousText" [ngTemplateOutletContext]="{ section: 'treatmentsHtml', name: 'Techniques réalisées' }" />
             </div>
           </div>
           <div #treatmentsEditor class="cw-editor" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Techniques réalisées" placeholder="Ex.&nbsp;: ce que vous avez fait pendant la séance…" spellcheck="true" (input)="onRichTextInput('treatmentsHtml', $event)"></div>
@@ -178,6 +194,7 @@
             <div class="cw-toolbar-btns" role="group" aria-label="Mise en forme">
               <button type="button" class="cw-toolbar-btn" (click)="applyEditorCommand('remarksHtml', 'bold')" aria-label="Gras" title="Gras"><i class="fa-solid fa-bold" aria-hidden="true"></i></button>
               <button type="button" class="cw-toolbar-btn" (click)="applyEditorCommand('remarksHtml', 'italic')" aria-label="Italique" title="Italique"><i class="fa-solid fa-italic" aria-hidden="true"></i></button>
+              <ng-container [ngTemplateOutlet]="previousText" [ngTemplateOutletContext]="{ section: 'remarksHtml', name: 'Remarques' }" />
             </div>
           </div>
           <div #remarksEditor class="cw-editor cw-editor--short" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Remarques" placeholder="Ex.&nbsp;: conseils donnés, suite à prévoir…" spellcheck="true" (input)="onRichTextInput('remarksHtml', $event)"></div>

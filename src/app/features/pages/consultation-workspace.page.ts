@@ -17,7 +17,7 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Location } from '@angular/common';
+import { Location, NgTemplateOutlet } from '@angular/common';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { jsPDF } from 'jspdf';
@@ -111,7 +111,7 @@ const CONSULTATION_BILLING_STORAGE_KEY = 'osteosoft:consultation-billing:v1';
 
 @Component({
   selector: 'app-consultation-workspace-page',
-  imports: [RouterLink, ReactiveFormsModule, BsTooltipDirective, BodyChartComponent, DatePickerComponent, DialogFocusDirective],
+  imports: [NgTemplateOutlet, RouterLink, ReactiveFormsModule, BsTooltipDirective, BodyChartComponent, DatePickerComponent, DialogFocusDirective],
   templateUrl: './consultation-workspace.page.html',
   styleUrl: './consultation-workspace.page.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -180,8 +180,8 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
   readonly billingPaymentMethodOptions = signal<string[]>([]);
   readonly letterTemplates = signal<OfficePatientLetterTemplate[]>([]);
   private readonly connectedProfile = signal<MyUserProfile | null>(null);
-  /** Consultations du patient au chargement, pour la date de la dernière. */
-  private patientVisits: ReadonlyArray<{ id: number; startedAt: string }> = [];
+  /** Consultations du patient au chargement : date de la dernière, texte de la précédente. */
+  private readonly patientVisits = signal<readonly ConsultationRecord[]>([]);
   readonly isLoadingContext = signal(false);
 
   // UI state
@@ -309,6 +309,10 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     this.editForm.controls.weightKg.valueChanges,
     { initialValue: this.editForm.controls.weightKg.value }
   );
+  private readonly startedAtValue = toSignal(
+    this.editForm.controls.startedAtLocal.valueChanges,
+    { initialValue: this.editForm.controls.startedAtLocal.value }
+  );
   private readonly billingValue = toSignal(
     this.billingForm.valueChanges,
     { initialValue: this.billingForm.value }
@@ -417,6 +421,16 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
       .filter((item) => item.checked)
       .map((item) => ({ label: item.reason, value: item.value.trim(), important: item.important }))
   );
+
+  /** Séance juste avant celle qui est ouverte, d'après la date affichée : pas forcément la plus récente du dossier. */
+  readonly previousVisit = computed(() => {
+    const openId = this.consultationId();
+    const openedAt = Date.parse(this.startedAtValue());
+    return this.patientVisits()
+      .filter((visit) => visit.id !== openId && Date.parse(visit.startedAt) < openedAt)
+      .reduce<ConsultationRecord | null>((last, visit) => !last || Date.parse(visit.startedAt) > Date.parse(last.startedAt) ? visit : last, null);
+  });
+  readonly previousVisitDate = computed(() => this.formatShortDate(this.previousVisit()?.startedAt ?? ''));
 
   readonly formBmi = computed(() => {
     const height = this.parseNullableNumber(this.heightValue() ?? '');
@@ -771,6 +785,26 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     document.execCommand(command, false);
   }
 
+  hasPreviousText(section: ConsultationEditorSection): boolean {
+    return this.htmlToPlain(this.previousVisit()?.[section] ?? '').trim() !== '';
+  }
+
+  /** Ajoute le texte de la séance précédente à la suite de la saisie, sans rien effacer. */
+  insertPreviousText(section: ConsultationEditorSection): void {
+    const el = this.getEditorElement(section);
+    if (!el || !this.hasPreviousText(section)) return;
+    const previous = this.htmlSanitizer.sanitize(this.previousVisit()?.[section] ?? '');
+    const current = el.textContent?.trim() ? el.innerHTML : '';
+    if (current.includes(previous)) return; // double-clic : le texte est déjà là
+    el.focus();
+    const selection = window.getSelection();
+    selection?.selectAllChildren(el);
+    // insertHTML, contrairement à innerHTML, laisse Ctrl+Z (Cmd+Z) défaire l'ajout et déclenche onRichTextInput.
+    document.execCommand('insertHTML', false, current ? `<div>${current}</div><div>${previous}</div>` : previous);
+    selection?.selectAllChildren(el);
+    selection?.collapseToEnd();
+  }
+
   onRichTextInput(section: ConsultationEditorSection, event: Event): void {
     const html = (event.target as HTMLDivElement).innerHTML;
     if (section === 'motifMainHtml') this.motifMainHtml.set(html);
@@ -1084,7 +1118,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
   /** La consultation ouverte compte dès qu'elle est enregistrée, à la date affichée. */
   private lastConsultationAt(): string | null {
     const openId = this.mode() === 'edit' ? this.consultation()?.id ?? null : null;
-    const dates = this.patientVisits.filter((visit) => visit.id !== openId).map((visit) => visit.startedAt);
+    const dates = this.patientVisits().filter((visit) => visit.id !== openId).map((visit) => visit.startedAt);
     if (openId !== null) dates.push(this.editForm.controls.startedAtLocal.value);
     return dates.filter((date) => !Number.isNaN(Date.parse(date))).sort((a, b) => Date.parse(b) - Date.parse(a))[0] ?? null;
   }
@@ -1727,7 +1761,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
       this.patient.set(patient);
       // « Courrier » de la fiche patient : le nouveau courrier est déjà ouvert, à l'adresse du patient.
       if (this.activeTab() === 'courriers' && this.route.snapshot.queryParamMap.get('nouveau') === '1') this.openLetterCompose();
-      this.patientVisits = consultations.filter((item) => item.type === 'consultation');
+      this.patientVisits.set(consultations.filter((item) => item.type === 'consultation'));
       this.populateBillingForm();
       this.patientDocuments.set(documents);
       this.preferences.set(preferences);
