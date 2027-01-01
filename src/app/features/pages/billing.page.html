@@ -901,7 +901,7 @@
               style="max-width: 280px"
               name="deposit-candidate-search"
               autocomplete="off"
-              aria-label="Rechercher un paiement par patient ou numéro de facture"
+              aria-label="Rechercher un paiement par patient, numéro de facture ou commentaire"
               placeholder="Rechercher un patient ou une facture…"
               [value]="depositCandidateSearch()"
               (input)="onDepositCandidateSearchInput($any($event.target).value || '')" />
@@ -977,7 +977,12 @@
                         </td>
                         <td class="small tabular-nums text-nowrap">{{ formatDateTime(invoice.occurredAt) }}</td>
                         <td class="small tabular-nums">{{ invoice.invoiceNumber || '-' }}</td>
-                        <td class="small text-break">{{ invoice.patientName }}</td>
+                        <td class="small text-break">
+                          {{ invoice.patientName }}
+                          @if (invoice.comment) {
+                            <span class="d-block text-secondary">{{ invoice.comment }}</span>
+                          }
+                        </td>
                         <td>
                           @if (invoice.patientId) {
                             <a

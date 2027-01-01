@@ -18,7 +18,7 @@ test('remise en banque : règlement mixte = chèque de 40 €, et un chèque ne 
       patientId, officeId: officeA, amountCents: 6000, status: 'payee', issuedAt: paidAt, currency: 'EUR',
       lineItems: [{ label: 'Consultation', quantity: 1, unitAmountHtCents: 6000, vatRate: 0, displayOrder: 0 }],
       payments: [
-        { amountCents: 4000, paidAt, currency: 'EUR', paymentMethod: 'Chèque', bankName: 'Banque test', chequeNumber: '7654321' },
+        { amountCents: 4000, paidAt, currency: 'EUR', paymentMethod: 'Chèque', bankName: 'Banque test', chequeNumber: '7654321', notes: 'Chèque de Mme Payeuse, sa mère' },
         { amountCents: 2000, paidAt, currency: 'EUR', paymentMethod: 'Espèces' }
       ]
     });
@@ -30,6 +30,7 @@ test('remise en banque : règlement mixte = chèque de 40 €, et un chèque ne 
     assert.equal(cheques.length, 1, 'une ligne pour le seul chèque');
     assert.equal(cheques[0].amountCents, 4000, 'montant du chèque, pas de la facture');
     assert.equal(cheques[0].paymentMethod, 'Chèque');
+    assert.equal(cheques[0].comment, 'Chèque de Mme Payeuse, sa mère');
     const cash = await candidates('especes');
     assert.deepEqual(cash.map((row) => row.amountCents), [2000]);
 

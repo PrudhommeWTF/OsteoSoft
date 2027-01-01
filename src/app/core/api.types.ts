@@ -714,6 +714,8 @@ export type BillingDepositCandidate = {
   groupRef: string | null;
   bankName: string;
   chequeNumber: string;
+  /** Commentaire du règlement, par exemple le nom de la personne qui a signé le chèque. */
+  comment: string;
   paidAt: string | null;
 };
 

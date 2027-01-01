@@ -253,7 +253,8 @@ export class BillingPage implements OnDestroy {
       const patient = String(item.patientName ?? '').toLowerCase();
       const invoice = String(item.invoiceNumber ?? '').toLowerCase();
       const method = String(item.paymentMethod ?? '').toLowerCase();
-      return patient.includes(query) || invoice.includes(query) || method.includes(query);
+      const comment = String(item.comment ?? '').toLowerCase();
+      return patient.includes(query) || invoice.includes(query) || method.includes(query) || comment.includes(query);
     });
   });
 

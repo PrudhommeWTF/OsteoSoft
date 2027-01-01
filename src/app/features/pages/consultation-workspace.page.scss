@@ -1164,9 +1164,11 @@
 .cw-split-cheque {
   grid-column: 1 / -1;
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
 
   .cw-input { flex: 1; min-width: 0; }
+  .cw-split-cheque-comment { flex-basis: 100%; }
 }
 
 .cw-split-remove {

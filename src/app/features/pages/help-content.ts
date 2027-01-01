@@ -399,7 +399,8 @@ export const HELP_GUIDES: readonly HelpScreenGuide[] = [
         manipulations: [
           'Ouvrez la consultation du patient (depuis sa fiche ou depuis l’Accueil).',
           'Ouvrez l’onglet «\u00a0Paiement\u00a0».',
-          'Indiquez le moyen de paiement puis enregistrez.'
+          'Indiquez le moyen de paiement puis enregistrez.',
+          'Chèque signé par un parent ou un proche\u00a0: notez son nom sous la banque et le numéro. Vous le retrouverez dans «\u00a0Remises en banque\u00a0».'
         ],
         useCases: [
           'Le patient règle à la fin de la séance.',

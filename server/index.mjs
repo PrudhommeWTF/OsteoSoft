@@ -92,6 +92,7 @@ import {
   buildMonthToDateRanges,
   normalizeInvoiceLineItems,
   normalizeInvoicePayments,
+  visiblePaymentComment,
   isRealDate,
   INVALID_DATE_MESSAGE,
   computeInvoiceStatusFromPayments,
@@ -17543,6 +17544,7 @@ app.get('/api/billing/deposit-candidates', authMiddleware, requirePermission('re
       groupRef: extractGroupRef(row.payment_notes),
       bankName: safeDecryptField(String(row.bank_name_cipher ?? '')).trim(),
       chequeNumber: String(row.cheque_number ?? '').trim(),
+      comment: visiblePaymentComment(row.payment_notes),
       paidAt: row.paid_at != null ? String(row.paid_at) : null
     }));
 

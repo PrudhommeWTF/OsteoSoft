@@ -229,6 +229,7 @@ function buildDepositCandidate(operationId: string, paymentMethod: string): {
   groupRef: string | null;
   bankName: string;
   chequeNumber: string;
+  comment: string;
   paidAt: string | null;
 } {
   return {
@@ -246,6 +247,7 @@ function buildDepositCandidate(operationId: string, paymentMethod: string): {
     groupRef: null,
     bankName: '',
     chequeNumber: '',
+    comment: '',
     paidAt: null
   };
 }
