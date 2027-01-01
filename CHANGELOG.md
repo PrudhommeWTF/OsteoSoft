@@ -2,6 +2,26 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [1.1.0-rc.2](https://github.com/PrudhommeWTF/OsteoSoft/compare/v1.1.0-rc.1...v1.1.0-rc.2) (2027-01-01)
+
+Version de test, à ne pas installer dans un cabinet en activité. Elle ajoute à la 1.1.0-rc.1 des modifications préparées avant la 1.0.0.
+
+
+### Nouveautés
+
+* **Consultation** : chacun choisit l'ordre des éléments de l'écran, dans Mon compte > Affichage > Consultations
+* **Comptabilité** : une dépense saisie par erreur se supprime depuis sa ligne, sauf si elle est pointée
+* **Historique des actions** : le bouton « Contrôler le journal » vérifie qu'aucune ligne n'a été modifiée ou supprimée après coup
+* **Démonstration** : les comptes d'exemple s'affichent sur la page de connexion, un clic suffit pour entrer
+
+
+### Corrections de bugs
+
+* une séance reprise après une coupure complète celle déjà enregistrée, au lieu d'en créer une seconde ; le choix « gratuite » ou « à facturer » fait dans la reprise est suivi
+* la reprise des absences Doctolib et le nettoyage des textes supportent mieux les saisies hors normes
+* le motif d'annulation et la note de déplacement d'un rendez-vous sont chiffrés dans l'historique des actions
+* dépendances mises à jour
+
 ## [1.1.0-rc.1](https://github.com/PrudhommeWTF/OsteoSoft/compare/v1.0.1...v1.1.0-rc.1) (2027-01-01)
 
 Version de test, à ne pas installer dans un cabinet en activité. Elle part de la 1.0.1 et réunit les demandes du 1er janvier.

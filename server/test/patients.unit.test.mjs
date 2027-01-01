@@ -19,7 +19,8 @@ import {
   normalizePatientSexLabel,
   computePatientRetentionDateIso,
   inferConsultationType,
-  buildDataImportPatientKey
+  buildDataImportPatientKey,
+  stripTags
 } from '../lib/patients.mjs';
 
 describe('Profils de consultation d un cabinet', () => {
@@ -121,6 +122,12 @@ describe('Consultation : motifs et sections', () => {
 });
 
 describe('Divers patient', () => {
+  test('stripTags : balises retirées, le reste du texte gardé tel quel', () => {
+    assert.equal(stripTags('<p>Douleur <b>L5</b></p> puis < 3 jours'), 'Douleur L5 puis < 3 jours');
+    assert.equal(stripTags('a<br>b', ' '), 'a b');
+    assert.equal(stripTags('sans balise'), 'sans balise');
+  });
+
   test('normalizePatientSexLabel', () => {
     assert.equal(normalizePatientSexLabel('F'), 'Femme');
     assert.equal(normalizePatientSexLabel('M'), 'Homme');

@@ -4,7 +4,8 @@ import { ActivatedRoute, Router } from '@angular/router';
 
 import { ApiService } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
-import { Practitioner, UpdateMyUserProfilePayload } from '../../core/api.types';
+import { Practitioner, UpdateMyUserProfilePayload, UserAgendaPreferences } from '../../core/api.types';
+import { CONSULTATION_BLOCKS, ConsultationBlockId, DEFAULT_BLOCK_ORDER, completeBlockOrder, moveBlock } from './consultation-blocks';
 import { ColorFieldComponent } from './color-field.component';
 import { SettingRowComponent } from './setting-row.component';
 import { SignatureFieldComponent } from './signature-field.component';
@@ -30,7 +31,7 @@ export const ACCOUNT_ROWS: readonly AccountRow[] = [
   { id: 'mfa', group: 'Connexion', label: 'Votre double authentification', keywords: 'code téléphone passkey codes de secours sécurité', ownButtons: true, action: 'Ouvrir' },
   { id: 'sessions', group: 'Connexion', label: 'Sessions ouvertes', keywords: 'déconnecter appareils téléphone perdu', ownButtons: true, action: 'Ouvrir' },
   { id: 'agenda', group: 'Affichage', label: 'Votre agenda', keywords: 'vue semaine jour week-end grille hauteur couleur rendez-vous' },
-  { id: 'consultation', group: 'Affichage', label: 'Consultations', keywords: 'ordre année enregistrement automatique fiche patient' },
+  { id: 'consultation', group: 'Affichage', label: 'Consultations', keywords: 'ordre année enregistrement automatique fiche patient éléments motif principal examen tests techniques remarques schéma corporel dysfonctionnel' },
   { id: 'compta', group: 'Affichage', label: 'Statistiques', keywords: 'années gratuites heure des consultations' },
   { id: 'interface', group: 'Affichage', label: 'Couleurs et remarques', keywords: 'thème sombre clair affichage remarques patient' }
 ];
@@ -112,6 +113,8 @@ export class ProfilePage {
   readonly openRowId = signal<ProfileTab | null>(null);
   /** Message bref (réglage modifié pas encore enregistré). */
   readonly notice = signal('');
+  /** Lu par les lecteurs d'écran quand un élément de la consultation change de place. */
+  readonly blockMessage = signal('');
   private toastTimer: ReturnType<typeof setTimeout> | undefined;
   /** Dernières valeurs enregistrées : ce que montrent les lignes, et ce que rend « Annuler ». */
   private readonly savedAccount = signal<ReturnType<typeof this.accountForm.getRawValue> | null>(null);
@@ -204,7 +207,8 @@ export class ProfilePage {
     showPatientLandlinePhone: [false],
     showAppointmentComment: [true],
     patientRemarksDisplay: ['hidden' as 'hidden' | 'edit' | 'readonly', [Validators.required]],
-    appointmentColorMode: ['calendar' as 'calendar' | 'user', [Validators.required]]
+    appointmentColorMode: ['calendar' as 'calendar' | 'user', [Validators.required]],
+    consultationBlockOrder: [[...DEFAULT_BLOCK_ORDER]]
   });
 
   constructor() {
@@ -325,9 +329,14 @@ export class ProfilePage {
     try {
       const profilePayload = this.buildProfilePayload();
       await this.api.updateMyUserProfile(profilePayload);
-      const savedPreferences = await this.api.updateMyAgendaPreferences(this.preferencesForm.getRawValue());
+      const preferences = this.preferencesForm.getRawValue();
+      const savedPreferences = await this.api.updateMyAgendaPreferences({
+        ...preferences,
+        // Ordre d'origine : rien à retenir, il suivra celui des prochaines versions.
+        consultationBlockOrder: this.isDefaultBlockOrder(preferences.consultationBlockOrder) ? [] : preferences.consultationBlockOrder
+      });
 
-      this.preferencesForm.reset(savedPreferences);
+      this.resetPreferences(savedPreferences);
       this.themeService.setThemeMode(savedPreferences.themeMode, { persist: true });
       this.accountForm.patchValue({
         currentPassword: '',
@@ -406,7 +415,7 @@ export class ProfilePage {
       });
 
       if (preferences) {
-        this.preferencesForm.reset(preferences);
+        this.resetPreferences(preferences);
       }
       this.rememberSaved();
     } catch {
@@ -419,6 +428,36 @@ export class ProfilePage {
   // Libellé affiché uniquement : la valeur envoyée au serveur ne change pas
   consultationOrderLabel(option: 'Chronologique' | 'Antichronologique'): string {
     return option === 'Chronologique' ? 'De la plus ancienne à la plus récente' : 'De la plus récente à la plus ancienne';
+  }
+
+  private resetPreferences(preferences: UserAgendaPreferences): void {
+    this.preferencesForm.reset({ ...preferences, consultationBlockOrder: completeBlockOrder(preferences.consultationBlockOrder) });
+  }
+
+  blockLabel(id: ConsultationBlockId): string {
+    return CONSULTATION_BLOCKS.find((block) => block.id === id)?.label ?? id;
+  }
+
+  isDefaultBlockOrder(order: readonly ConsultationBlockId[]): boolean {
+    return order.join() === DEFAULT_BLOCK_ORDER.join();
+  }
+
+  moveConsultationBlock(id: ConsultationBlockId, step: -1 | 1): void {
+    const control = this.preferencesForm.controls.consultationBlockOrder;
+    const order = moveBlock(control.value, id, step);
+    control.setValue(order);
+    const position = order.indexOf(id);
+    this.blockMessage.set(`${this.blockLabel(id)} : position ${position + 1} sur ${order.length}`);
+    // La ligne a bougé : le curseur la suit, sur l'autre bouton si elle est arrivée au bout.
+    const direction = position === 0 ? 1 : position === order.length - 1 ? -1 : step;
+    afterNextRender(() => document.getElementById(`bloc-${id}-${direction === 1 ? 'descendre' : 'monter'}`)?.focus(), { injector: this.injector });
+  }
+
+  resetConsultationBlocks(): void {
+    this.preferencesForm.controls.consultationBlockOrder.setValue([...DEFAULT_BLOCK_ORDER]);
+    this.blockMessage.set('Ordre d’origine rétabli. Enregistrez pour le garder.');
+    // Le bouton cliqué disparaît : le curseur va à la première ligne.
+    afterNextRender(() => document.getElementById(`bloc-${DEFAULT_BLOCK_ORDER[0]}-descendre`)?.focus(), { injector: this.injector });
   }
 
   hasPasswordMismatch(): boolean {
@@ -481,7 +520,7 @@ export class ProfilePage {
       sessions: { value: 'Fermer vos sessions sur les autres appareils' },
       agenda: { value: `Vue ${account.defaultAgendaView.toLowerCase()}, grille de ${preferences.slotDurationMinutes} min, ${preferences.showWeekend ? 'avec' : 'sans'} le week-end` },
       consultation: {
-        value: `${this.consultationOrderLabel(preferences.consultationOrder)}\nEnregistrement automatique de la fiche patient : ${preferences.patientAutoSaveFrequency.toLowerCase()}`
+        value: `${this.consultationOrderLabel(preferences.consultationOrder)}\nEnregistrement automatique de la fiche patient : ${preferences.patientAutoSaveFrequency.toLowerCase()}\nÉléments de la consultation : ${this.isDefaultBlockOrder(preferences.consultationBlockOrder) ? 'ordre d’origine' : 'ordre personnalisé'}`
       },
       compta: { value: `Les ${account.defaultYearsForStatistics} dernières années, ${account.includeFreeConsultations ? 'avec' : 'sans'} les consultations gratuites` },
       interface: { value: this.themeModeOptions.find((option) => option.value === preferences.themeMode)?.label ?? '' }
@@ -568,6 +607,7 @@ export class ProfilePage {
   }
 
   private setOpenRow(id: ProfileTab | null): void {
+    this.blockMessage.set('');
     this.openRowId.set(id);
     void this.router.navigate([], {
       relativeTo: this.route,

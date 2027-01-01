@@ -51,6 +51,7 @@ import { BodyChartComponent } from '../body-chart/body-chart.component';
 import { DatePickerComponent } from '../../shared/date-picker/date-picker.component';
 import { PatientEmailService } from '../../core/patient-email.service';
 import { patientInitials } from '../../core/patient-name';
+import { completeBlockOrder } from './consultation-blocks';
 import {
   DEFAULT_PAYMENT_REMINDER_LETTER_CONTENT, DEFAULT_PAYMENT_REMINDER_LETTER_TITLE, fillLetterCodes, letterCodeValues, patientPostalAddress, remainingLetterCodes
 } from '../../core/letter-codes';
@@ -170,6 +171,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
   readonly consultation = signal<ConsultationRecord | null>(null);
   readonly patientDocuments = signal<PatientDocumentSummary[]>([]);
   readonly preferences = signal<UserAgendaPreferences | null>(null);
+  readonly blockOrder = computed(() => completeBlockOrder(this.preferences()?.consultationBlockOrder));
   readonly isLoading = signal(true);
   readonly loadError = signal('');
 
@@ -362,6 +364,8 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
 
   /** Date du brouillon retrouvé à l'ouverture (null si l'on part d'une consultation vide). */
   readonly restoredDraftAt = signal<number | null>(null);
+  /** Ce brouillon a déjà donné une séance (réponse perdue) : l'enregistrer la complète, sans doublon. */
+  readonly draftAlreadySaved = signal(false);
   readonly restoredDraftLabel = computed(() => {
     const at = this.restoredDraftAt();
     if (!at) return '';
@@ -2027,6 +2031,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     if (!patientId) return;
 
     this.creationKey = this.createTempKey('seance');
+    this.draftAlreadySaved.set(false);
     const defaultProfile = this.profileOptions()[0] ?? '';
     const nowIso = new Date().toISOString();
     this.editForm.reset({
@@ -2046,6 +2051,8 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
       const draft = await this.api.getNewConsultationDraft(patientId);
       if (draft?.payload) {
         const payload = draft.payload;
+        if (payload.creationKey) this.creationKey = payload.creationKey;
+        this.draftAlreadySaved.set(draft.savedConsultationId != null);
         this.draftPractitioner.set(payload.practitioner);
         const draftStartedAt = this.fromDateTimeLocal(this.toDateTimeLocal(payload.startedAt)) ?? payload.startedAt;
         this.editForm.reset({
@@ -2070,6 +2077,10 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
         this.treatmentsHtml.set(payload.treatmentsHtml ?? '');
         this.remarksHtml.set(payload.remarksHtml ?? '');
         if (payload.notBillable) this.restoreFreeChoice(payload);
+        else if (payload.notBillable === false) {
+          this.billingChoice.set('bill');
+          if (this.paymentSplits().length === 0) this.addPaymentSplit();
+        }
         this.pendingDocuments.set(
           (payload.consultationDocuments ?? []).map((doc) => ({
             tempKey: this.createTempKey('draft-doc'),
@@ -2130,7 +2141,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
 
   // ── Private: Create/Save consultation ─────────────────────────────────────
 
-  /** Même clé à chaque essai d'enregistrement de cette séance : le serveur reconnaît un second envoi. */
+  /** Même clé à chaque essai d'enregistrement de cette séance, brouillon repris compris : le serveur reconnaît un second envoi. */
   private creationKey = '';
 
   private async createConsultation(navigateOnSuccess: boolean): Promise<void> {
@@ -2144,7 +2155,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
 
     const sentChoice = JSON.stringify(this.freeChoice());
     try {
-      const created = await this.api.createPatientConsultation(patientId, { ...this.buildCreatePayload(), creationKey: this.creationKey });
+      const created = await this.api.createPatientConsultation(patientId, this.buildCreatePayload());
       this.consultation.set(created);
       this.lastSavedAt.set(Date.now());
       this.autosaveState.set('saved');
@@ -2215,6 +2226,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
   private buildCreatePayload(): CreatePatientConsultationPayload {
     const raw = this.editForm.getRawValue();
     return {
+      creationKey: this.creationKey,
       startedAt: this.fromDateTimeLocal(raw.startedAtLocal) ?? new Date().toISOString(),
       practitioner: raw.practitioner,
       title: raw.title,
@@ -2232,7 +2244,8 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
       treatmentsHtml: this.treatmentsHtml(),
       remarksHtml: this.remarksHtml(),
       officeId: this.officeId(),
-      ...(this.billingChoice() === 'free' ? this.freeChoice() : {}),
+      // « À facturer » part aussi : la séance déjà enregistrée depuis ce brouillon peut être restée gratuite.
+      ...(this.billingChoice() ? this.freeChoice() : {}),
       consultationDocuments: this.pendingDocuments().map((doc) => ({
         documentRef: doc.documentRef,
         fileName: doc.fileName,

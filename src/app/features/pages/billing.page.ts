@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, OnDestroy, computed, effect, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
@@ -805,6 +806,33 @@ export class BillingPage implements OnDestroy {
       await this.load();
     } catch {
       this.errorMessage.set(`La dépense n'a pas pu être enregistrée. ${BillingPage.RETRY_HINT}`);
+    } finally {
+      this.isSaving.set(false);
+    }
+  }
+
+  async deleteExpense(expense: BillingOperation): Promise<void> {
+    if (!this.canManageBilling() || this.isSaving()) {
+      return;
+    }
+    if (!window.confirm(
+      `Supprimer la dépense «\u00a0${expense.title}\u00a0» de ${this.formatMoney(expense.debitCents, expense.currency)}, du ${this.formatDay(expense.occurredAt)}\u00a0?\n\n`
+      + 'Elle sera retirée de vos comptes et de vos statistiques. Cette action est définitive.'
+    )) {
+      return;
+    }
+
+    this.isSaving.set(true);
+    this.errorMessage.set('');
+    this.successMessage.set('');
+    try {
+      await this.api.deleteBillingExpense(expense.sourceId);
+      this.successMessage.set('Dépense supprimée.');
+      await this.load();
+    } catch (error) {
+      // Refus du serveur (dépense pointée, d'un autre praticien) : son message dit quoi faire.
+      const refusal = error instanceof HttpErrorResponse && [403, 409].includes(error.status) ? error.error?.message : null;
+      this.errorMessage.set(refusal || `La dépense n'a pas pu être supprimée. ${BillingPage.RETRY_HINT}`);
     } finally {
       this.isSaving.set(false);
     }

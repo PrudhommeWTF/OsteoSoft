@@ -14,6 +14,13 @@
 
 export const DEMO_MARKER_KEY = 'demo_instance';
 
+/** Comptes de la démonstration créée par l'assistant de premier démarrage, montrés sur la page de connexion. */
+export const DEMO_ACCOUNTS = {
+  admin: { username: 'admin', password: 'admin', label: 'Super-administrateur' },
+  claire: { username: 'claire.martin', password: 'demo-claire', label: 'Claire Martin, ostéopathe à Nantes' },
+  antoine: { username: 'antoine.rousseau', password: 'demo-antoine', label: 'Antoine Rousseau, ostéopathe à Rezé' }
+};
+
 // Tables qui, non vides, font d'une base une instance en service (mêmes que isInstanceEmpty).
 const DATA_TABLES = ['offices', 'patients', 'consultations', 'appointments', 'invoices', 'patient_documents'];
 
@@ -57,6 +64,32 @@ export function isDemoInstance(db) {
 export function markDemoInstance(db) {
   if (isDemoInstance(db)) return;
   db.prepare('INSERT INTO config (key, value) VALUES (?, ?)').run(DEMO_MARKER_KEY, '1');
+}
+
+/**
+ * Comptes à montrer sur la page de connexion : vide hors démo, et jamais un compte désactivé ou dont le
+ * mot de passe a été changé. Une vérification argon2 coûte cher et la route est publique : une seule par
+ * empreinte, gardée en mémoire.
+ * @param {Db} db
+ * @param {(hash: string, password: string) => Promise<boolean>} verify
+ */
+export function createDemoAccountList(db, verify) {
+  /** @type {Map<string, { hash: string, valid: Promise<boolean> }>} */
+  const checks = new Map();
+  return async () => {
+    if (!isDemoInstance(db)) return [];
+    const shown = await Promise.all(Object.values(DEMO_ACCOUNTS).map(async (account) => {
+      const hash = db.prepare('SELECT password_hash FROM users WHERE lower(username) = ? AND is_active = 1').get(account.username)?.password_hash;
+      if (!hash) return null;
+      let check = checks.get(account.username);
+      if (!check || check.hash !== hash) {
+        check = { hash, valid: verify(hash, account.password).catch(() => false) };
+        checks.set(account.username, check);
+      }
+      return await check.valid ? account : null;
+    }));
+    return shown.filter((account) => account !== null);
+  };
 }
 
 /**

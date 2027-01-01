@@ -580,6 +580,26 @@
                           }
                         </select>
                       </div>
+
+                      <div class="col-12 profile-horizontal-field align-items-start" role="group" aria-labelledby="profile-blocks-label" aria-describedby="profile-blocks-help">
+                        <span class="form-label" id="profile-blocks-label">Ordre des éléments dans une consultation</span>
+                        <div>
+                          <p class="form-text mt-0 mb-2" id="profile-blocks-help">Ce réglage ne concerne que votre écran. Le compte rendu PDF et l’historique du patient gardent leur ordre.</p>
+                          <ol class="list-group profile-blocks">
+                            @for (id of preferencesForm.controls.consultationBlockOrder.value; track id) {
+                              <li class="list-group-item">
+                                <span class="profile-block-label"><span class="text-secondary tabular-nums" aria-hidden="true">{{ $index + 1 }}.</span> {{ blockLabel(id) }}</span>
+                                <button type="button" class="btn btn-outline-secondary" [id]="'bloc-' + id + '-monter'" [disabled]="$first" [attr.aria-label]="'Monter ' + blockLabel(id)" title="Monter" (click)="moveConsultationBlock(id, -1)"><i class="fa-solid fa-arrow-up" aria-hidden="true"></i></button>
+                                <button type="button" class="btn btn-outline-secondary" [id]="'bloc-' + id + '-descendre'" [disabled]="$last" [attr.aria-label]="'Descendre ' + blockLabel(id)" title="Descendre" (click)="moveConsultationBlock(id, 1)"><i class="fa-solid fa-arrow-down" aria-hidden="true"></i></button>
+                              </li>
+                            }
+                          </ol>
+                          @if (!isDefaultBlockOrder(preferencesForm.controls.consultationBlockOrder.value)) {
+                            <button type="button" class="btn btn-link px-0 mt-1" (click)="resetConsultationBlocks()">Revenir à l’ordre d’origine</button>
+                          }
+                          <p class="visually-hidden" role="status">{{ blockMessage() }}</p>
+                        </div>
+                      </div>
                     </div>
                   </div>
                 }

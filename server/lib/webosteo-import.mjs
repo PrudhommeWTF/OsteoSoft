@@ -13,7 +13,7 @@
 import crypto from 'node:crypto';
 import argon2 from 'argon2';
 import { DEFAULT_GROUP_CONSULTATIONS_BY_YEAR_FROM } from './agenda.mjs';
-import { parseOfficeConsultationProfiles, normalizeOfficeConsultationProfiles, UNDECIPHERED_NAME, DELETED_PATIENTS_HOLDER_NAME, splitPatientName, antecedentSortKeyOrZero } from './patients.mjs';
+import { parseOfficeConsultationProfiles, normalizeOfficeConsultationProfiles, UNDECIPHERED_NAME, DELETED_PATIENTS_HOLDER_NAME, splitPatientName, stripTags, antecedentSortKeyOrZero } from './patients.mjs';
 
 /** @typedef {any} Db */
 
@@ -181,9 +181,7 @@ const HTML_ENTITIES = {
  * @returns {string}
  */
 export function weoHtmlToText(raw) {
-  return str(raw)
-    .replace(/<br\s*\/?>|<\/(?:p|div|li)>/gi, '\n')
-    .replace(/<[^>]*>/g, '')
+  return stripTags(str(raw).replace(/<br\s*\/?>|<\/(?:p|div|li)>/gi, '\n'))
     .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (entity, name) => {
       if (name[0] === '#') return String.fromCodePoint(name[1].toLowerCase() === 'x' ? parseInt(name.slice(2), 16) : Number(name.slice(1)));
       return HTML_ENTITIES[/** @type {keyof typeof HTML_ENTITIES} */ (name)] ?? entity;

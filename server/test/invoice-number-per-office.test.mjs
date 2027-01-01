@@ -128,11 +128,11 @@ async function seedDemo(server) {
 }
 
 /** Factures, lignes, règlements et journal d'audit (et sa vérification), tels qu'ils sont en base. */
-function invoiceSnapshot(dbPath, dataKey) {
+async function invoiceSnapshot(dbPath, dataKey) {
   const db = new Database(dbPath, { readonly: true });
   try {
     return {
-      auditCheck: createAuditLog(db, () => Buffer.from(dataKey, 'base64')).verifyAuditLogChain(),
+      auditCheck: await createAuditLog(db, () => Buffer.from(dataKey, 'base64')).verifyAuditLogChain(),
       invoices: db.prepare(`SELECT id, invoice_number, office_id, patient_id, consultation_id, amount_cents, status, issued_at
                             FROM invoices ORDER BY id`).all(),
       lines: db.prepare('SELECT * FROM invoice_line_items ORDER BY id').all(),
@@ -147,11 +147,11 @@ function invoiceSnapshot(dbPath, dataKey) {
 /** Démarre sur la copie à l'ancien schéma et vérifie que la migration n'a rien perdu ni changé. */
 async function migrateAndCompare(legacyDir, dataKey, adminPassword) {
   const legacyPath = join(legacyDir, 'server', 'data', 'osteo.db');
-  const before = invoiceSnapshot(legacyPath, dataKey);
+  const before = await invoiceSnapshot(legacyPath, dataKey);
   assert.ok(before.invoices.length > 0, 'la démo contient des factures');
   const server = await startTestServer({ dir: legacyDir, dataKey });
   try {
-    const after = invoiceSnapshot(server.dbPath, dataKey);
+    const after = await invoiceSnapshot(server.dbPath, dataKey);
     assert.equal(after.invoices.length, before.invoices.length, 'même nombre de factures');
     assert.deepEqual(after.invoices, before.invoices, 'mêmes numéros, mêmes montants, mêmes liens');
     assert.deepEqual(after.lines, before.lines, 'lignes de facture intactes');

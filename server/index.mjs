@@ -66,7 +66,7 @@ import {
 } from './lib/zip-limits.mjs';
 import { rekeyBackupData, isBackupFromAnotherKey } from './lib/backup-rekey.mjs';
 import { createWebOsteoImport } from './lib/webosteo-import.mjs';
-import { installDemoMarkerGuards, isDemoInstance, markDemoInstance, isDemoBackupData } from './lib/demo-instance.mjs';
+import { DEMO_ACCOUNTS, createDemoAccountList, installDemoMarkerGuards, isDemoInstance, markDemoInstance, isDemoBackupData } from './lib/demo-instance.mjs';
 import { createWebosteoReconciliation } from './lib/webosteo-reconciliation.mjs';
 import { createPrimaryDoctorDirectory } from './lib/primary-doctor-directory.mjs';
 import { createPatientSearch, fold, parsePatientSearchFilters } from './lib/patient-search.mjs';
@@ -709,6 +709,7 @@ db.exec(`
     patient_remarks_display TEXT NOT NULL DEFAULT 'hidden',
     appointment_color_mode TEXT NOT NULL DEFAULT 'calendar',
     home_layout_json TEXT,
+    consultation_block_order_json TEXT,
     updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
     FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE
   );
@@ -1501,7 +1502,7 @@ function shouldAutoTraceRequest(req) {
   }
 
   // Avoid noisy self-referential traces when reading audit endpoints.
-  if (route === '/api/audit-logs' || route === '/api/audit-logs/security/setup') {
+  if (['/api/audit-logs', '/api/audit-logs/integrity', '/api/audit-logs/security/setup'].includes(route)) {
     return false;
   }
 
@@ -3414,8 +3415,8 @@ async function installDemoInstanceData() {
   const demoUsers = [
     {
       reuseBootstrapAdmin: true,
-      username: 'admin',
-      password: 'admin',
+      username: DEMO_ACCOUNTS.admin.username,
+      password: DEMO_ACCOUNTS.admin.password,
       role: 'admin',
       profileId: SUPER_ADMIN_PROFILE_ID,
       firstName: '',
@@ -3427,8 +3428,8 @@ async function installDemoInstanceData() {
     {
       reuseBootstrapAdmin: false,
       assignedOfficeIndex: 0,
-      username: 'claire.martin',
-      password: 'demo-claire',
+      username: DEMO_ACCOUNTS.claire.username,
+      password: DEMO_ACCOUNTS.claire.password,
       role: 'practitioner',
       profileId: 'cabinet-member',
       firstName: 'Claire',
@@ -3440,8 +3441,8 @@ async function installDemoInstanceData() {
     {
       reuseBootstrapAdmin: false,
       assignedOfficeIndex: 1,
-      username: 'antoine.rousseau',
-      password: 'demo-antoine',
+      username: DEMO_ACCOUNTS.antoine.username,
+      password: DEMO_ACCOUNTS.antoine.password,
       role: 'practitioner',
       profileId: 'cabinet-member',
       firstName: 'Antoine',
@@ -4118,6 +4119,7 @@ async function ensureSeedData() {
   ensureColumn('user_preference', 'slot_duration_minutes', 'slot_duration_minutes INTEGER NOT NULL DEFAULT 15');
   ensureColumn('user_preference', 'display_height', 'display_height INTEGER NOT NULL DEFAULT 14');
   ensureColumn('user_preference', 'home_layout_json', 'home_layout_json TEXT');
+  ensureColumn('user_preference', 'consultation_block_order_json', 'consultation_block_order_json TEXT');
   ensureColumn('user_preference', 'theme_mode', "theme_mode TEXT NOT NULL DEFAULT 'system'");
 
   // These indexes depend on columns (user_id, series_id) added by ensureColumn above, so they must run after migrations.
@@ -5349,7 +5351,9 @@ const userAgendaPreferencesSchema = z.object({
   showPatientLandlinePhone: z.boolean(),
   showAppointmentComment: z.boolean(),
   patientRemarksDisplay: z.enum(['hidden', 'edit', 'readonly']),
-  appointmentColorMode: z.enum(['calendar', 'user'])
+  appointmentColorMode: z.enum(['calendar', 'user']),
+  // Le navigateur ignore les éléments qu'il ne connaît pas et ajoute ceux qui manquent. Absent : ordre gardé.
+  consultationBlockOrder: z.array(z.string().regex(/^[A-Za-z]{1,40}$/)).max(40).optional()
 });
 
 const createAppointmentSchema = z.object({
@@ -7091,17 +7095,20 @@ app.get('/api/offices/:id/delegations/export', authMiddleware, requirePermission
   return res.status(200).send(`\uFEFF${lines.join('\n')}`);
 });
 
-app.get('/api/setup/status', (_req, res) => {
+const listDemoAccounts = createDemoAccountList(db, (hash, password) => argon2.verify(hash, password));
+
+app.get('/api/setup/status', async (_req, res) => {
   // Offre hébergée : le cabinet est créé par l'hébergeur (server/scripts/provision-office.mjs),
   // l'interface ne propose jamais l'assistant de premier démarrage ni la saisie de la clé.
   // demoInstance : l'interface affiche alors le bandeau permanent « Instance de démonstration ».
-  // Le champ n'apparaît que sur une démo : la réponse d'une instance réelle reste celle d'avant.
+  // demoAccounts : comptes d'exemple proposés sur la page de connexion (jamais dans l'offre hébergée).
+  // Ces champs n'apparaissent que sur une démo : la réponse d'une instance réelle reste celle d'avant.
   const demo = isDemoInstance(db) ? { demoInstance: true } : {};
   if (deployment === 'hosted') {
     return res.json({ requiresSetup: false, hasEncryptionKey: true, ...demo });
   }
   const { requiresSetup } = getSetupStatusSnapshot();
-  return res.json({ requiresSetup, hasEncryptionKey: !!rawDataKey, ...demo });
+  return res.json({ requiresSetup, hasEncryptionKey: !!rawDataKey, ...demo, ...(demo.demoInstance ? { demoAccounts: await listDemoAccounts() } : {}) });
 });
 
 const DATA_IMPORT_PATIENTS_SHEET = 'Patients';
@@ -9547,8 +9554,8 @@ app.get('/api/audit-logs', authMiddleware, adminOnlyMiddleware, (req, res) => {
 // its predecessor's stored hash; a mismatch means that row (or one before it) was
 // edited or deleted. The very first hashed row has no predecessor to check.
 
-app.get('/api/audit-logs/integrity', authMiddleware, adminOnlyMiddleware, (_req, res) => {
-  return res.json(verifyAuditLogChain());
+app.get('/api/audit-logs/integrity', authMiddleware, adminOnlyMiddleware, async (_req, res) => {
+  return res.json(await verifyAuditLogChain());
 });
 
 app.get('/api/audit-logs/security/setup', authMiddleware, adminOnlyMiddleware, (req, res) => {
@@ -9734,14 +9741,36 @@ app.get('/api/patients/:id/consultation-drafts/new-consultation', authMiddleware
     return res.json({ draft: null });
   }
 
+  // Séance déjà enregistrée depuis ce brouillon (réponse perdue) : l'écran le dit, et la complétera.
+  const saved = payload.creationKey
+    ? db.prepare('SELECT id FROM consultations WHERE patient_id = ? AND creation_key = ?').get(patientId, payload.creationKey)
+    : undefined;
+
   return res.json({
     draft: {
       step: row.step,
       payload,
-      updatedAt: row.updated_at
+      updatedAt: row.updated_at,
+      savedConsultationId: saved ? Number(saved.id) : null
     }
   });
 });
+
+/**
+ * Séance modifiée depuis sa fiche : un brouillon resté derrière elle (même creationKey) est plus ancien. Le
+ * reprendre remplacerait ces corrections : il est retiré, chez toute personne qui l'aurait.
+ * @param {number} consultationId
+ */
+function dropDraftsOfSavedConsultation(consultationId) {
+  const row = db.prepare('SELECT patient_id, creation_key FROM consultations WHERE id = ?').get(consultationId);
+  if (!row?.creation_key) return;
+  const flowKey = `new_consultation_patient_${row.patient_id}`;
+  for (const draft of db.prepare('SELECT user_id, draft_json FROM draft WHERE flow_key = ?').all(flowKey)) {
+    let key;
+    try { key = JSON.parse(safeDecryptField(draft.draft_json))?.creationKey; } catch { continue; }
+    if (key === row.creation_key) db.prepare('DELETE FROM draft WHERE user_id = ? AND flow_key = ?').run(draft.user_id, flowKey);
+  }
+}
 
 app.put('/api/patients/:id/consultation-drafts/new-consultation', authMiddleware, requirePermission('create-consultation'), parseLargeBody, (req, res) => {
   const patientId = Number(req.params.id);
@@ -13356,6 +13385,7 @@ app.patch('/api/consultations/:id', authMiddleware, requirePermission('create-co
     treatmentsHtml: payload.treatmentsHtml,
     remarksHtml: payload.remarksHtml
   });
+  dropDraftsOfSavedConsultation(consultationId);
 
   writeAuditLog(req.user.sub, 'UPDATE', 'consultations', String(consultationId), {
     patientId: Number(consultation.patient_id)
@@ -15874,6 +15904,15 @@ app.patch('/api/appointments/:id/consultation-meta', authMiddleware, requirePerm
   });
 });
 
+/**
+ * Texte qui peut parler de santé (note de déplacement, motif d'annulation) : chiffré dans le journal, comme
+ * l'avant et l'après d'une fiche. Le nom finit par « Cipher » : une sauvegarde le rechiffre (lib/backup-rekey.mjs).
+ * @param {string} name @param {string | undefined} text
+ */
+function auditSecret(name, text) {
+  return text ? { [`${name}Cipher`]: encryptSensitiveField(text) } : {};
+}
+
 app.patch('/api/appointments/:id/reschedule', authMiddleware, requirePermission('edit-appointment'), (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isInteger(id) || id <= 0) {
@@ -15914,7 +15953,7 @@ app.patch('/api/appointments/:id/reschedule', authMiddleware, requirePermission(
     source: 'agenda-reschedule',
     previousStartsAt: String(appointment.starts_at ?? ''),
     newStartsAt: startsAtIso,
-    note: String(parsed.data.note ?? '')
+    ...auditSecret('note', parsed.data.note)
   });
 
   return res.json({ appointment: { id, startsAt: startsAtIso } });
@@ -16007,7 +16046,7 @@ app.patch('/api/appointments/:id/cancel', authMiddleware, requirePermission('edi
     source: 'agenda-cancel',
     previousStatus: String(appointment.status ?? ''),
     newStatus,
-    reason: String(parsed.data.reason ?? ''),
+    ...auditSecret('reason', parsed.data.reason),
     notifyPatient: parsed.data.notify === true
   });
 
@@ -16114,7 +16153,7 @@ app.patch('/api/appointments/:id/series/cancel', authMiddleware, requirePermissi
       source: 'agenda-serie-annulation',
       ids,
       seriesId: anchor.series_id,
-      reason
+      ...auditSecret('reason', reason)
     });
     return { cancelled: ids.length, kept };
   }).immediate());
@@ -17221,6 +17260,44 @@ app.post('/api/billing/expenses', authMiddleware, requirePermission('mark-paymen
   return res.status(201).json({
     expenseId: Number(inserted.lastInsertRowid)
   });
+});
+
+// Dépense saisie par erreur : retirée des comptes et des statistiques, gardée en base (is_deleted) et au journal.
+app.delete('/api/billing/expenses/:id', authMiddleware, requirePermission('mark-payment'), (req, res) => {
+  const expenseId = Number(req.params.id);
+  if (!Number.isInteger(expenseId) || expenseId <= 0) {
+    return res.status(400).json({ message: 'ID de dépense invalide' });
+  }
+
+  const existing = db.prepare(
+    `SELECT e.id, e.office_id, COALESCE(e.owner_user_id, e.created_by) AS owner_user_id, e.occurred_at, e.amount_cents, m.pointed_at
+     FROM accounting_expenses e
+     LEFT JOIN accounting_operation_meta m ON m.source_type = 'expense' AND m.source_id = e.id
+     WHERE e.id = ? AND e.is_deleted = 0`
+  ).get(expenseId);
+  if (!existing) {
+    return res.status(404).json({ message: 'Dépense introuvable' });
+  }
+  if (!getScopedBillingOfficeIds(req.userAccess, Number(existing.office_id)).length) {
+    return res.status(403).json({ message: 'Cabinet inaccessible' });
+  }
+  if (!canActOnBillingOf(req, existing.office_id, existing.owner_user_id)) {
+    return res.status(403).json({ message: PEER_ACCOUNTING_MESSAGE });
+  }
+  // Pointée, elle figure sur le relevé de compte : ce n'est sans doute pas une erreur.
+  if (existing.pointed_at) {
+    return res.status(409).json({ message: 'Cette dépense est pointée sur votre relevé de compte : décochez-la d\'abord.' });
+  }
+
+  db.transaction(() => {
+    db.prepare('UPDATE accounting_expenses SET is_deleted = 1 WHERE id = ?').run(expenseId);
+    writeAuditLog(req.user.sub, 'DELETE', 'billing-expense', String(expenseId), {
+      officeId: Number(existing.office_id),
+      amount: Number(existing.amount_cents) / 100,
+      occurredAt: String(existing.occurred_at)
+    });
+  })();
+  return res.status(204).send();
 });
 
 // Lignes d'une remise en banque (un règlement chacune ; une facture entière pour les remises

@@ -482,7 +482,11 @@
                     }
                   }
                 </td>
-                <td class="text-break">{{ operation.sourceType === 'expense' ? 'Dépense\u00a0: ' : '' }}{{ operation.title }}</td>
+                <td class="text-break">{{ operation.sourceType === 'expense' ? 'Dépense\u00a0: ' : '' }}{{ operation.title }}
+                  @if (operation.sourceType === 'expense' && canManageBilling() && !operation.isPointed) {
+                    <button type="button" class="btn btn-sm btn-link link-danger py-0 text-nowrap" [disabled]="isSaving()" [attr.aria-label]="'Supprimer la dépense\u00a0: ' + operation.title" (click)="deleteExpense(operation)">Supprimer</button>
+                  }
+                </td>
                 <td class="tabular-nums">{{ operation.invoiceNumber }}</td>
                 <td>
                   <span [class.text-secondary]="operation.sourceType === 'consultation'" [class.fw-semibold]="paymentLabel(operation) === 'Non payée'">{{ paymentLabel(operation) }}</span>

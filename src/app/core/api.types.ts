@@ -49,11 +49,15 @@ export type OfficeOption = {
   usesDoctolib?: boolean;
 };
 
+export type DemoAccount = { username: string; password: string; label: string };
+
 export type SetupStatus = {
   requiresSetup: boolean;
   hasEncryptionKey: boolean;
   /** Instance de démonstration : bandeau permanent (absent des serveurs plus anciens). */
   demoInstance?: boolean;
+  /** Comptes d'exemple de la démo, sans ceux dont le mot de passe a changé. */
+  demoAccounts?: DemoAccount[];
 };
 
 export type AccessManagedUser = {
@@ -896,6 +900,8 @@ export type UserAgendaPreferences = {
   showAppointmentComment: boolean;
   patientRemarksDisplay: 'hidden' | 'edit' | 'readonly';
   appointmentColorMode: 'calendar' | 'user';
+  /** Éléments de la consultation dans l'ordre choisi ; vide : ordre d'origine. */
+  consultationBlockOrder: string[];
 };
 
 export type MonthlyConsultationPoint = {
@@ -1100,6 +1106,8 @@ export type NewConsultationDraft = {
   step: number;
   payload: CreatePatientConsultationPayload;
   updatedAt: string;
+  /** Séance déjà enregistrée depuis ce brouillon, sinon null. */
+  savedConsultationId: number | null;
 };
 
 export type NewConsultationDraftPayload = {
@@ -1292,6 +1300,13 @@ export type SystemAuditLog = {
   entity: string;
   entityId: string | null;
   metadata: Record<string, unknown> | null;
+};
+
+/** Contrôle du sceau du journal : lignes modifiées après coup, ou qui suivent une ligne supprimée. */
+export type AuditLogIntegrity = {
+  checkedRows: number;
+  intact: boolean;
+  brokenLinks: { id: number; createdAt: string; action: string; entity: string }[];
 };
 
 export type ServiceTypeSetting = {

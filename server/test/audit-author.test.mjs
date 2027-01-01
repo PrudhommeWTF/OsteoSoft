@@ -190,7 +190,7 @@ test('sauvegarde d\'avant le changement : se restaure, auteurs repris des compte
       const withUser = db.prepare('SELECT COUNT(*) AS n FROM audit_logs WHERE user_id IS NOT NULL').get().n;
       assert.ok(withUser > 0);
       assert.equal(db.prepare('SELECT COUNT(*) AS n FROM audit_logs WHERE user_id IS NOT NULL AND actor_name IS NULL').get().n, 0);
-      const check = createAuditLog(db, () => Buffer.from(info.dataKey, 'base64')).verifyAuditLogChain();
+      const check = await createAuditLog(db, () => Buffer.from(info.dataKey, 'base64')).verifyAuditLogChain();
       assert.equal(check.intact, true, JSON.stringify(check.brokenLinks));
     } finally {
       db.close();
