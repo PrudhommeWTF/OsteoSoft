@@ -375,7 +375,10 @@ export const HELP_GUIDES: readonly HelpScreenGuide[] = [
         manipulations: [
           'Ouvrez Comptabilité avec votre relevé de compte sous les yeux.',
           'Dans «\u00a0Pointage des opérations\u00a0», cochez chaque opération que vous retrouvez sur le relevé.',
-          'Cliquez sur «\u00a0À pointer\u00a0» pour ne voir que celles qui restent.'
+          'Cliquez sur «\u00a0À pointer\u00a0» pour ne voir que celles qui restent.',
+          'Cliquez sur «\u00a0Date et heure\u00a0» pour suivre l’ordre de passage des patients, comme votre pile de chèques.',
+          'La colonne Paiement montre le moyen de paiement, ou «\u00a0Non payée\u00a0», «\u00a0Gratuite\u00a0» ou «\u00a0Pas encore facturée\u00a0».',
+          'Au bout de la ligne, deux boutons ouvrent la fiche du patient et la consultation.'
         ],
         useCases: [
           'Vérifier que chaque règlement est bien arrivé sur votre compte.',

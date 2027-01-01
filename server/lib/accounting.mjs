@@ -14,6 +14,9 @@ import { getAccessibleBillingOfficeIds, hasOfficePermission, isApplicationSuperA
 
 /** @typedef {any} Db */
 
+/** Moyens de paiement sans vide ni répétition. @param {any[]} values @returns {string[]} */
+const paymentMethodNames = (values) => [...new Set(values.map((value) => String(value ?? '').trim()).filter(Boolean))];
+
 /**
  * Crée l'agrégation comptable liée à la base.
  * @param {Db} db
@@ -210,8 +213,9 @@ export function createAccountingService(db, { decryptSensitiveField, normalizePe
     const invoices = db
       .prepare(
         `SELECT i.id, i.patient_id, i.invoice_number, i.amount_cents, i.issued_at,
+                visit.id AS consultation_id, visit.started_at AS consultation_at,
                 p.cipher_full_name,
-                COALESCE(pay.paid_cents, 0) AS paid_cents,
+                COALESCE(pay.paid_cents, 0) AS paid_cents, pay.methods,
                 COALESCE(
                   i.office_id,
                   (
@@ -224,8 +228,9 @@ export function createAccountingService(db, { decryptSensitiveField, normalizePe
                 ) AS office_id
          FROM invoices i
          INNER JOIN patients p ON p.id = i.patient_id
+         LEFT JOIN consultations visit ON visit.id = i.consultation_id
          LEFT JOIN (
-           SELECT invoice_id, SUM(amount_cents) AS paid_cents
+           SELECT invoice_id, SUM(amount_cents) AS paid_cents, json_group_array(payment_method ORDER BY datetime(paid_at), id) AS methods
            FROM invoice_payments
            GROUP BY invoice_id
          ) pay ON pay.invoice_id = i.id
@@ -320,6 +325,10 @@ export function createAccountingService(db, { decryptSensitiveField, normalizePe
         sourceType: 'invoice',
         sourceId: Number(row.id),
         occurredAt: String(row.issued_at),
+        // Heure de la séance, pas de la facture : les chèques sont rangés dans l'ordre de passage.
+        consultationId: row.consultation_id != null ? Number(row.consultation_id) : null,
+        consultationAt: row.consultation_at != null ? String(row.consultation_at) : null,
+        patientId: Number(row.patient_id),
         title: `Consultation pour ${decryptSensitiveField(row.cipher_full_name)}`,
         debitCents: 0,
         creditCents: Number(row.amount_cents ?? 0),
@@ -333,6 +342,7 @@ export function createAccountingService(db, { decryptSensitiveField, normalizePe
         retrocessionWaived: isWaived ? { recipient: recipientName, at: meta.waivedAt, by: fullName(meta.waivedBy) } : null,
         isPointed: meta?.isPointed ?? false,
         invoiceNumber: String(row.invoice_number ?? '').trim(),
+        paymentMethods: paymentMethodNames(JSON.parse(row.methods ?? '[]')),
         remainingAmountCents: Math.max(0, Number(row.amount_cents ?? 0) - Number(row.paid_cents ?? 0)),
         depositId: depositItem?.depositId ?? null,
         depositType: depositItem?.depositType ?? null,
@@ -370,6 +380,7 @@ export function createAccountingService(db, { decryptSensitiveField, normalizePe
         retrocessionCents: 0,
         isPointed: metaByKey.get(`expense:${Number(row.id)}`)?.isPointed ?? false,
         invoiceNumber: '',
+        paymentMethods: paymentMethodNames([row.payment_method]),
         remainingAmountCents: 0,
         paymentRef: {
           type: 'expense',
@@ -447,5 +458,55 @@ export function createAccountingService(db, { decryptSensitiveField, normalizePe
     };
   }
 
-  return { getBillingOperationsData, getRecettesJournal, resolveOwnerScope, practitionerFinder, invoiceOwnerFinder };
+  /**
+   * Séances sans facture de la période, gratuites ou pas encore facturées : montrées à leur heure dans
+   * la liste des opérations, à part, car elles ne comptent dans aucun total ni export. Les réglages du
+   * compte « consultations gratuites » et « heure des consultations » s'appliquent ici.
+   * @param {{ userId: any, fromIso: any, toIso: any, filterOfficeIds: number[], ownerUserId: number | null }} params
+   * @returns {{ showConsultationHour: boolean, unbilledConsultations: any[] }}
+   */
+  function getConsultationDisplay({ userId, fromIso, toIso, filterOfficeIds, ownerUserId }) {
+    const settings = db.prepare('SELECT include_free_consultations AS free, show_consultation_hour AS hour FROM users WHERE id = ?').get(Number(userId));
+    const findByName = practitionerFinder();
+    const unbilledConsultations = db.prepare(
+      `SELECT c.id, c.patient_id, c.started_at, c.office_id, c.user_id, c.practitioner, c.not_billable, p.cipher_full_name
+       FROM consultations c
+       INNER JOIN patients p ON p.id = c.patient_id
+       WHERE p.is_deleted = 0
+         AND c.office_id IN (SELECT value FROM json_each(?))
+         AND datetime(c.started_at) >= datetime(?)
+         AND datetime(c.started_at) <= datetime(?)
+         AND (c.not_billable = 0 OR ?)
+         AND NOT EXISTS (SELECT 1 FROM invoices i WHERE i.consultation_id = c.id AND i.status <> 'annulee')`
+    ).all(JSON.stringify(filterOfficeIds), fromIso, toIso, Number(settings?.free ?? 1))
+      .map((/** @type {any} */ row) => ({ row, owner: row.user_id != null ? Number(row.user_id) : findByName(row.practitioner) }))
+      .filter((/** @type {any} */ { owner }) => ownerUserId == null || owner === ownerUserId)
+      .map((/** @type {any} */ { row, owner }) => ({
+        id: `consultation:${Number(row.id)}`,
+        sourceType: 'consultation',
+        sourceId: Number(row.id),
+        occurredAt: String(row.started_at),
+        consultationId: Number(row.id),
+        consultationAt: String(row.started_at),
+        patientId: Number(row.patient_id),
+        title: `Consultation pour ${decryptSensitiveField(row.cipher_full_name)}`,
+        isFree: Boolean(row.not_billable),
+        debitCents: 0,
+        creditCents: 0,
+        currency: 'EUR',
+        officeId: Number(row.office_id),
+        ownerUserId: owner,
+        retrocessionPercent: 0,
+        retrocessionRecipient: '',
+        retrocessionShortName: '',
+        retrocessionCents: 0,
+        isPointed: false,
+        invoiceNumber: '',
+        paymentMethods: [],
+        remainingAmountCents: 0
+      }));
+    return { showConsultationHour: Boolean(settings?.hour ?? 1), unbilledConsultations };
+  }
+
+  return { getBillingOperationsData, getConsultationDisplay, getRecettesJournal, resolveOwnerScope, practitionerFinder, invoiceOwnerFinder };
 }

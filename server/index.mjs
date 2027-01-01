@@ -16230,7 +16230,7 @@ const {
 // Comptabilité (server/lib/accounting.mjs) : agrégation du registre des
 // opérations, réutilisée par les routes billing (relevé, aperçus, prévisions,
 // alertes, dépôts, export). Instanciée avant les statistiques, qui en dépendent.
-const { getBillingOperationsData, getRecettesJournal, resolveOwnerScope, practitionerFinder, invoiceOwnerFinder } = createAccountingService(db, {
+const { getBillingOperationsData, getConsultationDisplay, getRecettesJournal, resolveOwnerScope, practitionerFinder, invoiceOwnerFinder } = createAccountingService(db, {
   decryptSensitiveField,
   normalizePersonNameKey,
   getBillingOfficeOptions,
@@ -16390,6 +16390,13 @@ app.get('/api/billing/operations', authMiddleware, requirePermission('read-billi
 
   return res.json({
     ...payload,
+    ...getConsultationDisplay({
+      userId: req.user.sub,
+      fromIso: range.fromIso,
+      toIso: range.toIso,
+      filterOfficeIds,
+      ownerUserId: scope.ownerUserId
+    }),
     canViewPeers: scope.canViewPeers,
     from: range.fromIso,
     to: range.toIso
