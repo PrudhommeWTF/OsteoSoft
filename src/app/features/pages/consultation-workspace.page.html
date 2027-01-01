@@ -111,10 +111,7 @@
                 <i [class]="sexIcon() + ' ' + sexColorClass()" aria-hidden="true"></i>
               }
             </h2>
-            <div class="cw-patient-sub tabular-nums">
-              @if (patient()?.age) { {{ patient()?.age }}&nbsp;ans }
-              @if (patient()?.occupationOrSchool) { · {{ patient()?.occupationOrSchool }} }
-            </div>
+            <div class="cw-patient-sub tabular-nums">{{ patientSummary() }}</div>
           </div>
         </div>
 
