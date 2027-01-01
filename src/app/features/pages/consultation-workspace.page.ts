@@ -51,6 +51,7 @@ import { BodyChartComponent } from '../body-chart/body-chart.component';
 import { DatePickerComponent } from '../../shared/date-picker/date-picker.component';
 import { PatientEmailService } from '../../core/patient-email.service';
 import { patientInitials } from '../../core/patient-name';
+import { completeBlockOrder } from './consultation-blocks';
 import {
   DEFAULT_PAYMENT_REMINDER_LETTER_CONTENT, DEFAULT_PAYMENT_REMINDER_LETTER_TITLE, fillLetterCodes, letterCodeValues, patientPostalAddress, remainingLetterCodes
 } from '../../core/letter-codes';
@@ -170,6 +171,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
   readonly consultation = signal<ConsultationRecord | null>(null);
   readonly patientDocuments = signal<PatientDocumentSummary[]>([]);
   readonly preferences = signal<UserAgendaPreferences | null>(null);
+  readonly blockOrder = computed(() => completeBlockOrder(this.preferences()?.consultationBlockOrder));
   readonly isLoading = signal(true);
   readonly loadError = signal('');
 
