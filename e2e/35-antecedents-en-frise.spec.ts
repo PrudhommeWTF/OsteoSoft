@@ -24,6 +24,7 @@ test('fiche patient : antécédents en frise dans leur onglet, les importants ra
     };
     const id = await create({
       lastName: 'Frise',
+      primaryDoctor: 'Dr Paul Fictif',
       antecedentRemarks: 'Suivi orthodontique dans l’enfance.',
       medicalHistory: JSON.stringify([
         { datePrecision: 'date', date: '', category: 'Familial', description: 'Migraines chez la mère' },
@@ -40,6 +41,10 @@ test('fiche patient : antécédents en frise dans leur onglet, les importants ra
     await expect(reminder.locator('li')).toHaveCount(1);
     await expect(reminder).toContainText('Pénicilline');
     await expect(reminder).not.toContainText('Appendicectomie');
+    // Les antécédents importants passent avant le médecin traitant.
+    const medicalCard = page.locator('.pd-card').filter({ has: reminder });
+    await expect(medicalCard.locator('.pd-info-row')).toHaveText([/Antécédents importants/, /Dr Paul Fictif.*Médecin traitant/]);
+    if (process.env['CAPTURE']) await medicalCard.screenshot({ path: process.env['CAPTURE'].replace('.png', '-carte.png') });
     await expect(page.locator('.pd-antecedent-item')).toHaveCount(0);
 
     const tab = page.getByRole('tab', { name: /Antécédents/ });
