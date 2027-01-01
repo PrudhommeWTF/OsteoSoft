@@ -361,6 +361,7 @@ export const HELP_GUIDES: readonly HelpScreenGuide[] = [
         manipulations: [
           'Dans le menu, cliquez sur Comptabilité\u00a0: les cases du haut donnent vos recettes, vos dépenses et ce qu’il vous reste.',
           'Pour noter un achat ou une charge, cliquez sur «\u00a0Ajouter une dépense\u00a0».',
+          'Une dépense saisie par erreur\u00a0? Cliquez sur «\u00a0Supprimer\u00a0» sur sa ligne, dans le pointage des opérations. Une dépense déjà pointée se décoche d’abord.',
           'Pour noter un dépôt de chèques ou d’espèces à la banque, utilisez «\u00a0Remises en banque\u00a0».',
           'Pour récupérer vos chiffres dans un fichier, cliquez sur «\u00a0Exporter\u00a0».'
         ],

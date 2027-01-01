@@ -49,6 +49,7 @@ import {
   Patient,
   PaymentMethodSetting,
   ServiceTypeSetting,
+  AuditLogIntegrity,
   SystemAuditLog,
   UserAccountPayload,
   MfaPolicy
@@ -489,6 +490,9 @@ export class SettingsPage implements OnDestroy {
   readonly dataManagementError = signal('');
   readonly dataManagementSuccess = signal('');
   readonly auditLogsError = signal('');
+  readonly auditIntegrity = signal<AuditLogIntegrity | null>(null);
+  readonly auditIntegrityError = signal(false);
+  readonly isAuditIntegrityLoading = signal(false);
   readonly setupSecurityLogsError = signal('');
   readonly backupReminderError = signal('');
   readonly backupReminderSuccess = signal('');
@@ -4121,6 +4125,19 @@ export class SettingsPage implements OnDestroy {
       this.userProfileLinkError.set('Impossible de charger les utilisateurs.');
     } finally {
       this.isUsersLoading.set(false);
+    }
+  }
+
+  async checkAuditIntegrity(): Promise<void> {
+    this.isAuditIntegrityLoading.set(true);
+    this.auditIntegrity.set(null);
+    this.auditIntegrityError.set(false);
+    try {
+      this.auditIntegrity.set(await this.api.getAuditLogIntegrity());
+    } catch {
+      this.auditIntegrityError.set(true);
+    } finally {
+      this.isAuditIntegrityLoading.set(false);
     }
   }
 

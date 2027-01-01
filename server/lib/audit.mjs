@@ -29,6 +29,8 @@ export const auditRequestContext = new AsyncLocalStorage();
 
 const AUDIT_HASH_V2 = 'v2:';
 const AUDIT_HASH_V3 = 'v3:';
+/** Lignes contrôlées d'une traite (une quinzaine de millisecondes). */
+const AUDIT_CHECK_BATCH = 2000;
 
 /**
  * Auteur tel qu'enregistré : l'identifiant, puis le prénom et le nom s'ils sont renseignés.
@@ -213,28 +215,33 @@ export function createAuditLog(db, getKey) {
   /**
    * Vérifie la chaîne d'intégrité. Chaque ligne est contrôlée contre le hash
    * stocké de la précédente ; une rupture signale une édition ou une suppression.
-   * @returns {{ checkedRows: number, brokenLinks: Array<{id: number, createdAt: string, action: string, entity: string}>, intact: boolean }}
+   * Lue par lots, en rendant la main entre deux : un long journal ne bloque pas le cabinet.
+   * @returns {Promise<{ checkedRows: number, brokenLinks: Array<{id: number, createdAt: string, action: string, entity: string}>, intact: boolean }>}
    */
-  function verifyAuditLogChain() {
-    const rows = db
-      .prepare(
-        'SELECT id, action, entity, entity_id, created_at, actor_name, metadata, integrity_hash FROM audit_logs WHERE integrity_hash IS NOT NULL ORDER BY id ASC'
-      )
-      .all();
+  async function verifyAuditLogChain() {
+    const nextRows = db.prepare(
+      `SELECT id, action, entity, entity_id, created_at, actor_name, metadata, integrity_hash FROM audit_logs
+       WHERE integrity_hash IS NOT NULL AND id > ? ORDER BY id ASC LIMIT ${AUDIT_CHECK_BATCH}`
+    );
     /** @type {Array<{id: number, createdAt: string, action: string, entity: string}>} */
     const brokenLinks = [];
     /** @type {string|null} */
     let prevHash = null;
-    for (const row of rows) {
-      if (prevHash !== null) {
-        const expected = auditRowIntegrityHash(getKey(), prevHash, row);
-        if (expected !== row.integrity_hash) {
+    let checkedRows = 0;
+    let lastId = 0;
+    for (;;) {
+      const rows = nextRows.all(lastId);
+      for (const row of rows) {
+        if (prevHash !== null && auditRowIntegrityHash(getKey(), prevHash, row) !== row.integrity_hash) {
           brokenLinks.push({ id: Number(row.id), createdAt: row.created_at, action: row.action, entity: row.entity });
         }
+        prevHash = row.integrity_hash;
+        lastId = Number(row.id);
       }
-      prevHash = row.integrity_hash;
+      checkedRows += rows.length;
+      if (rows.length < AUDIT_CHECK_BATCH) return { checkedRows, brokenLinks, intact: brokenLinks.length === 0 };
+      await new Promise((resolve) => setImmediate(resolve));
     }
-    return { checkedRows: rows.length, brokenLinks, intact: brokenLinks.length === 0 };
   }
 
   return { writeAuditLog, writeAuthSecurityLog, verifyAuditLogChain };

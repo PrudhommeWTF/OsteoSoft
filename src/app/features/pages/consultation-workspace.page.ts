@@ -362,6 +362,8 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
 
   /** Date du brouillon retrouvé à l'ouverture (null si l'on part d'une consultation vide). */
   readonly restoredDraftAt = signal<number | null>(null);
+  /** Ce brouillon a déjà donné une séance (réponse perdue) : l'enregistrer la complète, sans doublon. */
+  readonly draftAlreadySaved = signal(false);
   readonly restoredDraftLabel = computed(() => {
     const at = this.restoredDraftAt();
     if (!at) return '';
@@ -2027,6 +2029,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
     if (!patientId) return;
 
     this.creationKey = this.createTempKey('seance');
+    this.draftAlreadySaved.set(false);
     const defaultProfile = this.profileOptions()[0] ?? '';
     const nowIso = new Date().toISOString();
     this.editForm.reset({
@@ -2046,6 +2049,8 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
       const draft = await this.api.getNewConsultationDraft(patientId);
       if (draft?.payload) {
         const payload = draft.payload;
+        if (payload.creationKey) this.creationKey = payload.creationKey;
+        this.draftAlreadySaved.set(draft.savedConsultationId != null);
         this.draftPractitioner.set(payload.practitioner);
         const draftStartedAt = this.fromDateTimeLocal(this.toDateTimeLocal(payload.startedAt)) ?? payload.startedAt;
         this.editForm.reset({
@@ -2130,7 +2135,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
 
   // ── Private: Create/Save consultation ─────────────────────────────────────
 
-  /** Même clé à chaque essai d'enregistrement de cette séance : le serveur reconnaît un second envoi. */
+  /** Même clé à chaque essai d'enregistrement de cette séance, brouillon repris compris : le serveur reconnaît un second envoi. */
   private creationKey = '';
 
   private async createConsultation(navigateOnSuccess: boolean): Promise<void> {
@@ -2144,7 +2149,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
 
     const sentChoice = JSON.stringify(this.freeChoice());
     try {
-      const created = await this.api.createPatientConsultation(patientId, { ...this.buildCreatePayload(), creationKey: this.creationKey });
+      const created = await this.api.createPatientConsultation(patientId, this.buildCreatePayload());
       this.consultation.set(created);
       this.lastSavedAt.set(Date.now());
       this.autosaveState.set('saved');
@@ -2215,6 +2220,7 @@ export class ConsultationWorkspacePage implements OnInit, OnDestroy {
   private buildCreatePayload(): CreatePatientConsultationPayload {
     const raw = this.editForm.getRawValue();
     return {
+      creationKey: this.creationKey,
       startedAt: this.fromDateTimeLocal(raw.startedAtLocal) ?? new Date().toISOString(),
       practitioner: raw.practitioner,
       title: raw.title,
