@@ -271,6 +271,7 @@ export const HELP_GUIDES: readonly HelpScreenGuide[] = [
           '«\u00a0Courrier\u00a0»\u00a0: ouvre un nouveau courrier dans la consultation la plus récente du patient. Le bouton apparaît après la première consultation.',
           '«\u00a0Historique\u00a0»\u00a0: montre les modifications apportées à la fiche.',
           '«\u00a0Modifier la fiche\u00a0»\u00a0: permet de corriger les coordonnées et les informations, puis d’enregistrer.',
+          'Le crayon à côté d’une information la corrige sur place, sans ouvrir toute la fiche\u00a0: modifiez, puis «\u00a0Enregistrer\u00a0». Les boutons «\u00a0+\u00a0» ajoutent une information qui manque.',
           '«\u00a0Tous les patients\u00a0», en haut à gauche, ramène à la liste des patients.'
         ],
         useCases: [

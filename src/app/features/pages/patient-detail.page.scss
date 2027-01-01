@@ -442,6 +442,58 @@
   font-style: italic;
 }
 
+/* ── Modification sur place ── */
+.pd-pen {
+  flex-shrink: 0;
+  margin: -4px -4px -4px auto;
+  padding: 4px 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-soft);
+  font-size: 11px;
+  line-height: 1.2;
+
+  &:hover,
+  &:focus-visible { background: var(--accent-soft); color: var(--accent); }
+
+  .pd-patient-name &,
+  .pd-antecedent-remarks & { margin-left: 2px; }
+
+  @media (pointer: coarse) { padding: 10px 12px; margin-block: -8px; }
+}
+
+.pd-inline-form {
+  margin-bottom: 9px;
+  padding: 10px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-sm);
+
+  /* Colonne étroite : un champ par ligne. */
+  .pd-sidebar & [class*='col-'] { width: 100%; }
+
+  .sex-card { min-width: 0; padding: 6px 12px; flex-direction: row; gap: 6px; }
+
+  .related-pill { flex-wrap: wrap; width: 100%; white-space: normal; text-align: start; }
+
+  .related-pill-link { white-space: normal; text-align: start; }
+
+  /* Identité : toute la largeur, sous le portrait et les boutons. */
+  .pd-summary-info:has(> &) { flex: 1 1 100%; order: 1; }
+}
+
+.pd-inline-actions,
+.pd-inline-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.pd-inline-add:first-child { margin: 0 0 10px; }
+
+.pd-tab-actions .pd-inline-add { margin: 0 6px 0 0; }
+
 /* ── Antécédents : frise verticale, une étape par année ── */
 .pd-antecedent-remarks {
   display: flex;
