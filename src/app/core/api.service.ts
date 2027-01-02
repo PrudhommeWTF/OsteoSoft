@@ -4,6 +4,7 @@ import type {
   PublicKeyCredentialRequestOptionsJSON,
   RegistrationResponseJSON
 } from '@simplewebauthn/browser';
+import type { AntecedentGroup } from './antecedents';
 import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
@@ -813,6 +814,14 @@ export class ApiService {
     );
 
     return response.types;
+  }
+
+  /** Antécédents à cocher du cabinet ; `null` : liste d'origine. */
+  async getAntecedentGroups(officeId: number | null): Promise<AntecedentGroup[] | null> {
+    const response = await firstValueFrom(
+      this.http.get<{ groups: AntecedentGroup[] | null }>(`${this.baseUrl}/antecedent-groups`, { params: officeId ? { officeId } : {} })
+    );
+    return response.groups;
   }
 
   async getPatientAntecedents(id: number): Promise<PatientAntecedentRecord[]> {

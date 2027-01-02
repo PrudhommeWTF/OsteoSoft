@@ -623,6 +623,9 @@
                   </div>
                 }
               }
+              @case ('antecedents') {
+                <app-antecedent-groups-field [(groups)]="antecedentGroups" />
+              }
               @case ('prestations') {
                 <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
                   <h5 class="h6 mb-0">Vos types de séance et leur tarif</h5>

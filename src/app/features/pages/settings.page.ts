@@ -18,6 +18,8 @@ import { BsTooltipDirective } from '../../core/bs-tooltip.directive';
 import { UpdatePanelComponent } from '../updates/update-panel.component';
 import { ProfilePage } from './profile.page';
 import { ColorFieldComponent, INVOICE_PRESETS } from './color-field.component';
+import { AntecedentGroupsFieldComponent } from './antecedent-groups-field.component';
+import { ANTECEDENT_GROUPS, AntecedentGroup, antecedentGroupsError, cleanAntecedentGroups } from '../../core/antecedents';
 import { SettingRowComponent } from './setting-row.component';
 import { SignatureFieldComponent } from './signature-field.component';
 import {
@@ -153,7 +155,7 @@ type UserModalTabDefinition = {
 
 @Component({
   selector: 'app-settings-page',
-  imports: [ReactiveFormsModule, BsTooltipDirective, UpdatePanelComponent, ProfilePage, SettingRowComponent, SignatureFieldComponent, ColorFieldComponent, WebosteoReconciliationDialog, PatientDuplicatesPanel],
+  imports: [ReactiveFormsModule, BsTooltipDirective, UpdatePanelComponent, ProfilePage, SettingRowComponent, SignatureFieldComponent, ColorFieldComponent, AntecedentGroupsFieldComponent, WebosteoReconciliationDialog, PatientDuplicatesPanel],
   templateUrl: './settings.page.html',
   styleUrls: ['./settings.page.scss', './settings-blocks.scss'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -610,6 +612,7 @@ export class SettingsPage implements OnDestroy {
   readonly serviceTypes = signal<EditableServiceType[]>([]);
   readonly paymentMethods = signal<EditablePaymentMethod[]>([]);
   readonly consultationProfiles = signal<EditableConsultationProfile[]>([]);
+  readonly antecedentGroups = signal<readonly AntecedentGroup[]>(ANTECEDENT_GROUPS);
   readonly officeUserDelegations = signal<EditableOfficeUserDelegation[]>([]);
   readonly patientLetterTemplates = signal<Array<{ title: string; content: string }>>([]);
   readonly activePatientLetterIndex = signal(0);
@@ -1158,6 +1161,12 @@ export class SettingsPage implements OnDestroy {
         'rendez-vous': { value: office.usesDoctolib ? 'Sur Doctolib' : 'Dans OsteoSoft, sans Doctolib' },
         agenda: { value: calendar ? lines(calendar.name, calendar.visibility === 'all' ? 'Visible par toute l\'équipe' : `Visible par ${plural(calendar.visibleUserIds.length, 'personne')}`) : 'Agenda du cabinet' },
         motifs: office.consultationProfiles.length ? { value: '' } : { value: 'Aucun profil de patient' },
+        antecedents: {
+          value: lines(
+            office.antecedentGroups ? 'Liste de ce cabinet' : 'Liste d\'origine',
+            `${plural((office.antecedentGroups ?? ANTECEDENT_GROUPS).length, 'groupe')}, ${plural((office.antecedentGroups ?? ANTECEDENT_GROUPS).flatMap((group) => group.labels).length, 'ligne')}`
+          )
+        },
         prestations: office.serviceTypes.length
           ? { value: lines(...office.serviceTypes.map((item) => `${item.label} : ${this.formatCurrency(item.amountHt * (1 + item.vatRate / 100))}${item.isChild ? ' (enfant)' : ''}`)) }
           : { value: 'Aucun tarif : le montant de chaque facture est à saisir à la main', missing: true },
@@ -4558,6 +4567,7 @@ export class SettingsPage implements OnDestroy {
           }))
         );
         this.consultationProfiles.set(this.toEditableConsultationProfiles(office.consultationProfiles));
+        this.antecedentGroups.set(office.antecedentGroups ?? ANTECEDENT_GROUPS);
         this.officeUserDelegations.set(this.toEditableOfficeUserDelegations(office.officeUserDelegations));
         this.patientLetterTemplates.set(Array.isArray(office.patientLetterTemplates) ? office.patientLetterTemplates.map(t => ({ title: t.title || '', content: t.content || '' })) : []);
         this.activePatientLetterIndex.set(0);
@@ -4598,6 +4608,7 @@ export class SettingsPage implements OnDestroy {
       this.serviceTypes.set([]);
       this.paymentMethods.set(this.createDefaultPaymentMethods());
       this.consultationProfiles.set([]);
+      this.antecedentGroups.set(ANTECEDENT_GROUPS);
       this.officeUserDelegations.set([]);
       this.officeForm.reset({
         name: '',
@@ -5059,6 +5070,11 @@ export class SettingsPage implements OnDestroy {
     const hasInvalidPaymentMethod = normalizedPayload.paymentMethods.some((item) => !item.label.trim());
     if (hasInvalidServiceType || hasInvalidPaymentMethod) {
       this.officesError.set('Chaque prestation et chaque moyen de paiement doit avoir un nom.');
+      return;
+    }
+    const antecedentsError = antecedentGroupsError(this.antecedentGroups());
+    if (antecedentsError) {
+      this.officesError.set(antecedentsError);
       return;
     }
 
@@ -5545,6 +5561,7 @@ export class SettingsPage implements OnDestroy {
       serviceTypes: this.serviceTypes(),
       paymentMethods: this.paymentMethods(),
       consultationProfiles: this.consultationProfiles(),
+      antecedentGroups: this.antecedentGroups(),
       officeUserDelegations: this.officeUserDelegations(),
       patientLetterTemplates: this.patientLetterTemplates()
     });
@@ -5590,6 +5607,7 @@ export class SettingsPage implements OnDestroy {
       patientLetterTemplates: this.patientLetterTemplates(),
       openingHours: this.officeOpeningHoursDraft(),
       consultationProfiles: this.toOfficeConsultationProfiles(),
+      antecedentGroups: this.toOfficeAntecedentGroups(),
       officeUserDelegations: this.toOfficeUserDelegationsPayload(),
       serviceTypes: this.serviceTypes().map((item, index) => ({
         id: typeof item.id === 'number' && item.id > 0 ? item.id : null,
@@ -5676,6 +5694,12 @@ export class SettingsPage implements OnDestroy {
         displayOrder: profileIndex + 1
       }))
       .filter((profile) => profile.name.length > 0);
+  }
+
+  /** Identique à la liste d'origine : rien n'est enregistré, le cabinet suivra ses évolutions. */
+  private toOfficeAntecedentGroups(): AntecedentGroup[] | null {
+    const groups = cleanAntecedentGroups(this.antecedentGroups());
+    return JSON.stringify(groups) === JSON.stringify(ANTECEDENT_GROUPS) ? null : groups;
   }
 
   private toEditableOfficeUserDelegations(

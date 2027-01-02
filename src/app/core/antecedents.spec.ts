@@ -1,4 +1,4 @@
-import { ANTECEDENT_GROUPS, antecedentDate, antecedentGroupOf, antecedentKey } from './antecedents';
+import { ANTECEDENT_GROUPS, antecedentDate, antecedentGroupIndex, antecedentGroupsError, antecedentKey, cleanAntecedentGroups } from './antecedents';
 
 describe('antécédents à cocher', () => {
   it('chaque libellé n’existe que dans un groupe', () => {
@@ -7,9 +7,26 @@ describe('antécédents à cocher', () => {
   });
 
   it('retrouve le groupe d’un type, sauf s’il est inconnu ou ambigu', () => {
-    expect(antecedentGroupOf('tete')).toBe('Chirurgie');
-    expect(antecedentGroupOf('Psychologie')).toBe('');
-    expect(antecedentGroupOf('Cardiologie')).toBe('');
+    const index = antecedentGroupIndex(ANTECEDENT_GROUPS);
+    expect(index.get('tete')).toBe('Chirurgie');
+    expect(index.get('psychologie')).toBeUndefined();
+    expect(index.get('cardiologie')).toBeUndefined();
+  });
+
+  it('suit la liste du cabinet, et garde le groupe d’origine d’une ligne retirée', () => {
+    const index = antecedentGroupIndex([{ title: 'Grossesse', labels: ['Césarienne', 'Péridurale'] }]);
+    expect(index.get('peridurale')).toBe('Grossesse');
+    expect(index.get('cesarienne')).toBe('Grossesse');
+    expect(index.get('entorse')).toBe('Traumatismes');
+  });
+
+  it('refuse un groupe sans nom ou vide, et une ligne en double', () => {
+    expect(antecedentGroupsError(ANTECEDENT_GROUPS)).toBe('');
+    expect(antecedentGroupsError([])).toBe('');
+    expect(antecedentGroupsError([{ title: ' ', labels: ['Diabète'] }])).toContain('un nom');
+    expect(antecedentGroupsError([{ title: 'Grossesse', labels: [' '] }])).toContain('aucune ligne');
+    expect(antecedentGroupsError([{ title: 'A', labels: ['Diabète'] }, { title: 'B', labels: ['diabete '] }])).toContain('écrit deux fois (A et B)');
+    expect(cleanAntecedentGroups([{ title: ' A ', labels: [' Diabète', ''] }])).toEqual([{ title: 'A', labels: ['Diabète'] }]);
   });
 
   it('garde la précision de la date, et accepte l’absence de date', () => {

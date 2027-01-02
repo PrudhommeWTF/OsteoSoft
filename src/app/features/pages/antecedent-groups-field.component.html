@@ -1,0 +1,49 @@
+<p class="visually-hidden" role="status" aria-live="polite">{{ announcement() }}</p>
+<div class="d-flex flex-wrap justify-content-between align-items-start gap-3 mb-3">
+  <div class="small text-secondary">
+    <p class="mb-1">Ce sont les groupes et les lignes proposés par le bouton « Ajouter des antécédents ». « Autre type », pour écrire librement, reste toujours proposé à la fin.</p>
+    <p class="mb-0">Les antécédents déjà saisis chez vos patients ne changent pas. Une ligne renommée compte donc comme un nouveau type dans les statistiques.</p>
+  </div>
+  <div class="d-flex flex-wrap gap-2">
+    <button type="button" class="btn btn-primary" (click)="addGroup()">
+      <i class="fa-solid fa-plus me-2" aria-hidden="true"></i>Ajouter un groupe
+    </button>
+    <button type="button" class="btn btn-outline-secondary" [disabled]="isOriginal()" (click)="restoreOriginal()">Revenir à la liste d'origine</button>
+  </div>
+</div>
+
+<div class="row row-cols-1 row-cols-md-2 row-cols-xl-3 g-3">
+  @for (group of groups(); track $index; let g = $index) {
+    <div class="col">
+      <div class="card h-100" role="group" [attr.aria-label]="group.title || 'Nouveau groupe'" (dragover)="allowDrop($event)" (drop)="drop($event, g, group.labels.length)">
+        <div class="card-header d-flex align-items-center gap-1">
+          <input type="text" autocomplete="off" maxlength="100" class="form-control form-control-sm fw-semibold" aria-label="Nom du groupe" placeholder="Ex&nbsp;: Grossesse…"
+            [id]="'antecedent-groupe-' + g" [value]="group.title" (input)="rename(g, $any($event.target).value)" />
+          <button type="button" class="btn btn-sm btn-outline-secondary" aria-label="Avancer ce groupe" title="Avancer ce groupe" bsTooltip
+            [id]="'antecedent-groupe-' + g + '-avant'" [disabled]="g === 0" (click)="moveGroup(g, -1)"><i class="fa-solid fa-arrow-up" aria-hidden="true"></i></button>
+          <button type="button" class="btn btn-sm btn-outline-secondary" aria-label="Reculer ce groupe" title="Reculer ce groupe" bsTooltip
+            [id]="'antecedent-groupe-' + g + '-apres'" [disabled]="g === groups().length - 1" (click)="moveGroup(g, 1)"><i class="fa-solid fa-arrow-down" aria-hidden="true"></i></button>
+          <button type="button" class="btn btn-sm btn-outline-danger" aria-label="Supprimer ce groupe" title="Supprimer ce groupe" bsTooltip
+            (click)="removeGroup(g)"><i class="fa-solid fa-trash-can" aria-hidden="true"></i></button>
+        </div>
+        <div class="card-body p-2 d-flex flex-column gap-2">
+          @for (label of group.labels; track $index; let l = $index) {
+            <div class="d-flex align-items-center gap-1 px-1 py-1 bg-body-tertiary" draggable="true"
+              (dragstart)="startDrag($event, g, l)" (dragend)="endDrag()" (dragover)="allowDrop($event)" (drop)="drop($event, g, l)">
+              <button type="button" class="handle text-muted" [id]="'antecedent-poignee-' + g + '-' + l"
+                aria-label="Changer l'ordre de cette ligne&nbsp;: flèches haut et bas du clavier, ou glisser la ligne" title="Glisser la ligne, aussi vers un autre groupe, ou flèches haut et bas du clavier"
+                (keydown.arrowup)="moveLine($event, g, l, -1)" (keydown.arrowdown)="moveLine($event, g, l, 1)"><i class="fa-solid fa-grip-vertical" aria-hidden="true"></i></button>
+              <input type="text" autocomplete="off" maxlength="100" class="form-control form-control-sm" aria-label="Nom de la ligne" placeholder="Ex&nbsp;: Diabète…"
+                [id]="'antecedent-ligne-' + g + '-' + l" [value]="label" (input)="renameLine(g, l, $any($event.target).value)" />
+              <button type="button" class="btn btn-sm btn-outline-danger" [attr.aria-label]="'Supprimer la ligne ' + label" title="Supprimer cette ligne" bsTooltip
+                (click)="removeLine(g, l)"><i class="fa-solid fa-trash-can" aria-hidden="true"></i></button>
+            </div>
+          }
+          <button type="button" class="btn btn-link btn-sm align-self-start px-1" (click)="addLine(g)">
+            <i class="fa-solid fa-plus me-1" aria-hidden="true"></i>Ajouter une ligne
+          </button>
+        </div>
+      </div>
+    </div>
+  }
+</div>
