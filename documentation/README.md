@@ -37,7 +37,7 @@ Pages) et n'a pas vocation a documenter l'implementation.
 - [exploitation.md](exploitation.md) : variables d'environnement, deploiement,
   sauvegarde/restauration, procedures de retour arriere.
 
-## Etat en bref (version 1.1.0-rc.3, stable 1.0.1)
+## Etat en bref (version 1.1.0-rc.4, stable 1.0.1)
 
 - Backend Node/Express 5, `server/index.mjs`, plus les modules de `server/lib/`
   (voir modules.md).
