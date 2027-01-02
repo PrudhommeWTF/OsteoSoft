@@ -243,8 +243,8 @@ export function registerIntegrationRoutes(app, deps) {
 
   // --- Agenda sur le téléphone (server/lib/calendar-feed.mjs) ---
   const CALENDAR_LINK_PROBLEMS = {
-    missing: 'L\'adresse publique d\'OsteoSoft n\'est pas réglée : aucun lien ne peut être créé.',
-    insecure: 'L\'adresse publique d\'OsteoSoft n\'est pas en HTTPS : aucun lien ne peut être créé.'
+    missing: 'L\'adresse d\'OsteoSoft n\'est pas encore connue : un administrateur doit d\'abord se connecter par son adresse en https://.',
+    insecure: 'L\'adresse d\'OsteoSoft n\'est pas en https:// : un administrateur doit d\'abord se connecter par son adresse en https://.'
   };
 
   app.get('/api/agenda/phone-calendar', authMiddleware, requirePermission('read-agenda'), (req, res) => {
