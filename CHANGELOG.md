@@ -2,6 +2,23 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [1.1.0-rc.3](https://github.com/PrudhommeWTF/OsteoSoft/compare/v1.1.0-rc.2...v1.1.0-rc.3) (2027-01-02)
+
+Version de test, à ne pas installer dans un cabinet en activité. Aucun écran ne change pour une installation sur serveur, mais le moteur de la base de données et l'organisation du code du serveur changent : faites une sauvegarde avant la mise à jour.
+
+
+### Nouveautés
+
+* **Application de bureau** : OsteoSoft s'installe sur un ordinateur Mac ou Windows, sans Docker ni serveur. Quatre installateurs sont joints à cette version : Mac puce Apple, Mac puce Intel, Windows et Windows ARM
+* **Passage d'un serveur à l'application** : une sauvegarde chiffrée du serveur se restaure au premier démarrage, numérotation des factures comprise
+
+
+### À savoir
+
+* les installateurs ne sont pas signés : Mac et Windows affichent un avertissement à la première ouverture
+* sur Mac, l'application ne s'installe pas encore ses mises à jour toute seule : il faut télécharger la nouvelle version
+* serveurs : le moteur de la base passe à better-sqlite3 13. Debian 11 n'est plus pris en charge, il faut Debian 12 ou plus récent
+
 ## [1.1.0-rc.2](https://github.com/PrudhommeWTF/OsteoSoft/compare/v1.1.0-rc.1...v1.1.0-rc.2) (2027-01-01)
 
 Version de test, à ne pas installer dans un cabinet en activité. Elle ajoute à la 1.1.0-rc.1 des modifications préparées avant la 1.0.0.
