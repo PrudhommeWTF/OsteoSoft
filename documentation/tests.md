@@ -54,6 +54,10 @@ extractions.
 - Script d'installation : `install-script` execute la section « Service
   systemd » de `deploy/lxc/install.sh` avec un faux `systemctl` fidele a
   systemd : une mise a jour doit REDEMARRER le service deja actif.
+- Script Proxmox : `proxmox-create-script` execute le VRAI
+  `deploy/lxc/proxmox-create-lxc.sh` avec de fausses commandes Proxmox et un depot
+  git local : derniere stable par defaut (jamais une preversion ni `main`), `BRANCH`
+  respecte, arret avant de creer le conteneur si aucune stable n'est trouvee.
 
 ## Regle de correction
 

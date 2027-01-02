@@ -103,10 +103,10 @@ Un script crée le conteneur et installe l'application en un seul service. Sur l
 ```bash
 git clone https://github.com/PrudhommeWTF/OsteoSoft.git
 cd OsteoSoft/deploy/lxc
-REPO_URL=https://github.com/PrudhommeWTF/OsteoSoft.git BRANCH=v1.0.1 ./proxmox-create-lxc.sh
+./proxmox-create-lxc.sh
 ```
 
-`BRANCH` désigne la version à installer : prenez le numéro de la [dernière version stable](https://github.com/PrudhommeWTF/OsteoSoft/releases/latest). Sans cette ligne, le script installe le code en cours de développement, donc souvent une préversion.
+Le script installe la [dernière version stable](https://github.com/PrudhommeWTF/OsteoSoft/releases/latest). Pour une version précise : `BRANCH=v1.0.1 ./proxmox-create-lxc.sh`.
 
 L'application se met ensuite à jour depuis son propre écran *Paramètres → Mises à jour*, sur le canal stable ou préversions. Détails : [deploy/lxc/README.md](deploy/lxc/README.md).
 

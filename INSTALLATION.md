@@ -388,11 +388,11 @@ Depuis l'hôte Proxmox VE (en root) :
 ```bash
 git clone https://github.com/PrudhommeWTF/OsteoSoft.git
 cd OsteoSoft/deploy/lxc
-REPO_URL=https://github.com/PrudhommeWTF/OsteoSoft.git BRANCH=v1.0.1 ./proxmox-create-lxc.sh
+./proxmox-create-lxc.sh
 ```
 
-`BRANCH` est la version à installer. Sans `REPO_URL` et `BRANCH`, le script installe
-le code de la branche `main`, qui peut être une préversion.
+Le script installe la dernière version stable. Pour une version précise :
+`BRANCH=v1.0.1 ./proxmox-create-lxc.sh`.
 
 Le script crée le conteneur, y installe cette version, puis lance l'installation (Node 22, build, secrets générés,
 service systemd). L'application est ensuite accessible sur
