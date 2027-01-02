@@ -50,7 +50,7 @@ export function buildIcs(events, now) {
 /**
  * @param {any} db
  * @param {{
- *   publicUrl: string,
+ *   publicOrigin: () => string,
  *   getUserAccessContext: (userId: number) => any,
  *   getAccessibleCalendarIdsForUser: (userId: number, officeId: number | null, officeIds: number[] | null) => number[],
  *   resolveAppointmentCalendarId: (row: any, calendars: any) => number | null,
@@ -72,7 +72,10 @@ export function createCalendarFeed(db, deps) {
   `);
 
   /** Pourquoi aucun lien n'est possible, ou null. Un lien en clair (http) laisserait passer le jeton. */
-  const linkProblem = () => (!deps.publicUrl ? 'missing' : !deps.publicUrl.startsWith('https://') ? 'insecure' : null);
+  const linkProblem = () => {
+    const origin = deps.publicOrigin();
+    return !origin ? 'missing' : !origin.startsWith('https://') ? 'insecure' : null;
+  };
 
   /** @param {number} userId */
   function getLink(userId) {
@@ -87,7 +90,7 @@ export function createCalendarFeed(db, deps) {
       `INSERT OR REPLACE INTO calendar_feed_tokens (user_id, token_sha256, show_initials, created_at, last_read_at)
        VALUES (?, ?, ?, ?, NULL)`
     ).run(userId, hashToken(token), showInitials ? 1 : 0, new Date().toISOString());
-    return `${deps.publicUrl}/api/calendar-feed/${token}.ics`;
+    return `${deps.publicOrigin()}/api/calendar-feed/${token}.ics`;
   }
 
   /** @param {number} userId @returns {boolean} un lien a été supprimé */

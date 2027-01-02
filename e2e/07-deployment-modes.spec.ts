@@ -108,7 +108,7 @@ test('selfhosted : assistant, saisie de la clé et rubrique Mises à jour sont p
     await page.goto(`${instance.baseUrl}/agenda`);
     await page.getByRole('button', { name: 'Sur mon téléphone' }).click();
     const dialog = page.getByRole('dialog', { name: 'Mon agenda sur mon téléphone' });
-    await expect(dialog.getByText('Pas de lien possible')).toBeVisible();
+    await expect(dialog.getByText('Pas de nouveau lien possible')).toBeVisible();
     await expect(dialog.getByRole('button', { name: 'Créer mon lien' })).toHaveCount(0);
     await expect(dialog.getByRole('checkbox', { name: 'Afficher les initiales du patient' })).not.toBeChecked();
     await expect(dialog.getByText('Ce fichier ne se met pas à jour.')).toBeVisible();
@@ -209,6 +209,55 @@ test('agenda sur le téléphone : lien créé avec le mot de passe, affiché une
     await dialog.getByRole('button', { name: 'Supprimer le lien' }).click();
     await expect(dialog.getByText('Aucun lien pour l’instant.')).toBeVisible();
     expect((await fetch(`${instance.baseUrl}${path}`)).status).toBe(404);
+  } finally {
+    instance.stop();
+  }
+});
+
+test('agenda sur le téléphone : sans adresse réglée, celle de la dernière connexion d\'un administrateur', async ({ page }) => {
+  const instance = await startInstance({
+    OSTEOSOFT_DEPLOYMENT: 'selfhosted', OSTEOSOFT_DATA_KEY: randomBytes(32).toString('base64'), OSTEOSOFT_PUBLIC_URL: '', TRUST_PROXY: 'true'
+  });
+  // Le proxy est simulé par son en-tête : l'adresse reste celle de l'instance, en https ou en http.
+  const loginThroughProxy = async (proto: string): Promise<void> => {
+    const response = await fetch(`${instance.baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Forwarded-Proto': proto },
+      body: JSON.stringify({ username: 'admin', password: ADMIN_PASSWORD })
+    });
+    expect(response.status).toBe(200);
+  };
+  try {
+    const setup = await page.request.post(`${instance.baseUrl}/api/setup/office`, { headers: { 'x-setup-code': setupCode(instance) }, data: { name: 'Cabinet agenda', adminPassword: ADMIN_PASSWORD } });
+    expect(setup.status()).toBe(201);
+    await loginAs(page, instance.baseUrl, 'admin', ADMIN_PASSWORD);
+    await page.waitForURL(/\/accueil$/);
+    const dialog = page.getByRole('dialog', { name: 'Mon agenda sur mon téléphone' });
+    const open = async (): Promise<void> => {
+      await page.goto(`${instance.baseUrl}/agenda`);
+      await page.getByRole('button', { name: 'Sur mon téléphone' }).click();
+    };
+
+    await open();
+    await expect(dialog.getByText('Un administrateur doit se déconnecter, puis se reconnecter par l’adresse en https://.')).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Créer mon lien' })).toHaveCount(0);
+
+    await loginThroughProxy('https');
+    await open();
+    await dialog.getByLabel('Votre mot de passe OsteoSoft').fill(ADMIN_PASSWORD);
+    await dialog.getByRole('button', { name: 'Créer mon lien' }).click();
+    await expect(dialog.getByLabel('Votre lien, affiché une seule fois')).toHaveValue(
+      new RegExp(`^${instance.baseUrl.replace('http:', 'https:')}/api/calendar-feed/osteo_cal_[0-9a-f]{64}\\.ics$`)
+    );
+
+    // Revenu en http : plus de nouveau lien, mais l'ancien se voit et se supprime toujours.
+    await loginThroughProxy('http');
+    page.on('dialog', (question) => void question.accept());
+    await open();
+    await expect(dialog.getByText(/Lien actif depuis le/)).toBeVisible();
+    await expect(dialog.getByText(/Pas de nouveau lien possible/)).toBeVisible();
+    await dialog.getByRole('button', { name: 'Supprimer le lien' }).click();
+    await expect(dialog.getByText(/Lien actif depuis le/)).toHaveCount(0);
   } finally {
     instance.stop();
   }

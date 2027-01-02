@@ -1266,7 +1266,7 @@ function setStartingUsesDoctolib(officeIds, tokens, at) {
 }
 
 const calendarFeed = createCalendarFeed(db, {
-  publicUrl,
+  publicOrigin: () => publicOrigin(),
   getUserAccessContext,
   getAccessibleCalendarIdsForUser: (userId, officeId, officeIds) => getAccessibleCalendarIdsForUser(userId, officeId, officeIds),
   resolveAppointmentCalendarId,
@@ -10657,7 +10657,7 @@ app.post('/api/auth/login', loginLimiter, async (req, res) => {
  * @param {any} req @param {any} res @param {any} user @param {boolean} remember @param {string} attemptedUsername
  */
 function openSession(req, res, user, remember, attemptedUsername) {
-  // L'adresse des liens envoyés par e-mail n'est retenue qu'ici, une fois la connexion complète
+  // L'adresse des liens (e-mails, agenda du téléphone) n'est retenue qu'ici, une fois la connexion complète
   // (second facteur compris) : un mot de passe volé ne suffit pas à la détourner.
   const account = db.prepare('SELECT role, profile_id FROM users WHERE id = ?').get(user.id);
   if (account && (account.role === 'admin' || account.profile_id === SUPER_ADMIN_PROFILE_ID)) {
@@ -11186,7 +11186,7 @@ const PASSWORD_LINK_INVALID_MESSAGE = 'Ce lien n\'est plus valable : il a expir�
 const PASSWORD_RESET_MAX_PER_ACCOUNT_PER_HOUR = 3;
 
 /**
- * Adresse mise dans les liens des e-mails : OSTEOSOFT_PUBLIC_URL, sinon la dernière adresse
+ * Adresse mise dans les liens (e-mails, agenda du téléphone) : OSTEOSOFT_PUBLIC_URL, sinon la dernière adresse
  * utilisée par un administrateur pour se connecter. Jamais l'en-tête Host de la demande de
  * réinitialisation : un attaquant pourrait y glisser son propre domaine et capter le lien.
  */

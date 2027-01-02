@@ -68,7 +68,7 @@ node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
 L'écran de connexion propose « Mot de passe oublié ? » dès que l'application sait envoyer un e-mail. Elle envoie alors un lien valable 15 minutes, qui ne sert qu'une fois. Sinon, l'écran garde le message « demandez à l'administrateur de votre cabinet ».
 
 - **Expéditeur** : la boîte déjà connectée par un administrateur dans Paramètres › Connexions (Microsoft 365 ou SMTP). Aucune copie de ces e-mails n'est gardée dans sa boîte. Dans l'offre hébergée, le serveur SMTP de la plateforme est prioritaire (voir ci-dessous).
-- `OSTEOSOFT_PUBLIC_URL` (facultatif) : adresse publique mise dans les liens, par exemple `https://osteo.mon-cabinet.fr`. Sans ce réglage, l'application reprend l'adresse utilisée par un administrateur lors de sa dernière connexion. **Recommandé dans l'offre hébergée.** Ce réglage, en `https://`, est aussi **obligatoire pour le lien d'agenda du téléphone** (voir [Lien d'agenda sur le téléphone](#lien-dagenda-sur-le-téléphone)) ; sans lui, seul le fichier à télécharger est proposé.
+- `OSTEOSOFT_PUBLIC_URL` (facultatif) : adresse publique mise dans les liens, par exemple `https://osteo.mon-cabinet.fr`. Sans ce réglage, l'application reprend l'adresse utilisée par un administrateur lors de sa dernière connexion. **Recommandé dans l'offre hébergée.** Le [lien d'agenda du téléphone](#lien-dagenda-sur-le-téléphone) suit la même règle, mais l'adresse doit être en `https://` ; sinon, seul le fichier à télécharger est proposé.
 
 Variables du serveur SMTP de la plateforme, **lues seulement en mode `hosted`** :
 
@@ -472,8 +472,10 @@ Le port de l'application (`4199` par défaut) doit alors être fermé à tout le
 
 Dans l'agenda, « Sur mon téléphone » crée un lien privé en lecture seule. Il faut pour cela :
 
-- `OSTEOSOFT_PUBLIC_URL` réglée dans `.env`, en `https://`, puis l'application redémarrée ;
+- une adresse en `https://`. OsteoSoft prend celle de la dernière connexion d'un administrateur : après la mise en place du HTTPS, déconnectez-vous puis reconnectez-vous une fois par cette adresse. Derrière un reverse proxy, `TRUST_PROXY=true` est nécessaire, sinon OsteoSoft se croit en `http://` ;
 - une adresse que le téléphone peut joindre. Google Agenda lit le lien depuis Internet ; un iPhone le lit lui-même, donc le réseau du cabinet ou un VPN suffisent.
+
+Si un administrateur ouvre OsteoSoft par plusieurs adresses (une adresse interne et une adresse publique, par exemple), fixez celle des liens avec `OSTEOSOFT_PUBLIC_URL=https://osteosoft.example.com` dans `.env`, puis redémarrez : elle passe avant l'adresse de connexion. Un lien déjà créé garde son adresse et continue de marcher tant que celle-ci répond.
 
 Le jeton est dans l'adresse. OsteoSoft ne l'écrit dans aucun journal, mais **un reverse proxy note par défaut chaque adresse demandée**. Coupez son journal d'accès pour ces adresses. Avec nginx, ajoutez ce bloc avant `location /` :
 
