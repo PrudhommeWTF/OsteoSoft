@@ -58,6 +58,10 @@ imports, sauvegardes, schema et migrations.
 | Module | Role |
 | --- | --- |
 | `backup-rekey.mjs` | Rechiffrement d'une sauvegarde vers la cle de l'instance qui la recoit. |
+| `setup-code.mjs` | Code d'installation exige au premier demarrage (fichier `.setup-code` du dossier des donnees). |
+| `free-consultation.mjs` | Motif et commentaire d'une consultation gratuite, chiffres ensemble. |
+| `retrocession.mjs` | Retrocession retiree ou remise sur une facture, et retrocession habituelle d'un praticien. |
+| `doctolib-absences.mjs` | Absences Doctolib reprises en creneaux personnels (table `doctolib_absence_slots`). |
 | `demo-instance.mjs` | Marqueur « instance de demonstration », pose une seule fois a la creation. |
 | `doctolib-integration.mjs` | Jetons d'acces de l'extension Doctolib. |
 | `mfa.mjs` | Double authentification : TOTP, passkeys, codes de secours, verrouillage apres echecs. |

@@ -8,12 +8,14 @@
   helmet, express-rate-limit, protection CSRF double-submit, validation Zod.
 - Frontend : Angular 21, Bootstrap 5, Chart.js, PDF cote client (jspdf). Code
   dans `src/`.
+- Application de bureau : Electron, dans `desktop/`. Elle lance ce meme serveur, sans le
+  modifier (voir application-bureau.md).
 - Chiffrement de champs au repos : AES-256-GCM (voir donnees-securite.md).
 
 ## Le serveur : un monolithe en cours de decoupage
 
 Historiquement toute la logique serveur vivait dans `server/index.mjs` (environ
-19 500 lignes). Le fichier a ete allege par extractions successives vers
+19 500 lignes ; 11 900 dans la 1.1.0-rc.3). Le fichier a ete allege par extractions successives vers
 `server/lib/` (voir modules.md). `index.mjs` conserve la creation du schema, la
 configuration des intergiciels et une partie des routes HTTP. Celles des patients,
 des rendez-vous, de la facturation, de l'accueil, du repertoire, des brouillons, des

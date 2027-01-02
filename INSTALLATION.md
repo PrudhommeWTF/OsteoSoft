@@ -3,6 +3,10 @@
 Ce document décrit les options d'installation d'OsteoSoft:
 - Installation locale Node.js
 - Installation avec Docker Compose (image publiée, ou image construite sur place)
+- Installation dans un conteneur Proxmox (LXC), recommandée pour un cabinet
+- Application de bureau pour Mac et Windows (préversion)
+
+Les exemples citent la 1.0.1. Remplacez-la par la [dernière version stable](https://github.com/PrudhommeWTF/OsteoSoft/releases/latest).
 
 ## Prérequis
 
@@ -163,7 +167,7 @@ docker run -d --name osteosoft-demo -p 4299:4199 \
 docker exec -e OSTEOSOFT_DEMO=1 osteosoft-demo npm run seed:demo
 ```
 
-Avec l'image publiée (`linux/amd64`), sautez `docker build` et remplacez la dernière ligne de `docker run`, `osteosoft`, par `ghcr.io/prudhommewtf/osteosoft:0.4.1-rc.47` (le numéro voulu).
+Avec l'image publiée (`linux/amd64`), sautez `docker build` et remplacez la dernière ligne de `docker run`, `osteosoft`, par `ghcr.io/prudhommewtf/osteosoft:1.0.1` (le numéro voulu).
 
 Ouvrez ensuite http://localhost:4299/ et connectez-vous avec les identifiants affichés à la fin, notamment `admin` (super administrateur). Ils ne sont affichés qu'une fois.
 
@@ -295,7 +299,7 @@ Chaque version publiée depuis la 0.4.1-rc.43 a son image : `ghcr.io/prudhommewt
 
 ```bash
 mkdir osteosoft && cd osteosoft
-VERSION=0.4.1-rc.47   # le numéro voulu
+VERSION=1.0.1   # le numéro voulu
 curl -fsSLO "https://raw.githubusercontent.com/PrudhommeWTF/OsteoSoft/v$VERSION/docker-compose.ghcr.yml"
 curl -fsSL "https://raw.githubusercontent.com/PrudhommeWTF/OsteoSoft/v$VERSION/.env.example" -o .env
 ```
@@ -304,7 +308,7 @@ Dans `.env`, renseignez `OSTEOSOFT_DATA_KEY` et `JWT_SECRET`, puis ajoutez ces d
 
 ```
 COMPOSE_FILE=docker-compose.ghcr.yml
-OSTEOSOFT_IMAGE_VERSION=0.4.1-rc.47
+OSTEOSOFT_IMAGE_VERSION=1.0.1
 ```
 
 La première évite de répéter le nom du fichier : toutes les commandes `docker compose` de ce guide marchent alors telles quelles. Démarrez :
@@ -317,9 +321,9 @@ Indiquez toujours un **numéro précis**. L'étiquette `latest` désigne la dern
 
 ### 1 bis) Démarrage avec l'image construite sur place
 
-Depuis la racine du projet:
-
-```
+```bash
+git clone --branch v1.0.1 https://github.com/PrudhommeWTF/OsteoSoft.git
+cd OsteoSoft
 cp .env.example .env   # renseigner OSTEOSOFT_DATA_KEY et JWT_SECRET
 docker compose up -d --build
 ```
@@ -348,15 +352,16 @@ Le code reste le même après un redémarrage et ne sert plus une fois le cabine
      docker compose up -d
      ```
 
-   - image construite sur place :
+   - image construite sur place, avec le numéro voulu :
 
      ```bash
-     git pull
+     git fetch --tags
+     git checkout v1.0.1
      docker compose up -d --build
      ```
 3. Vérifiez que vos patients et votre agenda sont là.
 
-**Passer de l'image construite à l'image publiée.** Une installation existante garde son volume, donc ses données. Faites une sauvegarde, puis `git pull` dans le dossier actuel, ajoutez à `.env` les deux lignes `COMPOSE_FILE` et `OSTEOSOFT_IMAGE_VERSION` ci-dessus, et lancez `docker compose up -d`. Gardez le même `.env` (donc la même clé) et le **même dossier** : Docker tire le nom du volume du nom du dossier, un autre dossier démarrerait sur une base vide. Choisissez une version au moins aussi récente que la vôtre. Si vous avez modifié `docker-compose.yml` (adresse, port, Traefik), reportez vos changements dans `docker-compose.ghcr.yml`. Pour revenir à la construction sur place, retirez la ligne `COMPOSE_FILE`.
+**Passer de l'image construite à l'image publiée.** Une installation existante garde son volume, donc ses données. Faites une sauvegarde, puis récupérez la version voulue dans le dossier actuel (`git fetch --tags`, puis `git checkout v1.0.1`), ajoutez à `.env` les deux lignes `COMPOSE_FILE` et `OSTEOSOFT_IMAGE_VERSION` ci-dessus, et lancez `docker compose up -d`. Gardez le même `.env` (donc la même clé) et le **même dossier** : Docker tire le nom du volume du nom du dossier, un autre dossier démarrerait sur une base vide. Choisissez une version au moins aussi récente que la vôtre. Si vous avez modifié `docker-compose.yml` (adresse, port, Traefik), reportez vos changements dans `docker-compose.ghcr.yml`. Pour revenir à la construction sur place, retirez la ligne `COMPOSE_FILE`.
 
 ### 4) Arrêt
 
@@ -375,7 +380,7 @@ docker compose down -v
 ## Option C - Déploiement LXC Proxmox (natif, sans Docker)
 
 Un kit de déploiement natif est fourni dans `deploy/lxc/` : conteneur LXC
-Debian 12, **mono-service** (l'API Node sert à la fois `/api` et le frontend
+Debian 13 (Debian 12 possible, pas Debian 11), **mono-service** (l'API Node sert à la fois `/api` et le frontend
 Angular compilé), lancé par un unique service **systemd** — aucun nginx requis.
 
 Depuis l'hôte Proxmox VE (en root) :
@@ -383,15 +388,32 @@ Depuis l'hôte Proxmox VE (en root) :
 ```bash
 git clone https://github.com/PrudhommeWTF/OsteoSoft.git
 cd OsteoSoft/deploy/lxc
-./proxmox-create-lxc.sh          # ou: DOMAIN=osteosoft.example.com ./proxmox-create-lxc.sh
+REPO_URL=https://github.com/PrudhommeWTF/OsteoSoft.git BRANCH=v1.0.1 ./proxmox-create-lxc.sh
 ```
 
-Le script crée le conteneur, y transfère le code (fonctionne aussi pour un
-dépôt privé) puis lance l'installation (Node 22, build, secrets générés,
+`BRANCH` est la version à installer. Sans `REPO_URL` et `BRANCH`, le script installe
+le code de la branche `main`, qui peut être une préversion.
+
+Le script crée le conteneur, y installe cette version, puis lance l'installation (Node 22, build, secrets générés,
 service systemd). L'application est ensuite accessible sur
 `http://<ip-du-lxc>:4199/` : l'assistant demande le **code d'installation**
 affiché à la fin du script. TLS, options réseau, exploitation et sauvegarde :
 voir [`deploy/lxc/README.md`](deploy/lxc/README.md).
+
+## Option D - Application de bureau (préversion)
+
+Pour un praticien seul, sur un seul ordinateur. OsteoSoft s'ouvre comme une application, sans Docker ni serveur, et n'est pas accessible depuis les autres appareils. Elle est publiée depuis la 1.1.0-rc.3, en préversion seulement : ne l'utilisez pas encore pour un cabinet en activité.
+
+1. Sur la [page des versions](https://github.com/PrudhommeWTF/OsteoSoft/releases), téléchargez l'installateur de votre ordinateur : `Mac-puce-Apple.dmg`, `Mac-puce-Intel.dmg`, `Windows-x64.exe` (presque tous les PC) ou `Windows-arm64.exe`.
+2. Ouvrez-le. Il n'est pas signé : Windows affiche un avertissement SmartScreen ; macOS bloque la première ouverture, à autoriser dans Réglages > Confidentialité et sécurité.
+3. Suivez l'assistant de premier démarrage.
+
+- **Clé de chiffrement** : créée par l'application et protégée par le Trousseau (Mac) ou par Windows. Copier le dossier des données sur un autre ordinateur ne suffit pas : faites une sauvegarde chiffrée (Paramètres → Données) et gardez-la hors de l'ordinateur.
+- **Plusieurs personnes sur le même ordinateur** : une seule session Mac ou Windows, et un compte OsteoSoft par personne. Chaque session de l'ordinateur a sa propre base.
+- **Mises à jour** : depuis Paramètres → Mises à jour sous Windows. Sur Mac, téléchargez et installez la nouvelle version à la main.
+- **Venir d'un serveur** : faites une sauvegarde chiffrée sur le serveur, puis choisissez « Restaurer » au premier démarrage de l'application. Ne saisissez plus rien sur le serveur ensuite, sinon deux factures porteraient le même numéro. Recréez le jeton de l'extension Doctolib, avec l'adresse `http://localhost:4199`.
+
+Fonctionnement interne : [documentation/application-bureau.md](documentation/application-bureau.md).
 
 ## Données persistantes
 
@@ -486,16 +508,18 @@ Durées configurables via variables d'environnement:
 
 | Variable | Défaut | Description |
 |---|---|---|
-| `AUDIT_LOG_RETENTION_DAYS` | `1095` (3 ans) | Purge automatique des logs d'audit |
+| `AUDIT_LOG_RETENTION_DAYS` | `3650` (10 ans) | Purge automatique du journal d'audit |
 | `DRAFT_RETENTION_DAYS` | `7` | Purge des brouillons orphelins |
+| `PATIENT_RETENTION_YEARS` | `10` | Années de conservation d'un dossier avant de pouvoir l'anonymiser |
+| `PATIENT_RETENTION_MINOR_UNTIL_AGE` | `28` | Âge jusqu'auquel le dossier d'un mineur est conservé |
 
-Mettre une valeur à `0` désactive la purge automatique correspondante.
+Mettre `AUDIT_LOG_RETENTION_DAYS` ou `DRAFT_RETENTION_DAYS` à `0` désactive la purge correspondante.
 
 ## Dépannage rapide
 
 - Le frontend ne charge pas l'API:
-  - vérifier que le service `api` est bien démarré
-  - vérifier `CLIENT_ORIGIN=http://localhost:4200` dans `.env`
+  - vérifier que le serveur tourne : `docker compose ps`, ou `systemctl status osteosoft-api` sur Proxmox
+  - en développement seulement, vérifier `CLIENT_ORIGIN=http://localhost:4200` dans `.env`
 - Erreur de JWT en production:
   - définir un `JWT_SECRET` fort et unique
 - Erreur de chiffrement:

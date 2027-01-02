@@ -101,13 +101,17 @@ par la phrase de passe), elle n'est jamais perdue. Une instance de secours
 garde sa propre `OSTEOSOFT_DATA_KEY` : les donnees sont rechiffrees a la
 restauration. Une sauvegarde `.zip`, sans cle, est refusee si les cles different.
 
-## Regle : aucun appel sortant (et son unique exception)
+## Regle : aucun appel sortant par defaut (et ses exceptions)
 
-L'application n'emet aucune requete vers un tiers : pas de telemetrie, pas de
+L'application n'emet d'elle-meme aucune requete vers un tiers : pas de telemetrie, pas de
 police ni de script externe (la CSP `connect-src 'self'` le garantit cote
 navigateur).
 
-Seule exception, decidee explicitement : la verification des mises a jour
+Premiere exception, l'envoi d'e-mails : Microsoft 365 (`microsoft365.mjs`) ou SMTP
+(`smtp-mail.mjs`), seulement si un praticien connecte sa boite. Le message et ses pieces
+jointes passent alors par ce fournisseur. Sur une instance de demonstration, rien ne part.
+
+Seconde exception, active par defaut : la verification des mises a jour
 interroge l'API GitHub (releases du depot) depuis le serveur. Garde-fous :
 
 - uniquement quand un administrateur ouvre l'application (cloche de

@@ -37,12 +37,13 @@ Pages) et n'a pas vocation a documenter l'implementation.
 - [exploitation.md](exploitation.md) : variables d'environnement, deploiement,
   sauvegarde/restauration, procedures de retour arriere.
 
-## Etat en bref (version 0.4.1)
+## Etat en bref (version 1.1.0-rc.3, stable 1.0.1)
 
 - Backend Node/Express 5, `server/index.mjs`, plus les modules de `server/lib/`
   (voir modules.md).
 - Frontend Angular 21 dans `src/`.
 - Base SQLite via better-sqlite3, chiffrement de champs au repos (AES-256-GCM).
+- Application de bureau Electron dans `desktop/`, en preversion.
 - Tests API (node:test), navigateur (Playwright) et interface (Karma), et
   verification de types (checkJs) en CI ; suites API et navigateur dans les deux
   modes de deploiement (chez soi et heberge).

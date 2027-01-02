@@ -3,6 +3,8 @@
 ## Execution
 
 - `npm run test:api` : suite API (node:test), fichiers `server/test/*.test.mjs`.
+- `npm test` : tests unitaires de l'interface (Karma, Chrome sans fenetre), fichiers
+  `src/**/*.spec.ts`.
 - `npm run typecheck` : verification de types checkJs (`server/lib/`).
 - `npm run build` : build Angular (valide aussi les templates, ce que `tsc` seul
   ne fait pas).
@@ -61,15 +63,18 @@ serveur) s'accompagnent de la reecriture des tests concernes.
 
 ## Integration continue (`.github/workflows/ci.yml`)
 
-Six jobs (Node 22) :
+Dix jobs (Node 22) :
 
 - `api-tests` : `npm run test:api`.
+- `unit-tests` : `npm test`.
 - `typecheck` : `npm run typecheck`.
 - `e2e-scenarios` : `npm run e2e:scenarios` (parcours HTTP sans interface, voir
   [tests-e2e.md](tests-e2e.md)).
 - `e2e` : installe Chromium puis `npm run test:e2e` (tests navigateur, voir
   [tests-e2e.md](tests-e2e.md)).
-- `audit` : `npm audit --omit=dev --audit-level=critical` (bloquant), plus un
+- `api-tests-hosted`, `e2e-scenarios-hosted`, `e2e-hosted` : les memes suites en mode heberge
+  (`OSTEOSOFT_TEST_DEPLOYMENT=hosted`). Regles et exclusions : section « Tests » du README.
+- `audit` : `npm audit --omit=dev --audit-level=high` (bloquant), plus un
   audit complet informatif.
 - `secrets` : scan gitleaks, bloquant.
 

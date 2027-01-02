@@ -100,11 +100,11 @@ RDV → `POST /api/appointments` : `start_date` → `startsAt`, `status` → `'A
 
 ## Installation (test local)
 
-1. OsteoSoft : Réglages → Intégrations → **générer un jeton** (`osteo_dl_…`).
+1. OsteoSoft : Paramètres → Connexions → Extension Doctolib → **Générer un jeton** (`osteo_dl_…`).
 2. Chrome/Edge : `chrome://extensions` → activer **Mode développeur** →
    **Charger l'extension non empaquetée** → choisir ce dossier `extension/doctolib`.
 3. Clic sur l'icône de l'extension → saisir l'**adresse d'OsteoSoft** + le **jeton**,
-   enregistrer (accepter la demande de permission d'accès à OsteoSoft).
+   cocher l'accord, enregistrer (accepter la demande de permission d'accès à OsteoSoft).
    C'est l'adresse à laquelle on ouvre OsteoSoft dans le navigateur : l'extension
    appelle l'API sous `/api` de cette même adresse (derrière un reverse proxy,
    l'adresse publique ; en développement, `http://localhost:4200`).
@@ -140,7 +140,7 @@ RDV → `POST /api/appointments` : `start_date` → `startsAt`, `status` → `'A
 
 ## Paquets téléchargeables
 
-Les praticiens installent l'extension depuis OsteoSoft (Réglages → Intégrations), qui propose trois paquets
+Les praticiens installent l'extension depuis OsteoSoft (Paramètres → Connexions → Extension Doctolib), qui propose trois paquets
 servis depuis `public/downloads/` : un zip pour Chrome / Edge, un zip pour Firefox (mêmes sources, manifeste
 adapté par `extension/package.mjs`) et une app macOS pour Safari.
 

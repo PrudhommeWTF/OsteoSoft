@@ -93,6 +93,9 @@ recoivent un 403. Une facture sans praticien n'apparait que dans `userId=all`.
 - A la facturation, le taux est copie dans `accounting_operation_meta` : le changer
   ensuite ne touche pas les factures deja emises.
 - Exception : `PUT /api/billing/invoices/:id/retrocession` (`percent`, `userId`).
+- « Pas de retrocession » sur une consultation : `retrocession_waived_at` et `retrocession_waived_by`
+  (`server/lib/retrocession.mjs`). Le taux et le beneficiaire restent ecrits, le beneficiaire voit qui l'a
+  retiree et quand, et le choix peut etre annule.
 - Resultat = recettes patients - a reverser + recu - depenses, compte des la
   facturation. Le badge du menu et l'accueil suivent la meme regle, sans les depenses.
 - Le livre de recettes reste celui du cabinet entier, sans retrocession.

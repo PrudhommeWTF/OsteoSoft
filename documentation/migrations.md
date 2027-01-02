@@ -28,7 +28,7 @@ Ajouter un objet au tableau `VERSIONED_MIGRATIONS` :
 
 ```js
 {
-  version: 3,
+  version: 13,
   name: 'description-courte',
   up: (database) => {
     database.exec('ALTER TABLE ... ');
@@ -38,8 +38,12 @@ Ajouter un objet au tableau `VERSIONED_MIGRATIONS` :
 ```
 
 Regles :
-- Numeroter a la suite (la version 2 existe deja : table de numerotation des
-  factures, amorcee depuis les factures existantes).
+- Numeroter a la suite. Derniere version prise : 12 (`hide_doctolib_absence_notes`, dans la
+  1.1.0-rc.3). Chercher `version:` dans tout `index.mjs` avant de choisir : toutes les
+  migrations ne sont pas dans `VERSIONED_MIGRATIONS`.
+- Une migration qui dechiffre des donnees, ou qui depend d'une table creee par une fabrique,
+  passe par un autre appel a `runMigrations`, plus bas dans `index.mjs`, une fois la cle et
+  les modules prets.
 - La creation de table doit rester idempotente (`CREATE TABLE IF NOT EXISTS`),
   car le schema de base la cree aussi pour les nouvelles installations.
 - Toujours documenter, dans la PR, l'impact sur une base existante et la

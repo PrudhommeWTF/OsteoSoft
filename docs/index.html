@@ -287,7 +287,7 @@
                 <li>Horaires d’ouverture propres à chaque cabinet</li>
                 <li>Prochains créneaux libres, pour les cabinets qui ne prennent pas leurs rendez-vous sur Doctolib</li>
                 <li>Rendez-vous répétés, déplacés ou annulés en série</li>
-                <li>Rendez-vous repris depuis Doctolib Pro</li>
+                <li>Rendez-vous et absences repris depuis Doctolib Pro</li>
                 <li>Vos horaires dans l’agenda de votre téléphone</li>
               </ul>
               <p class="legal">Sur le téléphone, la mise à jour automatique demande une adresse OsteoSoft sécurisée (https) que le téléphone peut joindre. Sinon, vous téléchargez un fichier, qui ne se met pas à jour.</p>
@@ -306,7 +306,7 @@
                 <li>Solde dû visible d’un coup d’œil</li>
               </ul>
             </div>
-            <img class="shot" src="assets/fiche-patient.png" width="1600" height="1000" loading="lazy" alt="Fiche d’une patiente : coordonnées, informations médicales, documents et quatre consultations, dont deux réglées.">
+            <img class="shot" src="assets/fiche-patient.png" width="1600" height="1000" loading="lazy" alt="Fiche d’une patiente : coordonnées, travail et sport, antécédents et quatre consultations réglées.">
           </li>
 
           <li class="step step-wide">
@@ -437,8 +437,8 @@
         </ol>
 <pre><code>git clone https://github.com/PrudhommeWTF/OsteoSoft.git
 cd OsteoSoft/deploy/lxc
-./proxmox-create-lxc.sh</code></pre>
-        <p class="after">Sur Proxmox. Avec Docker, une image prête à l’emploi accompagne chaque version, pour les processeurs Intel et AMD : voir le <a href="https://github.com/PrudhommeWTF/OsteoSoft/blob/main/INSTALLATION.md">guide d’installation</a>.</p>
+REPO_URL=https://github.com/PrudhommeWTF/OsteoSoft.git BRANCH=v1.0.1 ./proxmox-create-lxc.sh</code></pre>
+        <p class="after">Sur Proxmox, avec le numéro de la <a href="https://github.com/PrudhommeWTF/OsteoSoft/releases/latest">dernière version stable</a>. Avec Docker, une image prête à l’emploi accompagne chaque version, pour les processeurs Intel et AMD : voir le <a href="https://github.com/PrudhommeWTF/OsteoSoft/blob/main/INSTALLATION.md">guide d’installation</a>.</p>
       </div>
     </section>
 
