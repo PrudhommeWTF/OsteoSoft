@@ -150,8 +150,10 @@ sans lien avec un compte reel.
   mene a Parametres > Mises a jour ; les notes de version s'affichent en texte
   brut (une balise `<script>` dans les notes n'est pas interpretee) ;
   l'installation redemande le mot de passe (refus d'un mot de passe faux), puis
-  affiche le suivi. Passe en dernier : l'installation reste « en cours » (aucun
-  systemd pour la traiter), sans effet sur les autres scenarios.
+  affiche le suivi. Dernier scenario sur l'instance partagee : l'installation reste
+  « en cours » (aucun systemd pour la traiter). Les suivants ont leur propre instance.
+
+Cette liste ne cite pas tous les fichiers : le titre de chaque `test(...)` dit ce qu'il verifie.
 
 ## Pieges rencontres (a garder en tete)
 
@@ -217,7 +219,8 @@ Fichiers dans `server/scripts/` :
 
 ## Integration continue
 
-Deux jobs dans `.github/workflows/ci.yml` :
+Dans `.github/workflows/ci.yml`, deux jobs, repris en mode heberge par
+`e2e-scenarios-hosted` et `e2e-hosted` :
 
 - `e2e-scenarios` : `npm run e2e:scenarios` (parcours HTTP, pas de navigateur).
 - `e2e` : installe Chromium (`npx playwright install --with-deps chromium`) puis

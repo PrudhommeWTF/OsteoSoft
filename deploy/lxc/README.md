@@ -33,11 +33,17 @@ Sur l'hôte Proxmox VE, en root :
 ```bash
 git clone https://github.com/PrudhommeWTF/OsteoSoft.git
 cd OsteoSoft/deploy/lxc
-./proxmox-create-lxc.sh                 # ou: DOMAIN=osteosoft.example.com ./proxmox-create-lxc.sh
+REPO_URL=https://github.com/PrudhommeWTF/OsteoSoft.git BRANCH=v1.0.1 ./proxmox-create-lxc.sh
 ```
 
-Le script crée un conteneur non privilégié, y pousse le code (le checkout
-local, donc **fonctionne aussi pour un dépôt privé**), puis lance `install.sh`.
+`BRANCH` est la version à installer, ici la 1.0.1 : prenez la
+[dernière version stable](https://github.com/PrudhommeWTF/OsteoSoft/releases/latest).
+Le script crée un conteneur non privilégié, puis lance `install.sh`, qui y récupère
+cette version. Ajoutez `DOMAIN=osteosoft.example.com` si vous avez un nom de domaine.
+
+> **`REPO_URL` et `BRANCH` vont ensemble.** Sans eux, le conteneur reçoit la branche
+> `main`, qui contient souvent une préversion, même si le dépôt a été cloné sur une
+> version précise.
 
 Personnalisation via variables d'environnement :
 
@@ -46,6 +52,7 @@ CTID=910 CT_HOSTNAME=osteosoft \
 STORAGE=local-lvm DISK_GB=8 CORES=2 RAM_MB=4096 \
 BRIDGE=vmbr0 IP=192.168.1.50/24 GATEWAY=192.168.1.1 DNS=192.168.1.1 \
 API_PORT=4199 DOMAIN=osteosoft.example.com \
+REPO_URL=https://github.com/PrudhommeWTF/OsteoSoft.git BRANCH=v1.0.1 \
 ./proxmox-create-lxc.sh
 ```
 
@@ -74,7 +81,7 @@ Depuis un LXC Debian 13 (ou 12), en root :
 
 ```bash
 DOMAIN=osteosoft.example.com \
-REPO_URL=https://github.com/PrudhommeWTF/OsteoSoft.git BRANCH=main \
+REPO_URL=https://github.com/PrudhommeWTF/OsteoSoft.git BRANCH=v1.0.1 \
 bash install.sh
 ```
 
@@ -178,7 +185,8 @@ de Node) le signale dans ses notes : il faut alors passer par `install.sh`.
 
 ### Manuellement, avec `install.sh`
 
-Relancer `install.sh` récupère la dernière version du code, recompile le
+Relancer `install.sh` récupère le code de la version donnée par `BRANCH` (par défaut
+`main`, qui peut être une préversion), recompile le
 frontend, élague les dépendances et redémarre le service. Le `.env` (secrets) et
 `server/data` (base SQLite) sont **toujours préservés**.
 
@@ -194,13 +202,16 @@ Depuis le conteneur, en root :
 
 ```bash
 cd /opt/osteosoft
-bash deploy/lxc/install.sh
+BRANCH=v1.0.1 bash deploy/lxc/install.sh
 ```
+
+Ne donnez jamais une version plus ancienne que celle en service. Si `/opt/osteosoft` est
+un clone git, `BRANCH` est ignoré : choisissez la version avec `git`, avant de relancer.
 
 Pour un **dépôt privé**, fournir un `REPO_URL` authentifié :
 
 ```bash
-REPO_URL=https://<token>@github.com/PrudhommeWTF/OsteoSoft.git bash deploy/lxc/install.sh
+REPO_URL=https://<token>@github.com/PrudhommeWTF/OsteoSoft.git BRANCH=v1.0.1 bash deploy/lxc/install.sh
 ```
 
 > Note : la superposition met à jour et ajoute les fichiers mais ne supprime pas
