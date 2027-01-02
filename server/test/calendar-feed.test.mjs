@@ -3,9 +3,10 @@
 
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import { request } from 'node:http';
 import Database from 'better-sqlite3';
 
-import { startTestServer, createClient, setupCleanInstance, createUser, downloadBackup } from './helpers/harness.mjs';
+import { startTestServer, createClient, setupCleanInstance, createUser, downloadBackup, ADMIN_USERNAME } from './helpers/harness.mjs';
 import { twoOffices, PASSWORD_A, PASSWORD_B } from './helpers/two-offices.mjs';
 import { buildIcs, patientInitials } from '../lib/calendar-feed.mjs';
 import { buildAccessRightsForPermissions } from '../lib/access.mjs';
@@ -283,11 +284,69 @@ test('lien : nombre d\'essais limité', async () => {
   }
 });
 
-for (const [name, url, problem] of [['absente', '', 'missing'], ['en http', 'http://192.0.2.10:4199', 'insecure']]) {
-  test(`adresse publique ${name} : pas de lien, le fichier reste disponible`, async () => {
+/** Connexion par l'adresse `host`, comme derrière un reverse proxy qui annonce `proto`. */
+function loginThrough(server, { host, proto }, username, password) {
+  const payload = JSON.stringify({ username, password });
+  return new Promise((resolve, reject) => {
+    const req = request(new URL('/api/auth/login', server.baseUrl), {
+      method: 'POST',
+      headers: { Host: host, 'X-Forwarded-Proto': proto, 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(payload) }
+    }, (res) => {
+      res.resume();
+      res.on('end', () => resolve(res.statusCode));
+    });
+    req.on('error', reject);
+    req.end(payload);
+  });
+}
+
+test('sans OSTEOSOFT_PUBLIC_URL : le lien prend l\'adresse de la dernière connexion d\'un administrateur', async () => {
+  const server = await startTestServer({ env: { OSTEOSOFT_PUBLIC_URL: '', TRUST_PROXY: 'true' } });
+  try {
+    const { admin, adminPassword } = await twoOffices(server, PERMISSIONS);
+    assert.equal((await admin.get(ROUTE)).body.linkProblem, 'insecure');
+
+    assert.equal(await loginThrough(server, { host: 'cabinet.example', proto: 'https' }, ADMIN_USERNAME, adminPassword), 200);
+    assert.equal((await admin.get(ROUTE)).body.linkProblem, null);
+    const url = await createLink(admin, adminPassword);
+    assert.match(url, /^https:\/\/cabinet\.example\/api\/calendar-feed\/osteo_cal_[0-9a-f]{64}\.ics$/);
+
+    // Un compte qui n'est pas administrateur ne change pas l'adresse des liens.
+    assert.equal(await loginThrough(server, { host: 'piege.example', proto: 'https' }, 'resp-a', PASSWORD_A), 200);
+    assert.match(await createLink(admin, adminPassword), /^https:\/\/cabinet\.example\//);
+
+    // Administrateur revenu en http : plus de nouveau lien, mais l'ancien reste lisible, visible et supprimable.
+    const current = await createLink(admin, adminPassword);
+    assert.equal(await loginThrough(server, { host: '192.0.2.10:4199', proto: 'http' }, ADMIN_USERNAME, adminPassword), 200);
+    const state = (await admin.get(ROUTE)).body;
+    assert.equal(state.linkProblem, 'insecure');
+    assert.ok(state.link);
+    assert.equal((await admin.post(`${ROUTE}/link`, { password: adminPassword })).status, 409);
+    assert.equal((await read(server, current)).status, 200);
+    assert.equal((await admin.del(`${ROUTE}/link`)).status, 204);
+    assert.equal((await read(server, current)).status, 404);
+  } finally {
+    await server.stop();
+  }
+});
+
+test('OSTEOSOFT_PUBLIC_URL réglée : elle passe avant l\'adresse de connexion', async () => {
+  const server = await startTestServer({ env: { ...HTTPS, TRUST_PROXY: 'true' } });
+  try {
+    const { client: admin, adminPassword } = await setupCleanInstance(server.baseUrl);
+    assert.equal(await loginThrough(server, { host: 'cabinet.example', proto: 'https' }, ADMIN_USERNAME, adminPassword), 200);
+    assert.ok((await createLink(admin, adminPassword)).startsWith(`${HTTPS.OSTEOSOFT_PUBLIC_URL}/`));
+  } finally {
+    await server.stop();
+  }
+});
+
+for (const [name, url, problem] of [['inconnue', '', 'missing'], ['en http', 'http://192.0.2.10:4199', 'insecure']]) {
+  test(`adresse ${name} : pas de lien, le fichier reste disponible`, async () => {
     const server = await startTestServer({ env: { OSTEOSOFT_PUBLIC_URL: url } });
     try {
       const { client, adminPassword } = await setupCleanInstance(server.baseUrl);
+      withDb(server, (db) => db.prepare("DELETE FROM config WHERE key = 'public_origin'").run());
       assert.equal((await client.get(ROUTE)).body.linkProblem, problem);
       assert.equal((await client.post(`${ROUTE}/link`, { password: adminPassword })).status, 409);
       assert.equal((await client.get(`${ROUTE}/file`)).status, 200);

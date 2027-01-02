@@ -41,14 +41,21 @@
         <section class="ag-step" aria-labelledby="phone-calendar-link-title">
           <h3 id="phone-calendar-link-title" class="ag-step-title" tabindex="-1">Lien privé, qui se met à jour seul</h3>
 
+          @if (createdUrl() ? null : calendar.link; as link) {
+            <p class="ag-modal-desc">
+              Lien actif depuis le {{ link.createdAt | date: 'dd/MM/yyyy' }}, {{ link.showInitials ? 'avec' : 'sans' }} les initiales.
+              Dernière lecture&nbsp;: {{ link.lastReadAt ? (link.lastReadAt | date: 'dd/MM/yyyy à HH:mm') : 'jamais' }}.
+            </p>
+          }
           @if (calendar.linkProblem) {
             <p class="ag-modal-desc">
               @if (calendar.linkProblem === 'missing') {
-                Pas de lien possible&nbsp;: l’adresse publique d’OsteoSoft n’est pas réglée sur le serveur.
+                Pas de nouveau lien possible&nbsp;: l’adresse d’OsteoSoft n’est pas encore connue.
               } @else {
-                Pas de lien possible&nbsp;: l’adresse publique d’OsteoSoft n’est pas sécurisée (HTTPS). Le lien pourrait être lu en chemin.
+                Pas de nouveau lien possible&nbsp;: l’adresse connue d’OsteoSoft n’est pas sécurisée (https). Le lien pourrait être lu en chemin.
               }
-              La personne qui a installé OsteoSoft peut le régler (OSTEOSOFT_PUBLIC_URL). En attendant, utilisez le fichier ci-dessous.
+              Un administrateur doit se déconnecter, puis se reconnecter par l’adresse en https://. Si cela ne suffit pas, la personne qui a
+              installé OsteoSoft doit vérifier TRUST_PROXY et OSTEOSOFT_PUBLIC_URL sur le serveur. En attendant, utilisez le fichier ci-dessous.
             </p>
           } @else {
             @if (createdUrl()) {
@@ -64,12 +71,7 @@
                 </button>
                 <span class="ag-modal-desc" role="status">{{ copied() ? 'Lien copié.' : '' }}</span>
               </div>
-            } @else if (calendar.link; as link) {
-              <p class="ag-modal-desc">
-                Lien actif depuis le {{ link.createdAt | date: 'dd/MM/yyyy' }}, {{ link.showInitials ? 'avec' : 'sans' }} les initiales.
-                Dernière lecture&nbsp;: {{ link.lastReadAt ? (link.lastReadAt | date: 'dd/MM/yyyy à HH:mm') : 'jamais' }}.
-              </p>
-            } @else {
+            } @else if (!calendar.link) {
               <p class="ag-modal-desc">
                 Aucun lien pour l’instant. À ajouter dans l’agenda du téléphone, en lecture seule&nbsp;: des 30 derniers jours aux 12 prochains mois.
               </p>
@@ -85,11 +87,11 @@
                 </button>
               </form>
             }
-            @if (calendar.link) {
-              <button type="button" class="ag-modal-btn-outline align-self-start" (click)="removeLink()">
-                <i class="fa-solid fa-trash" aria-hidden="true"></i>Supprimer le lien
-              </button>
-            }
+          }
+          @if (calendar.link) {
+            <button type="button" class="ag-modal-btn-outline align-self-start" (click)="removeLink()">
+              <i class="fa-solid fa-trash" aria-hidden="true"></i>Supprimer le lien
+            </button>
           }
         </section>
 
