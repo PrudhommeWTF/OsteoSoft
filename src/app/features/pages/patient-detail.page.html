@@ -626,6 +626,8 @@
                 <ul class="pd-related-list">
                   @for (person of viewRelatedPatients(); track person.id) {
                     <li>
+                      <i [class]="getRelatedPatientIcon(person.sex) + ' pd-sex-icon me-1 ' + sexColor(person.sex)" [title]="person.sex === 'Non renseigne' ? 'Sexe non renseigné' : person.sex" aria-hidden="true"></i>
+                      <span class="visually-hidden">{{ person.sex === 'Non renseigne' ? 'Sexe non renseigné' : person.sex }}</span>
                       @if (person.id > 0) {
                         <a class="pd-info-link" [routerLink]="['/patients', person.id]">{{ person.fullName }}</a>
                       } @else {
