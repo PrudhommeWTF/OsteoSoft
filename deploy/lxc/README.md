@@ -33,17 +33,22 @@ Sur l'hôte Proxmox VE, en root :
 ```bash
 git clone https://github.com/PrudhommeWTF/OsteoSoft.git
 cd OsteoSoft/deploy/lxc
-REPO_URL=https://github.com/PrudhommeWTF/OsteoSoft.git BRANCH=v1.0.1 ./proxmox-create-lxc.sh
+./proxmox-create-lxc.sh
 ```
 
-`BRANCH` est la version à installer, ici la 1.0.1 : prenez la
+Le script crée un conteneur non privilégié, puis lance `install.sh`, qui y récupère la
 [dernière version stable](https://github.com/PrudhommeWTF/OsteoSoft/releases/latest).
-Le script crée un conteneur non privilégié, puis lance `install.sh`, qui y récupère
-cette version. Ajoutez `DOMAIN=osteosoft.example.com` si vous avez un nom de domaine.
+Ajoutez `DOMAIN=osteosoft.example.com` si vous avez un nom de domaine.
 
-> **`REPO_URL` et `BRANCH` vont ensemble.** Sans eux, le conteneur reçoit la branche
-> `main`, qui contient souvent une préversion, même si le dépôt a été cloné sur une
-> version précise.
+| Pour installer | Commande |
+|---|---|
+| la dernière version stable | `./proxmox-create-lxc.sh` |
+| une version précise | `BRANCH=v1.0.1 ./proxmox-create-lxc.sh` |
+| le code en cours de développement | `BRANCH=main ./proxmox-create-lxc.sh` |
+| le code du dossier cloné, tel quel (développement) | `LOCAL_SOURCE=true ./proxmox-create-lxc.sh` |
+
+La version du dépôt cloné sur l'hôte ne compte pas, sauf avec `LOCAL_SOURCE=true`.
+`REPO_URL` ne sert que pour un autre dépôt que le dépôt public.
 
 Personnalisation via variables d'environnement :
 
@@ -52,8 +57,7 @@ CTID=910 CT_HOSTNAME=osteosoft \
 STORAGE=local-lvm DISK_GB=8 CORES=2 RAM_MB=4096 \
 BRIDGE=vmbr0 IP=192.168.1.50/24 GATEWAY=192.168.1.1 DNS=192.168.1.1 \
 API_PORT=4199 DOMAIN=osteosoft.example.com \
-REPO_URL=https://github.com/PrudhommeWTF/OsteoSoft.git BRANCH=v1.0.1 \
-./proxmox-create-lxc.sh
+BRANCH=v1.0.1 ./proxmox-create-lxc.sh
 ```
 
 Défauts : `CT_HOSTNAME=osteosoft`, `STORAGE` = `local-lvm` s'il existe, sinon le premier stockage actif acceptant des conteneurs, `DISK_GB=8`, `CORES=2`,
