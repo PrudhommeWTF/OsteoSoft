@@ -59,6 +59,9 @@ test.describe.serial('Creation patient et consultation', () => {
     await page.waitForURL(/\/patients\/\d+\?nouveau=1$/);
     await expect(page.locator('.pd-related-list')).toContainText(LAST_NAME, { ignoreCase: true });
     await expect(page.locator('.pd-related-list')).toContainText('sœur');
+    // L'icône dit si le proche est une femme ou un homme, avec le mot pour un lecteur d'écran.
+    await expect(page.locator('.pd-related-list li .fa-venus')).toBeVisible();
+    await expect(page.locator('.pd-related-list li')).toContainText('Femme');
 
     // Depuis cette fiche, la recherche du bandeau ouvre la fiche d'un autre patient (la page se recrée).
     await page.locator('input.topbar-search-input').fill(LAST_NAME);
@@ -66,6 +69,7 @@ test.describe.serial('Creation patient et consultation', () => {
     await expect(page.locator('.pd-patient-name')).toContainText(LAST_NAME, { ignoreCase: true });
     // Le lien est revenu sur la fiche de Camille, vers celle de Louis.
     await expect(page.locator('.pd-related-list a')).toContainText(`Autre${SUFFIX}`, { ignoreCase: true });
+    await expect(page.locator('.pd-related-list li .fa-mars')).toBeVisible();
 
     // Liste triée par nom par défaut ; un clic sur l'en-tête inverse l'ordre (gardé dans l'adresse).
     await page.goto('/patients');

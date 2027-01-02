@@ -392,12 +392,7 @@ export class PatientDetailPage implements OnInit, OnDestroy {
     return 'fa-solid fa-genderless';
   });
 
-  readonly sexColorClass = computed(() => {
-    const sex = this.patient()?.sex;
-    if (sex === 'Femme') return 'text-danger';
-    if (sex === 'Homme') return 'text-primary';
-    return 'text-secondary';
-  });
+  readonly sexColorClass = computed(() => this.sexColor(this.patient()?.sex));
 
   readonly editSexValue = this.editSex.asReadonly();
 
@@ -1618,6 +1613,12 @@ export class PatientDetailPage implements OnInit, OnDestroy {
     if (sex === 'Femme') return 'fa-solid fa-venus';
     if (sex === 'Homme') return 'fa-solid fa-mars';
     return 'fa-solid fa-circle-question';
+  }
+
+  sexColor(sex: Patient['sex'] | undefined): string {
+    if (sex === 'Femme') return 'text-danger';
+    if (sex === 'Homme') return 'text-primary';
+    return 'text-secondary';
   }
 
   getRelatedPatientMeta(patient: Patient): string {
