@@ -2,6 +2,29 @@
 
 All notable changes to this project will be documented in this file. See [standard-version](https://github.com/conventional-changelog/standard-version) for commit guidelines.
 
+## [1.1.0-rc.4](https://github.com/PrudhommeWTF/OsteoSoft/compare/v1.1.0-rc.3...v1.1.0-rc.4) (2027-01-02)
+
+Version de test, à ne pas installer dans un cabinet en activité.
+
+
+### Nouveautés
+
+* **Antécédents** : chaque cabinet règle sa propre liste à cocher, groupes et lignes, dans les Paramètres
+* **Agenda** : le samedi et le dimanche s'affichent selon les horaires du cabinet, ou quand un rendez-vous ou un créneau personnel y est noté. Le réglage de Mon compte devient « Toujours afficher le week-end »
+* **Agenda sur le téléphone** : le lien privé reprend l'adresse de la dernière connexion d'un administrateur, sans réglage sur le serveur (`OSTEOSOFT_PUBLIC_URL` devient facultative). L'adresse doit toujours être en https
+* **Fiche patient** : une icône femme ou homme s'affiche devant chaque proche dans les liens de parenté
+
+
+### Corrections de bugs
+
+* **Doctolib** : un patient dont le nom et le prénom sont inversés est reconnu si sa date de naissance est la même, au lieu d'être proposé comme nouveau patient. Si la date manque ou est imprécise, le rendez-vous est marqué « À vérifier »
+
+
+### Installation et documentation
+
+* **Proxmox** : le script d'installation prend la dernière version stable par défaut, et non plus la version en développement. `BRANCH=v1.0.0` suffit pour choisir une version précise
+* README, guides d'installation, site et documentation mis à jour
+
 ## [1.1.0-rc.3](https://github.com/PrudhommeWTF/OsteoSoft/compare/v1.1.0-rc.2...v1.1.0-rc.3) (2027-01-02)
 
 Version de test, à ne pas installer dans un cabinet en activité. Aucun écran ne change pour une installation sur serveur, mais le moteur de la base de données et l'organisation du code du serveur changent : faites une sauvegarde avant la mise à jour.
