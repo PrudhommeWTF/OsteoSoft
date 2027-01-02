@@ -85,6 +85,86 @@ describe('WeekCalendar, heures affichées', () => {
   });
 });
 
+describe('WeekCalendar, samedi et dimanche', () => {
+  let fixture: ComponentFixture<WeekCalendar>;
+  let calendar: WeekCalendar;
+  const open = [{ start: '09:00', end: '13:00' }];
+  const weekday = { monday: open } as unknown as OfficeOpeningHours;
+  const saturday = { monday: open, saturday: open } as unknown as OfficeOpeningHours;
+  const sunday = { sunday: open } as unknown as OfficeOpeningHours;
+
+  beforeEach(() => {
+    TestBed.configureTestingModule({
+      imports: [WeekCalendar],
+      providers: [provideRouter([]), { provide: ApiService, useValue: {} }]
+    });
+    fixture = TestBed.createComponent(WeekCalendar);
+    calendar = fixture.componentInstance;
+    setup(weekday);
+    calendar.referenceDate.set(MONDAY);
+  });
+
+  function set(inputs: Record<string, unknown>): void {
+    for (const [name, value] of Object.entries(inputs)) fixture.componentRef.setInput(name, value);
+  }
+  /** Un calendrier affiché par cabinet, chacun avec ses horaires. */
+  function setup(...offices: OfficeOpeningHours[]): void {
+    set({
+      settings: { showWeekend: false, slotDurationMinutes: 30, displayHeight: 20, defaultSessionDurationMinutes: 60, dayStartHour: 8, dayEndHour: 20, lunchStartHour: 12, lunchEndHour: 13 } as AgendaSettings,
+      selectedCalendars: offices.map((_, index) => ({ id: index + 1, officeId: index + 1 } as LocalAgendaCalendar)),
+      officeOpeningHoursById: Object.fromEntries(offices.map((hours, index) => [index + 1, hours]))
+    });
+  }
+  const week = (): number[] => { calendar.viewMode.set('week'); return calendar.calendarData().map((day) => day.dayNum); };
+  const month = (): string => { calendar.viewMode.set('month'); return calendar.weekdayLabels().join(' '); };
+  const booked = (date: string): void => set({ events: [{ id: 1, start: `${date}T10:00:00`, patient: 'Essai', status: 'A confirmer' } as DashboardEvent] });
+
+  it('fermés le week-end : masqués, un jour de semaine fermé reste affiché', () => {
+    expect(week()).toEqual([4, 5, 6, 7, 8]);
+    expect(month()).toBe('Lun Mar Mer Jeu Ven');
+  });
+
+  it('ouvert le samedi : le samedi s\'affiche sans réglage, pas le dimanche', () => {
+    setup(saturday);
+    expect(week()).toEqual([4, 5, 6, 7, 8, 9]);
+    expect(month()).toBe('Lun Mar Mer Jeu Ven Sam');
+    expect(calendar.monthGrid().map((row) => row.length)).toEqual([6, 6, 6, 6, 6, 6]);
+    expect(calendar.monthGrid()[1].map((day) => day.dayNum)).toEqual([4, 5, 6, 7, 8, 9]);
+    calendar.viewMode.set('three-days');
+    calendar.referenceDate.set(new Date(2027, 0, 8));
+    expect(calendar.calendarData().map((day) => day.dayNum)).toEqual([8, 9]);
+  });
+
+  it('deux cabinets affichés : ouvert dans l\'un des deux suffit', () => {
+    setup(saturday, sunday);
+    expect(week()).toEqual([4, 5, 6, 7, 8, 9, 10]);
+    expect(month()).toBe('Lun Mar Mer Jeu Ven Sam Dim');
+  });
+
+  it('un rendez-vous un dimanche fermé reste visible, et seulement cette semaine-là', () => {
+    booked('2027-01-10');
+    expect(week()).toEqual([4, 5, 6, 7, 8, 10]);
+    expect(calendar.visibleEvents().length).toBe(1);
+    expect(month()).toBe('Lun Mar Mer Jeu Ven Dim');
+    expect(calendar.visibleEvents().length).toBe(1);
+    calendar.viewMode.set('three-days');
+    calendar.referenceDate.set(new Date(2027, 0, 8));
+    expect(calendar.calendarData().map((day) => day.dayNum)).toEqual([8, 10]);
+    calendar.referenceDate.set(new Date(2027, 0, 11));
+    expect(week()).toEqual([11, 12, 13, 14, 15]);
+  });
+
+  it('cabinet sans horaires, ou aucun cabinet connu : le week-end reste masqué, sauf réglage du profil', () => {
+    setup({} as OfficeOpeningHours);
+    expect(week()).toEqual([4, 5, 6, 7, 8]);
+    set({ selectedCalendars: [] });
+    expect(week()).toEqual([4, 5, 6, 7, 8]);
+    set({ settings: { ...calendar.settings(), showWeekend: true } });
+    expect(week()).toEqual([4, 5, 6, 7, 8, 9, 10]);
+    expect(month()).toBe('Lun Mar Mer Jeu Ven Sam Dim');
+  });
+});
+
 describe('étiquette d\'heure', () => {
   it('reste lisible sur une couleur foncée comme sur une couleur pâle', () => {
     expect(inkOn('#1f3b63')).toBe('#ffffff');

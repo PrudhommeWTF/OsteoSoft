@@ -484,7 +484,7 @@ export const HELP_GUIDES: readonly HelpScreenGuide[] = [
         ],
         useCases: [
           'Reposer vos yeux avec un écran sombre.',
-          'Afficher le week-end dans l’agenda si vous travaillez le samedi.',
+          'Garder le samedi et le dimanche dans l’agenda même quand le cabinet est fermé.',
           'Voir la consultation la plus récente en premier.'
         ]
       }

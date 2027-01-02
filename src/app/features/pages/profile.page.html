@@ -474,11 +474,13 @@
                         <div class="form-check form-switch pt-2">
                           <input
                             id="profile-show-weekend"
+                            aria-describedby="profile-show-weekend-help"
                             type="checkbox"
                             class="form-check-input"
                             formControlName="showWeekend"
                           />
-                          <label class="form-check-label" for="profile-show-weekend">Afficher le week-end</label>
+                          <label class="form-check-label" for="profile-show-weekend">Toujours afficher le week-end</label>
+                          <div class="form-text" id="profile-show-weekend-help">Sinon, le samedi et le dimanche s'affichent quand le cabinet est ouvert ou qu'un rendez-vous y est noté.</div>
                         </div>
                       </div>
 

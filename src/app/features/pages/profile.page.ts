@@ -518,7 +518,7 @@ export class ProfilePage {
           : mfa?.enabled ? 'Active' : 'Pas encore activée'
       },
       sessions: { value: 'Fermer vos sessions sur les autres appareils' },
-      agenda: { value: `Vue ${account.defaultAgendaView.toLowerCase()}, grille de ${preferences.slotDurationMinutes} min, ${preferences.showWeekend ? 'avec' : 'sans'} le week-end` },
+      agenda: { value: `Vue ${account.defaultAgendaView.toLowerCase()}, grille de ${preferences.slotDurationMinutes} min, week-end ${preferences.showWeekend ? 'toujours affiché' : 'selon les horaires du cabinet'}` },
       consultation: {
         value: `${this.consultationOrderLabel(preferences.consultationOrder)}\nEnregistrement automatique de la fiche patient : ${preferences.patientAutoSaveFrequency.toLowerCase()}\nÉléments de la consultation : ${this.isDefaultBlockOrder(preferences.consultationBlockOrder) ? 'ordre d’origine' : 'ordre personnalisé'}`
       },
