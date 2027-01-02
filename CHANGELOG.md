@@ -15,6 +15,11 @@ Version de test, à ne pas installer dans un cabinet en activité.
 * **Fiche patient** : une icône femme ou homme s'affiche devant chaque proche dans les liens de parenté
 
 
+### Corrections de bugs
+
+* **Doctolib** : un patient dont le nom et le prénom sont inversés est reconnu si sa date de naissance est la même, au lieu d'être proposé comme nouveau patient. Si la date manque ou est imprécise, le rendez-vous est marqué « À vérifier »
+
+
 ### Installation et documentation
 
 * **Proxmox** : le script d'installation prend la dernière version stable par défaut, et non plus la version en développement. `BRANCH=v1.0.0` suffit pour choisir une version précise
