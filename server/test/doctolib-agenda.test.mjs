@@ -151,6 +151,47 @@ describe('Reconnaître le patient', () => {
     assert.deepEqual(totals(), before, 'ni fiche, ni rendez-vous, ni lien, ni ligne d\'audit');
   });
 
+  test('nom et prénom inversés, même date de naissance : fiche et séance reconnues, rien n\'est créé', async () => {
+    const patient = await addPatient('INVERSION', 'Capucine', '1988-09-14');
+    const w = week();
+    const seance = await addAppointment(patient, w.at(0, '12:20'), { status: 'Termine' });
+    const before = totals();
+    const { entries, counts } = await w.set('i1', 0, '12:00', ['capucine', 'inversion', '1988-09-14'], 'done').sync();
+    assert.deepEqual([entries[0].kind, entries[0].overlap ?? false, counts.newPatients], ['link', false, 0]);
+    assert.equal(linkOf('i1').appointment_id, seance);
+    assert.deepEqual([totals().patients, totals().appointments], [before.patients, before.appointments]);
+    const menu = await call('/api/integrations/doctolib/match', { startsAt: w.at(0, '12:00'), patient: { lastName: 'capucine', firstName: 'inversion', birthDate: '1988-09-14' } });
+    assert.equal(menu.body.patientId, patient);
+  });
+
+  test('nom et prénom inversés, date autre, absente ou imprécise : jamais relié d\'office', async () => {
+    await addPatient('RENAUD', 'Martin', '1970-05-05');
+    await addPatient('BENOIT', 'Simon', '');
+    await addPatient('ARNAUD', 'Gilles', '1975-01-01');
+    const w = week().set('j1', 0, '09:00', ['Martin', 'Renaud', '1991-06-06']).set('j2', 0, '10:00', ['Simon', 'Benoit', '1980-02-02'])
+      .set('j3', 0, '11:00', ['Martin', 'Renaud']).set('j4', 0, '12:00', ['Gilles', 'Arnaud', '1975-01-01']);
+    const { entries } = (await w.preview()).body;
+    assert.deepEqual(entries.map((entry) => entry.kind), ['create', 'check', 'check', 'check']);
+    assert.equal(entries[0].newPatient, true, 'date différente : une autre personne');
+    assert.match(entries[1].reason, /inversés/);
+    assert.match(entries[3].reason, /inversés/);
+  });
+
+  test('deux fiches, une dans chaque sens, ou fiche inversée sans accès : à vérifier', async () => {
+    await addPatient('ENDROIT', 'Lise', '1982-03-03');
+    await addPatient('LISE', 'Endroit', '1982-03-03');
+    await addPatient('INVISIBLE', 'Jade', '1983-04-04', ctx.b);
+    const { entries } = await week().set('k1', 0, '09:00', ['Endroit', 'Lise', '1982-03-03']).set('k2', 0, '10:00', ['Jade', 'Invisible', '1983-04-04']).sync();
+    assert.deepEqual(entries.map((entry) => entry.kind), ['check', 'check']);
+    assert.match(entries[0].reason, /Plusieurs fiches/);
+    assert.match(entries[1].reason, /pas accès/);
+  });
+
+  test('nouveau patient présent deux fois, dont une inversée : une seule fiche', async () => {
+    const { counts } = await week().set('l1', 0, '09:00', ['Nouvelle', 'Sidonie', '1994-07-07']).set('l2', 1, '09:00', ['Sidonie', 'Nouvelle', '1994-07-07']).sync();
+    assert.deepEqual([counts.create, counts.newPatients], [2, 1]);
+  });
+
   test('annulé ou patient supprimé dans Doctolib : pas de fiche', async () => {
     const before = totals();
     const w = week().set('x1', 0, '09:00', ['Jamaisvu', 'Annulé', '1980-01-01'], 'deleted');
