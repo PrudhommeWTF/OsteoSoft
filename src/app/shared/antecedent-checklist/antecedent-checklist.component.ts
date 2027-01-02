@@ -1,8 +1,8 @@
-import { ChangeDetectionStrategy, Component, computed, input, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnInit, computed, input, output, signal } from '@angular/core';
 import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 
-import { ANTECEDENT_GROUPS, NewAntecedent, antecedentDate, antecedentKey } from '../../core/antecedents';
+import { AntecedentGroup, NewAntecedent, antecedentDate, antecedentKey } from '../../core/antecedents';
 import { DialogFocusDirective } from '../../core/dialog-focus.directive';
 import { DateBound, DatePickerComponent } from '../date-picker/date-picker.component';
 
@@ -19,7 +19,9 @@ const emptyRow = (id: string, label: string, free = false): Row =>
   styleUrl: './antecedent-checklist.component.scss',
   changeDetection: ChangeDetectionStrategy.OnPush
 })
-export class AntecedentChecklistComponent {
+export class AntecedentChecklistComponent implements OnInit {
+  /** Groupes et lignes du cabinet, lus à l'ouverture : la saisie en cours ne bouge plus ensuite. */
+  readonly groupList = input.required<readonly AntecedentGroup[]>();
   /** Antécédents déjà sur la fiche, rappelés sous leur ligne. */
   readonly existing = input<ReadonlyArray<{ category: string; dateDisplay: string; description: string }>>([]);
   /** Types proposés pour la ligne libre. */
@@ -29,14 +31,8 @@ export class AntecedentChecklistComponent {
   readonly add = output<NewAntecedent[]>();
   readonly closed = output<void>();
 
-  readonly groups = ANTECEDENT_GROUPS.map((group, g) => ({
-    title: group.title,
-    ids: group.labels.map((_, r) => `${g}-${r}`)
-  }));
-  readonly rows = signal<Record<string, Row>>(Object.fromEntries([
-    ...ANTECEDENT_GROUPS.flatMap((group, g) => group.labels.map((label, r) => emptyRow(`${g}-${r}`, label))),
-    emptyRow('libre-0', '', true)
-  ].map((row) => [row.id, row])));
+  groups: Array<{ title: string; ids: string[] }> = [];
+  readonly rows = signal<Record<string, Row>>({});
   readonly freeIds = computed(() => Object.values(this.rows()).filter((row) => row.free).map((row) => row.id));
   readonly checkedRows = computed(() => Object.values(this.rows()).filter((row) => row.checked));
   private readonly submitted = signal(false);
@@ -59,6 +55,15 @@ export class AntecedentChecklistComponent {
     }
     return byKey;
   });
+
+  ngOnInit(): void {
+    const groups = this.groupList();
+    this.groups = groups.map((group, g) => ({ title: group.title, ids: group.labels.map((_, r) => `${g}-${r}`) }));
+    this.rows.set(Object.fromEntries([
+      ...groups.flatMap((group, g) => group.labels.map((label, r) => emptyRow(`${g}-${r}`, label))),
+      emptyRow('libre-0', '', true)
+    ].map((row) => [row.id, row])));
+  }
 
   alreadyNoted(row: Row): string {
     return (this.existingByKey().get(antecedentKey(row.label)) ?? []).join(' ; ');

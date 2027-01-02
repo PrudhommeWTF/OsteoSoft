@@ -94,6 +94,32 @@ export function normalizeOfficeInvoiceColor(/** @type {any} */ rawValue) {
   return value === 'gris' || /^#[0-9a-f]{6}$/.test(value) ? value : DEFAULT_INVOICE_COLOR;
 }
 
+/**
+ * Antécédents à cocher du cabinet : des groupes et leurs lignes. `null` : liste d'origine, tenue par l'écran
+ * (src/app/core/antecedents.ts). Une ligne n'existe que dans un groupe, sans tenir compte des accents ni des majuscules.
+ * @param {any} rawGroups @returns {Array<{ title: string, labels: string[] }> | null}
+ */
+export function normalizeOfficeAntecedentGroups(rawGroups) {
+  if (!Array.isArray(rawGroups)) return null;
+  const text = (/** @type {any} */ value) => String(value ?? '').trim().slice(0, 100);
+  const seen = new Set();
+  return rawGroups.slice(0, 50).map((group, index) => ({
+    title: text(group?.title) || `Groupe ${index + 1}`,
+    labels: (Array.isArray(group?.labels) ? group.labels : []).slice(0, 100).map(text).filter((/** @type {string} */ label) => {
+      const key = label.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+      return key && !seen.has(key) && seen.add(key);
+    })
+  })).filter((group) => group.labels.length > 0);
+}
+
+export function parseOfficeAntecedentGroups(/** @type {any} */ rawJson) {
+  try {
+    return normalizeOfficeAntecedentGroups(JSON.parse(rawJson));
+  } catch {
+    return null;
+  }
+}
+
 export function normalizeOfficeInvoiceNumberFormat(/** @type {any} */ rawValue) {
   const value = String(rawValue ?? '').trim();
   return [

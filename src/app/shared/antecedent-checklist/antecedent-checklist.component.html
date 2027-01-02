@@ -11,7 +11,7 @@
 
   <div class="ac-body">
     <div class="ac-groups">
-      @for (group of groups; track group.title; let g = $index) {
+      @for (group of groups; track $index; let g = $index) {
         <section class="ac-group" role="group" [attr.aria-labelledby]="'antecedent-group-' + g">
           <h4 class="ac-group-title" [id]="'antecedent-group-' + g">{{ group.title }}</h4>
           @for (id of group.ids; track id) {

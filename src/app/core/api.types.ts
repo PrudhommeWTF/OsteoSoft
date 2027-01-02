@@ -1,3 +1,5 @@
+import type { AntecedentGroup } from './antecedents';
+
 export type AuthUser = {
   id: number;
   username: string;
@@ -1635,6 +1637,8 @@ export type Office = {
   logoData?: string;
   openingHours?: OfficeOpeningHours;
   consultationProfiles: OfficeConsultationProfile[];
+  /** Antécédents à cocher ; `null` : liste d'origine. */
+  antecedentGroups?: AntecedentGroup[] | null;
   paymentReminderLetterTemplate: OfficeLetterTemplate;
   patientLetterTemplates: OfficeLetterTemplate[];
   officeUserDelegations: OfficeUserDelegation[];
@@ -1673,6 +1677,8 @@ export type CreateOfficePayload = {
   logoData?: string;
   openingHours?: OfficeOpeningHours;
   consultationProfiles: OfficeConsultationProfile[];
+  /** Antécédents à cocher ; `null` : liste d'origine. */
+  antecedentGroups?: AntecedentGroup[] | null;
   paymentReminderLetterTemplate: OfficeLetterTemplate;
   patientLetterTemplates: OfficeLetterTemplate[];
   officeUserDelegations: OfficeUserDelegationPayload[];

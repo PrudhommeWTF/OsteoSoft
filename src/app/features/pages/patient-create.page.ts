@@ -4,7 +4,8 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { ActivatedRoute, Router } from '@angular/router';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 
-import { AntecedentPrecision, NewAntecedent, antecedentGroupOf } from '../../core/antecedents';
+import { AntecedentPrecision, NewAntecedent } from '../../core/antecedents';
+import { AntecedentGroupsService } from '../../core/antecedent-groups.service';
 import { ApiService } from '../../core/api.service';
 import { AuthService } from '../../core/auth.service';
 import { CreatePatientPayload, LocationPair, Office, Patient, PatientDetail, PeoplePickerContact } from '../../core/api.types';
@@ -116,7 +117,7 @@ export class PatientCreatePage implements OnInit, OnDestroy {
   readonly showCitySuggestions = signal(false);
   readonly antecedentItems = signal<AntecedentItem[]>([]);
   readonly isAntecedentChecklistOpen = signal(false);
-  readonly antecedentGroupOf = antecedentGroupOf;
+  readonly antecedentGroups = inject(AntecedentGroupsService);
   readonly todayNgbDate: DateBound = (() => {
     const d = new Date();
     return { year: d.getFullYear(), month: d.getMonth() + 1, day: d.getDate() };
@@ -591,6 +592,11 @@ export class PatientCreatePage implements OnInit, OnDestroy {
     this.referredBySuggestions.set([]);
   }
 
+  async openAntecedentChecklist(): Promise<void> {
+    await this.antecedentGroups.load();
+    this.isAntecedentChecklistOpen.set(true);
+  }
+
   addAntecedents(added: NewAntecedent[]): void {
     const items = added.map((item): AntecedentItem => ({ ...item, id: this.antecedentIdSequence++ }));
     this.antecedentItems.update((current) => [...current, ...items].sort((a, b) => b.sortKey - a.sortKey));
@@ -708,6 +714,7 @@ export class PatientCreatePage implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     void this.loadAntecedentTypes();
+    void this.antecedentGroups.load();
     void this.loadLocationPairs();
     void this.loadDraft().then(() => this.applyStepFromUrl());
 

@@ -539,7 +539,7 @@
 
         <div class="d-flex justify-content-between align-items-center mb-3">
           <span class="form-label fw-semibold mb-0">Antécédents du patient</span>
-          <button type="button" class="btn btn-primary btn-sm" (click)="isAntecedentChecklistOpen.set(true)" title="Ajouter des antécédents" bsTooltip>
+          <button type="button" class="btn btn-primary btn-sm" (click)="openAntecedentChecklist()" title="Ajouter des antécédents" bsTooltip>
             <i class="fa-solid fa-plus me-1" aria-hidden="true"></i> Ajouter
           </button>
         </div>
@@ -560,7 +560,7 @@
                           <span class="badge text-bg-danger">Important</span>
                         }
                       </div>
-                      <div class="small text-muted tabular-nums">{{ antecedentGroupOf(item.category) }}@if (antecedentGroupOf(item.category) && item.dateDisplay) { · }{{ item.dateDisplay ? getAntecedentDateLabel(item) : '' }}</div>
+                      <div class="small text-muted tabular-nums">{{ antecedentGroups.groupOf(item.category) }}@if (antecedentGroups.groupOf(item.category) && item.dateDisplay) { · }{{ item.dateDisplay ? getAntecedentDateLabel(item) : '' }}</div>
                     </div>
                     <button type="button" class="btn btn-link text-danger p-0" (click)="removeAntecedent(item.id)" [attr.aria-label]="'Supprimer l\'antécédent ' + item.category" title="Supprimer cet antécédent" bsTooltip>
                       <i class="fa-solid fa-trash" aria-hidden="true"></i>
@@ -581,6 +581,7 @@
 
     @if (isAntecedentChecklistOpen()) {
       <app-antecedent-checklist
+        [groupList]="antecedentGroups.groups()"
         [existing]="antecedentItems()"
         [typeOptions]="antecedentCategoryOptions()"
         (add)="addAntecedents($event)"

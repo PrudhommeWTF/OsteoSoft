@@ -14,6 +14,7 @@ import { parseRelatedPeople } from '../patient-relations.mjs';
 import {
   extractAntecedentCategories, normalizeConsultationReasonItems, buildEmptyConsultationSections, splitPatientName
 } from '../patients.mjs';
+import { parseOfficeAntecedentGroups } from '../office-settings.mjs';
 
 /** @param {import('express').Express} app @param {Record<string, any>} deps */
 export function registerPatientRoutes(app, deps) {
@@ -33,6 +34,14 @@ export function registerPatientRoutes(app, deps) {
     safeDecryptField, storeAntecedentTypes, updateConsultationSchema, updatedPractitionerUserId,
     updatePatientRetentionFields, updatePatientSchema, validateDocumentMimeType, writeAuditLog
   } = deps;
+
+  // Antécédents à cocher du cabinet en cours (à défaut le premier de la personne) ; `null` : liste d'origine.
+  app.get('/api/antecedent-groups', authMiddleware, requireAnyPermission(['read-patient-record', 'create-patient-record']), (req, res) => {
+    const offices = getScopedOfficeOptions(req.userAccess, req.userAccess?.role === 'admin');
+    const officeId = (offices.find((/** @type {any} */ office) => Number(office.id) === Number(req.query.officeId)) ?? offices[0])?.id;
+    const row = officeId && db.prepare('SELECT antecedent_groups_json AS json FROM offices WHERE id = ?').get(officeId);
+    return res.json({ groups: parseOfficeAntecedentGroups(row?.json) });
+  });
 
   app.get('/api/patients/referrals', authMiddleware, requirePermission('create-patient-record'), (req, res) => {
     const query = String(req.query.search ?? '').trim().toLowerCase();

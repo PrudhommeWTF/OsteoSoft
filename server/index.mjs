@@ -105,6 +105,8 @@ import {
   normalizeOfficeDefaultSessionDurationMinutes,
   normalizeOfficeDevise,
   normalizeOfficeInvoiceColor,
+  normalizeOfficeAntecedentGroups,
+  parseOfficeAntecedentGroups,
   normalizeOfficeInvoiceNumberFormat,
   normalizeOfficeInvoiceNumberingConfiguration,
   normalizeOfficeLetterTitle,
@@ -604,6 +606,7 @@ db.exec(`
     invoice_show_insurance_fields INTEGER NOT NULL DEFAULT 0,
     invoice_hide_vat_mention INTEGER NOT NULL DEFAULT 0,
     invoice_color TEXT NOT NULL DEFAULT '',
+    antecedent_groups_json TEXT NOT NULL DEFAULT '',
     invoice_template_layout_json TEXT NOT NULL DEFAULT '{}',
     address_line1 TEXT,
     address_line2 TEXT,
@@ -2214,6 +2217,7 @@ function mapOfficeRow(row) {
   const {
     openingHoursJson,
     consultationProfilesJson,
+    antecedentGroupsJson,
     paymentReminderLetterTitle,
     paymentReminderLetterContent,
     patientLettersJson,
@@ -2242,7 +2246,8 @@ function mapOfficeRow(row) {
     usesDoctolib: Boolean(officeFields.usesDoctolib),
     hideDoctolibAbsenceNotes: Boolean(officeFields.hideDoctolibAbsenceNotes),
     openingHours: parseOfficeOpeningHours(openingHoursJson),
-    consultationProfiles: parseOfficeConsultationProfiles(consultationProfilesJson)
+    consultationProfiles: parseOfficeConsultationProfiles(consultationProfilesJson),
+    antecedentGroups: parseOfficeAntecedentGroups(antecedentGroupsJson)
   };
 }
 
@@ -4049,6 +4054,7 @@ async function ensureSeedData() {
   ensureColumn('offices', 'invoice_show_insurance_fields', 'invoice_show_insurance_fields INTEGER NOT NULL DEFAULT 0');
   ensureColumn('offices', 'invoice_hide_vat_mention', 'invoice_hide_vat_mention INTEGER NOT NULL DEFAULT 0');
   ensureColumn('offices', 'invoice_color', "invoice_color TEXT NOT NULL DEFAULT ''");
+  ensureColumn('offices', 'antecedent_groups_json', "antecedent_groups_json TEXT NOT NULL DEFAULT ''");
   ensureColumn('offices', 'opening_hours_json', `opening_hours_json TEXT NOT NULL DEFAULT '{"monday":[],"tuesday":[],"wednesday":[],"thursday":[],"friday":[],"saturday":[],"sunday":[]}'`);
   ensureColumn('offices', 'consultation_profiles_json', "consultation_profiles_json TEXT NOT NULL DEFAULT '[]'");
   // Consultation gratuite ou non facturable : elle ne compte pas parmi les paiements en attente.
@@ -6219,7 +6225,7 @@ app.get('/api/offices', authMiddleware, requirePermission('read-office-settings'
   const selectOfficesSql = `
     SELECT id, name, default_session_duration_minutes as defaultSessionDurationMinutes, country, devise,
            invoice_number_format as invoiceNumberFormat, invoice_numbering_configuration as invoiceNumberingConfiguration,
-           invoice_show_insurance_fields as invoiceShowInsuranceFields, invoice_hide_vat_mention as invoiceHideVatMention, invoice_color as invoiceColor,
+           invoice_show_insurance_fields as invoiceShowInsuranceFields, invoice_hide_vat_mention as invoiceHideVatMention, invoice_color as invoiceColor, antecedent_groups_json as antecedentGroupsJson,
            address_line1 as addressLine1, address_line2 as addressLine2,
            postal_code as postalCode, city, phone_mobile as phoneMobile,
            phone_landline as phoneLandline, phone_fax as phoneFax, email, website,
@@ -6353,7 +6359,7 @@ app.post('/api/offices', authMiddleware, requirePermission('create-office'), par
     const office = db.prepare(`
           SELECT id, name, default_session_duration_minutes as defaultSessionDurationMinutes, country, devise,
             invoice_number_format as invoiceNumberFormat, invoice_numbering_configuration as invoiceNumberingConfiguration,
-            invoice_show_insurance_fields as invoiceShowInsuranceFields, invoice_hide_vat_mention as invoiceHideVatMention, invoice_color as invoiceColor,
+            invoice_show_insurance_fields as invoiceShowInsuranceFields, invoice_hide_vat_mention as invoiceHideVatMention, invoice_color as invoiceColor, antecedent_groups_json as antecedentGroupsJson,
             address_line1 as addressLine1, address_line2 as addressLine2,
              postal_code as postalCode, city, phone_mobile as phoneMobile,
              phone_landline as phoneLandline, phone_fax as phoneFax, email, website,
@@ -6425,6 +6431,7 @@ app.put('/api/offices/:id', authMiddleware, requirePermission('update-office-set
     patientLetterTemplates,
     openingHours,
     consultationProfiles,
+    antecedentGroups,
     officeUserDelegations,
     serviceTypes,
     paymentMethods,
@@ -6479,6 +6486,7 @@ app.put('/api/offices/:id', authMiddleware, requirePermission('update-office-set
           vat_number = ?, logo_data = ?, opening_hours_json = ?, consultation_profiles_json = ?,
           payment_reminder_letter_title = ?, payment_reminder_letter_content = ?,
           patient_letters_json = ?, uses_doctolib = ?, hide_doctolib_absence_notes = ?, invoice_color = coalesce(?, invoice_color),
+          antecedent_groups_json = coalesce(?, antecedent_groups_json),
           is_active = coalesce(?, is_active), updated_at = CURRENT_TIMESTAMP
       WHERE id = ?
     `);
@@ -6495,6 +6503,8 @@ app.put('/api/offices/:id', authMiddleware, requirePermission('update-office-set
       normalizedPatientLettersJson, nextUsesDoctolib ? 1 : 0, nextHideAbsenceNotes ? 1 : 0,
       // Sans le champ, la couleur reste telle quelle.
       invoiceColor === undefined ? null : normalizeOfficeInvoiceColor(invoiceColor),
+      // Sans le champ, la liste reste telle quelle ; `null` remet la liste d'origine.
+      antecedentGroups === undefined ? null : antecedentGroups === null ? '' : JSON.stringify(normalizeOfficeAntecedentGroups(antecedentGroups)),
       // Sans le champ, l'état du cabinet reste tel quel (l'écran ne l'envoie pas).
       isActive === undefined ? null : isActive ? 1 : 0,
       officeId
@@ -6519,7 +6529,7 @@ app.put('/api/offices/:id', authMiddleware, requirePermission('update-office-set
     const office = db.prepare(`
           SELECT id, name, default_session_duration_minutes as defaultSessionDurationMinutes, country, devise,
             invoice_number_format as invoiceNumberFormat, invoice_numbering_configuration as invoiceNumberingConfiguration,
-            invoice_show_insurance_fields as invoiceShowInsuranceFields, invoice_hide_vat_mention as invoiceHideVatMention, invoice_color as invoiceColor,
+            invoice_show_insurance_fields as invoiceShowInsuranceFields, invoice_hide_vat_mention as invoiceHideVatMention, invoice_color as invoiceColor, antecedent_groups_json as antecedentGroupsJson,
             address_line1 as addressLine1, address_line2 as addressLine2,
              postal_code as postalCode, city, phone_mobile as phoneMobile,
              phone_landline as phoneLandline, phone_fax as phoneFax, email, website,
@@ -6630,7 +6640,7 @@ app.post('/api/offices/reorder', authMiddleware, requirePermission('reorder-offi
     const offices = db.prepare(`
           SELECT id, name, default_session_duration_minutes as defaultSessionDurationMinutes, country, devise,
             invoice_number_format as invoiceNumberFormat, invoice_numbering_configuration as invoiceNumberingConfiguration,
-            invoice_show_insurance_fields as invoiceShowInsuranceFields, invoice_hide_vat_mention as invoiceHideVatMention, invoice_color as invoiceColor,
+            invoice_show_insurance_fields as invoiceShowInsuranceFields, invoice_hide_vat_mention as invoiceHideVatMention, invoice_color as invoiceColor, antecedent_groups_json as antecedentGroupsJson,
             address_line1 as addressLine1, address_line2 as addressLine2,
              postal_code as postalCode, city, phone_mobile as phoneMobile,
              phone_landline as phoneLandline, phone_fax as phoneFax, email, website,

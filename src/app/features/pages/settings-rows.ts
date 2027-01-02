@@ -100,8 +100,11 @@ export const SETTING_GROUPS: SettingGroup[] = [
     ]
   },
   {
-    id: 'consulter', tab: 'cabinet', title: 'Consulter', summary: 'Motifs de consultation', section: 'offices',
-    rows: [office('motifs', 'Motifs de consultation', 'consultation-reasons', 'motif profil patient adulte enfant nourrisson prestation par défaut')]
+    id: 'consulter', tab: 'cabinet', title: 'Consulter', summary: 'Motifs et antécédents proposés', section: 'offices',
+    rows: [
+      office('motifs', 'Motifs de consultation', 'consultation-reasons', 'motif profil patient adulte enfant nourrisson prestation par défaut'),
+      office('antecedents', 'Antécédents à cocher', 'consultation-reasons', 'antécédent groupe ligne liste case allergie chirurgie traumatisme')
+    ]
   },
   {
     id: 'facturer', tab: 'cabinet', title: 'Facturer', summary: 'Tarifs, paiements et factures', section: 'offices',

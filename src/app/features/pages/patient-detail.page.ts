@@ -15,7 +15,8 @@ import { FormBuilder, FormControl, ReactiveFormsModule, Validators } from '@angu
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { DateBound } from '../../shared/date-picker/date-picker.component';
 
-import { AntecedentPrecision, NewAntecedent, antecedentGroupOf } from '../../core/antecedents';
+import { AntecedentPrecision, NewAntecedent } from '../../core/antecedents';
+import { AntecedentGroupsService } from '../../core/antecedent-groups.service';
 import { ApiService } from '../../core/api.service';
 import {
   ConsultationContextPayload,
@@ -234,7 +235,7 @@ export class PatientDetailPage implements OnInit, OnDestroy {
   readonly showCitySuggestions = signal(false);
   /** Fenêtre d'ajout : antécédents à cocher par groupe. */
   readonly isAntecedentChecklistOpen = signal(false);
-  readonly antecedentGroupOf = antecedentGroupOf;
+  readonly antecedentGroups = inject(AntecedentGroupsService);
   /** Fenêtre de modification d'un antécédent. */
   readonly isAntecedentModalOpen = signal(false);
   readonly antecedentError = signal('');
@@ -631,6 +632,7 @@ export class PatientDetailPage implements OnInit, OnDestroy {
     this.topbar.set([]);
 
     void this.loadLocationPairs();
+    void this.antecedentGroups.load();
     void this.load(id);
 
     this.antecedentDateCtrl.valueChanges.subscribe((val) => {
@@ -972,8 +974,9 @@ export class PatientDetailPage implements OnInit, OnDestroy {
     return key in groups ? groups[key] : initiallyOpen;
   }
 
-  openAntecedentChecklist(): void {
+  async openAntecedentChecklist(): Promise<void> {
     this.antecedentError.set('');
+    await this.antecedentGroups.load();
     this.isAntecedentChecklistOpen.set(true);
   }
 
