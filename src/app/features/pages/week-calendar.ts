@@ -208,9 +208,25 @@ export class WeekCalendar {
 
   readonly isMonthView = computed((): boolean => this.viewMode() === 'month');
 
+  /** Jours (AAAA-MM-JJ) qui portent au moins un rendez-vous ou un créneau personnel. */
+  private readonly busyDays = computed((): Set<string> => new Set(this.events().map((event) => event.start.slice(0, 10))));
+
+  /** Les six semaines (lundi à dimanche) de la vue Mois. */
+  private readonly monthWeeks = computed((): Date[][] => {
+    const ref = this.referenceDate();
+    const first = new Date(ref.getFullYear(), ref.getMonth(), 1);
+    const mondayOffset = 1 - ((first.getDay() + 6) % 7);
+    return Array.from({ length: 6 }, (_, week) =>
+      Array.from({ length: 7 }, (__, col) => new Date(ref.getFullYear(), ref.getMonth(), mondayOffset + week * 7 + col)));
+  });
+
+  /** Colonnes de la vue Mois (0 = lundi) : une colonne s'affiche dès qu'un de ses jours doit se voir. */
+  private readonly monthColumns = computed((): number[] =>
+    [0, 1, 2, 3, 4, 5, 6].filter((col) => this.monthWeeks().some((week) => this.isDayShown(week[col]))));
+
   readonly weekdayLabels = computed((): string[] => {
     const base = ['Lun', 'Mar', 'Mer', 'Jeu', 'Ven', 'Sam', 'Dim'];
-    return this.settings().showWeekend ? base : base.slice(0, 5);
+    return this.monthColumns().map((col) => base[col]);
   });
 
   /**
@@ -219,7 +235,7 @@ export class WeekCalendar {
    */
   readonly gridRange = computed((): { startMin: number; endMin: number } => {
     const s = this.settings();
-    const days = this.buildVisibleDays(this.referenceDate(), this.viewMode(), s, '');
+    const days = this.buildVisibleDays(this.referenceDate(), this.viewMode(), '');
     const open = days.flatMap((day) => this.getOpenIntervalsForDay(day.date) ?? []);
     if (open.length === 0) {
       open.push({ start: (s.dayStartHour ?? 8) * 60, end: (s.dayEndHour ?? 20) * 60 });
@@ -326,7 +342,7 @@ export class WeekCalendar {
     const totalH = this.totalHeight();
 
     const selectedCals = this.selectedCalendars();
-    const days = this.buildVisibleDays(ref, mode, s, todayStr);
+    const days = this.buildVisibleDays(ref, mode, todayStr);
     return days.map((day) => ({
       ...day,
       positionedEvents: this.buildTimedEvents(day, events, s, totalH, selectedCals),
@@ -345,32 +361,14 @@ export class WeekCalendar {
     const todayStr = this.toDateStr(new Date());
     const events = this.events();
 
-    const firstDay = new Date(ref.getFullYear(), ref.getMonth(), 1);
-    const firstDow = firstDay.getDay();
-    const diffToMonday = firstDow === 0 ? -6 : 1 - firstDow;
-    const gridStart = new Date(firstDay);
-    gridStart.setDate(firstDay.getDate() + diffToMonday);
-
-    const rows: MonthDayCell[][] = [];
-    for (let week = 0; week < 6; week += 1) {
-      const row: MonthDayCell[] = [];
-      const dayCount = s.showWeekend ? 7 : 5;
-      for (let col = 0; col < dayCount; col += 1) {
-        const offset = week * 7 + col;
-        const d = new Date(gridStart);
-        d.setDate(gridStart.getDate() + offset);
-
-        const baseDay = this.buildDay(d, todayStr);
-        row.push({
-          ...baseDay,
-          inCurrentMonth: d.getMonth() === ref.getMonth(),
-          events: this.buildMonthEvents(baseDay, events, s)
-        });
-      }
-      rows.push(row);
-    }
-
-    return rows;
+    return this.monthWeeks().map((week) => this.monthColumns().map((col) => {
+      const baseDay = this.buildDay(week[col], todayStr);
+      return {
+        ...baseDay,
+        inCurrentMonth: week[col].getMonth() === ref.getMonth(),
+        events: this.buildMonthEvents(baseDay, events, s)
+      };
+    }));
   });
 
   readonly calendarTitle = computed((): string => {
@@ -1036,7 +1034,7 @@ export class WeekCalendar {
     }).format(d);
   }
 
-  private buildVisibleDays(ref: Date, mode: 'month' | 'week' | 'three-days' | 'day', s: AgendaSettings, todayStr: string): CalendarDay[] {
+  private buildVisibleDays(ref: Date, mode: 'month' | 'week' | 'three-days' | 'day', todayStr: string): CalendarDay[] {
     if (mode === 'month') {
       return [];
     }
@@ -1050,7 +1048,7 @@ export class WeekCalendar {
         const d = new Date(ref);
         d.setDate(ref.getDate() + i);
         return this.buildDay(d, todayStr);
-      }).filter((day) => s.showWeekend || ![0, 6].includes(day.date.getDay()));
+      }).filter((day) => this.isDayShown(day.date));
     }
 
     const dow = ref.getDay();
@@ -1058,12 +1056,22 @@ export class WeekCalendar {
     const monday = new Date(ref);
     monday.setDate(ref.getDate() + diffToMonday);
 
-    const count = s.showWeekend ? 7 : 5;
-    return Array.from({ length: count }, (_, i) => {
+    return Array.from({ length: 7 }, (_, i) => {
       const d = new Date(monday);
       d.setDate(monday.getDate() + i);
       return this.buildDay(d, todayStr);
-    });
+    }).filter((day) => this.isDayShown(day.date));
+  }
+
+  /**
+   * Samedi et dimanche s'affichent si un des cabinets affichés est ouvert ce jour-là, si un rendez-vous y est noté,
+   * ou si le profil demande de toujours les afficher. Du lundi au vendredi, un jour fermé reste affiché.
+   */
+  private isDayShown(date: Date): boolean {
+    return ![0, 6].includes(date.getDay())
+      || this.settings().showWeekend
+      || (this.getOpenIntervalsForDay(date) ?? []).length > 0
+      || this.busyDays().has(this.toDateStr(date));
   }
 
   private buildDay(date: Date, todayStr: string): CalendarDay {
