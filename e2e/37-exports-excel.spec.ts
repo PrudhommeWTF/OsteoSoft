@@ -43,6 +43,11 @@ test('exports Excel : agenda, patients et répertoire', async ({ browser }) => {
     await post('/api/appointments', { patientId: patient.id, startsAt: now, status: 'A confirmer', reason: 'Suivi' });
     await post(`/api/patients/${patient.id}/consultations`, { startedAt: now, title: 'lombalgie', practitioner: 'Praticien', reasonItems: [], officeId });
 
+    // Samedi et dimanche affichés : le rendez-vous est aujourd'hui, et le week-end est masqué par défaut.
+    const { preferences } = await (await page.request.get('/api/profile/agenda-preferences')).json();
+    const saved = await page.request.put('/api/profile/agenda-preferences', { data: { ...preferences, showWeekend: true }, headers });
+    expect(saved.status(), await saved.text()).toBe(200);
+
     await page.goto('/agenda?vue=mois');
     await expect(page.locator('.wc-month-event')).toHaveCount(1);
     const [header, row] = await download(page, 'Exporter', 'Excel');
