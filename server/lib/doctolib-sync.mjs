@@ -39,6 +39,7 @@ const REASONS = {
   several: 'Plusieurs fiches OsteoSoft correspondent à ce patient.',
   hidden: 'Une fiche à ce nom existe déjà dans OsteoSoft, mais vous n\'y avez pas accès.',
   birthDate: 'Une fiche à ce nom existe déjà, mais une date de naissance manque ou est imprécise : impossible de savoir si c\'est la même personne.',
+  swapped: 'Une fiche existe avec le nom et le prénom inversés, mais la date de naissance manque ou est imprécise : impossible de savoir si c\'est la même personne.',
   unreadableName: 'Ce nom ne peut pas être comparé aux fiches OsteoSoft.',
   patientGone: 'Ce patient est supprimé dans Doctolib et n\'a pas de fiche dans OsteoSoft.',
   otherPatient: 'Le patient n\'est plus le même dans Doctolib et dans OsteoSoft.',
@@ -106,6 +107,10 @@ const mayBeImprecise = (person) => birthDateKey(person.birthDate).endsWith('-01'
 const personKeys = ({ lastName, firstName, birthName }) => [...new Set([lastName, birthName]
   .map(nameKey).filter(Boolean).map((name) => name + nameKey(firstName)))];
 
+/** Les mêmes clés, nom et prénom inversés (erreur de saisie dans Doctolib ou ici). @param {Person} person @returns {string[]} */
+const swappedKeys = ({ lastName, firstName, birthName }) => [...new Set([lastName, birthName]
+  .map(nameKey).filter(Boolean).map((name) => nameKey(firstName) + name))];
+
 /**
  * @param {Db} db
  * @param {{ decrypt: (value: string) => string, canUserAccessPatient: (id: number, access: any) => boolean,
@@ -160,19 +165,23 @@ export function createDoctolibSync(db, deps) {
 
   /**
    * Règle unique de reconnaissance d'un patient, pour l'agenda et pour le menu d'un rendez-vous.
+   * Nom et prénom inversés : reconnu seulement si la date de naissance est la même et sûre, car « Martin
+   * Thomas » et « Thomas Martin » peuvent être deux personnes. Date absente ou imprécise : à vérifier.
    * @param {Person} person @param {Map<string, any[]>} people @param {any} access
    * @param {number | null} [linkedId] patient du rendez-vous OsteoSoft déjà relié : le lien lève un
    *   doute sur la date, mais cède si elle est sûrement différente et désigne une autre fiche
    * @returns {{ found?: any, check?: string }} ni l'un ni l'autre : nouveau patient
    */
   function recognise(person, people, access, linkedId = null) {
-    const keys = personKeys(person);
     if (!nameKey(person.lastName) || !nameKey(person.firstName)) return { check: REASONS.unreadableName };
     const birthDate = birthDateKey(person.birthDate);
-    const homonyms = [...new Set(keys.flatMap((key) => people.get(key) ?? []))];
+    const rowsFor = (/** @type {string[]} */ keys) => keys.flatMap((key) => people.get(key) ?? []);
+    const straight = new Set(rowsFor(personKeys(person)));
+    const homonyms = [...new Set([...straight, ...rowsFor(swappedKeys(person))])];
     // Une fiche prévue dans ce même envoi (id null) est forcément visible.
     const visible = homonyms.filter((row) => row.id === null || deps.canUserAccessPatient(row.id, access));
-    const same = (/** @type {any} */ row) => Boolean(birthDate) && row.birthDate === birthDate;
+    const same = (/** @type {any} */ row) => Boolean(birthDate) && row.birthDate === birthDate
+      && (straight.has(row) || !mayBeImprecise(person));
     const unsure = (/** @type {any} */ row) => !birthDate || !row.birthDate
       || (mayBeImprecise(person) && row.birthDate.slice(0, 4) === birthDate.slice(0, 4));
     const exact = visible.filter(same);
@@ -181,7 +190,8 @@ export function createDoctolibSync(db, deps) {
     if (exact.length === 1) return { found: exact[0] };
     if (exact.length > 1) return { check: REASONS.several };
     if (homonyms.some(same)) return { check: REASONS.hidden };
-    if (visible.some(unsure)) return { check: REASONS.birthDate };
+    const doubtful = visible.filter(unsure);
+    if (doubtful.length > 0) return { check: doubtful.some((row) => straight.has(row)) ? REASONS.birthDate : REASONS.swapped };
     return homonyms.some(unsure) ? { check: REASONS.hidden } : {};
   }
 
@@ -269,7 +279,7 @@ export function createDoctolibSync(db, deps) {
      * @param {any} item @param {number} patientId
      */
     function findSameDay(item, patientId) {
-      const keys = personKeys(item.patient);
+      const keys = [...personKeys(item.patient), ...swappedKeys(item.patient)];
       const others = items.filter((other) => other !== item && other.target !== 'Annule' && other.calendar.id === item.calendar.id
         && birthDateKey(other.patient.birthDate) === birthDateKey(item.patient.birthDate) && personKeys(other.patient).some((key) => keys.includes(key)));
       const gap = (/** @type {any} */ row, /** @type {any} */ other) => Math.abs(row.time - other.time);
